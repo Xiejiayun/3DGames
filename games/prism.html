@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="MSRAI_Label_dbd012e0-e600-4c3e-83b7-7d3141c15efc_AI_Disclosure" content="Made with AI">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>PRISM VAULT · 棱镜密室</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23161b26'/%3E%3Cpolygon points='32,10 54,50 10,50' fill='none' stroke='%23e4c27a' stroke-width='4' stroke-linejoin='round'/%3E%3Cline x1='8' y1='34' x2='24' y2='34' stroke='%235fe1f0' stroke-width='4' stroke-linecap='round'/%3E%3Cline x1='40' y1='34' x2='56' y2='24' stroke='%23ff7b66' stroke-width='3.5' stroke-linecap='round'/%3E%3Cline x1='40' y1='36' x2='56' y2='42' stroke='%2363e6a8' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E">
 <meta name="description" content="3D 立体光学空间解谜 · A 3D optical spatial puzzle">
 <style>
 :root {
@@ -7721,9 +7722,14 @@ void main() {
         o.userData.realMat = o.material;
         o.material = FADED;
         o.userData.realCast = o.castShadow;
+        o.castShadow = false;
       } else if (o.userData.realMat) {
         o.material = o.userData.realMat;
         o.userData.realMat = null;
+        if (o.userData.realCast !== undefined) {
+          o.castShadow = o.userData.realCast;
+          o.userData.realCast = undefined;
+        }
       }
     });
   }
@@ -9104,6 +9110,7 @@ void main() {
         <div class="menu" id="chamber-menu">
           <button data-a="levels" class="mbtn" aria-haspopup="dialog"></button><button data-a="help" class="mbtn" aria-haspopup="dialog"></button>
           <button data-a="lang" class="mbtn"></button><button data-a="quality" class="mbtn"></button><button data-a="mute" class="mbtn"></button>
+          <a href="../index.html" class="mbtn" id="home-link" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center">⌂</a>
         </div>
       </div>
       <div id="lit" class="panel"><div class="k"></div><div class="v"><b class="n">0</b><span class="sl">/</span><span class="t">0</span></div><div class="pips"></div></div>
@@ -9169,6 +9176,12 @@ void main() {
       this.el("#guide .gx").setAttribute("aria-label", t("dismissGuide"));
       m("quality").textContent = t("quality") + " · " + t("q." + state.quality);
       m("mute").textContent = state.muted ? t("soundOff") : t("soundOn");
+      const homeLink = this.el("#home-link");
+      if (homeLink) {
+        const homeLabel = getLang() === "zh" ? "返回首页" : "Home";
+        homeLink.textContent = homeLabel;
+        homeLink.setAttribute("aria-label", homeLabel);
+      }
       this.el('[data-a="undo"] .al').textContent = t("undo");
       this.el('[data-a="reset"] .al').textContent = t("reset");
       this.el('[data-a="hint"] .al').textContent = t("hint");
@@ -9614,7 +9627,18 @@ void main() {
     PAL.envName = PAL.to.name;
     previous?.dispose();
   }
-  canvas.addEventListener("webglcontextrestored", rebuildReflections);
+  canvas.addEventListener("webglcontextlost", (event) => {
+    event.preventDefault();
+    G.contextLost = true;
+    ui.toast(getLang() === "zh" ? "图形连接中断，正在恢复…" : "WebGL context lost, restoring…", 5000);
+  });
+  canvas.addEventListener("webglcontextrestored", () => {
+    G.contextLost = false;
+    rebuildReflections();
+    if (G.quality !== "low") buildComposer();
+    resetFrameSampling();
+    render();
+  });
   function setChapterSky(name, immediate) {
     if (PAL.to.name === name && !immediate) return;
     PAL.from = immediate ? paletteOf(name) : Object.assign({}, PAL.cur, { name: PAL.cur.name });
@@ -10970,7 +10994,7 @@ void main() {
   var tmpV = new THREE.Vector3();
   function frame(now) {
     if (!params.has("manual")) requestAnimationFrame(frame);
-    if (document.hidden) return;
+    if (document.hidden || G.contextLost) return;
     const previous = frameClock.last;
     const elapsed = previous === null ? 0 : (now - previous) / 1e3;
     frameClock.last = now;

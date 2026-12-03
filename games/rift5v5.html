@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>峡谷争锋 · 5V5</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d1520'/%3E%3Cpath d='M16 48 48 16M36 16h12v12M16 36v12h12' fill='none' stroke='%23c8aa6e' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>:root{--gold:#c8aa6e;--gold2:#f0e6d2;--gold3:#785a28;--blue:#3d8bff;--red:#e8473c;--panel:rgba(10,14,22,.92);--panel2:rgba(16,22,34,.94);--line:rgba(200,170,110,.55);--txt:#e8eef8;--dim:#9aa7b8}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:#0b1410;color:var(--txt);font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC","Source Han Sans SC",sans-serif;user-select:none;-webkit-user-select:none}
@@ -4729,6 +4730,7 @@ if(8>b.byteLength)return a.INVALID_GEOMETRY_TYPE;switch(b[7]){case 0:return a.PO
         <button class="btn" id="h-settings">游戏设置</button>
         <button class="btn" id="h-help">操作说明</button>
       </div>
+      <a class="btn small" href="../index.html" style="text-decoration:none;text-align:center">← 返回游戏厅</a>
     </div>
     <div class="home-career" id="home-career"></div>
     <div class="home-foot">PC 浏览器 · 鼠标右键移动 · QWER 释放技能 · 1 名玩家 + 9 名 AI 机器人 · v2.0${zt.count()?` · 已启用 ${zt.count()} 项导入资源`:""}</div>`),e=zt.url("ui.home_bg");t.style.backgroundImage=e?`linear-gradient(rgba(0,0,0,.25),rgba(0,0,0,.45)), url(${e})`:"",t.style.backgroundSize=e?"cover":"",t.style.backgroundPosition=e?"center":"",oA(aA("#h-start"),()=>i.start()),oA(aA("#h-practice"),()=>i.practice()),oA(aA("#h-spectate"),()=>J_(i.spectate)),oA(aA("#h-career"),()=>i.career()),oA(aA("#h-workshop"),()=>i.workshop()),oA(aA("#h-settings"),()=>Cu(i.applySettings)),oA(aA("#h-help"),()=>Eu()),i.careerCard&&i.careerCard(aA("#home-career")),t.querySelectorAll(".btn").forEach(A=>A.addEventListener("mouseenter",()=>At.play("hover")))}function Cu(i,t=!1){let e=document.createElement("div");e.className="modal";let A="general",n=(g,l)=>`<div class="seg" data-k="${g}">${l.map(([h,d])=>`<button data-v="${h}" class="${String(Tt[g])===String(h)?"on":""}">${d}</button>`).join("")}</div>`,s=(g,l,h="")=>`<div class="row"><label>${l}</label><label class="sw"><input type="checkbox" data-t="${g}" ${Tt[g]?"checked":""}><i></i></label>${h?`<span class="note">${h}</span>`:""}</div>`,a=(g,l,h,d,f,u)=>`<div class="row"><label>${l}</label><input type="range" min="${h}" max="${d}" step="${f}" value="${Tt[g]}" data-r="${g}"><span class="val">${u(Tt[g])}</span></div>`,r=g=>Math.round(g*100),o={general:()=>`${t?"":`<div class="row"><label>敌方 AI 难度</label>${n("difficulty",[["easy","简单"],["normal","普通"],["hard","困难"]])}</div><div class="row"><label>友方 AI 难度</label>${n("allyDiff",[["easy","简单"],["normal","普通"],["hard","困难"]])}</div>`}

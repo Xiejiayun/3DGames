@@ -2490,7 +2490,8 @@ const fxGroup = new THREE.Group();
 scene.add(worldGroup);
 scene.add(fxGroup);
 
-let lang = 'zh';
+const _aceQsLang = new URLSearchParams(window.location.search).get('lang');
+let lang = (_aceQsLang === 'zh' || _aceQsLang === 'en') ? _aceQsLang : 'zh';
 let mode = 'hangar'; // 'hangar' | 'playing' | 'paused' | 'debrief'
 let redrawPausedScene = false;
 let selJetIdx = 0;
@@ -4546,8 +4547,6 @@ function animate(now) {
     if (slowMoTimer <= 0) timeScale = 1.0;
   }
   const dt = rawDt * timeScale;
-
-  if (mode === 'playing') for (const wake of wakeUniformData) wake.w = 0;
 
   if (mode === 'playing') {
     missionTimer += rawDt;

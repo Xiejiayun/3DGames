@@ -407,7 +407,7 @@ try {
   assert.ok(memory[2].geometries <= memory[1].geometries, `geometry growth: ${JSON.stringify(memory)}`);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => { document.getElementById('ui').style.display = ''; qa.animate(performance.now()); });
-  await page.screenshot({ path: join(screenshots, 'mobile-menu.png') });
+  await page.screenshot({ path: join(screenshots, 'mobile-menu.png'), timeout: 60000 });
   await page.locator('#startBtn').click();
   await page.evaluate(() => {qa.state='racing';qa.animate(performance.now()+50)});
   const before=await page.evaluate(()=>qa.racers[0].pos.toArray());

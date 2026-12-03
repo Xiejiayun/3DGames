@@ -6051,7 +6051,8 @@ const previewRenderers = [];
 let sharedPreviewRenderer = null;
 function getSharedPreviewRenderer() {
   if (!sharedPreviewRenderer) {
-    sharedPreviewRenderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    sharedPreviewRenderer = new THREE.WebGLRenderer({ alpha: true, antialias: highQuality, preserveDrawingBuffer: true });
+    sharedPreviewRenderer.setPixelRatio(1);
     sharedPreviewRenderer.setSize(260, 130, false);
     sharedPreviewRenderer.toneMapping = THREE.ACESFilmicToneMapping;
   }
@@ -6121,11 +6122,13 @@ function buildMenu() {
       domElement: cvs,
       render(sceneToDraw, camToDraw) {
         const glr = getSharedPreviewRenderer();
-        const pr = Math.min(window.devicePixelRatio || 1, highQuality ? 2 : 1.15);
-        const pw = Math.max(1, Math.round(viewW * pr)), ph = Math.max(1, Math.round(viewH * pr));
+        const pr = highQuality ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+        const pw = Math.max(1, Math.min(520, Math.round(viewW * pr)));
+        const ph = Math.max(1, Math.min(260, Math.round(viewH * pr)));
         if (cvs.width !== pw || cvs.height !== ph) { cvs.width = pw; cvs.height = ph; }
-        glr.setPixelRatio(pr);
-        glr.setSize(viewW, viewH, false);
+        if (glr.domElement.width !== pw || glr.domElement.height !== ph) {
+          glr.setSize(pw, ph, false);
+        }
         glr.render(sceneToDraw, camToDraw);
         if (ctx2d) {
           ctx2d.clearRect(0, 0, pw, ph);

@@ -23,7 +23,8 @@ const server = createServer(async (req, res) => {
       res.setHeader('cache-control', 'no-cache');
       if (req.headers['if-none-match'] === etag) { res.writeHead(304).end(); return; }
     }
-    res.setHeader('content-type', extname(file) === '.webp' ? 'image/webp' : 'text/html; charset=utf-8');
+    const ext = extname(file);
+    res.setHeader('content-type', ext === '.webp' ? 'image/webp' : ext === '.js' ? 'application/javascript; charset=utf-8' : 'text/html; charset=utf-8');
     res.end(data);
   } catch { res.writeHead(404).end(); }
 });

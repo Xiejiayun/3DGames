@@ -15,13 +15,13 @@ permissions:
 
 concurrency:
   group: cloudflare-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  validate:
-    name: Validate site
+  validate-ace:
+    name: Validate Ace WebGL
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
     env:
       CF_SEND_TELEMETRY: "false"
     steps:
@@ -36,6 +36,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Build static site and vendor bundles
+        run: npm run build
 
       - name: Install browser for 3D checks
         run: npx playwright install --with-deps chromium
@@ -52,6 +55,31 @@ jobs:
           name: ace-3d-screenshots
           path: ${{ runner.temp }}/ace-screenshots
           retention-days: 7
+
+  validate-action-games:
+    name: Validate Kart, Flappy & CS
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CF_SEND_TELEMETRY: "false"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build static site and vendor bundles
+        run: npm run build
+
+      - name: Install browser for 3D checks
+        run: npx playwright install --with-deps chromium
 
       - name: Check kart 3D scenes
         run: npm run test:kart
@@ -95,8 +123,30 @@ jobs:
           path: ${{ runner.temp }}/cs-screenshots
           retention-days: 7
 
-      - name: Build static site
+  validate-strategy-site:
+    name: Validate Site, Prism & Strategy Games
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CF_SEND_TELEMETRY: "false"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build static site and vendor bundles
         run: npm run build
+
+      - name: Install browser for 3D checks
+        run: npx playwright install --with-deps chromium
 
       - name: Check homepage previews and navigation
         run: npm run test:home
@@ -115,6 +165,22 @@ jobs:
 
       - name: Validate deployment package (dry run, no upload)
         run: npx cf deploy --prebuilt --mode production --dry-run
+
+  validate:
+    name: Validate site
+    needs: [validate-ace, validate-action-games, validate-strategy-site]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all validation suites succeeded
+        run: |
+          if [ "${{ needs.validate-ace.result }}" != "success" ] || \
+             [ "${{ needs.validate-action-games.result }}" != "success" ] || \
+             [ "${{ needs.validate-strategy-site.result }}" != "success" ]; then
+            echo "::error::Validation failed (ace=${{ needs.validate-ace.result }}, action=${{ needs.validate-action-games.result }}, strategy-site=${{ needs.validate-strategy-site.result }})"
+            exit 1
+          fi
 
   deploy:
     name: Deploy production (main only)

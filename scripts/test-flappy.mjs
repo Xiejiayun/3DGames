@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile, mkdir } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { chromium } from 'playwright';
+import { startAssetServer } from './_test-utils.mjs';
 
 // Test-only access to the actual inline module. No diagnostic globals ship to players.
 const root = new URL('../', import.meta.url);
@@ -17,27 +17,30 @@ const bridge = `window.qa = {
   stop() { running = false; adaptive.enabled = false; },
   render(dt = 0) { renderFrame(dt); }
 };`;
-const server = createServer((req, res) => {
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-  res.end(html.replace(/<\/script>\s*<\/body>/, bridge + '</script></body>'));
-});
-await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-const browser = await chromium.launch({
-  headless: true,
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-});
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-const errors = [];
-page.on('pageerror', e => errors.push(String(e)));
-page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+let assetServer, browser;
 const output = process.env.FLAPPY_SCREENSHOTS;
-async function screenshot(name) {
-  if (!output) return;
-  await mkdir(output, { recursive: true });
-  await page.screenshot({ path: `${output}/${name}.png` });
-}
 try {
-  await page.goto(`http://127.0.0.1:${server.address().port}/games/flappy.html`);
+  assetServer = await startAssetServer({
+    '/games/flappy.html': html.replace(/<\/script>\s*<\/body>/, bridge + '</script></body>'),
+  });
+  browser = await chromium.launch({
+    headless: true,
+    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = [];
+  await page.route(/^https:\/\//, route => {
+    errors.push(`Unexpected external request: ${route.request().url()}`);
+    return route.abort();
+  });
+  page.on('pageerror', e => errors.push(String(e)));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  async function screenshot(name) {
+    if (!output) return;
+    await mkdir(output, { recursive: true });
+    await page.screenshot({ path: `${output}/${name}.png` });
+  }
+  await page.goto(`${assetServer.origin}/games/flappy.html`);
   await page.waitForFunction(() => window.__fb3dReady && window.qa, null, { timeout: 60000 });
   await page.evaluate(() => qa.stop());
   const landscape = await page.evaluate(() => {
@@ -196,6 +199,6 @@ try {
   assert.deepEqual(errors, [], 'browser and shader errors');
   console.log('PASS Flappy landscape:', landscape);
 } finally {
-  await browser.close();
-  await new Promise(resolve => server.close(resolve));
+  await browser?.close();
+  await assetServer?.close();
 }

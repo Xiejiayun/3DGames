@@ -1,22 +1,15 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { startAssetServer } from './_test-utils.mjs';
 
 const output = process.env.ACE_SCREENSHOTS ? resolve(process.env.ACE_SCREENSHOTS, 'lighting')
   : process.env.ACE_QA_OUTPUT ? resolve(process.env.ACE_QA_OUTPUT) : await mkdtemp(join(tmpdir(), 'ace-lighting-'));
 await mkdir(output, { recursive: true });
 const original = await readFile(new URL('../games/ace.html', import.meta.url), 'utf8');
-const threeVersion = '0.160.0', threePrefix = `https://unpkg.com/three@${threeVersion}/`;
-let threeRoot = process.env.ACE_THREE_ROOT && resolve(process.env.ACE_THREE_ROOT);
-if (!threeRoot) {
-  try { threeRoot = resolve(fileURLToPath(import.meta.resolve('three')), '../..'); }
-  catch (error) { if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error; }
-}
-if (threeRoot) assert.equal(JSON.parse(await readFile(join(threeRoot, 'package.json'), 'utf8')).version, threeVersion);
+const { version: threeVersion } = JSON.parse(await readFile(new URL('../node_modules/three/package.json', import.meta.url), 'utf8'));
 
 // Test-only access to the actual inline module. The shipped game needs no capture API.
 function installProbes() {
@@ -238,24 +231,16 @@ const boot = '// Boot\ntry {';
 const source = original.replaceAll('\r\n', '\n');
 assert.ok(source.includes(boot), 'missing Ace boot entrypoint');
 const html = source.replace(boot, () => `(${installProbes.toString()})();\n${boot}`);
-const server = createServer((req, res) => {
-  if (req.url !== '/games/ace.html') return res.writeHead(404).end();
-  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
-});
-await new Promise(ready => server.listen(0, '127.0.0.1', ready));
-const url = `http://127.0.0.1:${server.address().port}/games/ace.html`;
-const errors = [], report = { threeVersion, moduleSource: threeRoot ? 'local package' : 'pinned CDN', missions: [] };
+const assetServer = await startAssetServer({ '/games/ace.html': html });
+const url = `${assetServer.origin}/games/ace.html`;
+const errors = [], report = { threeVersion, moduleSource: 'local vendor bundle', missions: [] };
 let browser;
 try {
   browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   report.browser = browser.version();
   const context = await browser.newContext({ viewport: { width: 960, height: 540 }, locale: 'zh-CN', reducedMotion: 'no-preference' });
-  if (threeRoot) await context.route('https://**', route => {
-    const url = route.request().url(), file = resolve(threeRoot, url.slice(threePrefix.length));
-    if (url.startsWith(threePrefix) && file.startsWith(threeRoot + sep) && file.endsWith('.js')) {
-      return route.fulfill({ path: file, contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' } });
-    }
-    errors.push(`Unexpected external request: ${url}`); return route.abort();
+  await context.route(/^https:\/\//, route => {
+    errors.push(`Unexpected external request: ${route.request().url()}`); return route.abort();
   });
   await context.addInitScript(() => {
     let seed = 160;
@@ -293,7 +278,7 @@ try {
   await page.reload(); await page.waitForFunction(() => window.aceQA && window.__ACE_DEBUG__);
   await page.evaluate(() => aceQA.step());
   const initial = await info();
-  assert.equal(initial.revision, '160'); assert.ok(initial.hdr && initial.post); report.gpu = initial.gpu;
+  assert.equal(initial.revision, threeVersion.split('.')[1]); assert.ok(initial.hdr && initial.post); report.gpu = initial.gpu;
   await page.addStyleTag({ content: 'html.survey body > :not(#gl) { visibility: hidden !important }' });
   for (const [id, name] of ['day', 'sunset', 'storm'].entries()) {
     if (id === 1) {
@@ -418,7 +403,7 @@ try {
   await page.evaluate(() => aceQA.step());
 
   report.fallbacks = {};
-  for (const available of ['webgl2-no-float', 'webgl1', 'none']) {
+  for (const available of ['webgl2-no-float', 'none']) {
     const fallback = await context.newPage();
     await fallback.setViewportSize({ width: 640, height: 360 });
     await fallback.addInitScript(available => {
@@ -467,5 +452,5 @@ try {
   await writeFile(join(output, 'report.json'), JSON.stringify({ status: 'failed', ...report, errors, failure: error.message }, null, 2));
   throw error;
 } finally {
-  await browser?.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
+  await browser?.close(); await assetServer.close();
 }

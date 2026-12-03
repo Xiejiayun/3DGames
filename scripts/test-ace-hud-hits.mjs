@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { routeLocalGame } from './_test-utils.mjs';
 
 const html = await readFile(new URL('../games/ace.html', import.meta.url), 'utf8');
-const threeRoot = resolve(fileURLToPath(import.meta.resolve('three')), '../..');
-const { version } = JSON.parse(await readFile(join(threeRoot, 'package.json'), 'utf8'));
-const prefix = `https://unpkg.com/three@${version}/`, url = 'http://127.0.0.1/games/ace.html';
+const url = 'http://127.0.0.1/games/ace.html';
 const output = process.env.ACE_SCREENSHOTS ? resolve(process.env.ACE_SCREENSHOTS, 'hud-hits') : await mkdtemp(join(tmpdir(), 'ace-hud-hits-'));
 await mkdir(output, { recursive:true });
 const errors = [];
@@ -130,14 +128,7 @@ const browser = await chromium.launch({ args:['--use-angle=swiftshader', '--enab
 async function open(touch = false) {
   const page = await browser.newPage({ viewport:touch ? { width:390, height:844 } : { width:1100, height:660 },
     hasTouch:touch, isMobile:touch, deviceScaleFactor:touch ? 2 : 1 });
-  await page.route(url, route => route.fulfill({ contentType:'text/html; charset=utf-8', body:fixture }));
-  await page.route('https://**', route => {
-    const address = route.request().url(), file = resolve(threeRoot, address.slice(prefix.length));
-    if (address.startsWith(prefix) && file.startsWith(threeRoot + sep) && file.endsWith('.js')) {
-      return route.fulfill({ path:file, contentType:'application/javascript', headers:{ 'Access-Control-Allow-Origin':'*' } });
-    }
-    errors.push(`Unexpected request: ${address}`); return route.abort();
-  });
+  await routeLocalGame(page, { url, html: fixture, errors });
   await page.addInitScript(() => {
     const raf = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = callback => callback.name === 'animate' ? 0 : raf(callback);

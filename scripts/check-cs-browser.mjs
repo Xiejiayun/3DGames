@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
+import { startAssetServer } from './_test-utils.mjs';
 
 // Optional browser QA: npm install --no-save --package-lock=false playwright
 const pw = process.env.PLAYWRIGHT_MODULE
@@ -12,23 +12,20 @@ const pw = process.env.PLAYWRIGHT_MODULE
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = resolve(process.env.CS_QA_OUTPUT || join(root, '.cs-qa'));
 await mkdir(output, { recursive: true });
-const server = createServer(async (req, res) => {
-  if (new URL(req.url, 'http://localhost').pathname !== '/games/cs.html') {
-    res.writeHead(404).end(); return;
-  }
-  res.setHeader('content-type', 'text/html; charset=utf-8');
-  res.end(await readFile(join(root, 'games/cs.html')));
-});
-await new Promise(r => server.listen(0, '127.0.0.1', r));
-let browser;
+let assetServer, browser;
 const errors = [], report = {};
 try {
-  browser = await pw.chromium.launch({ headless: true, ...(process.env.CS_CHROME ? { executablePath: process.env.CS_CHROME } : {}), args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  assetServer = await startAssetServer();
+  browser = await pw.chromium.launch({ headless: true, ...(process.env.CS_CHROME ? { executablePath: process.env.CS_CHROME } : {}), args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] });
   report.browser = browser.version();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.route(/^https:\/\//, route => {
+    errors.push(`Unexpected external request: ${route.request().url()}`);
+    return route.abort();
+  });
   page.on('pageerror', e => errors.push(e.stack));
   await page.addInitScript(() => localStorage.setItem('midnight-port.qual', 'low'));
-  await page.goto(`http://127.0.0.1:${server.address().port}/games/cs.html`);
+  await page.goto(`${assetServer.origin}/games/cs.html`);
   await page.waitForFunction(() => window.MIDNIGHT_PORT?.map);
   await page.locator('#btn-deploy').click();
   await page.waitForFunction(() => MIDNIGHT_PORT.state === 'playing');
@@ -162,5 +159,6 @@ try {
   await writeFile(join(output, 'report.json'), JSON.stringify(report, null, 2));
   console.log(`CS WebGL checks passed. Evidence: ${output}`);
 } finally {
-  await browser?.close(); await new Promise(r => server.close(r));
+  await browser?.close();
+  await assetServer?.close();
 }

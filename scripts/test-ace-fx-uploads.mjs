@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { routeLocalGame } from './_test-utils.mjs';
 
-const root = resolve(fileURLToPath(import.meta.resolve('three')), '../..');
-const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-const prefix = `https://unpkg.com/three@${version}/`, url = 'http://127.0.0.1/games/ace.html';
+const { version } = JSON.parse(await readFile(new URL('../node_modules/three/package.json', import.meta.url), 'utf8'));
+const url = 'http://127.0.0.1/games/ace.html';
 const source = (await readFile(new URL('../games/ace.html', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
 const boot = '// Boot\ntry {';
-assert.ok(source.includes(boot) && source.includes(prefix));
+assert.ok(source.includes(boot) && source.includes(`three-${version}.module.js`));
 const html = source.replace(boot, () => `(${installProbe.toString()})();\n${boot}`);
 const output = process.env.ACE_SCREENSHOTS && resolve(process.env.ACE_SCREENSHOTS, 'fx-uploads');
 const profile = process.argv.includes('--profile');
@@ -90,15 +89,7 @@ const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--ena
 const errors = [], report = { chromium: browser.version(), three: version, seed: 160, uploads: {} };
 try {
   const context = await browser.newContext({ viewport: { width: 720, height: 405 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
-  await context.route('**/*', route => {
-    const request = route.request().url();
-    if (request === url) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
-    const file = resolve(root, request.slice(prefix.length));
-    if (request.startsWith(prefix) && file.startsWith(root + sep) && file.endsWith('.js')) {
-      return route.fulfill({ path: file, contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' } });
-    }
-    errors.push(`Unexpected request: ${request}`); return route.abort();
-  });
+  await routeLocalGame(context, { url, html, errors });
   await context.addInitScript(() => {
     let seed = 160;
     Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -119,7 +110,7 @@ try {
     assert.equal(info.webgl, webgl); assert.equal(info.quality, low ? 'low' : 'high');
     return page;
   };
-  for (const webgl of [2, 1]) {
+  for (const webgl of [2]) {
     const page = await open(webgl);
     report.uploads[webgl] = await page.evaluate(() => aceFX.uploads());
     await page.close();

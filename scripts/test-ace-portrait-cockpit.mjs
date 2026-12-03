@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { routeLocalGame } from './_test-utils.mjs';
 
 const source = await readFile(new URL('../games/ace.html', import.meta.url), 'utf8');
-const modules = resolve(fileURLToPath(import.meta.resolve('three')), '../..');
-const {version} = JSON.parse(await readFile(join(modules, 'package.json'), 'utf8'));
-const prefix = `https://unpkg.com/three@${version}/`, url = 'http://127.0.0.1/games/ace.html';
+const url = 'http://127.0.0.1/games/ace.html';
 const evidence = process.env.ACE_SCREENSHOTS && resolve(process.env.ACE_SCREENSHOTS, 'portrait-cockpit');
 if (evidence) await mkdir(evidence, {recursive:true});
 
@@ -112,13 +110,7 @@ try {
   const page=await browser.newPage({viewport:{width:320,height:568},hasTouch:true,isMobile:true,deviceScaleFactor:1});
   const errors=[]; page.on('pageerror',error=>errors.push(error.message));
   page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
-  await page.route('**/*',route=>{
-    const request=route.request().url();
-    if(request===url)return route.fulfill({body:fixture,contentType:'text/html; charset=utf-8'});
-    const file=resolve(modules,request.slice(prefix.length));
-    if(request.startsWith(prefix)&&file.startsWith(modules+sep)&&file.endsWith('.js'))return route.fulfill({path:file,contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'}});
-    errors.push(`Unexpected request: ${request}`);return route.abort();
-  });
+  await routeLocalGame(page, { url, html: fixture, errors });
   await page.goto(url);await page.waitForFunction(()=>window.panelQA&&window.__ACE_DEBUG__);
   const tap=selector=>page.locator(selector).tap(), frames=(count=1)=>page.evaluate(count=>panelQA.frames(count),count);
   await tap('#qualBtn');await tap('#qualBtn');

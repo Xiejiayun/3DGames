@@ -248,7 +248,7 @@ canvas{display:block}
 }
 @media (orientation:landscape) and (max-width:740px) and (min-height:300px) and (max-height:440px) and (max-aspect-ratio:2/1){
   .touch-flight #hud{--dock:144px}
-  @media (max-height:315px){.touch-flight #radarWrap{width:50px;height:50px}}
+  @media (max-height:315px){.touch-flight #radarWrap{width:50px;height:50px}.touch-flight #weaponPanel{padding:3px 6px;gap:1px;bottom:calc(max(4px,env(safe-area-inset-bottom)) + var(--dock))}}
   .touch-flight #touchControls{display:grid;align-items:stretch;grid-template-columns:repeat(2,minmax(44px,max-content)) minmax(0,1fr) repeat(2,minmax(44px,max-content));grid-template-rows:repeat(3,44px);gap:3px;
     grid-template-areas:"hint hint . swap flare" "boost roll-l . target cannon" "brake roll-r . view launch"}
   .touch-flight #touchControls > .touch-bank:first-child,.touch-flight #touchControls > .touch-bank:last-child{display:contents}
@@ -310,8 +310,12 @@ canvas{display:block}
 <script type="importmap">
 {
   "imports": {
-    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    "three": "../vendor/three-0.186.1.module.js",
+    "three/addons/postprocessing/EffectComposer.js": "../vendor/three-0.186.1-addons.module.js",
+    "three/addons/postprocessing/RenderPass.js": "../vendor/three-0.186.1-addons.module.js",
+    "three/addons/postprocessing/UnrealBloomPass.js": "../vendor/three-0.186.1-addons.module.js",
+    "three/addons/postprocessing/OutputPass.js": "../vendor/three-0.186.1-addons.module.js",
+    "three/addons/utils/BufferGeometryUtils.js": "../vendor/three-0.186.1-addons.module.js"
   }
 }
 </script>
@@ -1333,7 +1337,7 @@ const oceanMat = new THREE.ShaderMaterial({
         DirectionalLightShadow shadow = directionalLightShadows[0];
         vec4 coord = vDirectionalShadowCoord[0];
         vec2 edge = abs(coord.xy / coord.w * 2.0 - 1.0);
-        sunlight = mix(getShadow(directionalShadowMap[0], shadow.shadowMapSize, shadow.shadowBias, shadow.shadowRadius, coord), 1.0, smoothstep(0.93, 1.0, max(edge.x, edge.y)));
+        sunlight = mix(getShadow(directionalShadowMap[0], shadow.shadowMapSize, shadow.shadowIntensity, shadow.shadowBias, shadow.shadowRadius, coord), 1.0, smoothstep(0.93, 1.0, max(edge.x, edge.y)));
       #endif
       vec3 base = mix(uDeepColor, uShallowColor, shallow) * (0.86 + vSwell.z * 0.055 + chop * 0.18 * detail);
       vec3 sky = mix(uSkyColor, uSkyTop, 1.0 - exp(-3.8 * max(reflected.y, 0.0)));

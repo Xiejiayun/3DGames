@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { startAssetServer } from './_test-utils.mjs';
 
 function inspectCoastAndAirfield(airfield, coast, shoot) {
   const { x, y, z } = airfield.position;
@@ -261,28 +260,17 @@ function inspectMission(index) {
 
 const source = await readFile(new URL('../games/ace.html', import.meta.url), 'utf8');
 const pageSource = source.replace(/<\/script>(\s*<\/body>)/, `const inspectCoastAndAirfield = ${inspectCoastAndAirfield}; window.inspectLandmarks = ${inspectMission};</script>$1`);
-const threeRoot = resolve(fileURLToPath(import.meta.resolve('three')), '../..');
-const { version } = JSON.parse(await readFile(join(threeRoot, 'package.json'), 'utf8'));
-const threePrefix = `https://unpkg.com/three@${version}/`;
-const server = createServer((req, res) => {
-  if (req.url !== '/games/ace.html') { res.writeHead(404).end(); return; }
-  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(pageSource);
-});
 const output = process.env.ACE_SCREENSHOTS ? join(process.env.ACE_SCREENSHOTS, 'landmarks')
   : process.env.ACE_LANDMARK_SHOTS || await mkdtemp(join(tmpdir(), 'ace-landmarks-'));
 await mkdir(output, { recursive: true });
-await new Promise(ready => server.listen(0, '127.0.0.1', ready));
-let browser;
+let assetServer, browser;
 try {
+  assetServer = await startAssetServer({ '/games/ace.html': pageSource });
   browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors = [];
-  await page.route('https://**', route => {
-    const url = route.request().url(), file = resolve(threeRoot, url.slice(threePrefix.length));
-    if (url.startsWith(threePrefix) && file.startsWith(threeRoot + sep) && file.endsWith('.js')) {
-      return route.fulfill({ path: file, contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' } });
-    }
-    errors.push(`Unexpected request: ${url}`); return route.abort();
+  await page.route(/^https:\/\//, route => {
+    errors.push(`Unexpected request: ${route.request().url()}`); return route.abort();
   });
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -292,7 +280,7 @@ try {
     const schedule = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = callback => callback.name === 'animate' ? 0 : schedule(callback);
   });
-  await page.goto(`http://127.0.0.1:${server.address().port}/games/ace.html`, { waitUntil: 'load', timeout: 90000 });
+  await page.goto(`${assetServer.origin}/games/ace.html`, { waitUntil: 'load', timeout: 90000 });
   assert.deepEqual(errors, []);
   const results = [];
   for (let index = 0; index < 3; index++) {
@@ -343,5 +331,5 @@ try {
   }
 } finally {
   await browser?.close();
-  server.closeAllConnections(); await new Promise(done => server.close(done));
+  await assetServer?.close();
 }

@@ -4488,6 +4488,26 @@ document.body.insertBefore(renderer.domElement, $('speedLines'));
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 1050);
 let sunLight = null;
+const assetLibrary = new Map();
+
+function applyTransmissionQuality(root) {
+  if (!root) return;
+  root.traverse(obj => {
+    const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+    for (const m of mats) {
+      if (m.userData.origTransmission === undefined && m.transmission > 0) {
+        m.userData.origTransmission = m.transmission;
+      }
+      if (m.userData.origTransmission !== undefined) {
+        const next = highQuality ? m.userData.origTransmission : 0;
+        if (m.transmission !== next) {
+          m.transmission = next;
+          m.needsUpdate = true;
+        }
+      }
+    }
+  });
+}
 
 function applyQuality() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, highQuality ? 2 : 1.15));
@@ -4496,6 +4516,8 @@ function applyQuality() {
     sunLight.castShadow = highQuality;
     sunLight.shadow.needsUpdate = true;
   }
+  applyTransmissionQuality(scene);
+  for (const root of assetLibrary.values()) applyTransmissionQuality(root);
   $('qualBtn').textContent = highQuality ? 'HQ' : 'LQ';
   $('qualBtn').classList.toggle('off', !highQuality);
 }
@@ -5035,10 +5057,10 @@ function kartEffects(bodyGroup, charCfg, chromeMat, sprint = false) {
 }
 
 let sprintTemplate;
-const assetLibrary = new Map();
-async function loadRaceAssets() {
+async function loadRaceAssets(ids = ['coast','forest','alpine','frost','volt','items']) {
   const loader = new GLTFLoader();
-  await Promise.all(['coast','forest','alpine','frost','volt','items'].map(async id => {
+  await Promise.all(ids.map(async id => {
+    if (assetLibrary.has(id)) return;
     try {
       const {scene} = await loader.parseAsync(await unpackKartFile(id), '');
       const root = scene.children.find(obj => obj.userData.assetId === id);
@@ -5055,6 +5077,7 @@ async function loadRaceAssets() {
           if (obj.isPoints) obj.material.size = obj.userData.pointSize;
         }
       });
+      applyTransmissionQuality(root);
       assetLibrary.set(id,root);
     } catch(error) { console.warn(`Using procedural fallback for ${id}`,error); }
   }));
@@ -6025,6 +6048,15 @@ function buildProceduralKart(charCfg) {
    6. Menu UI & Live 3D Character/Kart Previews
    --------------------------------------------------------------------- */
 const previewRenderers = [];
+let sharedPreviewRenderer = null;
+function getSharedPreviewRenderer() {
+  if (!sharedPreviewRenderer) {
+    sharedPreviewRenderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    sharedPreviewRenderer.setSize(260, 130, false);
+    sharedPreviewRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+  }
+  return sharedPreviewRenderer;
+}
 const previewEnvCanvas=document.createElement('canvas');
 previewEnvCanvas.width=256;previewEnvCanvas.height=128;
 const previewEnvironment=new THREE.CanvasTexture(previewEnvCanvas);
@@ -6072,9 +6104,7 @@ function buildMenu() {
     charWrap.appendChild(btn);
 
     const cvs = btn.querySelector('canvas');
-    const r = new THREE.WebGLRenderer({ canvas: cvs, alpha: true, antialias: true });
-    r.setSize(260, 130, false);
-    r.toneMapping = THREE.ACESFilmicToneMapping;
+    const ctx2d = cvs.getContext('2d');
     const s = new THREE.Scene();
     s.environment = previewEnvironment;
     const cam = new THREE.PerspectiveCamera(35, 2, 0.1, 30);
@@ -6086,11 +6116,29 @@ function buildMenu() {
     s.add(dl);
     const kart = buildKartMesh(c);
     s.add(kart.root);
+    let viewW = 260, viewH = 130;
+    const r = {
+      domElement: cvs,
+      render(sceneToDraw, camToDraw) {
+        const glr = getSharedPreviewRenderer();
+        const pr = Math.min(window.devicePixelRatio || 1, highQuality ? 2 : 1.15);
+        const pw = Math.max(1, Math.round(viewW * pr)), ph = Math.max(1, Math.round(viewH * pr));
+        if (cvs.width !== pw || cvs.height !== ph) { cvs.width = pw; cvs.height = ph; }
+        glr.setPixelRatio(pr);
+        glr.setSize(viewW, viewH, false);
+        glr.render(sceneToDraw, camToDraw);
+        if (ctx2d) {
+          ctx2d.clearRect(0, 0, pw, ph);
+          ctx2d.drawImage(glr.domElement, 0, 0, pw, ph);
+        }
+      },
+      dispose() {},
+    };
     const observer=new ResizeObserver(([entry])=>{
       const {width,height}=entry.contentRect;
       if(!width||!height) return;
-      r.setPixelRatio(Math.min(window.devicePixelRatio,highQuality?2:1.15));
-      r.setSize(width,height,false);cam.aspect=width/height;cam.updateProjectionMatrix();
+      viewW = width; viewH = height;
+      cam.aspect=width/height;cam.updateProjectionMatrix();
     });
     observer.observe(cvs.parentElement);
     previewRenderers.push({ renderer: r, scene: s, camera: cam, kart, observer });
@@ -7555,6 +7603,8 @@ function buildTrackAndWorld(trackCfg) {
     worldGroup.add(snowPoints);
   }
   spawnTrackCoins();
+  applyTransmissionQuality(worldGroup);
+  minimapCache = null;
 }
 
 /* ---------------------------------------------------------------------
@@ -7568,22 +7618,37 @@ scene.add(partGroup);
 const skidGeo = new THREE.PlaneGeometry(0.32, 0.95).rotateX(-Math.PI / 2);
 const skidMat = new THREE.MeshBasicMaterial({ color: 0x12151c, transparent: true, opacity: 0.52, depthWrite: false });
 
+const freePartMeshes = [];
+const freeSkidMeshes = [];
+
 function spawnParticle(pos, vel, color, size = 1, life = 0.42) {
-  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.88 });
-  const mesh = new THREE.Mesh(partGeo, mat);
+  if (particles.length > 260) return;
+  let mesh = freePartMeshes.pop();
+  if (!mesh) {
+    mesh = new THREE.Mesh(partGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.88 }));
+    partGroup.add(mesh);
+  } else {
+    mesh.material.color.setHex(color);
+    mesh.material.opacity = 0.88;
+    mesh.visible = true;
+  }
   mesh.position.copy(pos);
   mesh.scale.setScalar(size);
-  partGroup.add(mesh);
   particles.push({ mesh, vel, life, maxLife: life, isSkid: false });
 }
 
 function spawnSkidMark(pos, heading) {
   if (particles.length > 220) return;
-  const mesh = new THREE.Mesh(skidGeo, skidMat);
+  let mesh = freeSkidMeshes.pop();
+  if (!mesh) {
+    mesh = new THREE.Mesh(skidGeo, skidMat);
+    partGroup.add(mesh);
+  } else {
+    mesh.visible = true;
+  }
   mesh.position.set(pos.x, pos.y + 0.08, pos.z);
   mesh.rotation.y = heading;
-  partGroup.add(mesh);
-  particles.push({ mesh, vel: new THREE.Vector3(), life: 3.5, maxLife: 3.5, isSkid: true });
+  particles.push({ mesh, vel: null, life: 3.5, maxLife: 3.5, isSkid: true });
 }
 
 function updateParticles(dt) {
@@ -7591,8 +7656,8 @@ function updateParticles(dt) {
     const p = particles[i];
     p.life -= dt;
     if (p.life <= 0) {
-      partGroup.remove(p.mesh);
-      if (!p.isSkid) p.mesh.material.dispose();
+      p.mesh.visible = false;
+      (p.isSkid ? freeSkidMeshes : freePartMeshes).push(p.mesh);
       particles.splice(i, 1);
       continue;
     }
@@ -8003,8 +8068,8 @@ function createRacer(charCfg, index, isPlayer) {
 function clearParticles() {
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
-    partGroup.remove(p.mesh);
-    if (!p.isSkid) p.mesh.material.dispose();
+    p.mesh.visible = false;
+    (p.isSkid ? freeSkidMeshes : freePartMeshes).push(p.mesh);
   }
   particles.length = 0;
 }
@@ -8810,12 +8875,9 @@ function updateCornerHint(player) {
   }
 }
 
-function drawMinimap() {
-  const cvs = $('minimap');
-  const g = cvs.getContext('2d');
-  g.clearRect(0, 0, cvs.width, cvs.height);
-  if (trackSamples.length === 0) return;
-
+let minimapCache = null;
+function ensureMinimapCache(width, height) {
+  if (minimapCache && minimapCache.width === width && minimapCache.height === height) return minimapCache;
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (let i = 0; i < SAMPLES; i += 6) {
     const p = trackSamples[i].pos;
@@ -8824,20 +8886,35 @@ function drawMinimap() {
   }
   const pad = 14;
   const span = Math.max(maxX - minX, maxZ - minZ, 1);
-  const scale = (cvs.width - pad * 2) / span;
-  const mapX = (x) => pad + (x - minX) * scale;
-  const mapY = (z) => pad + (z - minZ) * scale;
-
-  g.beginPath();
+  const scale = (width - pad * 2) / span;
+  const off = document.createElement('canvas');
+  off.width = width; off.height = height;
+  const og = off.getContext('2d');
+  og.beginPath();
   for (let i = 0; i < SAMPLES; i += 4) {
     const p = trackSamples[i].pos;
-    if (i === 0) g.moveTo(mapX(p.x), mapY(p.z));
-    else g.lineTo(mapX(p.x), mapY(p.z));
+    const x = pad + (p.x - minX) * scale, y = pad + (p.z - minZ) * scale;
+    if (i === 0) og.moveTo(x, y);
+    else og.lineTo(x, y);
   }
-  g.closePath();
-  g.strokeStyle = 'rgba(255,255,255,0.38)';
-  g.lineWidth = 5;
-  g.stroke();
+  og.closePath();
+  og.strokeStyle = 'rgba(255,255,255,0.38)';
+  og.lineWidth = 5;
+  og.stroke();
+  minimapCache = { width, height, minX, minZ, pad, scale, canvas: off };
+  return minimapCache;
+}
+
+function drawMinimap() {
+  const cvs = $('minimap');
+  const g = cvs.getContext('2d');
+  g.clearRect(0, 0, cvs.width, cvs.height);
+  if (trackSamples.length === 0) return;
+
+  const cache = ensureMinimapCache(cvs.width, cvs.height);
+  g.drawImage(cache.canvas, 0, 0);
+  const mapX = (x) => cache.pad + (x - cache.minX) * cache.scale;
+  const mapY = (z) => cache.pad + (z - cache.minZ) * cache.scale;
 
   // Draw active hazards on minimap
   for (const pr of activeProjectiles) {
@@ -8893,6 +8970,10 @@ function drawSpeedLines(active) {
 let lastTime = performance.now();
 const camPosSmooth = new THREE.Vector3();
 const camLookSmooth = new THREE.Vector3();
+const _camFwd = new THREE.Vector3();
+const _camDesiredPos = new THREE.Vector3();
+const _camDesiredLook = new THREE.Vector3();
+const _camLookTmp = new THREE.Vector3();
 
 function updateSunShadow() {
   const p = racers[0];
@@ -8949,7 +9030,7 @@ function animate(now) {
       ap.mesh.rotation.y=Math.atan2(tangent.x,tangent.z);
     } else if (ap.type === 'fish') {
       const a=nowSec*0.65+ap.phase;
-      ap.mesh.position.copy(ap.center).add(new THREE.Vector3(Math.cos(a)*1.2,Math.sin(a*1.3)*0.4,Math.sin(a)*1.2));
+      ap.mesh.position.set(ap.center.x + Math.cos(a)*1.2, ap.center.y + Math.sin(a*1.3)*0.4, ap.center.z + Math.sin(a)*1.2);
       ap.mesh.rotation.y=-a;
     } else if (ap.type === 'gull') {
       const a=nowSec*0.18+ap.phase;
@@ -9065,9 +9146,11 @@ function animate(now) {
     // Intro Flyby Camera orbiting around the player kart during 3-2-1
     if (player) {
       const sweep = countdownTimer * 0.9;
-      const fwd = new THREE.Vector3(Math.sin(player.heading + sweep), 0, Math.cos(player.heading + sweep));
-      camera.position.copy(player.pos).addScaledVector(fwd, -7.8).add(new THREE.Vector3(0, 3.2 + countdownTimer * 0.8, 0));
-      camera.lookAt(player.pos.clone().add(new THREE.Vector3(0, 1.1, 0)));
+      _camFwd.set(Math.sin(player.heading + sweep), 0, Math.cos(player.heading + sweep));
+      camera.position.copy(player.pos).addScaledVector(_camFwd, -7.8);
+      camera.position.y += 3.2 + countdownTimer * 0.8;
+      _camLookTmp.set(player.pos.x, player.pos.y + 1.1, player.pos.z);
+      camera.lookAt(_camLookTmp);
       camPosSmooth.copy(camera.position);
       camLookSmooth.copy(player.pos);
     }
@@ -9135,29 +9218,30 @@ function animate(now) {
         player.pos.y + 2.4,
         player.pos.z + Math.sin(vAng) * 5.8
       );
-      camera.lookAt(player.pos.clone().add(new THREE.Vector3(0, 0.9, 0)));
+      _camLookTmp.set(player.pos.x, player.pos.y + 0.9, player.pos.z);
+      camera.lookAt(_camLookTmp);
     } else {
-      const fwd = new THREE.Vector3(Math.sin(player.heading), 0, Math.cos(player.heading));
-      const desiredPos = player.pos.clone();
-      const desiredLook = player.pos.clone();
+      _camFwd.set(Math.sin(player.heading), 0, Math.cos(player.heading));
+      _camDesiredPos.copy(player.pos);
+      _camDesiredLook.copy(player.pos);
 
       if (camMode === 0) {
-        desiredPos.addScaledVector(fwd, -7.2).add(new THREE.Vector3(0, 3.3, 0));
-        desiredLook.addScaledVector(fwd, 9.5).add(new THREE.Vector3(0, 1.1, 0));
+        _camDesiredPos.addScaledVector(_camFwd, -7.2); _camDesiredPos.y += 3.3;
+        _camDesiredLook.addScaledVector(_camFwd, 9.5); _camDesiredLook.y += 1.1;
       } else if (camMode === 1) {
-        desiredPos.addScaledVector(fwd, 0.88).add(new THREE.Vector3(0, 1.35, 0));
-        desiredLook.addScaledVector(fwd, 14.0).add(new THREE.Vector3(0, 1.18, 0));
+        _camDesiredPos.addScaledVector(_camFwd, 0.88); _camDesiredPos.y += 1.35;
+        _camDesiredLook.addScaledVector(_camFwd, 14.0); _camDesiredLook.y += 1.18;
       } else {
-        desiredPos.addScaledVector(fwd, -11.5).add(new THREE.Vector3(0, 5.4, 0));
-        desiredLook.addScaledVector(fwd, 10.0).add(new THREE.Vector3(0, 1.0, 0));
+        _camDesiredPos.addScaledVector(_camFwd, -11.5); _camDesiredPos.y += 5.4;
+        _camDesiredLook.addScaledVector(_camFwd, 10.0); _camDesiredLook.y += 1.0;
       }
 
       if (camMode === 1) {
-        camera.position.copy(desiredPos);
-        camera.lookAt(desiredLook);
+        camera.position.copy(_camDesiredPos);
+        camera.lookAt(_camDesiredLook);
       } else {
-        camPosSmooth.lerp(desiredPos, Math.min(1, dt * 11));
-        camLookSmooth.lerp(desiredLook, Math.min(1, dt * 13));
+        camPosSmooth.lerp(_camDesiredPos, Math.min(1, dt * 11));
+        camLookSmooth.lerp(_camDesiredLook, Math.min(1, dt * 13));
         camera.position.copy(camPosSmooth);
         camera.lookAt(camLookSmooth);
       }
@@ -9169,8 +9253,11 @@ function animate(now) {
       }
 
       const targetFov = player.boostTimer > 0 ? 75 : 62;
-      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
-      camera.updateProjectionMatrix();
+      if (Math.abs(targetFov - camera.fov) > 0.01) {
+        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
+        if (Math.abs(targetFov - camera.fov) <= 0.01) camera.fov = targetFov;
+        camera.updateProjectionMatrix();
+      }
     }
   }
 
@@ -9263,12 +9350,16 @@ window.addEventListener('resize', () => {
   resizeSpeedLines();
 });
 
-/* Asset bootstrap */
-await Promise.all([loadRaceAssets(),loadSprintKart().catch(error=>console.warn('Using procedural Sprint fallback',error))]);
+/* Asset bootstrap: unpack initial track + karts first so menu appears quickly, then remaining tracks */
+await Promise.all([
+  loadRaceAssets(['coast','frost','volt','items']),
+  loadSprintKart().catch(error=>console.warn('Using procedural Sprint fallback',error)),
+]);
 buildTrackAndWorld(TRACKS[0]);
 applyLang();
 $('loading').classList.add('hide');
 requestAnimationFrame(animate);
+await loadRaceAssets(['forest','alpine']);
 </script>
 </body>
 </html>

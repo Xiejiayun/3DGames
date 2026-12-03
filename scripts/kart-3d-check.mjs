@@ -20,11 +20,12 @@ const server = createServer(async (req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.end(instrumented);
 });
-await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const screenshots = process.env.KART_SCREENSHOTS || join(tmpdir(), 'kart-3d-check', String(process.pid));
 await mkdir(screenshots, { recursive: true });
-const browser = await chromium.launch({ headless: true, executablePath: process.env.KART_BROWSER });
+let browser;
 try {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  browser = await chromium.launch({ headless: true, executablePath: process.env.KART_BROWSER, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 1100, height: 700 } });
   const errors = [];
   await page.route(/^https?:/, route=>{
@@ -614,6 +615,9 @@ try {
   console.log(`PASS repeated scene disposal: ${JSON.stringify(memory)}; mobile menu/start; corner hint & telemetry; no browser errors`);
   console.log(`Screenshots: ${screenshots}`);
 } finally {
-  await browser.close();
-  await new Promise(resolve => server.close(resolve));
+  await browser?.close();
+  if (server.listening) {
+    server.closeAllConnections?.();
+    await new Promise(resolve => server.close(resolve));
+  }
 }

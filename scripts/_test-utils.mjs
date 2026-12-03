@@ -1,0 +1,96 @@
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url)).replace(/[\\/]$/, '');
+export const DIST_ROOT = join(REPO_ROOT, 'dist');
+export const VENDOR_ROOT = join(DIST_ROOT, 'vendor');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json; charset=utf-8',
+};
+
+export function mimeFor(filePath) {
+  return MIME[extname(filePath)] || 'application/octet-stream';
+}
+
+/**
+ * Resolve a local request path under /vendor/ from dist/vendor, or fallback to REPO_ROOT.
+ */
+export function resolveSiteAsset(pathname) {
+  const clean = decodeURIComponent(pathname);
+  if (clean.startsWith('/vendor/')) {
+    const file = resolve(VENDOR_ROOT, '.' + clean.slice('/vendor'.length));
+    return file.startsWith(VENDOR_ROOT + sep) ? file : null;
+  }
+  const file = resolve(REPO_ROOT, '.' + clean);
+  return file.startsWith(REPO_ROOT + sep) ? file : null;
+}
+
+/**
+ * Start a loopback HTTP server that serves /vendor/* from dist/vendor and optionally
+ * overrides a specific route with custom HTML content.
+ */
+export async function startAssetServer(overrides = {}) {
+  const server = createServer(async (req, res) => {
+    try {
+      const { pathname, search } = new URL(req.url, 'http://127.0.0.1');
+      const keyWithSearch = pathname + search;
+      if (keyWithSearch in overrides) {
+        const body = typeof overrides[keyWithSearch] === 'function' ? await overrides[keyWithSearch](req) : overrides[keyWithSearch];
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(body);
+        return;
+      }
+      if (pathname in overrides) {
+        const body = typeof overrides[pathname] === 'function' ? await overrides[pathname](req) : overrides[pathname];
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(body);
+        return;
+      }
+      const file = resolveSiteAsset(pathname);
+      if (!file) { res.writeHead(403).end(); return; }
+      const data = await readFile(file);
+      res.writeHead(200, { 'content-type': mimeFor(file) }).end(data);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  return {
+    server,
+    origin: `http://127.0.0.1:${server.address().port}`,
+    async close() {
+      if (server.listening) {
+        server.closeAllConnections?.();
+        await new Promise(done => server.close(done));
+      }
+    },
+  };
+}
+
+/**
+ * Intercept loopback /games/ace.html and /vendor/* requests via Playwright route without an HTTP server.
+ */
+export async function routeLocalGame(page, { url, html, errors }) {
+  await page.route(/^https?:\/\//, async route => {
+    const reqUrl = route.request().url();
+    if (reqUrl === url) {
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
+    }
+    const parsed = new URL(reqUrl);
+    if (parsed.hostname === '127.0.0.1' && parsed.pathname.startsWith('/vendor/')) {
+      const file = resolveSiteAsset(parsed.pathname);
+      if (file) {
+        return route.fulfill({ path: file, contentType: mimeFor(file) });
+      }
+    }
+    if (errors) errors.push(`Unexpected request: ${reqUrl}`);
+    return route.abort();
+  });
+}

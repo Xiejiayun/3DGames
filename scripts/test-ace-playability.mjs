@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { startAssetServer } from './_test-utils.mjs';
 
 const html = await readFile(new URL('../games/ace.html', import.meta.url), 'utf8');
 const started = performance.now();
@@ -60,13 +60,11 @@ const moduleStart = html.indexOf('<script type="module">');
 const insert = html.indexOf('</script>', moduleStart);
 assert.ok(moduleStart >= 0 && insert > moduleStart, 'Expected the Ace game module');
 const fixtureHtml = html.slice(0, insert) + `\n(${installFixture})();\n` + html.slice(insert);
-const server = createServer((request, response) => {
-  const url = new URL(request.url, 'http://localhost');
-  if (url.pathname !== '/games/ace.html') return response.writeHead(404).end();
-  response.writeHead(200, { 'content-type':'text/html; charset=utf-8' }).end(url.search === '?fixture' ? fixtureHtml : html);
+const assetServer = await startAssetServer({
+  '/games/ace.html': html,
+  '/games/ace.html?fixture': fixtureHtml,
 });
-await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-const url = `http://127.0.0.1:${server.address().port}/games/ace.html`;
+const url = `${assetServer.origin}/games/ace.html`;
 const errors = [];
 
 const state = page => page.evaluate(() => window.__ACE_DEBUG__.getState());
@@ -416,5 +414,5 @@ try {
   if (errors.length) console.error('Browser errors:', errors);
   throw error;
 } finally {
-  await browser?.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
+  await browser?.close(); await assetServer.close();
 }

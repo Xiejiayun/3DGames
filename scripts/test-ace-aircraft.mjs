@@ -1,28 +1,21 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { startAssetServer } from './_test-utils.mjs';
 
 const output = process.env.ACE_SCREENSHOTS ? resolve(process.env.ACE_SCREENSHOTS, 'aircraft')
   : process.argv[2] ? resolve(process.argv[2]) : await mkdtemp(resolve(tmpdir(), 'ace-aircraft-'));
 await mkdir(output, { recursive: true });
 const html = await readFile(new URL('../games/ace.html', import.meta.url), 'utf8');
-const threeRoot = resolve(fileURLToPath(import.meta.resolve('three')), '../..');
-const { version } = JSON.parse(await readFile(resolve(threeRoot, 'package.json'), 'utf8'));
-const prefix = `https://unpkg.com/three@${version}/`;
 const close = html.lastIndexOf('</script>');
 assert.notEqual(close, -1);
 // Only the loopback test copy exposes scene references. Exercise the actual game module and renderer.
 const bridge = `\nwindow.aircraftQA = { THREE, player, camera, scene, renderer, enemies: () => enemies,
   buildBomberMesh, updateCamera, updatePlayer, drawHUD, render: () => composer && quality !== 'low'
     ? composer.render() : renderer.render(scene, camera) };\n`;
-const server = createServer((req, res) => {
-  if (req.url !== '/games/ace.html') return res.writeHead(404).end();
-  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html.slice(0, close) + bridge + html.slice(close));
-});
+const aircraftPage = html.slice(0, close) + bridge + html.slice(close);
 
 function inspectView() {
   const { THREE, player, camera } = window.aircraftQA;
@@ -241,17 +234,14 @@ function sampleSunsetExhaust(throttle) {
   return { area, red, blue };
 }
 
-await new Promise(done => server.listen(0, '127.0.0.1', done));
-let browser;
+let assetServer, browser;
 try {
+  assetServer = await startAssetServer({ '/games/ace.html': aircraftPage });
   browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl'] });
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   const errors = [];
-  await page.route('https://**', route => {
-    const url = route.request().url(), file = resolve(threeRoot, url.slice(prefix.length));
-    if (url.startsWith(prefix) && file.startsWith(threeRoot + sep) && file.endsWith('.js'))
-      return route.fulfill({ path:file, contentType:'application/javascript', headers:{ 'Access-Control-Allow-Origin':'*' } });
-    errors.push(`Unexpected request: ${url}`); return route.abort();
+  await page.route(/^https:\/\//, route => {
+    errors.push(`Unexpected request: ${route.request().url()}`); return route.abort();
   });
   page.on('pageerror', err => errors.push(err.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -283,7 +273,7 @@ try {
       nativeFrame(() => done(draws));
     }));
   });
-  await page.goto(`http://127.0.0.1:${server.address().port}/games/ace.html`);
+  await page.goto(`${assetServer.origin}/games/ace.html`);
   await page.waitForFunction(() => window.aircraftQA && window.__ACE_DEBUG__);
   const frame = () => page.evaluate(() => window.stepAircraftFrame());
   const click = selector => page.locator(selector).dispatchEvent('click');
@@ -408,6 +398,5 @@ try {
   console.log('PASS aircraft skins, first-frame camera cuts, cockpit sightlines, control surfaces and boost');
 } finally {
   await browser?.close();
-  server.closeAllConnections();
-  await new Promise(done => server.close(done));
+  await assetServer?.close();
 }

@@ -1,25 +1,105 @@
-import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, rm } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = join(root, "dist");
-const files = execFileSync("git", ["ls-files", "-z", "--", "*.html", "assets/previews/*.webp"], {
-  cwd: root,
-  encoding: "utf8",
-}).split("\0").filter(Boolean);
+const threePkg = JSON.parse(await readFile(join(root, "node_modules/three/package.json"), "utf8"));
+const threeVersion = threePkg.version;
 
-if (!files.includes("index.html")) {
-  throw new Error("A tracked index.html is required as the site homepage.");
+async function collectFiles() {
+  const files = ["index.html"];
+  for (const name of (await readdir(join(root, "games"))).sort()) {
+    if (name.endsWith(".html")) files.push(`games/${name}`);
+  }
+  for (const name of (await readdir(join(root, "assets/previews"))).sort()) {
+    if (name.endsWith(".webp")) files.push(`assets/previews/${name}`);
+  }
+  return files;
 }
 
-// Publish tracked pages and game previews, preserving their relative paths.
+const files = await collectFiles();
+
+// Publish site pages, game previews, and shared self-hosted Three.js vendor bundles.
 await rm(output, { recursive: true, force: true });
-await mkdir(output, { recursive: true });
+await mkdir(join(output, "vendor"), { recursive: true });
 for (const file of files) {
   const destination = join(output, file);
   await mkdir(dirname(destination), { recursive: true });
   await copyFile(join(root, file), destination);
 }
-console.log(`Prepared ${files.length} site files in dist/.`);
+
+const threeOut = join(output, "vendor", `three-${threeVersion}.module.js`);
+const addonsOut = join(output, "vendor", `three-${threeVersion}-addons.module.js`);
+const prismOut = join(output, "vendor", `three-${threeVersion}-prism.js`);
+
+await Promise.all([
+  build({
+    entryPoints: [join(root, "node_modules/three/build/three.module.js")],
+    bundle: true,
+    minify: true,
+    format: "esm",
+    platform: "browser",
+    outfile: threeOut,
+  }),
+  build({
+    stdin: {
+      contents: [
+        `export { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';`,
+        `export { RenderPass } from 'three/addons/postprocessing/RenderPass.js';`,
+        `export { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';`,
+        `export { OutputPass } from 'three/addons/postprocessing/OutputPass.js';`,
+        `export { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';`,
+      ].join("\n"),
+      resolveDir: root,
+    },
+    bundle: true,
+    minify: true,
+    format: "esm",
+    platform: "browser",
+    outfile: addonsOut,
+    plugins: [{
+      name: "external-three-vendor",
+      setup(b) {
+        b.onResolve({ filter: /^three$/ }, () => ({ path: `./three-${threeVersion}.module.js`, external: true }));
+      },
+    }],
+  }),
+  build({
+    stdin: {
+      contents: [
+        `import * as THREE from 'three';`,
+        `import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';`,
+        `import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';`,
+        `import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';`,
+        `import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';`,
+        `import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';`,
+        `import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';`,
+        `globalThis.PV = { THREE, EffectComposer, RenderPass, UnrealBloomPass, OutputPass, mergeGeometries, RoundedBoxGeometry };`,
+      ].join("\n"),
+      resolveDir: root,
+    },
+    bundle: true,
+    minify: true,
+    format: "iife",
+    platform: "browser",
+    outfile: prismOut,
+  }),
+]);
+
+// Cloudflare Workers Static Assets response headers (immutable vendor caching + security headers).
+await writeFile(join(output, "_headers"), [
+  "/*",
+  "  X-Content-Type-Options: nosniff",
+  "  Referrer-Policy: strict-origin-when-cross-origin",
+  "",
+  "/vendor/*",
+  "  Cache-Control: public, max-age=31536000, immutable",
+  "",
+  "/assets/previews/*",
+  "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800",
+  "",
+].join("\n"));
+
+console.log(`Prepared ${files.length} site files + 3 shared Three.js ${threeVersion} vendor bundles in dist/.`);

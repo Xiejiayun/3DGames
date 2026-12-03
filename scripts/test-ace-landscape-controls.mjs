@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { routeLocalGame } from './_test-utils.mjs';
 
 const html = await readFile(new URL('../games/ace.html', import.meta.url), 'utf8');
-const three = resolve(fileURLToPath(import.meta.resolve('three')), '../..');
-const {version} = JSON.parse(await readFile(join(three, 'package.json'), 'utf8'));
-const prefix = `https://unpkg.com/three@${version}/`, url = 'http://127.0.0.1/games/ace.html';
+const url = 'http://127.0.0.1/games/ace.html';
 const output = process.env.ACE_SCREENSHOTS && resolve(process.env.ACE_SCREENSHOTS, 'landscape-controls');
 if (output) await mkdir(output, {recursive:true});
 
@@ -77,14 +75,7 @@ try {
   const page = await context.newPage(), errors = [], observations = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-  await page.route('**/*', route => {
-    const request = route.request().url();
-    if (request === url) return route.fulfill({body:fixture,contentType:'text/html; charset=utf-8'});
-    const file = resolve(three, request.slice(prefix.length));
-    if (request.startsWith(prefix) && file.startsWith(three+sep) && file.endsWith('.js'))
-      return route.fulfill({path:file,contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'}});
-    errors.push(`Unexpected request: ${request}`); return route.abort();
-  });
+  await routeLocalGame(page, { url, html: fixture, errors });
   await page.goto(url); await page.waitForFunction(() => window.__ACE_DEBUG__?.getState().frameCount > 1);
   const tap = selector => page.locator(selector).tap();
   const button = name => `[data-flight="${name}"]`;

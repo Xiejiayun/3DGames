@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { routeLocalGame } from './_test-utils.mjs';
 
 const source = await readFile(new URL('../games/ace.html', import.meta.url), 'utf8');
-const three = resolve(fileURLToPath(import.meta.resolve('three')), '../..');
-const {version} = JSON.parse(await readFile(join(three, 'package.json'), 'utf8'));
-const prefix = `https://unpkg.com/three@${version}/`, url = 'http://127.0.0.1/games/ace.html';
+const url = 'http://127.0.0.1/games/ace.html';
 const output = process.env.ACE_SCREENSHOTS && resolve(process.env.ACE_SCREENSHOTS, 'landscape-legends');
 if (output) await mkdir(output, {recursive:true});
 
@@ -107,12 +105,7 @@ const observations=[];
 try {
   const page=await browser.newPage({viewport:{width:1280,height:720},hasTouch:true,isMobile:true,deviceScaleFactor:1});
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
-  await page.route('**/*',route=>{
-    const target=route.request().url();if(target===url)return route.fulfill({body:fixture,contentType:'text/html; charset=utf-8'});
-    const file=resolve(three,target.slice(prefix.length));
-    if(target.startsWith(prefix)&&file.startsWith(three+sep)&&file.endsWith('.js'))return route.fulfill({path:file,contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'}});
-    errors.push(target);return route.abort();
-  });
+  await routeLocalGame(page, { url, html: fixture, errors });
   await page.goto(url);await page.waitForFunction(()=>window.legendQA&&window.__ACE_DEBUG__);
   const tap=selector=>page.locator(selector).tap(), frames=count=>page.evaluate(count=>legendQA.frames(count),count);
   const resize=(width,height)=>page.setViewportSize({width,height});

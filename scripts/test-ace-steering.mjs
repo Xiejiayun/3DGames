@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { routeLocalGame } from './_test-utils.mjs';
 
 const html = await readFile(new URL('../games/ace.html', import.meta.url), 'utf8');
-const threeRoot = resolve(fileURLToPath(import.meta.resolve('three')), '../..');
-const { version } = JSON.parse(await readFile(join(threeRoot, 'package.json'), 'utf8'));
-const prefix = `https://unpkg.com/three@${version}/`;
 const output = process.env.ACE_SCREENSHOTS ? resolve(process.env.ACE_SCREENSHOTS, 'steering') : await mkdtemp(join(tmpdir(), 'ace-steering-'));
 await mkdir(output, { recursive:true });
 const errors = [];
@@ -38,14 +35,7 @@ const tilt = pose => Math.max(Math.abs(pose.pitch), Math.abs(pose.bank));
 
 async function open(viewport, touch = false) {
   const page = await browser.newPage({ viewport, hasTouch:touch, isMobile:touch, deviceScaleFactor:1 });
-  await page.route(url, route => route.fulfill({ contentType:'text/html; charset=utf-8', body:fixture }));
-  await page.route('https://**', route => {
-    const request = route.request().url(), file = resolve(threeRoot, request.slice(prefix.length));
-    if (request.startsWith(prefix) && file.startsWith(threeRoot + sep) && file.endsWith('.js')) {
-      return route.fulfill({ path:file, contentType:'application/javascript', headers:{ 'Access-Control-Allow-Origin':'*' } });
-    }
-    errors.push(`Unexpected request: ${request}`); return route.abort();
-  });
+  await routeLocalGame(page, { url, html: fixture, errors });
   await page.addInitScript(() => {
     const nativeFrame = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = callback => callback.name === 'animate' ? 0 : nativeFrame(callback);

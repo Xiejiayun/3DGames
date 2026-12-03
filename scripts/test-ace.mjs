@@ -1,16 +1,12 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { resolve, sep, extname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { startAssetServer } from './_test-utils.mjs';
 
-const root = fileURLToPath(new URL('../', import.meta.url)).replace(/[\\/]$/, '');
-const threeRoot = resolve(fileURLToPath(import.meta.resolve('three')), '../..');
-const { version } = JSON.parse(await readFile(resolve(threeRoot, 'package.json'), 'utf8'));
-const threePrefix = `https://unpkg.com/three@${version}/`;
 const output = process.env.ACE_SCREENSHOTS;
 if (output) await mkdir(output, { recursive: true });
+const aceHtml = await readFile(new URL('../games/ace.html', import.meta.url), 'utf8');
 
 function measureParticleBudget() {
   const place = camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(20).add(camera.position);
@@ -29,25 +25,11 @@ function measureParticleBudget() {
   return { calls: after.calls - before.calls, triangles: after.triangles - before.triangles, count: particles.length };
 }
 
-const server = createServer(async (req, res) => {
-  try {
-    const { pathname, search } = new URL(req.url, 'http://localhost');
-    const file = resolve(root, '.' + decodeURIComponent(pathname));
-    if (!file.startsWith(root + sep)) { res.writeHead(403).end(); return; }
-    const data = await readFile(file);
-    const ext = extname(file);
-    res.setHeader('content-type', ext === '.webp' ? 'image/webp' : ext === '.js' ? 'application/javascript' : 'text/html; charset=utf-8');
-    if (pathname === '/games/ace.html' && search === '?fx-budget') {
-      res.end(data.toString('utf8').replace(/<\/script>(\s*<\/body>)/,
-        () => `window.measureParticleBudget = ${measureParticleBudget.toString()};</script></body>`));
-    } else res.end(data);
-  } catch {
-    res.writeHead(404).end();
-  }
+const assetServer = await startAssetServer({
+  '/games/ace.html?fx-budget': aceHtml.replace(/<\/script>(\s*<\/body>)/,
+    () => `window.measureParticleBudget = ${measureParticleBudget.toString()};</script></body>`),
 });
-
-await new Promise(r => server.listen(0, '127.0.0.1', r));
-const origin = `http://127.0.0.1:${server.address().port}`;
+const origin = assetServer.origin;
 let browser;
 
 try {
@@ -57,15 +39,8 @@ try {
   });
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, locale: 'zh-CN' });
   const errors = [];
-  await page.route('https://**', async route => {
-    const url = route.request().url();
-    if (url.startsWith(threePrefix)) {
-      const file = resolve(threeRoot, url.slice(threePrefix.length));
-      if (file.startsWith(threeRoot + sep) && extname(file) === '.js') {
-        return route.fulfill({ path: file, contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' } });
-      }
-    }
-    errors.push(`Unexpected external request: ${url}`);
+  await page.route(/^https:\/\//, async route => {
+    errors.push(`Unexpected external request: ${route.request().url()}`);
     return route.abort();
   });
   page.on('pageerror', e => errors.push(`PAGEERROR: ${e}`));
@@ -239,6 +214,5 @@ try {
   console.log('Fixed FX workload (additional color draws, triangles, particles):', budget);
 } finally {
   await browser?.close();
-  server.closeAllConnections();
-  await new Promise(r => server.close(r));
+  await assetServer.close();
 }

@@ -307,21 +307,24 @@ const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
 function setLoading(key) { $('loadingText').textContent = TEXT[key]; return nextFrame(); }
 
 /* ---------------------------------------------------------------------
-   1. Three.js from a CDN (pinned version, second CDN as fallback)
+   1. Three.js from self-hosted vendor bundle (with CDN fallback for standalone)
    --------------------------------------------------------------------- */
+const LOCAL_THREE_URL = '../vendor/three-0.186.1.module.js';
 const CDN_URLS = [
   'https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js',
   'https://unpkg.com/three@0.186.1/build/three.module.js'
 ];
 function loadThree() {
-  const primary = import(CDN_URLS[0]);
-  const backup = new Promise((resolve, reject) => {
-    let started = false;
-    const start = () => { if (!started) { started = true; import(CDN_URLS[1]).then(resolve, reject); } };
-    const timer = setTimeout(start, 7000);
-    primary.then(() => clearTimeout(timer), start);
+  return import(LOCAL_THREE_URL).catch(() => {
+    const primary = import(CDN_URLS[0]);
+    const backup = new Promise((resolve, reject) => {
+      let started = false;
+      const start = () => { if (!started) { started = true; import(CDN_URLS[1]).then(resolve, reject); } };
+      const timer = setTimeout(start, 7000);
+      primary.then(() => clearTimeout(timer), start);
+    });
+    return Promise.any([primary, backup]);
   });
-  return Promise.any([primary, backup]);
 }
 let THREE = null;
 try { THREE = await loadThree(); }

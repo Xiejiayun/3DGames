@@ -63,9 +63,9 @@
 
 ### 部署规则
 
-- PR 和 `main` 的推送都会运行 `Validate site` 任务，依次执行各游戏 WebGL/场景回归测试、静态站点构建（`npm run build`）、首页校验及 Cloudflare 发布包 `--dry-run`。校验不读取部署凭据，不向 Cloudflare 发布。
+- PR 和 `main` 推送并行运行 `Validate Ace WebGL`、`Validate Kart, Flappy & CS` 与 `Validate Site, Prism & Strategy Games` 三组离线 WebGL 校验（使用本地构建出的自托管 Three.js 依赖包，不依赖外部 CDN）。三项全部成功后，汇总检查 `Validate site` 才通过。校验不读取部署凭据，不向 Cloudflare 发布。
 - `Deploy production (main only)` 是独立的正式部署任务，仅在 `main` 的 push 或手动运行事件中、且 `Validate site` 成功后执行，检出同一次运行的准确提交重新构建并部署。PR 和其他分支会跳过此任务。
-- 构建脚本将所有已加入 Git 的 HTML 和 `assets/previews/*.webp` 预览图复制到 `dist/`，保留文件名及子目录结构；只部署该目录。新增 HTML 和该目录下的 WebP 无需修改工作流。如果以后增加其他独立 CSS、JS 或图片等资源，需要同步调整 `scripts/build-site.mjs` 的收集规则。
+- 构建脚本将 `index.html`、`games/*.html`、`assets/previews/*.webp` 复制到 `dist/`，并从 `node_modules/three` 打包生成共享的自托管 `dist/vendor/three-*.js` 与 Cloudflare 响应头 `dist/_headers`；只部署 `dist/` 目录。
 - `index.html` 为首页，各游戏的直达路径见游戏列表。不存在的路径返回 404。
 - 同一分支的发布使用固定的并发组。即使工作流改名，也请保留原组名，让新旧任务继续排在同一队列，避免旧版本晚发布而覆盖新版。手动运行非 `main` 分支只校验，不更新线上站点。
 - 若账户中已存在同名 Worker，部署会更新该 Worker；需要另一个站点时，先修改 `cloudflare.config.ts` 中的 `worker.name`。

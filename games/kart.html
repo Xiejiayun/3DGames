@@ -423,15 +423,15 @@
 
 <div id="ui">
   <div id="topBtns">
-    <button id="pauseBtn" class="top-btn" title="暂停 / Pause">
+    <button id="pauseBtn" class="top-btn" title="暂停 / Pause" aria-label="Pause">
       <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
     </button>
-    <button id="muteBtn" class="top-btn" title="声音 / Sound">
+    <button id="muteBtn" class="top-btn" title="声音 / Sound" aria-label="Mute">
       <svg id="iconSoundOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
       <svg id="iconSoundOff" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
     </button>
-    <button id="qualBtn" class="top-btn" title="画质 / Quality">HQ</button>
-    <button id="langBtn" class="top-btn" title="语言 / Language">中</button>
+    <button id="qualBtn" class="top-btn" title="画质 / Quality" aria-label="Graphics quality">HQ</button>
+    <button id="langBtn" class="top-btn" title="语言 / Language" aria-label="Language">中</button>
     <a href="../index.html" class="top-btn" title="返回合集 / Hub" style="text-decoration:none;">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>
     </a>
@@ -541,7 +541,7 @@
   </div>
 
   <!-- Pause Panel -->
-  <div id="pausePanel" class="panel">
+  <div id="pausePanel" class="panel" role="dialog" aria-modal="true" aria-label="Paused">
     <div class="modal-card">
       <div class="modal-title" data-i18n="paused">比赛暂停</div>
       <div class="btn-row">
@@ -553,7 +553,7 @@
   </div>
 
   <!-- Result Panel -->
-  <div id="resultPanel" class="panel">
+  <div id="resultPanel" class="panel" role="dialog" aria-modal="true" aria-label="Race Results">
     <div class="modal-card">
       <div class="eyebrow" data-i18n="raceFinish">GRAND PRIX COMPLETE</div>
       <div id="resultRank" class="result-rank">第 1 名</div>

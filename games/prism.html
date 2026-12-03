@@ -6654,8 +6654,12 @@ void main() {
       for (const [ly, s] of G.fadeY) if (ly > 0 && s.cur < 0.5 && y >= ly) return true;
       return false;
     };
-    const fadeGroups = [...G.emitters, ...G.cores, ...G.recvs, ...G.gates, ...G.portals, ...G.views.values()];
-    for (const v of fadeGroups) setObjectFaded(v.group, fadedY(v.layerY));
+    for (const v of G.emitters) setObjectFaded(v.group, fadedY(v.layerY));
+    for (const v of G.cores) setObjectFaded(v.group, fadedY(v.layerY));
+    for (const v of G.recvs) setObjectFaded(v.group, fadedY(v.layerY));
+    for (const v of G.gates) setObjectFaded(v.group, fadedY(v.layerY));
+    for (const v of G.portals) setObjectFaded(v.group, fadedY(v.layerY));
+    for (const v of G.views.values()) setObjectFaded(v.group, fadedY(v.layerY));
     for (const c of G.conduits) c.mesh.visible = !fadedY(c.layerY);
     dust.update(dt, time, beams.visible());
     updateHover();
@@ -6728,14 +6732,16 @@ void main() {
   }
   var proj = new THREE.Vector3();
   var HUD_IDS = ["#tl", "#lit", "#floors", "#trayWrap", "#ctx", "#guide", "#solved", "#toast"];
+  var hudNodes = null;
+  var segByKey = new Map();
   function updateLabels() {
     const W = innerWidth, H = innerHeight;
+    if (!hudNodes) hudNodes = HUD_IDS.map((id) => document.querySelector(id)).filter(Boolean);
     if (!G.hudRects || G.t - G.hudRectT > 0.25) {
       G.hudRectT = G.t;
       G.hudRects = [];
-      for (const id of HUD_IDS) {
-        const e = document.querySelector(id);
-        if (e && !e.classList.contains("hidden")) {
+      for (const e of hudNodes) {
+        if (!e.classList.contains("hidden")) {
           const r = e.getBoundingClientRect();
           if (r.width) G.hudRects.push(r);
         }
@@ -6745,22 +6751,27 @@ void main() {
     const place = (el, pos, alpha) => {
       proj.copy(pos).project(camera);
       if (proj.z > 1 || alpha <= 0.02) {
-        el.style.opacity = 0;
+        if (el._op !== "0") { el._op = "0"; el.style.opacity = "0"; }
         return;
       }
       const x = (proj.x * 0.5 + 0.5) * W, y = (-proj.y * 0.5 + 0.5) * H;
       const inHud = rects.some((r) => x > r.left - 40 && x < r.right + 40 && y > r.top - 6 && y < r.bottom + 30);
       if (x < 0 || x > W || y < 0 || y > H) {
-        el.style.opacity = 0;
+        if (el._op !== "0") { el._op = "0"; el.style.opacity = "0"; }
         return;
       }
-      el.style.transform = compactHUD.matches
+      const tf = compactHUD.matches
         ? `translate(clamp(4px, calc(${x.toFixed(1)}px - 50%), calc(${W - 4}px - 100%)), calc(${y.toFixed(1)}px - 100%))`
         : `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
-      el.style.opacity = inHud ? 0 : alpha;
+      if (el._tf !== tf) { el._tf = tf; el.style.transform = tf; }
+      const op = String(inHud ? 0 : alpha);
+      if (el._op !== op) { el._op = op; el.style.opacity = op; }
       return !inHud;
     };
-    if (G.guideSocketPos) ui.guideSocket.style.visibility = place(ui.guideSocket, G.guideSocketPos, 1) ? "visible" : "hidden";
+    if (G.guideSocketPos) {
+      const vis = place(ui.guideSocket, G.guideSocketPos, 1) ? "visible" : "hidden";
+      if (ui.guideSocket.style.visibility !== vis) ui.guideSocket.style.visibility = vis;
+    }
     const fadeA = (y) => {
       if (y == null) return 1;
       let a = 1;
@@ -6768,13 +6779,16 @@ void main() {
       return a;
     };
     for (const lb of G.labels) place(lb.el, lb.pos, fadeA(lb.layerY) > 0.5 ? 1 : 0.25);
-    const segByKey = new Map(beams.segs.map((s) => [s.key, s]));
-    for (const r of G.reasonLabels) {
-      const s = segByKey.get(r.seg.key);
-      const arrived = s && s.shown >= s.len - 1e-3 || s && s.fadeEnd && s.shown > 3.2;
-      const age = G.t - r.born;
-      const a = !arrived ? 0 : age < 6 ? 1 : 0.62;
-      place(r.el, r.pos, a * (fadeA(r.layerY) > 0.5 ? 1 : 0.3));
+    if (G.reasonLabels.length) {
+      segByKey.clear();
+      for (const s of beams.segs) segByKey.set(s.key, s);
+      for (const r of G.reasonLabels) {
+        const s = segByKey.get(r.seg.key);
+        const arrived = s && s.shown >= s.len - 1e-3 || s && s.fadeEnd && s.shown > 3.2;
+        const age = G.t - r.born;
+        const a = !arrived ? 0 : age < 6 ? 1 : 0.62;
+        place(r.el, r.pos, a * (fadeA(r.layerY) > 0.5 ? 1 : 0.3));
+      }
     }
   }
   function render() {

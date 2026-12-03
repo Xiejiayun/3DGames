@@ -2705,7 +2705,11 @@ const sharedSphereGeo = new THREE.SphereGeometry(1, 8, 6);
 const sharedTracerGeo = new THREE.BoxGeometry(0.28, 0.28, 12);
 const sharedMissileGeo = new THREE.CylinderGeometry(0.18, 0.24, 3.6, 6);
 sharedMissileGeo.rotateX(Math.PI / 2);
+const sharedPlayerTracerMat = new THREE.MeshBasicMaterial({ color: 0xffe48a });
+const sharedEnemyAirTracerMat = new THREE.MeshBasicMaterial({ color: 0xff5a42 });
+const sharedEnemyNavTracerMat = new THREE.MeshBasicMaterial({ color: 0xff6b3b });
 const sharedEffectGeometry = new Set([sharedSphereGeo, sharedTracerGeo, sharedMissileGeo]);
+const sharedEffectMaterials = new Set([sharedPlayerTracerMat, sharedEnemyAirTracerMat, sharedEnemyNavTracerMat]);
 const sharedSceneTextures = new Set([cloudTex, glowTex, carrierDeckTex, runwayTex, cockpitCoat]);
 
 function releaseSceneResources(root) {
@@ -2715,7 +2719,7 @@ function releaseSceneResources(root) {
     if (node.geometry && !node.isSprite && !sharedEffectGeometry.has(node.geometry)) owned.add(node.geometry);
     const materials = Array.isArray(node.material) ? node.material : [node.material];
     for (const material of materials) {
-      if (!material || owned.has(material)) continue;
+      if (!material || owned.has(material) || sharedEffectMaterials.has(material)) continue;
       owned.add(material);
       for (const value of Object.values(material)) {
         if (value?.isTexture && !sharedSceneTextures.has(value)) owned.add(value);
@@ -3145,7 +3149,7 @@ function fireCannon() {
   const pos = new THREE.Vector3(), vel = new THREE.Vector3();
   readCannonAxis(pos, vel);
   vel.multiplyScalar(player.speed + 920);
-  const mesh = new THREE.Mesh(sharedTracerGeo, new THREE.MeshBasicMaterial({ color: 0xffe48a }));
+  const mesh = new THREE.Mesh(sharedTracerGeo, sharedPlayerTracerMat);
   mesh.position.copy(pos);
   mesh.quaternion.copy(player.quat);
   fxGroup.add(mesh);
@@ -3509,6 +3513,11 @@ function updateLockOn(dt) {
 
 const bomberCircuit = [new THREE.Vector3(0, 320, 1050), new THREE.Vector3(950, 340, -240), new THREE.Vector3(-650, 310, -1250)];
 const fleetPatrolRadius = 320;
+const _unitNegZ = new THREE.Vector3(0, 0, -1);
+const _zeroVec = new THREE.Vector3(0, 0, 0);
+const _enemyQ = new THREE.Quaternion();
+const _enemyFwd = new THREE.Vector3();
+const _enemyToDir = new THREE.Vector3();
 
 function updateEnemies(dt) {
   if (mode !== 'playing') return;
@@ -3532,33 +3541,33 @@ function updateEnemies(dt) {
           e.evadeTimer -= dt;
           desiredDir = _v2.set(Math.sin(missionTimer * 2.5 + e.score), 0.35, Math.cos(missionTimer * 2.5)).normalize();
         } else if (dist > 340) {
-          desiredDir = toPlayer.clone().normalize();
+          desiredDir = _v2.copy(toPlayer).normalize();
         } else {
           // Break off after pass to loop around
           e.evadeTimer = e.type === 'ace' ? 1.8 : 3.2;
-          desiredDir = toPlayer.clone().negate().normalize();
+          desiredDir = _v2.copy(toPlayer).negate().normalize();
         }
       }
       // Keep above terrain & sea
       if (e.pos.y < 110) desiredDir.y = Math.max(desiredDir.y, 0.45);
       desiredDir.normalize();
 
-      const targetQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), desiredDir);
-      e.quat.slerp(targetQ, Math.min(1, dt * (e.type === 'ace' ? 2.4 : e.type === 'bomber' ? 0.6 : 1.45)));
-      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(e.quat);
-      e.pos.addScaledVector(fwd, e.speed * dt);
+      _enemyQ.setFromUnitVectors(_unitNegZ, desiredDir);
+      e.quat.slerp(_enemyQ, Math.min(1, dt * (e.type === 'ace' ? 2.4 : e.type === 'bomber' ? 0.6 : 1.45)));
+      _enemyFwd.copy(_unitNegZ).applyQuaternion(e.quat);
+      e.pos.addScaledVector(_enemyFwd, e.speed * dt);
       e.mesh.position.copy(e.pos);
       e.mesh.quaternion.copy(e.quat);
 
       // Enemy fighter / Ace firing
       e.fireCd -= dt; e.mslCd -= dt;
-      if (e.type !== 'bomber' && dist < 1150 && fwd.dot(toPlayer.clone().normalize()) > 0.86) {
+      if (e.type !== 'bomber' && dist < 1150 && _enemyFwd.dot(_enemyToDir.copy(toPlayer).normalize()) > 0.86) {
         if (e.fireCd <= 0) {
           e.fireCd = e.type === 'ace' ? 0.22 : 0.45;
-          const bMesh = new THREE.Mesh(sharedTracerGeo, new THREE.MeshBasicMaterial({ color: 0xff5a42 }));
+          const bMesh = new THREE.Mesh(sharedTracerGeo, sharedEnemyAirTracerMat);
           bMesh.position.copy(e.pos); bMesh.quaternion.copy(e.quat);
           fxGroup.add(bMesh);
-          bullets.push({ mesh: bMesh, pos: e.pos.clone(), vel: fwd.clone().multiplyScalar(640), fromPlayer: false, dmg: 6, life: 1.6 });
+          bullets.push({ mesh: bMesh, pos: e.pos.clone(), vel: _enemyFwd.clone().multiplyScalar(640), fromPlayer: false, dmg: 6, life: 1.6 });
         }
         if (e.mslCd <= 0) {
           e.mslCd = e.type === 'ace' ? 5.5 : 10.5;
@@ -3588,12 +3597,12 @@ function updateEnemies(dt) {
       if (dist < 1550) {
         if ((e.type === 'carrier' || e.type === 'destroyer') && e.fireCd <= 0) {
           e.fireCd = e.type === 'carrier' ? 0.35 : 0.55;
-          const dir = player.pos.clone().sub(e.pos).normalize();
-          const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir);
-          const bMesh = new THREE.Mesh(sharedTracerGeo, new THREE.MeshBasicMaterial({ color: 0xff6b3b }));
-          bMesh.position.copy(e.pos).add(new THREE.Vector3(0, 26, 0)); bMesh.quaternion.copy(q);
+          const dir = _enemyToDir.subVectors(player.pos, e.pos).normalize();
+          _enemyQ.setFromUnitVectors(_unitNegZ, dir);
+          const bMesh = new THREE.Mesh(sharedTracerGeo, sharedEnemyNavTracerMat);
+          bMesh.position.set(e.pos.x, e.pos.y + 26, e.pos.z); bMesh.quaternion.copy(_enemyQ);
           fxGroup.add(bMesh);
-          bullets.push({ mesh: bMesh, pos: bMesh.position.clone(), vel: dir.multiplyScalar(580), fromPlayer: false, dmg: 7, life: 2.0 });
+          bullets.push({ mesh: bMesh, pos: bMesh.position.clone(), vel: dir.clone().multiplyScalar(580), fromPlayer: false, dmg: 7, life: 2.0 });
         }
         if ((e.type === 'sam' || e.type === 'carrier') && e.mslCd <= 0) {
           e.mslCd = e.type === 'carrier' ? 7.5 : 9.0;
@@ -3656,7 +3665,7 @@ function updateProjectilesAndFX(dt) {
       damagePlayer(b.dmg); hit = true;
     }
     if (hit || b.life <= 0 || b.pos.y < 0) {
-      b.mesh.material.dispose();
+      if (!sharedEffectMaterials.has(b.mesh.material)) b.mesh.material.dispose();
       fxGroup.remove(b.mesh); bullets.splice(i, 1);
     }
   }
@@ -3679,7 +3688,7 @@ function updateProjectilesAndFX(dt) {
     const contact = m.fromPlayer && firstPlayerContact(shotStart, m.pos, 14, m.life, dt, 1);
     m.life -= dt;
     m.mesh.position.copy(m.pos);
-    m.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), m.dir);
+    m.mesh.quaternion.setFromUnitVectors(_unitNegZ, m.dir);
 
     m.trailCarry += contact ? shotStart.distanceTo(m.pos) : m.speed * dt;
     while (m.trailCarry >= 9) {
@@ -3714,7 +3723,7 @@ function updateProjectilesAndFX(dt) {
     if (f.life <= 0) flares.splice(i, 1);
     else if (f.trailTime <= 0) {
       f.trailTime += 0.065;
-      spawnParticle(f.pos, new THREE.Vector3(0, 0, 0), 0xffe4b5, 3.5, 0.4, 1.6, false);
+      spawnParticle(f.pos, _zeroVec, 0xffe4b5, 3.5, 0.4, 1.6, false);
     }
   }
 
@@ -4087,14 +4096,39 @@ function formatTime(sec) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+const hudDom = {
+  mslCount: document.getElementById('mslCount'),
+  spwName: document.getElementById('spwName'),
+  spwCount: document.getElementById('spwCount'),
+  wpGun: document.getElementById('wpGun'),
+  wpMsl: document.getElementById('wpMsl'),
+  wpSpw: document.getElementById('wpSpw'),
+  speed: document.getElementById('hudSpeed'),
+  altitude: document.getElementById('hudAltitude'),
+  hpTxt: document.getElementById('hpTxt'),
+  hpFill: document.getElementById('hpFill'),
+  flareFill: document.getElementById('flareFill'),
+  flareTxt: document.getElementById('flareTxt'),
+  objMission: document.getElementById('objMission'),
+  objText: document.getElementById('objText'),
+  targets: document.getElementById('hudTargets'),
+  score: document.getElementById('hudScore'),
+  time: document.getElementById('hudTime'),
+  camBadge: document.getElementById('camBadge'),
+};
+const hudCache = {};
+function setHudText(key, el, val) {
+  if (hudCache[key] !== val) { hudCache[key] = val; el.textContent = val; }
+}
+
 function updateWeaponUI() {
   const spec = JETS[selJetIdx];
-  document.getElementById('mslCount').textContent = `${player.mslAmmo}/2${player.mslReload > 0 ? ` · ${Math.ceil(player.mslReload)}s` : ''}`;
-  document.getElementById('spwName').textContent = `SPW · ${spec.spw.code}`;
-  document.getElementById('spwCount').textContent = `${player.spwAmmo}${player.spwReload > 0 ? ` · ${Math.ceil(player.spwReload)}s` : ''}`;
-  document.getElementById('wpGun').classList.toggle('on', isHeld('cannon'));
-  document.getElementById('wpMsl').classList.toggle('on', player.activeWeapon === 'msl');
-  document.getElementById('wpSpw').classList.toggle('on', player.activeWeapon === 'spw');
+  setHudText('msl', hudDom.mslCount, `${player.mslAmmo}/2${player.mslReload > 0 ? ` · ${Math.ceil(player.mslReload)}s` : ''}`);
+  setHudText('spwN', hudDom.spwName, `SPW · ${spec.spw.code}`);
+  setHudText('spwC', hudDom.spwCount, `${player.spwAmmo}${player.spwReload > 0 ? ` · ${Math.ceil(player.spwReload)}s` : ''}`);
+  hudDom.wpGun.classList.toggle('on', isHeld('cannon'));
+  hudDom.wpMsl.classList.toggle('on', player.activeWeapon === 'msl');
+  hudDom.wpSpw.classList.toggle('on', player.activeWeapon === 'spw');
 }
 
 const launchGuide = document.getElementById('launchGuide');
@@ -4114,31 +4148,35 @@ function updateLaunchGuide() {
 
 function updateHUDDom() {
   const text = I18N[lang];
-  document.getElementById('hudSpeed').textContent = `${text.speed} ${Math.round(player.speed)}`;
-  document.getElementById('hudAltitude').textContent = `${text.altitude} ${Math.round(player.pos.y)}`;
+  setHudText('spd', hudDom.speed, `${text.speed} ${Math.round(player.speed)}`);
+  setHudText('alt', hudDom.altitude, `${text.altitude} ${Math.round(player.pos.y)}`);
   const hpPct = Math.max(0, Math.round((player.hp / player.maxHp) * 100));
-  document.getElementById('hpTxt').textContent = `${hpPct}%`;
-  const hpFill = document.getElementById('hpFill');
-  hpFill.style.width = `${hpPct}%`;
-  hpFill.style.background = hpPct < 30 ? 'linear-gradient(90deg,#ff3b30,#ff786e)' : 'linear-gradient(90deg,#30e88e,#7bffbe)';
+  if (hudCache.hpPct !== hpPct) {
+    hudCache.hpPct = hpPct;
+    hudDom.hpTxt.textContent = `${hpPct}%`;
+    hudDom.hpFill.style.width = `${hpPct}%`;
+    hudDom.hpFill.style.background = hpPct < 30 ? 'linear-gradient(90deg,#ff3b30,#ff786e)' : 'linear-gradient(90deg,#30e88e,#7bffbe)';
+  }
 
   const flPct = Math.round((1 - player.flareCd / player.flareMaxCd) * 100);
-  document.getElementById('flareFill').style.width = `${flPct}%`;
-  document.getElementById('flareTxt').textContent = player.flareCd <= 0 ? I18N[lang].ready : `${player.flareCd.toFixed(1)}s`;
+  if (hudCache.flPct !== flPct) {
+    hudCache.flPct = flPct;
+    hudDom.flareFill.style.width = `${flPct}%`;
+  }
+  setHudText('flTxt', hudDom.flareTxt, player.flareCd <= 0 ? I18N[lang].ready : `${player.flareCd.toFixed(1)}s`);
 
-  const missionLabel = document.getElementById('objMission');
   const label = edgeHint ? text[edgeHint] : MISSIONS[selMissionIdx].name[lang];
-  if (missionLabel.textContent !== label) {
-    missionLabel.textContent = label;
-    missionLabel.classList.toggle('airspace', !!edgeHint);
+  if (hudDom.objMission.textContent !== label) {
+    hudDom.objMission.textContent = label;
+    hudDom.objMission.classList.toggle('airspace', !!edgeHint);
   }
   const finalStage = (selMissionIdx === 0 && m1Wave2Spawned) || (selMissionIdx === 2 && m3AceSpawned);
-  document.getElementById('objText').textContent = text[`objM${selMissionIdx + 1}${finalStage ? 'Final' : ''}`];
-  document.getElementById('hudTargets').textContent = `${text.targets} ${missionKills}/${totalMissionTargets}`;
-  document.getElementById('hudScore').textContent = `${text.score} ${missionScore}`;
-  document.getElementById('hudTime').textContent = formatTime(missionTimer);
+  setHudText('objText', hudDom.objText, text[`objM${selMissionIdx + 1}${finalStage ? 'Final' : ''}`]);
+  setHudText('targets', hudDom.targets, `${text.targets} ${missionKills}/${totalMissionTargets}`);
+  setHudText('score', hudDom.score, `${text.score} ${missionScore}`);
+  setHudText('time', hudDom.time, formatTime(missionTimer));
   updateLaunchGuide();
-  document.getElementById('camBadge').textContent = cameraMode === '1p' ? I18N[lang].cam1p : I18N[lang].cam3p;
+  setHudText('cam', hudDom.camBadge, cameraMode === '1p' ? I18N[lang].cam1p : I18N[lang].cam3p);
   updateWeaponUI();
 }
 

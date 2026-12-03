@@ -2642,8 +2642,11 @@ function renderFrame(dt) {
   animateVisuals(dt);
   camera.updateMatrixWorld();
   bgCamera.position.copy(camera.position); bgCamera.quaternion.copy(camera.quaternion);
-  bgCamera.fov = camera.fov; bgCamera.aspect = camera.aspect;
-  bgCamera.updateProjectionMatrix(); bgCamera.updateMatrixWorld();
+  if (bgCamera.fov !== camera.fov || bgCamera.aspect !== camera.aspect) {
+    bgCamera.fov = camera.fov; bgCamera.aspect = camera.aspect;
+    bgCamera.updateProjectionMatrix();
+  }
+  bgCamera.updateMatrixWorld();
   sky.position.copy(camera.position);
   renderer.setRenderTarget(null);
   renderer.clear();
@@ -2661,8 +2664,10 @@ function tick(now) {
   last = now;
   adaptive.sample(dt);
   dt = clamp(dt, 0, 0.1);               // no huge jump after a tab switch
-  acc += dt;
-  while (acc >= CFG.STEP) { update(CFG.STEP); acc -= CFG.STEP; }
+  if (!paused) {
+    acc += dt;
+    while (acc >= CFG.STEP) { update(CFG.STEP); acc -= CFG.STEP; }
+  }
   renderFrame(dt);
   if (!booted) {
     booted = true;

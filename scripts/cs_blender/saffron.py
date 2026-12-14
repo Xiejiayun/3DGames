@@ -1,6 +1,7 @@
 """Saffron Arcade. Lime plaster, covered souks, a ceramic bath and courtyard."""
 from math import cos, sin, pi, tau
 from geometry import Site, glass, metal, light, tint, rng
+from atlas import expand_market
 
 tile, teal, wash, brass = "164f5a","198885","e5d7b4","dd9142"
 cream, bronze, wood, dark = "ffebc2","946039","6f4132","312837"
@@ -140,18 +141,20 @@ def bazaar(site,x,z,angle,idx):
 
 
 def saffron_arcade():
-    s=Site("souk",84,64,[-33,25,-.8],[-17,6.4,13,2.4,3.4,-6],
-           [[-35,-24],[34,-22]],[-32,25],
-           [[0,18,2.4],[12,-24],[-36,1],[35,10],[-10,-5]])
+    s=Site("souk",128,96,[0,39,.48],[-28,12,32,1,7,-20],
+           [[-52,-33],[52,-33]],[-50,33],
+           [[0,18,2.4],[12,-24],[-32,2],[35,10],[-10,-5]])
+    s.plan['classicSpawn'] = [-33,25,-.8]
     s.wall()
     for side in (0,1,2,3):
         m=s.mesh("Wall"+str(side))
-        for i in range(6):
+        count=8 if side%2==0 else 6
+        for i in range(count):
             h=rng(7.15,13.8)
-            w=(84 if side%2==0 else 64)/6
-            offset = (i-2.5)*w
+            w=16
+            offset = (i-(count-1)/2)*w
             a = pi/2*side
-            dist=32 if side%2==0 else 42
+            dist=s.d if side%2==0 else s.w
             x,z = cos(a)*offset-sin(a)*dist, -sin(a)*offset-cos(a)*dist
             col=paints[(i+side)%6]
             m.local(x,0,z,a)
@@ -175,7 +178,7 @@ def saffron_arcade():
                     for rr,y in [(1,0),(.96,.21),(.81,.48),(.54,.68),(.29,.81),(.07,.98)]],.047,brass,n=4)
         m.cyl(x,h+2.4+r,z,.069,2.2,brass,metal)
         m.oval(x,h+2.6+r,z,.26,.32,.26,brass,metal)
-    for x,z,h in [(-18,-17,17.4),(29,13,14),(-32,-42,21),(14,-43,18)]:
+    for x,z,h in [(-18,-17,17.4),(29,13,14),(-32,-58,21),(14,-57,18)]:
         m.box(x,h/2,z,3.5,h,3.5,"e1b481")
         for y in [h-5,h-1.25,h]:
             m.box(x,y,z,4.2,.38,4.2,cream)
@@ -232,7 +235,9 @@ def saffron_arcade():
             m.beam((x,h(x),z),(x+1.2,h(x+1.2),z),.023,wood,n=4)
             m.beam((x+.6,h(x+.6),z),(x+.61,h(x+.6)-.72,z),.37,
                    [tile,terracotta,cream,saffron][i%4],n=3,end=.012)
-    s.pins([-38,-32,-16,-8,1,9,16,26,37],[-27,-22,-12,-6,0,6,12,19,27],
+    expand_market(s,arch,house,palm,canopy,bazaar)
+    s.pins([-61,-54,-45,-36,-32,-16,-8,1,9,16,26,37,45,54,61],
+           [-44,-35,-30,-23,-12,-6,0,6,12,19,27,34,43],
            [[x,18, y] for x,y in [(-14,0),(-5,2.4),(5,2.4),(14,0)]],
-           [[-27,-24],[36,-10],[14,-6],[-11,12],[35,25],[2,-26]])
+           [[-27,-24],[36,-10],[14,-6],[-11,12],[35,25],[2,-24]])
     return s

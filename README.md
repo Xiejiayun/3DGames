@@ -6,7 +6,7 @@
 
 | 游戏 | 类型 | 入口 |
 | --- | --- | --- |
-| **Midnight Port · 午夜港口** | 3D 战术射击，三站营救与经典清场 | [`games/cs.html`](games/cs.html) |
+| **Midnight Port · 午夜港口** | 3D 战术射击，人质营救、档案回收与经典清场 | [`games/cs.html`](games/cs.html) |
 | **Sky Post · 云端邮差** | 3D 街机飞行，收集邮件穿过 18 座航标 | [`games/flappy.html`](games/flappy.html) |
 | **Turbo Kart 3D · 极速卡丁车** | 3D 卡丁车竞速 | [`games/kart.html`](games/kart.html) |
 | **Ace Archipelago · 王牌群岛** | 3D 现代海岛空战（[场景清单与验收](docs/ace-scene-review.md)） | [`games/ace.html`](games/ace.html) |
@@ -18,19 +18,21 @@
 
 ## 午夜港口
 
-从[中文入口](https://game.jeremyxie.com/games/cs?lang=zh)或[英文入口](https://game.jeremyxie.com/games/cs?lang=en)进入，任选起始地图。反恐精英可选鱼鹰和霜刃，恐怖分子可选余烬和沙丘。拖动角色可以旋转预览。
+从[中文入口](https://game.jeremyxie.com/games/cs?lang=zh)或[英文入口](https://game.jeremyxie.com/games/cs?lang=en)进入，任选起始地图。反恐精英可选鱼鹰和霜刃，恐怖分子可选余烬和沙丘。拖动可旋转角色，用预览按钮切换全身和近景。选择阵营会同步切换任务。
 
-| 地图 | 营救任务 |
-| --- | --- |
-| 七号码头 | 在仓库旁接应领航员，带他去西侧撤离区。 |
-| 琥珀市集 | 找到两名人质，自己决定接应顺序，沿拱廊或露台返回南门。 |
-| 极光车站 | 从东西两侧的坡道登上天桥，恢复中继，再护送两名乘客到站前广场。 |
+| 地图 | 反恐精英 · 人质营救 | 恐怖分子 · 档案回收 |
+| --- | --- | --- |
+| 七号码头 | 从西船坞出发，接应中央通道的领航员，沿坡道登上北海关连廊撤离。 | 从东客运厅出发，前往连廊取回档案箱并带回大厅。 |
+| 琥珀市集 | 前往北城东西两市，任选接应顺序。南侧两座庭院都能撤离，可分两趟护送。 | 收集北宫长廊和南市的两只档案箱，前往东市交接。 |
+| 极光车站 | 先在天桥恢复中继，再接应西站和高架候车廊的乘客，从东换乘站撤离。 | 恢复中继后，在东换乘站和高架候车廊取得两只档案箱，送到西南出发厅。 |
 
-按住 Tab 暂停并查看路线。靠近目标按住 E 交互，全员在绿色撤离圈停留一秒即可通关。撤离、找到蓝色货单、限时内完成各得一颗星。每张地图按阵营和难度在本机保存最佳星级及用时。经典清场沿用五关战役和无尽挑战，三张地图都可玩。触屏下用左摇杆移动，滑动画面转向，长按交互提示接应人质。
+靠近目标按住 **E** 交互，在绿色区域停留一秒完成撤离或交接。按住 **Tab** 暂停查看路线，在地图上按 **Q** 可切换主线和货单导航。触屏用左摇杆移动，滑动画面转向，长按交互提示，点地图可以切换路线。
+
+主线、蓝色货单、限时内完成各得一颗星，超时仍能通关。市集和车站会在中间阶段保存检查点。重试保留检查点时的物资和用时，也可重开整关。返回大厅会清除本次进度，每张地图的最佳星级和时间按阵营与难度保存在本机。经典清场保留五关和无尽挑战，三张地图都可玩。
 
 可编辑工程在 [`art/cs/MidnightPort.blend`](art/cs/MidnightPort.blend)。用 Blender 5.3 在仓库根目录运行 `blender --background --factory-startup --python-exit-code 1 --python scripts/model-cs.py` 可从 `scripts/cs_blender/` 重新生成工程和四个 GLB。场景根节点携带碰撞体、坡道与任务坐标，地图和角色共用米制坐标。编辑脚本后重新生成会覆盖现有工程，请另存手工修改。日常部署直接使用已提交的 GLB。
 
-执行 `npm run build` 后可运行 `node scripts/render-cs-menu.mjs` 重建大厅缩略图。运行 `npm test` 和 `npm run test:cs:browser` 检查物理、导航、角色切换、护送路线、结算和界面。浏览器脚本使用 Playwright Chromium，也可将 `CS_CHROME` 设为本机 Chrome 可执行文件路径。
+执行 `npm run build` 后可运行 `node scripts/render-cs-menu.mjs` 重建大厅缩略图。运行 `npm test` 和 `npm run test:cs:browser` 检查物理、导航、角色切换、六条任务路线、分批撤离、检查点、结算和界面。浏览器脚本使用 Playwright Chromium，也可将 `CS_CHROME` 设为本机 Chrome 可执行文件路径。
 
 ## 云端邮差
 
@@ -79,7 +81,7 @@ node scripts/pack-flappy.mjs
 │   ├── skyhold.html
 │   ├── rift5v5.html
 │   ├── ringbreak.html
-│   ├── assets/cs/        # 三张地图、角色、营救逻辑与大厅
+│   ├── assets/cs/        # 三张地图、角色、任务逻辑与大厅
 │   ├── assets/flappy/    # 云端邮差场景、固定步长飞行模拟及渲染模块
 │   └── assets/ringbreak/ # 飞行场景、贴图、通话字幕和配音
 ├── scripts/             # 静态站点构建脚本

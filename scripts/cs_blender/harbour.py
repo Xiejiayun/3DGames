@@ -1,6 +1,7 @@
 """Pier Seven. A moored packet ship, lattice gantries and oil-free service quay."""
 from math import sin, cos, pi
 from geometry import Site, metal, glass, light, rng
+from horizons import port_districts
 
 ink, navy, zinc, white, orange = '142431','203b51','8da4b1','e5ebe4','eba544'
 
@@ -119,11 +120,14 @@ def freighter(site):
 
 
 def port():
-    site = Site("pier",116,84,[-52.5,35,-.55],[-43,9.5,12,0,11,36],[[.8,-2]],[-54,-22.5],[])
+    site = Site("pier",176,116,[-73,33,-1.26],[-71,15,-5,-16,11,32],[[.8,-2]],[0,-56,4.8],[])
+    site.plan['center'] = [0,-16]
+    site.plan['classicSpawn'] = [-52.5,35,-.55]
     gantry(site,-20,"QC07")
     gantry(site,25,"QC08")
     freighter(site)
     m = site.mesh("WestRefinery")
+    m.local(-33,0,0)
     for i in range(7):
         x,z = -81+i%2*9,-41+13*i
         h = 12+i%3*3.8
@@ -135,6 +139,7 @@ def port():
         m.beam((x,h+2,z),(-67,h+2,z),.32,'a3b5bb',metal)
         m.beam((-67,h+2,z),(-67,1,z),.32,'a3b5bb',metal)
     m = site.mesh("NorthTerminal")
+    m.local(0,0,-34)
     for i in range(12):
         h = rng(9,26)
         x = -81+i*14
@@ -160,7 +165,8 @@ def port():
             m.text('PIER    07',x,4.84,z+side*.08,.94,white,light,side)
     for z in (-13,13):
         m.box(-38.03,3.6,z,.22,7.2,.22,orange,metal)
-    for x in range(-54,55,12):
-        m.box(x,6.2,-42.23,7.6,1.95,.55,navy)
-        m.text('P7    /    %02d'%((x+54)//12+1),x,6.25,-41.92,1.14,'cdecef',light)
+    for x in range(-78,79,12):
+        m.box(x,6.2,-74.23,7.6,1.95,.55,navy)
+        m.text('P7    /    %02d'%((x+78)//12+1),x,6.25,-73.92,1.14,'cdecef',light)
+    port_districts(site)
     return site

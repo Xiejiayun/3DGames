@@ -7,9 +7,27 @@ const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 const point = ([x,z,y=0]) => new T.Vector3(x,y,z);
 const near = (a,b,r) => Math.abs(a.y-b.y)<.85 && Math.hypot(a.x-b.x,a.z-b.z)<=r;
 
+// Blender exports waypoint triples as X,Z,height and starts as X,Z,heading.
+export function missionFor(map, faction) {
+  const {plan}=map, delivery=faction==='t';
+  const story=delivery ? plan.delivery : plan;
+  const [x,z,yaw]=story.spawn;
+  return {
+    delivery, spawn:{x,z,y:0,yaw}, targets:delivery ? story.cargo : story.people,
+    exits:[story.exit,story.secondExit].filter(Boolean), cache:story.cache,
+    seconds:story.seconds, relay:plan.relay,
+  };
+}
+
+function lengthFrom(start,path) {
+  let length=0;
+  for(const v of path) { length+=distance(start,v); start=v; }
+  return length;
+}
+
 export function route(map, start, target, radius=.36) {
   const {world,nav} = map, nodes=nav.nodes, n=nodes.length;
-  const walk = (a,b) => Math.abs(a.y-b.y)<3 && world.walkableLink(a,b,radius,1.8);
+  const walk = (a,b) => world.walkableLink(a,b,radius,1.8);
   if (distance(start,target)<.2 || walk(start,target)) return [target];
   const connect = (end,reverse) => {
     const out=[];
@@ -42,6 +60,9 @@ export function route(map, start, target, radius=.36) {
   for(let id=best;id>=0;id=prev[id]) {
     if(distance(nodes[id],path.at(-1))>.12) path.push(nodes[id]);
   }
+  // The nearest graph junction can be behind the player. Skip it as soon as
+  // the next stretch can be walked directly, including the slope at a landing.
+  while(path.length>1 && walk(start,path.at(-2))) path.pop();
   return path.reverse();
 }
 
@@ -77,9 +98,9 @@ class Trail {
     this.mesh.count = 0;
   }
 
-  update(world, start, path, escort) {
+  update(world, start, path, color) {
     const mesh = this.mesh;
-    mesh.material.color.setHex(escort ? 0x69ffb2 : 0xffc553);
+    mesh.material.color.setHex(color);
     mesh.count = 0;
     const direction = new T.Vector3(), side = new T.Vector3(), up = new T.Vector3();
     const matrix = new T.Matrix4();
@@ -123,7 +144,7 @@ class Guest {
   }
 
   reset(at) {
-    this.follow=false; this.path=[]; this.travel=0; this.replan=0;
+    this.follow=false; this.safe=false; this.path=[]; this.travel=0; this.replan=0;
     this.active=!!at;
     this.actor.root.visible=this.pin.visible=this.active;
     if(!at) return;
@@ -140,7 +161,7 @@ class Guest {
       this.replan-=dt;
       if(this.replan<=0 && g.player.body.onGround) {
         this.replan=.34;
-        const goal=g.rescue.atExit && g.rescue.exit.visible ? g.rescue.exit.position : player;
+        const goal=g.rescue.atExit ? g.rescue.exit.position : player;
         const path=route(g.map,here,goal.clone(),this.body.radius);
         if(path.length) this.path=path;
       }
@@ -169,6 +190,22 @@ class Guest {
   }
 }
 
+class Archive {
+  constructor(game,index) {
+    this.index=index;
+    this.root=game.assets.cast.getObjectByName('cast_Archive').clone(true);
+    this.root.traverse(o=>{ if(o.isMesh) o.receiveShadow=true; });
+    this.pin=marker(game.tex,String(index+1),'#ffd067');
+    this.pos=this.root.position;
+  }
+
+  reset(at) {
+    this.root.visible=this.active=!!at;
+    if(!at) return;
+    this.pos.copy(point(at)); this.pin.position.copy(this.pos);
+  }
+}
+
 export class Rescue {
   constructor(game) {
     this.game=game;
@@ -176,8 +213,10 @@ export class Rescue {
     group.visible=false; game.scene.add(group);
     this.people = [new Guest(game,0),new Guest(game,1)];
     for(const who of this.people) group.add(who.actor.root,who.pin);
+    this.cases = [new Archive(game,0),new Archive(game,1)];
+    for(const item of this.cases) group.add(item.root,item.pin);
     this.trail=new Trail();
-    this.exit=marker(game.tex,'EVAC','#79ffba');
+    const exit=marker(game.tex,'EVAC','#79ffba');
     this.relay=marker(game.tex,'E','#ffce65');
     const display = game.tex.canvas(256,128), c = display.getContext('2d');
     c.fillStyle='#152a34'; c.fillRect(0,0,256,128);
@@ -186,123 +225,215 @@ export class Rescue {
     this.screen=new T.Mesh(new T.PlaneGeometry(.94,.44),new T.MeshBasicMaterial({
       map:game.tex.tex(display),toneMapped:false,
     }));
-    group.add(this.exit,this.relay,this.screen,this.trail.mesh);
+    group.add(this.relay,this.screen,this.trail.mesh);
     const stripes=new T.MeshBasicMaterial({color:0x83ffb2,toneMapped:false});
     const lights=new T.InstancedMesh(new T.BoxGeometry(.08,.5,.08),stripes,12);
     for(let i=0;i<12;i++){
       const a=i*Math.PI/6;
       lights.setMatrixAt(i,new T.Matrix4().makeTranslation(Math.cos(a)*3.9,.25,Math.sin(a)*3.9));
     }
-    this.exit.add(lights);
+    exit.add(lights);
+    this.gates=[exit,exit.clone(true)];
+    group.add(...this.gates);
     this.path=[]; this.result=null; this.records={};
     try {
-      const records=JSON.parse(localStorage.getItem('midnight-port.extractions'));
+      const records=JSON.parse(localStorage.getItem('midnight-port.extractions.v2'));
       if (records && typeof records==='object' && !Array.isArray(records)) this.records=records;
     } catch {}
     this.reset(false);
   }
 
-  get par() { return {pier:120,souk:160,summit:210}[this.game.map.key]; }
+  get par() { return this.game.mission.seconds; }
   get recordKey() { return [this.game.map.key,this.game.faction,this.game.difficulty].join('/'); }
   get best() {
     const v=this.records[this.recordKey];
     if([1,2,3].includes(v?.stars) && Number.isFinite(v.seconds) && v.seconds>0) return v;
   }
 
-  reset(enabled) {
-    const {plan}=this.game.map;
+  reset(enabled,stage=null) {
+    const {mission,map}=this.game;
     this.group.visible=enabled;
-    this.count=plan.people.length; this.linked=0; this.inside=0; this.focus=null;
-    this.locked=!!plan.relay; this.hold=0; this.extraction=0; this.atExit=false;
+    this.delivery=mission.delivery;
+    this.targets=this.delivery ? this.cases : this.people;
+    this.count=mission.targets.length;
+    this.taken=new Set(stage?.taken);
+    this.inside=0; this.focus=null; this.cacheRoute=false;
+    this.locked=!!mission.relay && !stage;
+    this.hold=0; this.extraction=0; this.atExit=false;
     this.path=[]; this.nextGuide=0; this.result=null; this.close=false;
     this.trail.mesh.visible=enabled;
     for(const who of this.people) {
-      who.reset(enabled && plan.people[who.index]);
-      who.pin.visible=who.active && !this.locked;
+      who.reset(enabled && !this.delivery && mission.targets[who.index]);
+      who.safe=who.active && !!stage?.evacuated.includes(who.index);
+      who.follow=who.active && !who.safe && this.taken.has(who.index);
+      who.actor.root.visible=who.active && !who.safe;
+      who.pin.visible=who.active && !this.locked && !who.follow && !who.safe;
     }
-    this.exit.visible=false;
-    this.exit.position.copy(point(plan.exit));
-    this.relay.visible=this.screen.visible=this.locked;
-    if(this.locked) this.relay.position.copy(point(plan.relay));
-    if(plan.display) this.screen.position.copy(point(plan.display));
-    this.screen.material.color.setHex(0xffad38);
+    for(const item of this.cases) {
+      item.reset(enabled && this.delivery && !this.taken.has(item.index) && mission.targets[item.index]);
+      item.pin.visible=item.active && !this.locked;
+    }
+    this.exits=this.gates.slice(0,mission.exits.length);
+    this.exit=this.exits[0];
+    this.gates.forEach((gate,i)=>{
+      gate.visible=false;
+      if(mission.exits[i]) gate.position.copy(point(mission.exits[i]));
+    });
+    this.relay.visible=this.locked;
+    this.screen.visible=!!mission.relay;
+    if(mission.relay) this.relay.position.copy(point(mission.relay));
+    if(map.plan.display) this.screen.position.copy(point(map.plan.display));
+    this.screen.material.color.setHex(this.locked ? 0xffad38 : 0x68ffc1);
     if(enabled) this.guide();
   }
 
+  get linked() { return this.taken.size; }
+  get evacuated() { return this.people.reduce((n,p)=>n+Number(p.safe),0); }
+
+  get remainingEscortDistance() {
+    let longest=0;
+    for(const who of this.people) {
+      if(!who.follow || near(who.pos,this.exit.position,4)) continue;
+      const d=who.path.length ? lengthFrom(who.pos,who.path) : distance(who.pos,this.exit.position);
+      longest=Math.max(longest,d);
+    }
+    return Math.ceil(longest);
+  }
+  get atCache() { return this.focus===this.game.manifest.group; }
   get phase() {
     if(this.locked) return 'relay';
-    if(this.linked<this.count) return 'rescue';
-    return this.atExit ? (this.inside===this.count?'extract':'wait') : 'escort';
+    if(this.atExit) {
+      if(this.delivery) return 'handoff';
+      if(this.inside<this.linked) return 'wait';
+      return this.linked===this.count ? 'extract' : 'partial';
+    }
+    if(this.linked<this.count) return this.delivery ? 'collect' : 'rescue';
+    return this.delivery ? 'deliver' : 'escort';
   }
 
   get metres() {
     // A relay directly overhead can still be a long walk via a ramp.
-    let p=this.game.player.body.pos, length=0;
-    if (!this.path.length) return distance(p,this.focus.position);
-    for (const v of this.path) { length+=distance(p,v); p=v; }
-    return length;
+    const p=this.game.player.body.pos;
+    return this.path.length ? lengthFrom(p,this.path) : distance(p,this.focus.position);
   }
 
+  toggleCache() {
+    if(this.game.manifest.found || !this.group.visible) return;
+    this.cacheRoute=!this.cacheRoute;
+    this.guide();
+    this.game.ui.helpKey='';
+  }
+
+  // Choose by accessible length, with a small dead band between two routes.
+  // Manually approaching either objective or gate always takes precedence.
   guide() {
-    const g=this.game, p=g.player.body.pos;
-    let next=null;
-    if(this.locked) next=this.relay;
-    else if(this.linked===this.count) next=this.exit;
-    else {
-      for(const who of this.people){
-        if(!who.active || who.follow) continue;
-        if(!next || distance(who.pos,p)<distance(next.position,p)) next=who.pin;
-      }
+    const g=this.game, p=g.player.body.pos, m=g.manifest;
+    if(m.found) this.cacheRoute=false;
+    const allowSplit=this.exits.length>1 && this.linked>this.evacuated;
+    const ready=this.linked===this.count;
+    for(const gate of this.exits) gate.visible=ready || allowSplit;
+    const entered=this.exits.find(gate=>gate.visible && near(p,gate.position,4));
+    this.atExit=!!entered;
+    let choices=this.locked ? [this.relay] : ready ? this.exits
+      : this.targets.filter(t=>t.pin.visible).map(t=>t.pin);
+    if(entered) choices=[entered];
+    else if(this.cacheRoute && !choices.some(o=>near(p,o.position,2.65))) choices=[m.group];
+
+    let next=null, best=Infinity, path=[];
+    for(const target of choices) {
+      const line=route(g.map,p,target.position);
+      const length=line.length ? lengthFrom(p,line) : 1000+distance(p,target.position);
+      const score=length-(this.focus===target ? 4 : 0);
+      if(score<best) { next=target; best=score; path=line; }
     }
     if(this.focus!==next) { this.focus=next; this.hold=0; this.close=false; }
-    this.path=route(g.map,p,next.position);
-    this.trail.update(g.world,p,this.path,next===this.exit);
-    this.nextGuide=.35;
+    const exiting=this.exits.includes(next);
+    if(exiting) this.exit=next;
+    this.path=path;
+    this.trail.update(g.world,p,path,this.atCache ? 0x69e5ff : exiting ? 0x69ffb2 : 0xffc553);
+    this.nextGuide=.33;
+  }
+
+  interact() {
+    const g=this.game, tr=g.translate;
+    let message;
+    if(this.locked) {
+      this.locked=false;
+      this.relay.visible=false;
+      this.screen.material.color.setHex(0x68ffc1);
+      for(const target of this.targets) target.pin.visible=target.active;
+      message=tr(this.delivery?'delivery.online':'rescue.online');
+    } else {
+      const item=this.targets.find(t=>t.pin===this.focus);
+      this.taken.add(item.index);
+      item.pin.visible=false;
+      if(this.delivery) {
+        item.active=item.root.visible=false;
+        message=tr('delivery.join',{n:this.linked,total:this.count});
+      } else {
+        item.follow=true;
+        const name=tr(item.index ? 'rescue.medic' : 'rescue.pilot');
+        message=tr('rescue.join',{name,n:this.linked,total:this.count});
+      }
+    }
+    g.ui.toast(message,'cash');
+    g.sound.pickup();
+    this.guide();
+    if(this.linked<this.count) g.saveStage();
   }
 
   update(dt) {
-    const g=this.game;
+    const g=this.game, b=g.player.body;
     if(!this.group.visible || !g.player.alive || g.endT>0) return;
-    const player=g.player.body.pos;
+    const player=b.pos;
     this.nextGuide-=dt;
-    if(this.nextGuide<=0 && g.player.body.onGround) this.guide();
-    if(this.focus!==this.exit){
+    const inGate=this.exits.some(o=>o.visible && near(player,o.position,4));
+    if(inGate!==this.atExit || (this.atCache && g.manifest.found) ||
+       (this.nextGuide<=0 && b.onGround)) this.guide();
+    while(this.path.length>1 && distance(player,this.path[0])<1.3 &&
+          (distance(player,this.path[0])<.32 || g.world.walkableLink(player,this.path[1],b.radius,b.height))) {
+      this.path.shift();
+    }
+    if(!this.exits.includes(this.focus) && !this.atCache) {
       const target=this.focus.position;
-      this.close=near(player,target,2.65) && g.world.lineClear(player.x,player.y+1.05,player.z,target.x,target.y+1.26,target.z);
+      this.close=b.onGround && near(player,target,2.65) &&
+        g.world.lineClear(player.x,player.y+1.05,player.z,target.x,target.y+(this.delivery && !this.locked ? .38 : 1.26),target.z);
       if(this.close && g.input.down('KeyE')) this.hold+=dt;
       else this.hold=0;
-      if(this.hold>=.68){
-        if(this.locked){
-          this.locked=false;
-          this.relay.visible=false;
-          this.screen.material.color.setHex(0x68ffc1);
-          for (const who of this.people) who.pin.visible=who.active;
-          g.ui.toast(g.translate('rescue.online'),'cash');
-        }else{
-          const who=this.people.find(p=>p.pin===this.focus);
-          who.follow=true; who.pin.visible=false; this.linked++;
-          const name=g.translate(who.index ? 'rescue.medic' : 'rescue.pilot');
-          g.ui.toast(g.translate('rescue.join',{name,n:this.linked,total:this.count}),'cash');
-        }
-        g.sound.pickup(); this.guide();
-      }
+      if(this.hold>=.68) this.interact();
     }
-    let rank=0; this.inside=0;
+    let rank=0;
+    this.inside=this.delivery ? (this.atExit ? this.linked : 0) : this.evacuated;
     for(const who of this.people) {
-      if(!who.active) continue;
+      if(!who.active || who.safe) continue;
       who.move(g,dt,rank);
       if(who.follow) {
         rank++;
-        if(near(who.pos,this.exit.position,4)) this.inside++;
+        if(this.atExit && near(who.pos,this.exit.position,4)) this.inside++;
       }
     }
-    this.exit.visible=this.linked===this.count;
-    this.atExit=near(player,this.exit.position,4);
-    this.trail.mesh.visible=!this.close && !(this.atExit && this.exit.visible);
-    if(this.exit.visible && this.atExit && this.inside===this.count) {
-      this.extraction+=dt;
-      if(this.extraction>=1) { g.endWin=true; g.finish(); }
-    } else this.extraction=0;
+    this.trail.mesh.visible=!this.close && !this.atExit;
+    if(!this.atExit || !b.onGround || this.inside!==this.linked) {
+      this.extraction=0;
+      return;
+    }
+    this.extraction+=dt;
+    if(this.extraction<1) return;
+    if(this.inside===this.count) {
+      g.endWin=true;
+      g.finish();
+    } else {
+      // The market courtyards also accept separate trips. Someone who has
+      // already left stays safe if the player later retries the other wing.
+      for(const who of this.people) if(who.follow) {
+        who.follow=false; who.safe=true; who.actor.root.visible=false;
+      }
+      this.extraction=0;
+      g.sound.pickup();
+      g.ui.toast(g.translate('rescue.safe',{n:this.evacuated,total:this.count}),'cash');
+      this.guide();
+      g.saveStage();
+    }
   }
 
   finish() {
@@ -314,7 +445,7 @@ export class Rescue {
     this.result={stars,seconds,record,manifest:g.manifest.found,timely:g.elapsed<=this.par};
     if (record) {
       this.records[this.recordKey]={stars,seconds};
-      try { localStorage.setItem('midnight-port.extractions',JSON.stringify(this.records)); } catch {}
+      try { localStorage.setItem('midnight-port.extractions.v2',JSON.stringify(this.records)); } catch {}
     }
   }
 
@@ -322,7 +453,8 @@ export class Rescue {
   plot(ctx, project, cx, cy, radius) {
     if(!this.group.visible) return;
     const p=this.game.player.body.pos;
-    ctx.save(); ctx.strokeStyle=this.exit.visible?'#8dffbe':'#ffdd8c'; ctx.lineWidth=3; ctx.setLineDash([7,5]); ctx.beginPath();
+    ctx.save();
+    ctx.strokeStyle=this.atCache?'#69e5ff':this.exits.includes(this.focus)?'#8dffbe':'#ffdd8c'; ctx.lineWidth=3; ctx.setLineDash([7,5]); ctx.beginPath();
     let a=project(p.x,p.z);ctx.moveTo(a.x,a.y);
     for(const node of this.path){a=project(node.x,node.z);ctx.lineTo(a.x,a.y);}
     ctx.stroke(); ctx.setLineDash([]);
@@ -337,8 +469,9 @@ export class Rescue {
     };
     if(this.locked) dot(this.relay.position,'E','#ffcd63',16);
     else {
-      for(const w of this.people) if(w.active) dot(w.pos,w.follow?'':String(w.index+1),w.follow?'#98fff1':'#ffce66',w.follow?8:15);
-      if(this.exit.visible) dot(this.exit.position,'✓','#7affb4',17);
+      for(const w of this.targets) if(w.pin.visible) dot(w.pos,String(w.index+1),'#ffce66',15);
+      for(const w of this.people) if(w.follow) dot(w.pos,'','#98fff1',8);
+      for(const gate of this.exits) if(gate.visible) dot(gate.position,'✓','#7affb4',gate===this.focus ? 18 : 14);
     }
     ctx.restore();
   }

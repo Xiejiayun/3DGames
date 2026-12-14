@@ -16,6 +16,11 @@ export async function checkRescue(page) {
   await page.mouse.move(x+120,y);
   await page.mouse.up();
   assert.ok(await page.evaluate(() => MIDNIGHT_PORT.fitting.spin > 1));
+  const zoom = page.locator('#portrait-zoom');
+  await zoom.click();
+  assert.equal(await zoom.getAttribute('aria-pressed'), 'true');
+  await zoom.click();
+  assert.equal(await zoom.getAttribute('aria-pressed'), 'false');
   const report = await page.evaluate(async () => {
     const { route } = await import('./assets/cs/rescue.js');
     const g = window.MIDNIGHT_PORT, op = g.rescue;
@@ -36,10 +41,25 @@ export async function checkRescue(page) {
       const pressed = document.querySelectorAll('.sides [aria-pressed="true"]');
       check(pressed.length === 1 && pressed[0].dataset.suit === name, 'suit state');
       check(g.actorName === name && g.weapons.builtFor === name && g.fitting.active === name, 'wardrobe mismatch');
+      const display = g.fitting.looks[name], joint = part => display.root.getObjectByName(name+'_'+part);
+      check(!joint('Ready') && joint('ForearmL').parent===joint('ArmL') && joint('ArmL').parent===joint('Body'),'preview arm binding');
+      check(joint('Face').parent===joint('Head') && joint('Face').material.name==='Complexion','face binding');
+      check(joint('Body').material.bumpMap && joint('Face').geometry.attributes.position.count>500,'missing fabric or facial detail');
+      if(g.faction==='ct') check(joint('Optics').parent===joint('Head') && joint('Optics').material.name==='Visor','lens binding');
+      display.pose(2,.82,.54); display.root.updateMatrixWorld(true);
+      check(joint('Face').matrixWorld.equals(joint('Head').matrixWorld),'face slid during motion');
+      if(g.faction==='t') {
+        display.pose(0,0,3.35);
+        check(joint('Lids').visible && joint('Lids').parent===joint('Head'),'blink binding');
+      }
+      display.pose(0,0,0);
       const expected = g.faction === 'ct' ? ['Ember','Dune'] : ['Osprey','Rime'];
       for (const [i,actor] of g.enemies.list.entries()) {
-        const model = expected[i%2] + '_Head';
-        check(actor.group.getObjectByName(model)?.geometry === g.assets.cast.getObjectByName(model)?.geometry, model);
+        const prefix=expected[i%2]+'_';
+        for(const part of ['Head','Face','Ready',...(g.faction==='t'?['Optics']:[])]) {
+          const model=prefix+part;
+          check(actor.group.getObjectByName(model)?.geometry && actor.group.getObjectByName(model).geometry===g.assets.cast.getObjectByName(model)?.geometry,model);
+        }
       }
       suits.push(name);
     }
@@ -54,7 +74,15 @@ export async function checkRescue(page) {
           if (!seen.has(to)) { seen.add(to); stack.push(to); }
         }
       }
-      check(seen.size === nodes.length, 'disconnected walk graph');
+      check(seen.size === nodes.length && seen.size>=150, 'disconnected walk graph');
+      const [width,depth]=map.plan.bounds;
+      check(width*depth >= {pier:20000,souk:12000,summit:17000}[map.key],'district footprint');
+      const mobile=map.model.getObjectByName(map.key+'_'+({pier:'Launch',souk:'Aerostat',summit:'SkylineExpress'})[map.key]);
+      map.animateScenery(0);
+      const before=mobile.position.clone();
+      map.animateScenery(9);
+      check(before.distanceTo(mobile.position)>1,'static skyline');
+      map.animateScenery(0);
       check(nodes.every(n => free(n,map.world)) && free(map.spawn,map.world), 'blocked node');
       for (const n of [1,5,8]) {
         g.beginLevel(n,'new');
@@ -69,7 +97,6 @@ export async function checkRescue(page) {
     click('site','pier');
     const previous = g.input.fallback;
     g.input.fallback = true;
-    g.start();
     let dt = 1/60;
     const tick = (x=0,z=0) => {
       g.elapsed += dt; g.time += dt;
@@ -84,14 +111,16 @@ export async function checkRescue(page) {
       for (let t=0; t<seconds && g.state==='playing'; t+=dt) tick();
     };
     const walk = (position) => {
-      const path = route(g.map,player.pos,position);
+      const start = player.pos.clone(), path = route(g.map,player.pos,position);
       check(path.length, 'no walkable path to ' + [position.x,position.y,position.z]);
       for (const p of path) {
+        // An unobstructed street can now span more than 80 metres.
+        const limit = Math.max(12, Math.hypot(p.x-player.pos.x,p.z-player.pos.z)/6+1);
         let frames=0;
         while (g.state==='playing' && Math.hypot(p.x-player.pos.x,p.z-player.pos.z)>.08) {
           const x=p.x-player.pos.x, z=p.z-player.pos.z, k=Math.min(1/dt,6.45/Math.hypot(x,z));
           tick(x*k,z*k);
-          check(++frames<12/dt,'stalled walking to ' + [p.x,p.z]);
+          check(++frames<limit/dt,g.story+' stalled at '+player.pos.toArray()+' from '+start.toArray()+' to '+[p.x,p.y,p.z]);
         }
       }
       stay(.38);
@@ -104,58 +133,169 @@ export async function checkRescue(page) {
       key('KeyE',true); stay(.75); key('KeyE',false);
       check(op.focus.position !== goal, 'hold did not register');
     };
-    for (const [index,site] of sites.entries()) {
-      dt = 1 / [30,60,120][index];
-      check(g.state === 'playing' && g.level === index+1 && g.map.key === site.key, 'wrong next mission');
-      check(g.enemies.list.length === [4,5,7][index], 'rescue roster');
-      check(op.group.visible && op.path.length && op.trail.mesh.count, 'no guidance');
-      g.step(dt);
-      key('Tab', true); g.ui.update(dt);
+    const checkStage = () => {
+      const stage=g.stage, linked=op.linked, alive=g.enemies.aliveCount;
+      check(stage && stage.elapsed>0 && stage.taken.length===linked,'missing checkpoint');
+      const p=player.pos.clone();
+      g.finish();
+      check(g.state==='dead' && !document.querySelector('#btn-end-restart').hidden,'missing restart option');
+      g.player.cash+=111; g.elapsed+=9;
+      document.querySelector('#btn-next').click();
+      check(g.state==='playing' && op.linked===linked && !op.locked, 'retry lost mission state');
+      check(Math.abs(g.elapsed-stage.elapsed)<.001 && g.manifest.found===stage.manifest, 'retry timing or manifest');
+      check(player.pos.distanceTo(p)<.05 && g.player.cash===stage.cash && g.enemies.aliveCount===alive,'retry duplicated rewards');
+      check(op.targets.every(t=>!stage.taken.includes(t.index) || !t.pin.visible),'restored pickup still active');
+      check(op.trail.mesh.count && op.path.length, 'missing guidance on retry');
+    };
+    const selectManifest = () => {
+      const cache=g.manifest;
+      key('Tab',true); g.ui.update(dt);
       check(!document.querySelector('#route-sheet').hidden && document.querySelector('#route-sheet').height>300,'map sheet');
-      key('Tab', false); g.ui.update(dt);
-      if (!index) {
-        const startCash = g.player.cash;
-        interact(op.focus.position);
-        check(op.linked === 1, 'escort not linked');
-        g.finish(); check(g.state==='dead' && !op.result, 'false victory');
-        g.retryLevel();
-        check(g.elapsed===0 && !op.linked && !op.atExit && g.player.cash===startCash && op.people[0].pin.visible,'retry state');
-        // Clearing the roster alone cannot end a rescue mission.
-        for (const e of g.enemies.list) e.alive = false;
-        g.onEnemyKilled(g.enemies.list[0], {by:'test'});
-        check(!g.endWin && g.endT===0, 'classic victory leaked');
+      check(document.querySelectorAll('#help-mission li').length===op.count+1+Number(!!g.mission.relay),'itinerary');
+      check(!document.querySelector('#guide-switch').hidden,'missing manifest switch');
+      key('KeyQ',true); key('KeyQ',false); g.ui.update(dt);
+      check(op.atCache && op.path.length && op.path.at(-1)===cache.group.position,'optional route');
+      key('Tab',false); g.ui.update(dt);
+    };
+    const visitRelay = () => {
+      const pin=op.relay.position;
+      walk({x:pin.x,y:0,z:pin.z});
+      key('KeyE',true); stay(.8); key('KeyE',false);
+      check(op.locked && !op.close && !op.hold,'relay triggered below bridge');
+      g.pause(); g.retryLevel();
+      interact(op.focus.position);
+      check(!op.locked && op.screen.visible && !op.relay.visible, 'bridge relay');
+      checkStage();
+    };
+    for (const faction of ['ct','t']) {
+      const delivery=faction==='t';
+      click('suit',delivery?'Ember':'Osprey');
+      click('site','pier');
+      const modeLabel=document.querySelector('#campaign-mode').textContent;
+      check(modeLabel===g.translate(delivery?'mode.delivery':'mode.rescue'), 'campaign label');
+      g.start();
+      for(const [index,site] of sites.entries()) {
+        dt = 1 / [30,60,120][index];
+        const plan=g.mission;
+        check(g.state==='playing' && g.level===index+1 && g.map.key===site.key,'wrong next mission');
+        check(g.enemies.list.length===[4,5,7][index], 'campaign roster');
+        check(player.pos.distanceTo(plan.spawn)<.01 && free(player.pos,g.world),'spawn');
+        check(op.group.visible && op.path.length && op.trail.mesh.count, 'no guidance');
+        check(op.delivery===delivery && op.par===plan.seconds,'wrong story or par');
+        check(op.targets.filter(t=>t.active).length===plan.targets.length,'target count');
+        check((delivery?op.people:op.cases).every(t=>!t.active && !t.pin.visible),'inactive story visible');
+        if(delivery) check(op.targets.filter(t=>t.active).every(t=>t.root.name==='cast_Archive' && t.root.visible),'archive model');
+        check(g.manifest.target && free(g.manifest.target,g.world),'blocked manifest');
+        g.step(dt); g.ui.update(dt);
+        check(!document.querySelector('#obj-guide').hidden && g.arrival>0,'arrival');
+        selectManifest();
+        key('Tab',true); key('KeyQ',true); key('KeyQ',false); key('Tab',false);
+        check(!op.atCache,'return to mission');
+        if(!index) {
+          const startCash=g.player.cash;
+          if(delivery) {
+            const pin=op.focus.position;
+            walk({x:pin.x,y:0,z:pin.z});
+            key('KeyE',true); stay(.8); key('KeyE',false);
+            check(!op.linked && !op.close,'collected through upper floor');
+          }
+          interact(op.focus.position);
+          check(op.linked===1 && !g.stage, 'first objective');
+          g.finish(); check(g.state==='dead' && !op.result,'false victory');
+          g.retryLevel();
+          check(g.elapsed===0 && !op.linked && !op.atExit && g.player.cash===startCash && op.targets[0].pin.visible,'retry state');
+          for(const e of g.enemies.list) e.alive=false;
+          g.onEnemyKilled(g.enemies.list[0],{by:'test'});
+          check(!g.endWin && g.endT===0,'classic victory leaked');
+        }
+        if(op.locked) visitRelay();
+        if(site.key==='souk') {
+          // Take the opposite order on the two campaigns. Record a collected
+          // manifest and a cleared opponent at the intermediate checkpoint.
+          if(delivery) {
+            selectManifest(); walk(g.manifest.target);
+            check(g.manifest.found && !op.cacheRoute,'manifest route did not clear');
+            g.enemies.list[0].alive=false;
+          }
+          interact(op.targets[delivery?0:1].pin.position);
+          checkStage();
+        }
+        for(let i=0;i<op.count && op.linked<op.count;i++) interact(op.focus.position);
+        check(op.phase===(delivery?'deliver':'escort') && op.exit.visible, 'missing destination');
+        if(delivery) check(op.cases.every(c=>!c.root.visible && !c.pin.visible), 'case remained after pickup');
+        if(!g.manifest.found) walk(g.manifest.target);
+        check(g.manifest.found,'manifest not collected');
+        const cash=g.player.cash;
+        walk(op.exit.position);
+        stay(25);
+        check(g.state==='won' && op.inside===op.count && op.extraction>=1,'failed to regroup');
+        check(op.result?.stars===3 && op.best?.seconds===op.result.seconds,'score mismatch');
+        check(g.lastBonus===g.roster(g.level).bonus+250 && g.player.cash===cash+g.lastBonus,'campaign payout');
+        check(document.querySelector('#end-stars').textContent==='★★★','results');
+        const summary=document.querySelector('#end-next').textContent;
+        if(index===2) check(summary.includes('9/9') && summary.includes('5'),'campaign totals');
+        results.push({site:site.key,faction,completed:op.inside,seconds:op.result.seconds,stars:op.result.stars});
+        g.nextLevel();
       }
-      if (op.locked) {
-        walk({x:op.relay.position.x,y:0,z:op.relay.position.z});
-        key('KeyE',true); stay(.8); key('KeyE',false);
-        check(op.locked && !op.close && !op.hold,'relay triggered below bridge');
-        g.pause(); g.retryLevel();
-        interact(op.focus.position);
-        check(!op.locked && op.screen.visible && !op.relay.visible, 'bridge relay');
-      }
-      // Walk to the far civilian first on the market to exercise both orders.
-      if (site.key === 'souk') interact(op.people[1].pin.position);
-      while (op.linked < op.count) interact(op.focus.position);
-      check(op.phase === 'escort' && op.exit.visible, 'missing extraction');
-      if (!g.manifest.found) walk(g.manifest.target);
-      check(g.manifest.found, 'manifest not collected');
-      walk(op.exit.position);
-      stay(25);
-      check(g.state==='won' && op.inside === op.count && op.extraction>=1, 'failed to regroup');
-      check(op.result?.stars===3 && op.best?.seconds===op.result.seconds, 'score mismatch');
-      check(document.querySelector('#end-stars').textContent==='★★★', 'results');
-      results.push({ site:site.key, rescued:op.inside, seconds:op.result.seconds, stars:op.result.stars });
-      g.nextLevel();
+      check(g.map.key==='pier' && g.level===1 && !g.medals.length && !g.stage,'replay');
+      g.pause(); g.toMenu();
     }
-    check(g.map.key === 'pier' && g.level===1 && !g.medals.length,'replay');
-    g.pause(); g.toMenu();
+
+    // Start at the station, then abandon a checkpoint and restart the whole map.
     click('site','summit'); g.start();
-    check(op.locked && g.map.key==='summit', 'starting site preference');
+    check(op.locked && g.map.key==='summit' && g.enemies.list.length===7,'starting site preference');
+    interact(op.focus.position);
+    g.pause(); document.querySelector('#btn-restart').click();
+    check(g.state==='playing' && !g.stage && op.locked && !g.elapsed,'full restart');
     g.pause(); g.toMenu();
-    check(!op.group.visible && g.state==='menu','return to lobby');
+    click('suit','Osprey'); click('site','souk'); g.start();
+    check(g.enemies.list.length===5 && op.exits.length===2, 'market options');
+    const best=op.best;
+    for(let i=0;i<2;i++) {
+      interact(op.people[i].pin.position);
+      check(op.exits.every(e=>e.visible),'both courtyards must be available');
+      if(i) g.elapsed=op.par+5;
+      walk(op.exits[i].position); stay(18);
+      if(!i) {
+        check(op.evacuated===1 && g.state==='playing' && !op.people[0].actor.root.visible,'separate evacuation');
+        checkStage();
+        check(op.evacuated===1 && !op.people[0].follow,'evacuation lost on retry');
+      }
+    }
+    check(g.state==='won' && op.result.stars===1 && !op.result.timely && !op.result.record,'late extraction should still win');
+    check(op.best.seconds===best.seconds && op.best.stars===3,'inferior run replaced record');
+    g.toMenu();
+    check(!op.group.visible && !g.stage && g.state==='menu','return to lobby');
+
+    // Use only the arrow currently shown in the HUD. Planning one fixed path
+    // up front wouldn't catch a route that keeps turning back after a junction.
+    dt=1/30;
+    const audio=g.sound.ready, guided=[];
+    g.sound.ready=false;
+    for(const suit of ['Osprey','Dune']) for(const {key:site} of sites) {
+      click('suit',suit); click('site',site); g.start();
+      for(const e of g.enemies.list) { e.alive=false; e.deadT=11; e.group.visible=false; }
+      for(let frame=0;g.state==='playing' && frame<3000;frame++) {
+        g.input.keys.clear();
+        if(op.close) g.input.keys.add('KeyE');
+        else if(!op.atExit) {
+          const via=op.path[0];
+          check(via,'lost trail');
+          g.player.yaw=-Math.atan2(via.x-player.pos.x,player.pos.z-via.z);
+          g.input.keys.add('KeyW'); g.input.keys.add('ShiftLeft');
+        }
+        g.step(dt);
+      }
+      check(g.state==='won','HUD led to a dead end on the '+g.story+' route');
+      guided.push([suit,site,op.result.seconds]);
+      g.toMenu();
+    }
+    g.sound.ready=audio;
+    click('suit','Osprey');
+    click('site','pier'); click('mode','classic');
     g.input.fallback = previous;
-    return {sites,suits,results};
+    return {sites,suits,results,split:true,guided};
   });
-  assert.deepEqual(report.results.map(v=>v.rescued),[1,2,2]);
+  assert.deepEqual(report.results.map(v=>v.completed),[1,2,2,1,2,2]);
   return report;
 }

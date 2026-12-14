@@ -469,6 +469,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
     <div class="obj-top"><span id="obj-side" class="side-tag ct">CT</span><span id="obj-level">Mission 1</span><time id="obj-time">0:00</time></div>
     <div class="obj-main"><span id="obj-task">Eliminate all hostiles</span><b id="obj-count">0 / 8</b></div>
     <div class="obj-bar"><div id="obj-fill"></div></div>
+    <div id="obj-guide" hidden><i id="guide-turn"></i><span id="guide-name"></span><b id="guide-party"></b></div>
     <div id="manifest"><span id="manifest-label"></span><b id="manifest-range"></b></div>
   </div>
 
@@ -544,7 +545,9 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
   <div class="glass help-panel">
     <div><h3 data-i18n="help.title">Controls</h3><p class="touch-directions" data-i18n="touch.play"></p><div class="keylist" id="help-keys"></div></div>
     <div class="mission-summary"><h3 data-i18n="help.mission">Mission status</h3>
-      <canvas id="route-sheet" width="800" hidden></canvas><div id="help-mission"></div>
+      <canvas id="route-sheet" width="800" hidden></canvas>
+      <button type="button" id="guide-switch" hidden></button>
+      <div id="help-mission"></div>
     </div>
     <div class="help-foot"><span data-i18n="help.release">Release Tab to close</span><button type="button" id="touch-back" class="btn" data-i18n="btn.resume">Resume</button></div>
   </div>
@@ -587,6 +590,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
     <div class="btn-row">
       <button type="button" class="btn" id="btn-resume" data-i18n="btn.resume">Resume</button>
       <button type="button" class="btn ghost" id="btn-retry" data-i18n="btn.retry">Restart mission</button>
+      <button type="button" class="btn ghost" id="btn-restart" hidden data-i18n="btn.retry">Restart mission</button>
       <button type="button" class="btn ghost" id="btn-menu" data-i18n="btn.menu">Main menu</button>
       <a class="btn ghost" href="../index.html" style="text-decoration:none" aria-label="Home">⌂</a>
     </div>
@@ -624,6 +628,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
     <div class="end-next" id="end-next"></div>
     <div class="btn-row">
       <button type="button" class="btn" id="btn-next">Retry mission</button>
+      <button type="button" class="btn ghost" id="btn-end-restart" hidden data-i18n="btn.retry">Restart mission</button>
       <button type="button" class="btn ghost" id="btn-end-menu" data-i18n="btn.menu">Main menu</button>
     </div>
   </div>
@@ -642,7 +647,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
         <h1 data-i18n-html="start.h1">Midnight <span>Port</span></h1>
       </header>
       <div class="modes">
-        <button type="button" data-mode="rescue" data-i18n="mode.rescue">Hostage rescue</button>
+        <button type="button" id="campaign-mode" data-mode="rescue" data-i18n="mode.rescue">Hostage rescue</button>
         <button type="button" data-mode="classic" data-i18n="mode.classic">Classic</button>
       </div>
       <div class="line-label"><b id="site-label" data-i18n="start.site">Starting location</b><span id="mission-meta"></span></div>
@@ -695,6 +700,10 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
   </div>
   <section class="portrait">
     <div id="actor-stage"></div>
+    <button type="button" id="portrait-zoom" aria-pressed="false">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M6 10h8"/><path class="plus" d="M10 6v8"/></svg>
+      <span data-i18n="start.details">Close-up</span><span data-i18n="start.full">Full length</span>
+    </button>
     <div class="signature">
       <span id="profile-side"></span>
       <strong id="profile-name"></strong>
@@ -714,8 +723,8 @@ setTimeout(() => {
 <script type="module">
 /* Midnight Port · Three.js, Blender scenes, custom AABB physics and Web Audio */
 import * as THREE from 'three';
-import { SITES, SUITS, FittingRoom, loadScenes, detailSurfaces, buildDistrict, placeStructures, populate } from './assets/cs/scenes.js';
-import { Rescue } from './assets/cs/rescue.js';
+import { SITES, SUITS, blink, FittingRoom, loadScenes, detailSurfaces, buildDistrict, placeStructures, populate, animateLocation } from './assets/cs/scenes.js';
+import { Rescue, missionFor } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
 
 /* ───────────────────────────── helpers & tuning ───────────────────────────── */
@@ -744,7 +753,6 @@ function mulberry32(seed) {
 }
 
 const CFG = {
-  yard: { minX: -58, maxX: 58, minZ: -42, maxZ: 42 },
   waterY: -2.6,
   gravity: 23,
   fov: 84,
@@ -1519,6 +1527,7 @@ const I18N = {
     'start.keys': 'Controls',
     'start.site': 'Starting location',
     'start.turn': 'Drag to rotate',
+    'start.details': 'Close-up', 'start.full': 'Full length',
     'mode.rescue': 'Hostage rescue',
     'mode.classic': 'Classic',
     'site.pier': 'Pier 7',
@@ -1545,12 +1554,49 @@ const I18N = {
     'classic.meta': '5 missions + endless',
     'classic.brief': 'Clear all <b>{n}</b> hostiles. Gear carries into the next mission. Press <b>B</b> for supplies.',
     'classic.best': 'Best mission {n} · {kills} eliminations',
-    'brief.pier': 'Find the pilot by the warehouse. Hold <b>E</b> to call them over, then lead them to the green circle.',
-    'brief.souk': 'Two people are stranded across the market. Hold <b>E</b> near each in either order, then return to the south gate.',
-    'brief.summit': 'Restore the relay on the footbridge with <b>E</b>. Find both passengers and escort them to the station plaza.',
+    'rescue.pier': 'Start at the west dock. {hold} by the pilot at mid lane, then take either ramp up to the customs walk.',
+    'rescue.souk': 'Find both guides in the north markets. {hold} to escort them to either southern courtyard, together or in two trips.',
+    'rescue.summit': '{hold} at the footbridge relay. Meet the west platform and upper concourse passengers. Leave via the east station.',
+    'delivery.pier': 'From the ferry hall, climb to the customs walk. {hold} to collect the archive and bring it back to the east terminal.',
+    'delivery.souk': 'Recover the north gallery and south market cases in either order. {hold} at each, then deliver both to the east market.',
+    'delivery.summit': '{hold} to restore the bridge relay. Collect both archives at the east station and upper hall, then head southwest.',
+    'brief.hold': 'Hold <b>E</b>', 'touch.hold': 'Hold the prompt',
+    'mode.delivery': 'Archive run',
+    'delivery.meta': '3 locations · {n} to collect here',
+    'delivery.online': 'Relay online · Archives located',
+    'delivery.join': 'Archive secured · {n} / {total}',
+    'delivery.complete': 'Archives delivered',
+    'delivery.score': '{n} delivered · {site} · {time}',
+    'delivery.total': '{n} archives delivered across 3 locations · {stars}/9 stars',
+    'delivery.checklist': '✓ Delivered   {pickup} Manifest   {clock} Within {time}',
+    'delivery.goals': '★ Deliver  ·  ★ Manifest  ·  ★ Finish in {time}',
+    'delivery.rating': 'Delivery · Manifest · Time bonus {time}',
+    'delivery.bonus': 'Delivery bonus <b>+{v}</b>',
+    'delivery.help': 'Follow the yellow arrows. {hold} at each case. Take all cases to the green circle and stay for 1 second.',
+    'rescue.collect': 'Collect {n}/{total}', 'rescue.deliver': 'Deliver {n}/{total}',
+    'rescue.handoff': 'Handing over', 'rescue.partial': 'Evacuating',
+    'rescue.take': 'Hold E to collect the case',
+    'rescue.safe': 'Safe in the courtyard · {n}/{total}',
+    'rescue.safeCount': '{n} safe', 'rescue.group': '{n} following',
+    'rescue.stored': '{n} secured',
+    'rescue.above': 'Upper level', 'rescue.below': 'Lower level',
+    'guide.here': 'Current location',
+    'guide.search': 'Search {zone}', 'guide.cache': 'Route to manifest', 'guide.story': 'Return to main route',
+    'guide.time': 'The time target earns a star. You can finish after it expires.',
+    'stage.saved': 'Checkpoint saved', 'stage.retry': 'From checkpoint',
+    'stage.info': 'Resume at {zone} with your progress, supplies and {time} on the clock.',
+    'stage.resumed': 'Resuming at {zone} · {time} elapsed',
+    'zone.customs': 'Customs walk', 'zone.freight': 'Customs yard',
+    'zone.drydock': 'West dry dock', 'zone.ferry': 'Ferry hall',
+    'zone.palace': 'Palace gallery', 'zone.canal': 'Canal walk',
+    'zone.westCourt': 'West court', 'zone.eastCourt': 'East court',
+    'zone.southSouk': 'South market', 'zone.westSouk': 'West market', 'zone.eastSouk': 'East market',
+    'zone.concourse': 'Upper hall', 'zone.northGate': 'North hall',
+    'zone.westStation': 'West station', 'zone.eastStation': 'East station',
+    'zone.departures': 'Departures', 'zone.arrivals': 'Arrivals',
     'rescue.meta': '3 locations · {n} to rescue here',
     'rescue.hint': '<b>Tab</b> Route &nbsp;·&nbsp; <b>E</b> Interact &nbsp;·&nbsp; <b>B</b> Shop &nbsp;·&nbsp; <b>Esc</b> Pause',
-    'rescue.help': 'Follow the dotted line. Hold E nearby to interact. Stay together in the green circle for 1 second. You can leave with hostiles still standing.',
+    'rescue.help': 'Follow the yellow arrows. {hold} near each person, then wait together in a green circle for 1 second. You can leave without clearing the map.',
     'rescue.tip': 'Hold E to interact · Hold Tab for the route',
     'rescue.online': 'Relay online · Passengers located',
     'rescue.join': '{name} following · {n} / {total}',
@@ -1572,7 +1618,7 @@ const I18N = {
     'rescue.score': '{n} escorted · {site} · {time}',
     'rescue.total': '{n} people rescued across 3 locations · {stars}/9 stars',
     'rescue.goals': '★ Rescue  ·  ★ Manifest  ·  ★ Finish in {time}',
-    'rescue.rating': 'Rescue · Manifest · Time limit {time}',
+    'rescue.rating': 'Rescue · Manifest · Time bonus {time}',
     'rescue.best': 'Best {stars} · {time}',
     'rescue.record': 'New personal best',
     'rescue.bonus': 'Extraction bonus <b>+{v}</b>',
@@ -1588,7 +1634,7 @@ const I18N = {
     'zone.crossing': 'Underpass',
     'zone.track1': 'West platform',
     'zone.track2': 'East platform',
-    'k.use': 'Hold to interact · rescue',
+    'k.use': 'Hold to interact',
     'boot.models': 'Loading scenes {n}/{total}…',
     'boot.retry': 'Reload',
     'touch.map': 'Map',
@@ -1601,14 +1647,11 @@ const I18N = {
     'touch.reload': 'Reload',
     'touch.action': 'Fire',
     'touch.ready': 'Left stick to move · Swipe to look',
-    'touch.play': 'Move with the left stick. Swipe anywhere in the scene to look. Hold the prompt near a person or relay. Tap Map to pause and check your route.',
+    'touch.play': 'Move with the left stick. Swipe anywhere in the scene to look. Hold the prompt near each objective. Tap Map to pause and check your route.',
     'touch.call': 'Hold here to escort',
     'touch.link': 'Hold here to restore the relay',
-    'touch.pier': 'Find the pilot near the warehouse. Hold the prompt to begin the escort. Head to the green circle.',
-    'touch.souk': 'Rescue both people in either order. Hold the prompt near each and lead them back to the south gate.',
-    'touch.summit': 'Climb the ramp. Hold the prompt at the bridge relay. Escort both passengers to the station plaza.',
+    'touch.take': 'Hold here to collect the case',
     'touch.classic': 'Clear all <b>{n}</b> hostiles. Gear carries over. Tap <b>Shop</b> for supplies.',
-    'touch.help': 'Follow the dotted line. Hold the prompt near each objective. Stay together in the green circle for 1 second.',
     'lvl.1': 'Night Raid', 'lvl.2': 'Reinforcements', 'lvl.3': 'Lockdown', 'lvl.4': 'Iron Yard', 'lvl.5': 'Last Stand', 'lvl.x': 'Endless',
     'btn.deploy': 'Deploy', 'btn.resume': 'Resume', 'btn.retry': 'Restart mission', 'btn.menu': 'Main menu',
     'btn.next': 'Next mission', 'btn.endless': 'Continue · endless', 'btn.retryNow': 'Retry mission',
@@ -1709,6 +1752,7 @@ const I18N = {
     'start.keys': '操作按键',
     'start.site': '起始地图',
     'start.turn': '拖动旋转角色',
+    'start.details': '查看细节', 'start.full': '查看全身',
     'mode.rescue': '人质营救',
     'mode.classic': '经典清场',
     'site.pier': '七号码头',
@@ -1735,12 +1779,49 @@ const I18N = {
     'classic.meta': '5 关 · 无尽挑战',
     'classic.brief': '消灭全部 <b>{n}</b> 名对手。资金和装备随你进入下一关，按 <b>B</b> 打开补给。',
     'classic.best': '最高第 {n} 关 · 累计击败 {kills} 人',
-    'brief.pier': '找到仓库旁的领航员，靠近后按住 <b>E</b>，带他到西侧绿色撤离圈。',
-    'brief.souk': '市集两端各有一名人质，营救顺序由你决定。靠近后按住 <b>E</b>，带两人返回南门。',
-    'brief.summit': '先沿坡道登上天桥，按住 <b>E</b> 恢复中继。再接应两名乘客，一起回到站前广场。',
+    'rescue.pier': '从西船坞出发，在中央通道找到领航员，{hold}接应。沿任一侧坡道上北海关连廊撤离。',
+    'rescue.souk': '前往北城东西两市，{hold}接应人质。南侧两座庭院都能撤离，可以结伴走，也可以分两次送达。',
+    'rescue.summit': '登上天桥，{hold}恢复中继。接应西站和高架候车廊的两名乘客，一起前往东换乘站。',
+    'delivery.pier': '从东客运厅出发，沿坡道登上北海关连廊。{hold}取走档案箱，返回客运厅交接。',
+    'delivery.souk': '北宫长廊和南市各有一只档案箱，{hold}收取，顺序不限。两箱集齐后前往东市交接。',
+    'delivery.summit': '登上天桥，{hold}恢复中继。取回东换乘站和高架候车廊的档案，送到西南出发厅。',
+    'brief.hold': '按住 <b>E</b>', 'touch.hold': '长按提示',
+    'mode.delivery': '档案回收',
+    'delivery.meta': '3 站行动 · 本站回收 {n} 箱',
+    'delivery.online': '中继已恢复 · 已定位档案箱',
+    'delivery.join': '已收取档案 · {n} / {total} 箱',
+    'delivery.complete': '档案已交接',
+    'delivery.score': '成功交付 {n} 箱 · {site} · {time}',
+    'delivery.total': '三站共交付 {n} 箱 · 获得 {stars}/9 颗星',
+    'delivery.checklist': '✓ 完成交接　{pickup} 回收货单　{clock} 限时 {time}',
+    'delivery.goals': '★ 档案交接　★ 回收货单　★ {time} 内通关',
+    'delivery.rating': '档案交接 · 回收货单 · 限时加星 {time}',
+    'delivery.bonus': '交接奖励 <b>+{v}</b>',
+    'delivery.help': '沿黄色箭头前进，靠近后{hold}收取档案箱。集齐后到绿色交接圈内停留 1 秒即可通关。',
+    'rescue.collect': '回收档案 {n}/{total}', 'rescue.deliver': '交付档案 {n}/{total}',
+    'rescue.handoff': '正在交接', 'rescue.partial': '分批撤离中',
+    'rescue.take': '按住 E 取走档案箱',
+    'rescue.safe': '已安全抵达庭院 · {n}/{total} 人',
+    'rescue.safeCount': '已撤离 {n} 人', 'rescue.group': '{n} 人跟随',
+    'rescue.stored': '已携带 {n} 箱',
+    'rescue.above': '上层', 'rescue.below': '下层',
+    'guide.here': '当前位置',
+    'guide.search': '搜索{zone}', 'guide.cache': '导航到货单', 'guide.story': '返回主线导航',
+    'guide.time': '限时内完成可多得一颗星，超时仍能通关。',
+    'stage.saved': '已保存检查点', 'stage.retry': '从检查点继续',
+    'stage.info': '可从{zone}继续，保留当时的进度、物资和已用时间 {time}。',
+    'stage.resumed': '已回到{zone} · 已用时 {time}',
+    'zone.customs': '北海关连廊', 'zone.freight': '海关货场',
+    'zone.drydock': '西船坞', 'zone.ferry': '东客运厅',
+    'zone.palace': '北宫长廊', 'zone.canal': '拱渠步道',
+    'zone.westCourt': '西撤离庭院', 'zone.eastCourt': '东撤离庭院',
+    'zone.southSouk': '南市', 'zone.westSouk': '西市', 'zone.eastSouk': '东市集',
+    'zone.concourse': '高架候车廊', 'zone.northGate': '北候车厅',
+    'zone.westStation': '西接驳站', 'zone.eastStation': '东换乘站',
+    'zone.departures': '西南出发厅', 'zone.arrivals': '东南到达厅',
     'rescue.meta': '3 站行动 · 本站营救 {n} 人',
     'rescue.hint': '<b>Tab</b> 路线 &nbsp;·&nbsp; <b>E</b> 交互 &nbsp;·&nbsp; <b>B</b> 补给 &nbsp;·&nbsp; <b>Esc</b> 暂停',
-    'rescue.help': '沿虚线前进，靠近后按住 E 交互。全员在绿色撤离圈内停留 1 秒即可通关，无需清场。',
+    'rescue.help': '沿黄色箭头前进，靠近后{hold}接应人质。和跟随者在绿色撤离圈内停留 1 秒即可撤离，无需清场。',
     'rescue.tip': '按住 E 交互 · 按住 Tab 查看路线',
     'rescue.online': '中继已恢复 · 已定位两名乘客',
     'rescue.join': '{name}已跟上 · {n} / {total} 人',
@@ -1762,7 +1843,7 @@ const I18N = {
     'rescue.score': '成功营救 {n} 人 · {site} · {time}',
     'rescue.total': '三站共营救 {n} 人 · 获得 {stars}/9 颗星',
     'rescue.goals': '★ 全员撤离　★ 回收货单　★ {time} 内通关',
-    'rescue.rating': '全员撤离 · 回收货单 · 限时 {time}',
+    'rescue.rating': '全员撤离 · 回收货单 · 限时加星 {time}',
     'rescue.best': '最佳 {stars} · {time}',
     'rescue.record': '刷新个人纪录',
     'rescue.bonus': '撤离奖励 <b>+{v}</b>',
@@ -1778,7 +1859,7 @@ const I18N = {
     'zone.crossing': '桥下通道',
     'zone.track1': '西站台',
     'zone.track2': '东站台',
-    'k.use': '按住交互 · 营救模式',
+    'k.use': '按住交互',
     'boot.models': '载入场景 {n}/{total}…',
     'boot.retry': '重新载入',
     'touch.map': '地图',
@@ -1794,11 +1875,8 @@ const I18N = {
     'touch.play': '拖动左摇杆移动，推到底冲刺。滑动场景转向，靠近目标后长按提示。点地图可暂停查看路线。',
     'touch.call': '长按这里接应人质',
     'touch.link': '长按这里恢复中继',
-    'touch.pier': '找到仓库旁的领航员，靠近后长按接应提示，带他到西侧绿色撤离圈。',
-    'touch.souk': '市集两端各有一名人质，靠近后长按接应提示，带两人返回南门。',
-    'touch.summit': '沿坡道登上天桥，长按提示恢复中继。接应两名乘客，一起回到站前广场。',
+    'touch.take': '长按这里取走档案箱',
     'touch.classic': '消灭全部 <b>{n}</b> 名对手。资金和装备随你进入下一关，点击<b>补给</b>获取物资。',
-    'touch.help': '沿虚线前进，靠近后长按交互提示。全员进入绿色撤离圈并停留 1 秒即可通关。',
     'lvl.1': '夜袭码头', 'lvl.2': '增援抵达', 'lvl.3': '全面封锁', 'lvl.4': '钢铁堆场', 'lvl.5': '最终决战', 'lvl.x': '无尽挑战',
     'btn.deploy': '开始行动', 'btn.resume': '继续游戏', 'btn.retry': '重新开始本关', 'btn.menu': '返回主菜单',
     'btn.next': '进入下一关', 'btn.endless': '继续 · 无尽模式', 'btn.retryNow': '重新挑战',
@@ -3165,26 +3243,6 @@ class CharacterKit {
   constructor(kit, cast) {
     this.kit = kit;
     this.cast = cast;
-    this.cache = {};
-    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, map: kit.mat.cloth.map, roughness: 0.92 });
-  }
-
-  // The Blender figures share a rest pose. Keep their articulated bodies and
-  // replace just the relaxed arms for the existing in-game animation.
-  buildArms(name) {
-    const { sleeve, pad, glove } = HAND_SKINS[name];
-    const arms = partList(), a = RIG.blade, G0 = RIG.gun, s = RIG.gunScale;
-    const SR = [0.2 * Math.cos(a), 0, 0.2 * Math.sin(a)], SL = [-0.2 * Math.cos(a), 0, -0.2 * Math.sin(a)];
-    const HR = [G0[0] + 0.002, G0[1] - 0.098 * s, G0[2] + 0.118 * s], ER = [0.25, -0.25, -0.05];
-    const HL = [G0[0] - 0.002, G0[1] - 0.05 * s, G0[2] - 0.165 * s], EL = [-0.118, -0.14, -0.262];
-    for (const [S, E, H] of [[SR, ER, HR], [SL, EL, HL]]) {
-      arms.push(GK.limb(S, E, 0.066, 0.054, sleeve, 9));
-      arms.add(GK.sphere(0.058, 8, 6), pad, E[0], E[1], E[2]);
-      arms.push(GK.limb(E, H, 0.052, 0.04, sleeve, 9));
-      arms.add(GK.sphere(0.047, 8, 6), glove, H[0], H[1], H[2]);
-    }
-    arms.add(GK.box(0.05, 0.05, 0.07), glove, HL[0], HL[1] + 0.012, HL[2]);
-    return GK.merge(arms, 7);
   }
 
   rig(name, rifle) {
@@ -3205,14 +3263,16 @@ class CharacterKit {
     mount(kneeL, 'ShinL'); mount(kneeR, 'ShinR');
     const spine = grp(hips, 0, RIG.spineY, 0);
     const torso = mount(spine, 'Body'); torso.rotation.y = -RIG.blade;
-    const head = grp(spine, 0, RIG.neckY, 0); mount(head, 'Head');
+    const head = grp(spine, 0, RIG.neckY, 0);
+    mount(head, 'Head'); mount(head, 'Face');
+    if (this.cast.getObjectByName(name + '_Optics')) mount(head, 'Optics');
+    const lids = this.cast.getObjectByName(name + '_Lids') ? mount(head,'Lids') : null;
+    if (lids) { lids.position.y = .112; lids.visible = false; }
     const arms = grp(spine, 0, RIG.shoulderY, 0);
-    const sleeves = new THREE.Mesh(this.cache[name] ??= this.buildArms(name), this.material);
-    sleeves.receiveShadow = true;
-    arms.add(sleeves);
+    mount(arms, 'Ready');
     const gun = this.kit.worldMesh(rifle);
     gun.position.set(RIG.gun[0], RIG.gun[1], RIG.gun[2]); gun.scale.setScalar(RIG.gunScale); arms.add(gun);
-    return { root, hips, legL, legR, kneeL, kneeR, spine, head, arms, gun };
+    return { root, hips, legL, legR, kneeL, kneeR, spine, head, lids, arms, gun };
   }
 }
 
@@ -3227,6 +3287,9 @@ function poseRig(R, p) {
   R.hips.position.y = RIG.hipY - 0.36 * k + Math.abs(sn) * (0.035 + 0.03 * run) * st * stand - 0.012 * st * stand;
   R.hips.rotation.y = sn * 0.07 * st * stand + hip;
   const pitch = p.pitch;
+  const breath = Math.sin((p.idle || 0)*1.85) * (1-st) * (1-d);
+  R.spine.position.y = RIG.spineY + .004 * breath;
+  blink(R.lids, d ? 0 : p.idle || 0);
   R.spine.rotation.x = pitch * 0.45 - p.lean * (0.16 + 0.12 * run) - p.flinch * 0.14 + p.kick * 0.03 + 0.1 * k + (back ? 0.04 : 0.1) * d - toss * 0.2;
   R.spine.rotation.y = -sn * 0.09 * st * stand - hip * 0.85 + toss * 0.55;
   R.head.rotation.x = pitch * 0.3 + p.lean * 0.1 - 0.06 * p.aim * (1 - d) + (back ? -0.12 : 0.2) * d;
@@ -3695,16 +3758,6 @@ const NAV_POINTS = [
   [-39.8, 16.27, 0], [-30.8, 16.27, 2.6], [-26, 16.27, 2.6], [-19.3, 16.27, 5.2], [-12.5, 16.27, 7.8], [-12.5, 13.5, 7.8], [-14, 8, 7.8], [-28, 4, 7.8], [-28, -8, 7.8], [-14, -8, 7.8],
 ];
 
-const PATROLS = [
-  { start: 6, pts: [[-43, -22.5], [-12, -22.5], [12, -22.5], [36, -22.5], [51.8, -22.5], [51.8, 2.02], [51.8, 22.5], [34.5, 22.5], [14.5, 22.5], [-3.6, 22.5], [-20, 22.5], [-43, 22.5], [-43, 8], [-43, -8]] },
-  { start: 2, pts: [[51.8, 22.5], [51.8, 13.8], [51.8, -9.24], [51.8, -22.5], [36, -22.5], [12, -22.5], [-12, -22.5], [-43, -22.5], [-43, -8], [-43, 8], [-43, 22.5], [-20, 22.5], [3, 22.5], [34.5, 22.5]] },
-  { start: 2, pts: [[-43, -35], [-12, -35], [12, -35], [36, -35], [51.8, -35], [51.8, -22.5], [20.7, -22.5], [-12, -22.5], [-43, -22.5]] },
-  { start: 4, pts: [[0.8, -22.5], [0.8, -13], [0.8, -2], [-3.6, 3.5], [-3.6, 12.5], [-3.6, 22.5], [-20, 22.5], [-43, 22.5], [-43, 8], [-43, -8], [-43, -22.5], [-28, -22.5], [-12, -22.5]] },
-  { start: 8, pts: [[20.7, -22.5], [20.7, -9.24], [20.7, 2.02], [20.7, 13.8], [20.7, 22.5], [34.5, 22.5], [42.3, 22.5], [42.3, 13.8], [42.3, 2.02], [42.3, -9.24], [51.8, -9.24], [51.8, -22.5], [36, -22.5]] },
-  { start: 4, pts: [[-41.5, 33.4], [-20, 33.4], [3, 33.4], [14.5, 33.4], [34.5, 33.4], [51.8, 33.4], [51.8, 22.5], [34.5, 22.5], [14.5, 22.5], [3, 22.5], [-20, 22.5]] },
-  { start: 5, pts: [[-54, -30], [-54, -8], [-54, 10], [-54, 22.5], [-43, 22.5], [-43, 8], [-43, -8], [-43, -22.5], [-54, -22.5]] },
-];
-
 const GUARD_POSTS = [
   { x: -14, y: 7.8, z: 8, yaw: -2.2 },
   { x: 28.3, y: 7.8, z: 5.0, yaw: 0.6 },
@@ -3713,17 +3766,17 @@ const GUARD_POSTS = [
   { x: -4, y: 5.2, z: 37, yaw: 0, drop: true },
   { x: -49, y: 5.2, z: -8, yaw: -1.57, drop: true },
 ];
-const PATROL_SECOND = [13, 6, 6, 10, 1, 9, 0];
 
 class MapBuilder {
   constructor(game, asset) {
     this.game = game;
     this.key = asset.key; this.plan = asset.plan; this.model = asset.model;
     const [w,d] = this.plan.bounds;
-    this.bounds = { minX:-w/2, maxX:w/2, minZ:-d/2, maxZ:d/2 };
+    const [cx,cz] = this.plan.center || [0,0];
+    this.bounds = { minX:cx-w/2, maxX:cx+w/2, minZ:cz-d/2, maxZ:cz+d/2 };
     this.world = new PhysicsWorld();
     this.scene = new THREE.Group(); this.scene.name = asset.key;
-    this.background = 0x0c131d; this.fog = new THREE.FogExp2(0x111a26, 0.0135);
+    this.background = 0x0c131d; this.fog = new THREE.FogExp2(0x1f3347, .0067);
     this.tf = game.tex;
     this.rng = mulberry32(7741);
     this.conts = [];
@@ -3734,9 +3787,10 @@ class MapBuilder {
     this.barriers = [];
     this.blinkers = [];
     this.geoCache = {};
-    const [x,z,yaw] = this.plan.spawn;
+    this.missions = { ct: missionFor(this, 'ct'), t: missionFor(this, 't') };
+    const [x,z,yaw] = this.plan.classicSpawn;
     this.spawn = { x, y: 0, z, yaw };
-    this.patrols = PATROLS;
+    this.patrols = [];
     this.guardPosts = GUARD_POSTS;
     this.coverPoints = [];
   }
@@ -3754,8 +3808,9 @@ class MapBuilder {
       }
     } else buildDistrict(this, shared);
     this.scene.add(this.model);
+    animateLocation(this);
     this.navigation();
-    if (this.key !== 'pier') populate(this);
+    populate(this);
     this.minimap();
     return this;
   }
@@ -3800,7 +3855,7 @@ class MapBuilder {
       M.cont[k] = std({ map: tf.containerAtlas(CONT_DEFS[k]), normalMap: M.contNormal, normalScale: new THREE.Vector2(1.15, 1.15), roughness: 0.42, metalness: 0.32 });
     }
     const asphalt = tf.asphalt(), asphaltN = tf.asphaltNormal(), wet = tf.wetRoughness();
-    asphalt.repeat.set(20, 15); asphaltN.repeat.set(28, 21); wet.repeat.set(7, 5);
+    asphalt.repeat.set(30, 20); asphaltN.repeat.set(42, 29); wet.repeat.set(11, 7);
     M.ground = std({ map: asphalt, normalMap: asphaltN, normalScale: new THREE.Vector2(0.55, 0.55), roughnessMap: wet, roughness: 0.86, metalness: 0.08 });
     const concreteN = tf.concreteNormal();
     M.concrete = std({ map: tf.concrete(), normalMap: concreteN, normalScale: new THREE.Vector2(1.15, 1.15), roughness: 0.72, metalness: 0.06 });
@@ -3928,10 +3983,10 @@ class MapBuilder {
   }
 
   ground() {
-    const Y = CFG.yard, w = Y.maxX - Y.minX + 2, d = Y.maxZ - Y.minZ + 2;
+    const Y = this.bounds, w = Y.maxX - Y.minX + 2, d = Y.maxZ - Y.minZ + 2;
     this.groundSize = { w, d };
     const g = new THREE.Mesh(new THREE.PlaneGeometry(w, d), this.M.ground);
-    g.rotation.x = -Math.PI / 2; g.position.set(0, 0, 0); g.receiveShadow = true; this.scene.add(g);
+    g.rotation.x = -Math.PI / 2; g.position.set(0, 0, (Y.minZ+Y.maxZ)/2); g.receiveShadow = true; this.scene.add(g);
     const out = new THREE.Mesh(new THREE.PlaneGeometry(900, 500), new THREE.MeshStandardMaterial({ color: 0x0d1013, roughness: 1 }));
     out.rotation.x = -Math.PI / 2; out.position.set(0, -0.06, Y.maxZ + 1 - 250); this.scene.add(out);
     this.world.addBox(-450, -8, -460, 450, 0, Y.maxZ + 1, { mat: 'concrete', ground: true });
@@ -3952,10 +4007,10 @@ class MapBuilder {
   }
 
   perimeter() {
-    const Y = CFG.yard, M = this.M, W = this.world, H = 6.2;
+    const Y = this.bounds, M = this.M, W = this.world, H = 6.2;
     this.box(Y.maxX - Y.minX + 2, H, 1, 0, H / 2, Y.minZ - 0.5, M.concrete, { tile: 12, tileV: H });
-    this.box(1, H, Y.maxZ - Y.minZ + 2, Y.minX - 0.5, H / 2, 0, M.concrete, { tile: 12, tileV: H });
-    this.box(1, H, Y.maxZ - Y.minZ + 2, Y.maxX + 0.5, H / 2, 0, M.concrete, { tile: 12, tileV: H });
+    this.box(1, H, Y.maxZ - Y.minZ + 2, Y.minX - 0.5, H / 2, (Y.minZ+Y.maxZ)/2, M.concrete, { tile: 12, tileV: H });
+    this.box(1, H, Y.maxZ - Y.minZ + 2, Y.maxX + 0.5, H / 2, (Y.minZ+Y.maxZ)/2, M.concrete, { tile: 12, tileV: H });
     W.addBox(Y.minX - 2, 0, Y.minZ - 2, Y.maxX + 2, H, Y.minZ, { mat: 'concrete', mapColor: '#8d969e' });
     W.addBox(Y.minX - 2, 0, Y.minZ - 2, Y.minX, H, Y.maxZ + 2, { mat: 'concrete', mapColor: '#8d969e' });
     W.addBox(Y.maxX, 0, Y.minZ - 2, Y.maxX + 2, H, Y.maxZ + 2, { mat: 'concrete', mapColor: '#8d969e' });
@@ -3964,8 +4019,8 @@ class MapBuilder {
     W.addBox(Y.maxX, H, Y.minZ - 6, Y.maxX + 6, 90, Y.maxZ + 6, { noRay: true });
     W.addBox(Y.minX - 6, -8, Y.maxZ, Y.maxX + 6, 90, Y.maxZ + 6, { noRay: true });
     const lampGeo = this.geo(0.5, 0.12, 0.16), lamps = [];
-    for (let x = -50; x <= 50; x += 20) lamps.push([x, H + 0.1, Y.minZ + 0.1, 0]);
-    for (let z = -30; z <= 30; z += 20) { lamps.push([Y.minX + 0.1, H + 0.1, z, 1]); lamps.push([Y.maxX - 0.1, H + 0.1, z, 1]); }
+    for (let x = -78; x <= 78; x += 26) lamps.push([x, H + 0.1, Y.minZ + 0.1, 0]);
+    for (let z = -62; z <= 32; z += 23) { lamps.push([Y.minX + 0.1, H + 0.1, z, 1]); lamps.push([Y.maxX - 0.1, H + 0.1, z, 1]); }
     const im = new THREE.InstancedMesh(lampGeo, M.lampCool, lamps.length), d = new THREE.Object3D();
     lamps.forEach((l, i) => { d.position.set(l[0], l[1], l[2]); d.rotation.set(0, l[3] ? Math.PI / 2 : 0, 0); d.updateMatrix(); im.setMatrixAt(i, d.matrix); this.glowSprite(l[0], l[1], l[2], 0x8fdcff, 2.6, 0.5); });
     im.frustumCulled = false; this.scene.add(im);
@@ -3979,7 +4034,7 @@ class MapBuilder {
     strip.material.polygonOffset = true; strip.material.polygonOffsetFactor = -2; strip.material.polygonOffsetUnits = -2;
     strip.rotation.x = -Math.PI / 2; strip.position.set(0, 0.014, Y.maxZ - 1.15); strip.receiveShadow = true; this.scene.add(strip);
     const bGeo = new THREE.CylinderGeometry(0.2, 0.27, 0.62, 12), xs = [];
-    for (let x = -52; x <= 52; x += 8.67) xs.push(x);
+    for (let x = -78; x <= 78; x += 8.67) xs.push(x);
     const bollards = new THREE.InstancedMesh(bGeo, M.darkSteel, xs.length);
     xs.forEach((x, i) => { d.position.set(x, 0.65, Y.maxZ - 0.3); d.rotation.set(0, 0, 0); d.updateMatrix(); bollards.setMatrixAt(i, d.matrix); W.addBox(x - 0.25, 0.34, Y.maxZ - 0.55, x + 0.25, 0.96, Y.maxZ - 0.05, { nav: false }); });
     bollards.castShadow = true; bollards.frustumCulled = false; this.scene.add(bollards);
@@ -4297,7 +4352,8 @@ class MapBuilder {
     const ao = this.tf.canvas(w * scale, d * scale), shade = ao.getContext('2d');
     const lights = this.tf.canvas(w * 4, d * 4), ctx = lights.getContext('2d');
     shade.fillStyle = '#fff'; shade.fillRect(0, 0, ao.width, ao.height);
-    shade.translate(ao.width / 2, ao.height / 2); shade.scale(scale, scale);
+    const [cx,cz] = this.plan.center || [0,0];
+    shade.translate(ao.width/2-cx*scale, ao.height/2-cz*scale); shade.scale(scale, scale);
     shade.shadowColor = 'rgba(0,0,0,.9)'; shade.fillStyle = '#303030';
     for (const c of this.world.cols) {
       if (c.ground || c.noRay || c.minY > 0.1 || c.maxY < 0.2) continue;
@@ -4305,7 +4361,7 @@ class MapBuilder {
       shade.fillRect(c.minX - 0.09, c.minZ - 0.09, c.maxX - c.minX + 0.18, c.maxZ - c.minZ + 0.18);
     }
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, lights.width, lights.height);
-    ctx.translate(lights.width / 2, lights.height / 2); ctx.scale(4, 4);
+    ctx.translate(lights.width/2-cx*4, lights.height/2-cz*4); ctx.scale(4,4);
     ctx.globalCompositeOperation = 'lighter';
     const pool = (x, z, rx, rz, color) => {
       ctx.save(); ctx.translate(x, z); ctx.scale(rx, rz);
@@ -4316,22 +4372,36 @@ class MapBuilder {
     for (const [, , x, z, spot] of masts) if (!spot) pool(x, z, 10, 9, '#ef9b50');
     if (this.key === 'pier') {
       for (const [x, z] of [[-38, -4], [-10, 0], [20.7, 2], [-52, -36]]) pool(x, z, 8, 5.5, '#387ed2');
+      for (const x of [-56,56]) pool(x,-50,21,13,'#58bfde');
+      for (const z of [-23,-4,20]) {
+        pool(-72,z,16,14,'#ef9346'); pool(74,z,12,12,'#44c4ef');
+      }
+      for(let x=-24;x<=24;x+=8) pool(x,-56,7,9,'#73b2e8');
+    }
+    if (this.key === 'summit') {
+      // Soft pools under the arched roof, signs and arrivals lighting. Baked
+      // here to keep the extra light sources out of every surface shader.
+      for (const x of [-57,57]) for (const z of [-32,-40]) pool(x,z,13,8,'#d77940');
+      for (const z of [-52,52]) for (let x=-70;x<=70;x+=14) pool(x,z,5,7,'#bc5e32');
+      for (const x of [-38,-15,15,38]) pool(x,-41,10,11,'#5295cf');
+      for (const x of [-17,19]) for (const z of [-21,12,21]) pool(x+4,z,6,12,'#e28b40');
     }
     const ground = this.M.ground;
     ground.aoMap = this.tf.tex(ao, { srgb: false, aniso: false });
-    if (!masts.length) return;
+    if (this.key === 'souk') return;
     ground.lightMap = this.tf.tex(lights, { srgb: false, aniso: false });
-    ground.lightMapIntensity = 4.2;
+    ground.lightMapIntensity = this.key === 'summit' ? 1.36 : 4.2;
   }
 
   lighting() {
     const s = this.scene, M = this.M;
     this.hemi = new THREE.HemisphereLight(0x96c5ff, 0x44404a, 2.08); s.add(this.hemi);
     const key = new THREE.DirectionalLight(0xffd6a6, 1.85);
-    key.position.set(-38, 46, -24); key.castShadow = true;
+    key.position.set(-67, 85, -74); key.target.position.set(0,0,-16);
+    s.add(key.target); key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
-    key.shadow.camera.left = -64; key.shadow.camera.right = 64; key.shadow.camera.top = 52; key.shadow.camera.bottom = -52;
-    key.shadow.camera.near = 6; key.shadow.camera.far = 140; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.035;
+    key.shadow.camera.left = -106; key.shadow.camera.right = 106; key.shadow.camera.top = 90; key.shadow.camera.bottom = -78;
+    key.shadow.camera.near = 6; key.shadow.camera.far = 216; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.035;
     s.add(key);
     const masts = [[-47.5, -28, -43, -25, true], [46.5, -28, 42, -25, false], [46.5, 31, 42, 27, true], [-48.5, 20, -44, 23, false], [5.5, -31.5, 2, -27, false], [-1, 31, -1, 27, false]];
     const poleGeo = new THREE.CylinderGeometry(0.13, 0.2, 16, 10); this.floods = [];
@@ -4386,7 +4456,10 @@ class MapBuilder {
 
   navigation() {
     const W = this.world, Y = this.bounds;
-    this.nav = new NavGraph(W, this.plan.pins || NAV_POINTS);
+    // Preserve the numbered dock landmarks used by classic manifests.
+    const points = this.key === 'pier' ? [...NAV_POINTS, ...this.plan.pins.filter(p =>
+      !NAV_POINTS.some(q => Math.hypot(p[0]-q[0],p[1]-q[1],(p[2]||0)-(q[2]||0)) < .15))] : this.plan.pins;
+    this.nav = new NavGraph(W, points);
     const add = (x, z) => {
       if (x < Y.minX + 1 || x > Y.maxX - 1 || z < Y.minZ + 1 || z > Y.maxZ - 1.6) return;
       if (!W.bodyFree(x, 0.02, z, 0.42, 1.7)) return;
@@ -4412,8 +4485,8 @@ class MapBuilder {
     g.clearRect(0, 0, w, h);
     g.fillStyle = 'rgba(34,46,60,0.92)'; g.fillRect(X(Y.minX), Z(Y.minZ), (Y.maxX - Y.minX) * S, (Y.maxZ - Y.minZ) * S);
     g.strokeStyle = 'rgba(165,215,247,0.12)'; g.lineWidth = 1; g.beginPath();
-    for (let i = -50; i <= 50; i += 10) { g.moveTo(X(i), Z(Y.minZ)); g.lineTo(X(i), Z(Y.maxZ)); }
-    for (let i = -40; i <= 40; i += 10) { g.moveTo(X(Y.minX), Z(i)); g.lineTo(X(Y.maxX), Z(i)); }
+    for (let i = Math.ceil(Y.minX/10)*10; i <= Y.maxX; i += 10) { g.moveTo(X(i), Z(Y.minZ)); g.lineTo(X(i), Z(Y.maxZ)); }
+    for (let i = Math.ceil(Y.minZ/10)*10; i <= Y.maxZ; i += 10) { g.moveTo(X(Y.minX), Z(i)); g.lineTo(X(Y.maxX), Z(i)); }
     g.stroke();
     if (this.key === 'pier') {
       g.fillStyle = 'rgba(10,38,60,0.9)'; g.fillRect(0, Z(Y.maxZ), w, h - Z(Y.maxZ));
@@ -4445,6 +4518,7 @@ class MapBuilder {
     if (this.waterNormal) { this.waterNormal.offset.x = t * 0.011; this.waterNormal.offset.y = t * 0.006; }
     if (this.skyDome && !this.game.reduceMotion.matches) this.skyDome.rotation.y = t * 0.0035;
     this.animateWeather?.(dt,t);
+    this.animateScenery(this.game.reduceMotion.matches ? 0 : t);
     for (let i = 0; i < this.blinkers.length; i++) this.blinkers[i](t);
   }
 }
@@ -4624,7 +4698,7 @@ class Effects {
       if (L[i] <= 0) continue; any = true; const k = i * 3; L[i] -= dt;
       if (L[i] <= 0) { P[k + 1] = -999; C[k] = C[k + 1] = C[k + 2] = 0; continue; }
       V[k + 1] -= this.sGrav[i] * dt; P[k] += V[k] * dt; P[k + 1] += V[k + 1] * dt; P[k + 2] += V[k + 2] * dt;
-      if (P[k + 1] < 0.03 && V[k + 1] < 0 && P[k + 2] < CFG.yard.maxZ) { P[k + 1] = 0.03; V[k + 1] *= -0.35; V[k] *= 0.55; V[k + 2] *= 0.55; }
+      if (P[k + 1] < 0.03 && V[k + 1] < 0 && P[k + 2] < this.game.map.bounds.maxZ) { P[k + 1] = 0.03; V[k + 1] *= -0.35; V[k] *= 0.55; V[k + 2] *= 0.55; }
       const f = L[i] / this.sMax[i]; C[k] = B[k] * f; C[k + 1] = B[k + 1] * f; C[k + 2] = B[k + 2] * f;
     }
     if (any || this._sparkDirty) { this.sparkGeo.attributes.position.needsUpdate = true; this.sparkGeo.attributes.color.needsUpdate = true; this._sparkDirty = any; }
@@ -4734,6 +4808,7 @@ class Input {
     if (g.state === 'won' || g.state === 'dead') { if (!e.repeat && !onControl && code === 'Enter') { e.preventDefault(); g.endPrimary(); } return; }
     if (g.state !== 'playing') return;
     if (this.down('Tab')) {
+      if (code === 'KeyQ' && !e.repeat) g.rescue.toggleCache();
       if (code === 'ArrowDown' || code === 'ArrowUp') g.ui.helpPanel.scrollTop += code === 'ArrowDown' ? 64 : -64;
       if (code === 'Escape' && (this.fallback || this.touch.enabled)) g.pause();
       return;
@@ -4823,7 +4898,7 @@ class Player {
   }
 
   reset(keepGear) {
-    const s = this.game.map.spawn, P = CFG.player, b = this.body;
+    const s = this.game.spawn, P = CFG.player, b = this.body;
     b.pos.set(s.x, s.y, s.z); b.vel.set(0, 0, 0); b.height = P.standH; b.onGround = true; b.groundCol = null;
     this.yaw = s.yaw; this.pitch = 0; this.health = P.maxHp; this.alive = true;
     if (!keepGear) { this.armor = 0; this.cash = P.startCash; }
@@ -4921,7 +4996,7 @@ class Player {
 
     const Y = g.map.bounds;
     if (b.pos.y < -20 || b.pos.x < Y.minX - 3 || b.pos.x > Y.maxX + 3 || b.pos.z < Y.minZ - 3 || b.pos.z > Y.maxZ + 3) {
-      const sp = g.map.spawn; b.pos.set(sp.x, sp.y, sp.z); b.vel.set(0, 0, 0);
+      const sp = g.spawn; b.pos.set(sp.x, sp.y, sp.z); b.vel.set(0, 0, 0);
     }
 
     this.speed = Math.hypot(b.vel.x, b.vel.z);
@@ -5276,7 +5351,7 @@ class WeaponSystem {
       }
     } else if (!eh && dy < -0.001) {
       const tw = (CFG.waterY - oy) / dy;
-      if (g.map.key === 'pier' && tw > 0 && tw < maxD && oz + dz * tw > CFG.yard.maxZ) { g.fx.splash(ox + dx * tw, oz + dz * tw); endT = tw; }
+      if (g.map.key === 'pier' && tw > 0 && tw < maxD && oz + dz * tw > g.map.bounds.maxZ) { g.fx.splash(ox + dx * tw, oz + dz * tw); endT = tw; }
     }
 
     if (eh) {
@@ -6301,6 +6376,7 @@ class Enemy {
     this.look = damp(this.look, calm ? Math.sin(this.scanPhase * 0.9 + this.idx) * 0.45 : clamp(angDiff(this.faceYaw, this.yaw), -0.9, 0.9), 9, dt);
     p.walk = this.walk; p.stride = clamp(v / 3.2, 0, 1); p.run = clamp((v - 3.4) / 2.4, 0, 1); p.lean = clamp((v - 2.4) / 2.6, 0, 1); p.hip = this.hipYaw;
     p.aim = this.aimK; p.pitch = this.aimPitch; p.kneel = this.kneelK; p.kick = this.kick; p.flinch = this.flinch; p.dead = 0; p.look = this.look;
+    p.idle = g.reduceMotion.matches ? 0 : g.time + this.idx*.83;
     p.toss = this.throwT > 0 ? Math.sin(clamp(1 - this.throwT / 0.6, 0, 1) * Math.PI) : 0;
     CharacterKit.pose(this.rig, p);
     this.group.position.set(b.pos.x, b.pos.y, b.pos.z); this.group.rotation.y = this.yaw;
@@ -6339,15 +6415,12 @@ class EnemyAI {
     this.shotGap = (60 / R0.rpm) * 1.15;
     this.nadeCool = rand(6, 10); this.scanT = 0; this.sayAt = -9; this.warnAt = -9; this.aware = 0; this.campT = 0; this.threats.length = 0;
     this.camp.copy(g.player ? g.player.body.pos : map.spawn);
+    const rank = g.rescueMode ? SITES.indexOf(map.key)+1 : n || 1;
     const names = CALLSIGNS[this.faction], R = map.patrols.length; let i = 0;
-    // The first two classic patrols both start in the far east yard. The
-    // rescue route uses the warehouse, mid-lane and western exit instead.
-    const dockRoute = g.rescueMode && map.key === 'pier' ? [3,2,6,4,0] : null;
     for (let k = 0; k < L.patrol; k++) {
-      const p = map.patrols[dockRoute?.[k] ?? k % R];
-      const si = dockRoute && k === 0 ? 3 : k >= R ? PATROL_SECOND[k % R] : p.start;
+      const p = map.patrols[k % R], si = p.start;
       const s0 = p.pts[si], n1 = p.pts[(si + 1) % p.pts.length];
-      const role = k % 4 === 1 ? 'rusher' : k % 5 === 3 && (n || 1) >= 2 ? 'heavy' : 'rifle';
+      const role = k % 4 === 1 ? 'rusher' : k % 5 === 3 && rank >= 2 ? 'heavy' : 'rifle';
       this.list.push(new Enemy(this, i, names[i % names.length], {
         x: s0[0], z: s0[1], route: p.pts, routeI: (si + 1) % p.pts.length, yaw: yawTo(n1[0] - s0[0], n1[1] - s0[1]), frags: k < L.nades ? 1 : 0, role,
       }));
@@ -6355,7 +6428,7 @@ class EnemyAI {
     }
     for (let k = 0; k < L.guards && k < map.guardPosts.length; k++) {
       const gp = map.guardPosts[k];
-      const role = k === 0 && (n || 1) >= 2 ? 'sniper' : 'rifle';
+      const role = k === 0 && rank >= 2 ? 'sniper' : 'rifle';
       this.list.push(new Enemy(this, i, names[i % names.length], { x: gp.x, y: gp.y, z: gp.z, yaw: gp.yaw, guard: true, drop: gp.drop, role }));
       i++;
     }
@@ -6557,11 +6630,15 @@ class DockManifest {
   reset(level) {
     this.found = false;
     const map = this.game.map, pins = map.plan.caches;
-    if (level && pins.length) {
+    if (level && this.game.rescueMode) {
+      const [x,z,y=0] = this.game.mission.cache;
+      this.target = {x,y,z};
+      this.found = !!this.game.stage?.manifest;
+    } else if (level && pins.length) {
       const [x,z,y=0] = pins[(level-1)%pins.length];
       this.target = map.nav.nodes.find(n => n.x===x && n.z===z && Math.abs(n.y-y)<.3);
     } else this.target = level ? map.nav.nodes[MANIFEST_NODES[(level - 1) % MANIFEST_NODES.length]] : null;
-    this.group.visible = !!this.target;
+    this.group.visible = !!this.target && !this.found;
     if (!this.target) return;
     this.group.position.copy(this.target); this.marker.position.y = 1.25;
   }
@@ -6746,6 +6823,9 @@ class UIManager {
     $('btn-deploy').addEventListener('click', () => game.start());
     $('btn-resume').addEventListener('click', () => game.resume());
     $('btn-retry').addEventListener('click', () => game.retryLevel());
+    $('btn-restart').addEventListener('click', () => game.retryLevel(true));
+    $('btn-end-restart').addEventListener('click', () => game.retryLevel(true));
+    $('guide-switch').addEventListener('click', () => game.rescue.toggleCache());
     $('btn-menu').addEventListener('click', () => game.toMenu());
     $('btn-end-menu').addEventListener('click', () => game.toMenu());
     $('btn-next').addEventListener('click', () => game.endPrimary());
@@ -6892,7 +6972,22 @@ class UIManager {
     for (let i = n; i < this.nis.length; i++) { const ni = this.nis[i]; if (ni.on) { ni.on = false; ni.el.classList.remove('on'); } }
   }
 
-  pauseNote(text) { this.$('pause-note').textContent = text; }
+  pauseNote(text) {
+    const {stage} = this.game;
+    this.$('pause-note').textContent = stage ? text + ' · ' + this.stageInfo('info') : text;
+    this.$('btn-retry').textContent = tr(stage ? 'stage.retry' : 'btn.retry');
+    this.$('btn-restart').hidden = !stage;
+  }
+
+  stageInfo(key) {
+    const g = this.game;
+    return tr('stage.' + key, {zone:g.zone(g.stage.spawn), time:formatTime(g.stage.elapsed)});
+  }
+
+  storyText(key) {
+    const g = this.game;
+    return tr(g.story + '.' + key, {hold:tr(g.input?.touch.enabled ? 'touch.hold' : 'brief.hold')});
+  }
   cashBump() { this.retrigger(this.el.cash, 'bump'); }
 
   markChoice(key, value) {
@@ -6927,6 +7022,7 @@ class UIManager {
 
   refreshStart() {
     const g = this.game, map = g.maps[g.startIndex], current = Difficulty.current;
+    this.$('campaign-mode').textContent = tr('mode.' + g.story);
     this.markChoice('suit', g.actorName);
     this.markChoice('mode', g.mode);
     this.markChoice('site', map.key);
@@ -6939,13 +7035,13 @@ class UIManager {
     if (!this.$('btn-deploy').disabled) status.textContent = tr(touch ? 'touch.ready' : 'boot.ready');
     const brief = this.$('mission-brief');
     if (g.rescueMode) {
-      this.$('mission-meta').textContent = tr('rescue.meta', {n: map.plan.people.length});
-      brief.innerHTML = tr((touch ? 'touch.' : 'brief.') + map.key);
+      this.$('mission-meta').textContent = tr(g.story + '.meta', {n: map.missions[g.faction].targets.length});
+      brief.innerHTML = this.storyText(map.key);
       const best = g.rescue.best, badge = document.createElement('small');
-      const goals = tr('rescue.goals', {time: formatTime(g.rescue.par)});
+      const goals = tr(g.story + '.goals', {time: formatTime(g.rescue.par)});
       badge.textContent = best ? tr('rescue.best', {
         stars: '★'.repeat(best.stars) + '☆'.repeat(3-best.stars), time: formatTime(best.seconds),
-      }) + '  ·  ' + tr('rescue.rating', {time: formatTime(g.rescue.par)}) : goals;
+      }) + '  ·  ' + tr(g.story + '.rating', {time: formatTime(g.rescue.par)}) : goals;
       brief.appendChild(badge);
     } else {
       this.$('mission-meta').textContent = tr('classic.meta');
@@ -6967,8 +7063,9 @@ class UIManager {
     this.el.hud.classList.toggle('escorting', g.rescueMode);
     this.el.timer.dataset.limit = g.rescueMode ? ' / ' + formatTime(g.rescue.par) : '';
     this.$('hint').innerHTML = tr(g.rescueMode ? 'rescue.hint' : 'hud.hint');
-    this.$('pause-identity').textContent = [tr('site.' + g.map.key), tr('mode.' + g.mode), tr('suit.' + g.actorName)].join(' · ');
+    this.$('pause-identity').textContent = [tr('site.' + g.map.key), tr('mode.' + (g.rescueMode ? g.story : g.mode)), tr('suit.' + g.actorName)].join(' · ');
     this.$('interaction').classList.add('hidden');
+    this.$('obj-guide').hidden = true;
     this.cache = {};
   }
 
@@ -6992,7 +7089,8 @@ class UIManager {
     const g = this.game;
     this.$('bn-eyebrow').textContent = tr('hud.mission', { n: g.level }) + ' · ' + tr('side.' + g.faction);
     this.$('bn-title').textContent = g.levelTitle;
-    this.$('bn-sub').innerHTML = g.rescueMode ? tr((g.input.touch.enabled ? 'touch.' : 'brief.') + g.map.key) : tr('banner.sub', { n: g.enemies.list.length });
+    this.$('bn-sub').innerHTML = g.stage ? this.stageInfo('resumed')
+      : g.rescueMode ? this.storyText(g.map.key) : tr('banner.sub', { n:g.enemies.list.length });
     this.$('bn-tip').textContent = tr(g.input.touch.enabled ? 'touch.ready' : g.rescueMode ? 'rescue.tip' : 'banner.tip');
     this.retrigger(this.el.banner, 'show');
   }
@@ -7002,15 +7100,27 @@ class UIManager {
     const sheet = this.$('route-sheet');
     sheet.hidden = !g.rescueMode && !g.input.touch.enabled;
     if (g.rescueMode) g.rescue.guide();
+    const toggle = this.$('guide-switch');
+    toggle.hidden = !g.rescueMode || g.manifest.found;
+    toggle.textContent = (g.input.touch.enabled ? '' : 'Q  ·  ') + tr(g.rescue.cacheRoute ? 'guide.story' : 'guide.cache');
+    toggle.setAttribute('aria-pressed',String(g.rescue.cacheRoute));
     if (!sheet.hidden) g.rescue.sheet(sheet);
     const label = tr('suit.' + g.actorName) + ' · ' + tr('diff.' + g.difficulty);
     if (g.rescueMode) {
-      const op = g.rescue;
+      const op = g.rescue, route = g.mission;
+      const step = (text,done) => '<li' + (done ? ' class="done"' : '') + '>' + text + '</li>';
+      const name = ([x,z,y=0]) => g.zone({x,z,y});
+      const steps = (route.relay ? step(tr('rescue.relay'),!op.locked) : '') +
+        route.targets.map((pos,i) => step((i+1) + ' · ' + (op.locked ? '…' : name(pos)),op.taken.has(i))).join('') +
+        step(route.exits.map(name).join(' / '),false);
       this.$('help-mission').innerHTML =
-        row(label, g.levelTitle + ' · ' + tr('rescue.' + op.phase, {n:op.linked, total:op.count}), true) +
-        row(tr('help.objective'), tr(g.input.touch.enabled ? 'touch.help' : 'rescue.help')) +
+        row(label, g.levelTitle + ' · ' + tr('rescue.' + op.phase, {n:op.atExit ? op.inside : op.linked, total:op.count}), true) +
+        row(tr('guide.here'), g.zone(g.player.body.pos) + '  →  ' + g.zone(op.focus.position)) +
+        '<ol class="itinerary">' + steps + '</ol>' +
+        row(tr('help.objective'), this.storyText('help')) +
         row(tr('manifest.label'), g.manifest.brief()) +
-        row(tr('help.win'), tr('rescue.goals', {time:formatTime(op.par)}));
+        row(tr('help.win'), tr(g.story + '.goals', {time:formatTime(op.par)}) + '<br>' + tr('guide.time')) +
+        (g.stage ? row(tr('stage.saved'),this.stageInfo('info')) : '');
       return;
     }
     this.$('help-mission').innerHTML =
@@ -7087,6 +7197,7 @@ class UIManager {
     const g = this.game, s = g.stats, total = g.enemies.list.length, alive = g.enemies.aliveCount;
     const finale = g.level === (g.rescueMode ? SITES.length : LEVELS.length), next = g.level + 1, title = this.$('end-title');
     this.$('medals').hidden = true;
+    this.$('btn-end-restart').hidden = win || !g.stage;
     this.$('end-eyebrow').textContent = [tr('suit.' + g.actorName), g.levelTitle, tr('diff.' + Difficulty.current)].join(' · ');
     title.textContent = win ? tr(finale ? 'end.campaign' : 'end.win') : tr('end.lose');
     title.className = win ? 'win' : 'lose';
@@ -7098,20 +7209,24 @@ class UIManager {
     this.$('st-cash').textContent = money(g.player.cash); this.$('st-dmg').textContent = String(Math.round(s.damageTaken));
     if (g.rescueMode && win) {
       const op = g.rescue, result = op.result;
-      title.textContent = tr(finale ? 'rescue.finale' : 'rescue.complete');
-      this.$('end-sub').textContent = tr('rescue.score', { n:op.count, site:g.levelTitle, time:formatTime(result.seconds) });
+      title.textContent = tr(finale ? 'rescue.finale' : g.story + '.complete');
+      this.$('end-sub').textContent = tr(g.story + '.score', { n:op.count, site:g.levelTitle, time:formatTime(result.seconds) });
       this.$('st-time').textContent = formatTime(result.seconds);
       this.$('medals').hidden = false;
       this.$('end-stars').textContent = '★'.repeat(result.stars) + '☆'.repeat(3-result.stars);
-      this.$('end-progress').textContent = tr('rescue.checklist', {
+      this.$('end-progress').textContent = tr(g.story + '.checklist', {
         pickup:result.manifest ? '✓' : '○', clock:result.timely ? '✓' : '○', time:formatTime(op.par),
       }) + '  ·  ' +
         (result.record ? tr('rescue.record') : tr('rescue.best', {stars:'★'.repeat(op.best.stars),time:formatTime(op.best.seconds)}));
-      this.$('end-note').innerHTML = tr(finale ? 'rescue.bonus' : 'end.reward', {v: money(g.lastBonus)});
+      this.$('end-note').innerHTML = tr(finale ? g.story + '.bonus' : 'end.reward', {v: money(g.lastBonus)});
       this.$('end-next').textContent = finale
-        ? tr('rescue.total', {n:g.maps.reduce((sum, m) => sum + m.plan.people.length, 0), stars:g.medals.reduce((a,b) => a+b, 0)})
+        ? tr(g.story + '.total', {n:g.maps.reduce((sum, m) => sum + m.missions[g.faction].targets.length, 0), stars:g.medals.reduce((a,b) => a+b, 0)})
         : tr('rescue.next', {site: tr('site.' + SITES[g.siteFor(next)])});
       this.$('btn-next').textContent = tr(finale ? 'rescue.again' : 'btn.next');
+    } else if (!win && g.stage) {
+      this.$('end-note').textContent = this.stageInfo('info');
+      this.$('end-next').textContent = tr('stage.saved');
+      this.$('btn-next').textContent = tr('stage.retry');
     } else {
       this.$('end-note').innerHTML = win ? (finale ? tr('end.campaignInfo', { total: LEVELS.length }) + '<br>' : '') + tr('end.reward', { v: money(g.lastBonus) }) : tr('end.retryInfo');
       const name = g.map.key !== 'pier' && next <= LEVELS.length ? tr('classic.' + next) : levelName(next);
@@ -7150,10 +7265,23 @@ class UIManager {
     const goal = op.focus.position, p = g.player.body.pos, alt = goal.y-p.y;
     const arrow = alt > 1.6 ? '↑ ' : alt < -1.6 ? '↓ ' : '';
     const range = arrow + Math.ceil(op.metres) + ' m';
-    const moving = phase === 'wait' || phase === 'extract';
-    const text = tr('rescue.' + phase, { n:moving ? op.inside : op.linked, total:op.count });
+    const moving = op.atExit;
+    const text = tr('rescue.' + phase, { n:moving ? op.inside : op.linked, total:moving ? op.linked : op.count });
+    const guide = this.$('obj-guide');
+    guide.hidden = false;
+    this.cls('goGreen', guide, 'exit', op.exits.includes(op.focus));
+    this.cls('goCyan', guide, 'cache', op.atCache);
+    const via = op.path[0] || goal;
+    const bearing = Math.atan2(via.x-p.x, p.z-via.z) + g.player.yaw;
+    this.style('bearing', this.$('guide-turn'), 'transform', 'rotate(' + bearing.toFixed(2) + 'rad)');
+    this.$('guide-turn').hidden = op.close || moving;
+    const height = arrow ? ' · ' + tr(alt > 0 ? 'rescue.above' : 'rescue.below') : '';
+    this.text('target', this.$('guide-name'), g.zone(goal) + height);
+    const party = op.delivery ? 'stored' : op.evacuated ? 'safeCount' : 'group';
+    this.text('party', this.$('guide-party'), op.linked ? tr('rescue.' + party, {n:op.evacuated || op.linked}) : '');
     this.text('task', this.$('obj-task'), text);
-    this.text('objc', this.el.objCount, moving ? Math.floor(op.extraction*100) + '%' : range);
+    this.text('objc', this.el.objCount, phase === 'wait' ? op.remainingEscortDistance + ' m'
+      : moving ? Math.floor(op.extraction*100) + '%' : range);
     const relay = Number(!!g.map.plan.relay);
     const done = relay - Number(op.locked) + op.linked + op.hold/.68 + op.extraction;
     this.style('objf', this.el.objFill, 'transform', 'scaleX(' + (done/(relay+op.count+1)).toFixed(3) + ')');
@@ -7162,8 +7290,8 @@ class UIManager {
     if (!op.close && !moving) return;
     this.cls('evac', prompt, 'ready', moving);
     this.style('hold', prompt, '--hold', String(Math.min(1, moving ? op.extraction : op.hold/.68)));
-    const message = moving ? (phase === 'wait' ? 'waiting' : 'stay') : (op.locked ? 'link' : 'call');
-    this.text('action', this.$('action-label'), tr((g.input.touch.enabled && !moving ? 'touch.' : 'rescue.') + message, {n:op.inside, total:op.count}));
+    const message = moving ? (phase === 'wait' ? 'waiting' : 'stay') : op.locked ? 'link' : op.delivery ? 'take' : 'call';
+    this.text('action', this.$('action-label'), tr((g.input.touch.enabled && !moving ? 'touch.' : 'rescue.') + message, {n:op.inside, total:op.linked}));
   }
 
   drawRadar() {
@@ -7226,7 +7354,7 @@ class UIManager {
       if (opening) this.helpPanel.scrollTop = 0;
     }
     if (g.state !== 'playing' || help) return;
-    const seconds = Math.floor(g.elapsed);
+    const seconds = g.rescueMode ? Math.ceil(g.elapsed) : Math.floor(g.elapsed);
     if (seconds !== this.cache.seconds) {
       this.cache.seconds = seconds;
       E.timer.textContent = formatTime(seconds);
@@ -7245,6 +7373,16 @@ class UIManager {
     if (this.cache.nz !== nz) { this.cache.nz = nz; E.noise.className = 'n' + nz; }
     if (g.rescueMode) this.updateRescue();
     else {
+      // A broad search area saves an empty lap of the expanded districts.
+      const guide = this.$('obj-guide');
+      guide.hidden = alive > 2 || !alive;
+      if (!guide.hidden) {
+        const last = g.enemies.list.find(e => e.alive);
+        this.$('guide-turn').hidden = true;
+        this.text('target', this.$('guide-name'), tr('guide.search',{zone:g.zone(last.body.pos)}));
+        this.text('party', this.$('guide-party'), '');
+        guide.classList.remove('exit','cache');
+      }
       this.text('task', this.$('obj-task'), tr('hud.objective'));
       this.text('objc', E.objCount, down + ' / ' + total);
       this.style('objf', E.objFill, 'transform', 'scaleX(' + (total ? down / total : 0).toFixed(3) + ')');
@@ -7330,7 +7468,7 @@ class Game {
     } catch { /* settings are optional */ }
     WEAPONS.ar = RIFLES[this.faction === 't' ? 'ak' : 'm4'];
     this.level = 1; this.checkpoint = null; this.lastBonus = 0; this.deathBy = ''; this.deathType = ''; this.bannerDue = false;
-    this.medals = [];
+    this.medals = []; this.stage = null;
     this.elapsed = 0;
     this.clock = 0; this.time = 0; this.last = -1; this.pendingPlay = false; this.resumeT = 0; this.endT = 0; this.endWin = false; this.dirty = true;
     this.stats = { shots: 0, hits: 0, headshots: 0, kills: 0, damageTaken: 0 }; this.hints = {};
@@ -7375,6 +7513,7 @@ class Game {
     this.envTex = q.env ? buildEnvMap(r) : null;
     this.scene.environment = this.envTex;
     this.vmScene.environment = this.envTex;
+    this.fitting.scene.environment = this.envTex;
     this.menuCamera();
     this.warmUp(); this.ui.refreshStart(); this.ui.refreshMission(); this.ui.syncSettings();
 
@@ -7404,6 +7543,9 @@ class Game {
   get actorName() { return this.styles[this.faction]; }
   get difficulty() { return Difficulty.current; }
   get rescueMode() { return this.mode === 'rescue'; }
+  get mission() { return this.map.missions[this.faction]; }
+  get story() { return this.mission.delivery ? 'delivery' : 'rescue'; }
+  get spawn() { return this.rescueMode ? (this.stage?.spawn || this.mission.spawn) : this.map.spawn; }
   get levelTitle() {
     if (this.rescueMode) return tr('site.' + this.map.key);
     return this.map.key === 'pier' || this.level > LEVELS.length
@@ -7415,17 +7557,29 @@ class Game {
   }
 
   roster(n) {
-    const wave = levelDef(n);
-    if (!this.rescueMode) return wave;
-    return { ...wave, patrol: n + 2, guards: n === SITES.length ? 2 : 1, nades: 0 };
+    if (!this.rescueMode) return levelDef(n);
+    const rank = SITES.indexOf(this.map.key) + 1;
+    return { ...levelDef(rank), patrol: rank + 2, guards: rank === 3 ? 2 : 1, nades: 0 };
   }
 
   zone({ x, y, z }) {
-    if (this.map.key === 'pier') return tr(portZone({ x, y, z }));
+    if (this.map.key === 'pier') {
+      if (z < -45 && Math.abs(x) < 48) return tr(y > 1 ? 'zone.customs' : 'zone.freight');
+      if (x < -58) return tr('zone.drydock');
+      if (x > 58) return tr('zone.ferry');
+      return tr(portZone({ x, y, z }));
+    }
     if (this.map.key === 'souk') {
+      if (z < -30 && Math.abs(x) < 29) return tr(y > 1 ? 'zone.palace' : 'zone.canal');
+      if (x < -42) return tr(z > 21 ? 'zone.westCourt' : 'zone.westSouk');
+      if (x > 42) return tr(z > 21 ? 'zone.eastCourt' : 'zone.eastSouk');
+      if (x > 14 && z > 21) return tr('zone.southSouk');
       return tr(y > 1.5 ? 'zone.terrace' : z < -17 ? 'zone.arcade' : x < -19 ? 'zone.palms'
         : x > 18 ? 'zone.bazaar' : z > 11 ? 'zone.south' : 'zone.pool');
     }
+    if (x < -46) return tr(z > 21 ? 'zone.departures' : 'zone.westStation');
+    if (x > 46) return tr(z > 21 ? 'zone.arrivals' : 'zone.eastStation');
+    if (z < -34) return tr(y > 1 ? 'zone.concourse' : 'zone.northGate');
     return tr(y > 3 ? 'zone.bridge' : z < -15 ? 'zone.clock' : z > 15 ? 'zone.plaza'
       : Math.abs(z + 2) < 4 ? 'zone.crossing' : x < 0 ? 'zone.track1' : 'zone.track2');
   }
@@ -7470,7 +7624,7 @@ class Game {
   setMode(mode) {
     if (this.state !== 'menu' || !['classic', 'rescue'].includes(mode)) return;
     this.sound.init(); this.mode = mode;
-    this.enemies.reset(1);
+    this.player.reset(false); this.enemies.reset(1);
     this.saveDeployment();
   }
 
@@ -7489,7 +7643,7 @@ class Game {
     this.fitting.choose(this.actorName);
     if (this.weapons.builtFor !== this.actorName) {
       WEAPONS.ar = RIFLES[this.faction === 't' ? 'ak' : 'm4'];
-      this.weapons.buildModels(); this.weapons.reset(); this.enemies.reset(1);
+      this.player.reset(false); this.weapons.buildModels(); this.weapons.reset(); this.enemies.reset(1);
       this.ui.showcase.needsThumbs = true;
     }
     this.saveDeployment();
@@ -7502,19 +7656,47 @@ class Game {
 
   hint(key, vars) { if (this.hints[key] || this.state !== 'playing') return; this.hints[key] = true; this.ui.tip(tr('hint.' + key, vars)); }
 
+  saveStage() {
+    // Save only completed interactions on solid ground. Restore the associated
+    // roster and inventory together so retries cannot pay twice for a pickup.
+    const p = this.player, op = this.rescue, {x,y,z} = p.body.pos;
+    if (!this.world.bodyFree(x,y,z,p.body.radius,CFG.player.standH)) return;
+    const next = op.path.find(v => Math.hypot(v.x-x,v.z-z) > 1);
+    this.stage = {
+      spawn: { x,y,z,yaw: next ? yawTo(next.x-x,next.z-z) : p.yaw },
+      taken: [...op.taken], evacuated: op.people.filter(w=>w.safe).map(w=>w.index),
+      manifest: this.manifest.found, elapsed: this.elapsed, stats: { ...this.stats },
+      cash: p.cash, armor: p.armor, weapons: this.weapons.snapshot(),
+      cleared: this.enemies.list.filter(e=>!e.alive).map(e=>e.idx),
+    };
+    this.ui.toast(tr('stage.saved'), 'cash');
+  }
+
   beginLevel(n, mode) {
-    const P = this.player, W = this.weapons, c = this.checkpoint;
+    const P = this.player, W = this.weapons;
+    if (mode !== 'retry') this.stage = null;
+    const stage = this.stage, c = stage || this.checkpoint;
     this.level = n;
     if (mode === 'new') this.medals = [];
     this.activateMap(this.siteFor(n));
-    if (mode === 'retry' && c) { P.reset(true); P.cash = c.cash; P.armor = c.armor; W.restore(c.weapons); }
-    else if (mode === 'next') { P.reset(true); W.resupply(); W.resetTransient(); }
+    if ((mode === 'retry' || mode === 'restart') && c) {
+      P.reset(true); P.cash = c.cash; P.armor = c.armor; W.restore(c.weapons);
+    } else if (mode === 'next') { P.reset(true); W.resupply(); W.resetTransient(); }
     else { P.reset(false); W.reset(); }
-    this.checkpoint = { cash: P.cash, armor: P.armor, weapons: W.snapshot() };
-    this.time = 0; this.elapsed = 0; this.endT = 0; this.endWin = false; this.deathBy = ''; this.deathType = '';
-    this.stats = { shots: 0, hits: 0, headshots: 0, kills: 0, damageTaken: 0 };
+    if (!stage) this.checkpoint = { cash: P.cash, armor: P.armor, weapons: W.snapshot() };
+    this.time = 0; this.elapsed = stage?.elapsed || 0; this.endT = 0; this.endWin = false;
+    this.deathBy = ''; this.deathType = ''; this.arrival = this.rescueMode ? 3.75 : 0;
+    this.stats = stage ? { ...stage.stats } : { shots: 0, hits: 0, headshots: 0, kills: 0, damageTaken: 0 };
     this.fx.reset(); this.grenades.reset(); this.loot.reset(); this.manifest.reset(n); this.map.resetProps(); this.enemies.reset(n);
-    this.rescue.reset(this.rescueMode);
+    if (stage) for (const idx of stage.cleared) {
+      const e = this.enemies.list[idx];
+      e.alive = false; e.state = 'dead'; e.deadT = 11; e.group.visible = false;
+    }
+    this.rescue.reset(this.rescueMode, stage);
+    if (this.rescueMode && !stage) {
+      const via = this.rescue.path[0], p = P.body.pos;
+      if (via) P.yaw = yawTo(via.x-p.x, via.z-p.z);
+    }
     this.ui.clearTransient(); this.input.release();
     this.camera.fov = CFG.fov; this.camera.updateProjectionMatrix();
     this.bannerDue = true; this.ui.refreshMission();
@@ -7530,14 +7712,16 @@ class Game {
     if (this.rescueMode && this.level === SITES.length) this.launch(1, 'new');
     else this.launch(this.level + 1, 'next');
   }
-  retryLevel() { if (this.state === 'dead' || this.state === 'paused') this.launch(this.level, 'retry'); }
+  retryLevel(restart = false) {
+    if (this.state === 'dead' || this.state === 'paused') this.launch(this.level, restart ? 'restart' : 'retry');
+  }
   endPrimary() { if (this.state === 'won') this.nextLevel(); else if (this.state === 'dead') this.retryLevel(); }
 
   toMenu() {
     if (this.state !== 'paused' && this.state !== 'won' && this.state !== 'dead') return;
     this.state = 'menu'; this.pendingPlay = false; this.input.release();
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
-    this.level = 1; this.checkpoint = null; this.endT = 0;
+    this.level = 1; this.checkpoint = null; this.stage = null; this.endT = 0;
     this.rescue.reset(false);
     this.map.resetProps();
     this.activateMap(this.startIndex);
@@ -7641,7 +7825,7 @@ class Game {
     const win = this.endWin && this.player.alive;
     this.state = win ? 'won' : 'dead'; this.input.release();
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
-    this.lastBonus = win ? levelDef(this.level).bonus + (this.manifest.found ? MANIFEST_REWARD : 0) : 0;
+    this.lastBonus = win ? this.roster(this.level).bonus + (this.manifest.found ? MANIFEST_REWARD : 0) : 0;
     if (win) {
       this.player.cash += this.lastBonus;
       if (this.rescueMode) {
@@ -7659,8 +7843,15 @@ class Game {
   step(dt, elapsed = dt) {
     // Count active play at wall-clock speed, excluding the end animation.
     if (this.endT <= 0) this.elapsed += elapsed;
+    const shots = this.stats.shots;
     this.time += dt; this.player.update(dt); this.weapons.update(dt); this.grenades.update(dt);
-    this.map.tick(dt); this.enemies.update(dt); this.loot.update(dt); this.manifest.update(); this.fx.update(dt);
+    this.map.tick(dt);
+    if (this.arrival > 0) {
+      this.arrival = Math.min(this.arrival - dt, this.player.moving ? 1.25 : Infinity);
+      if (this.input.fire || this.stats.shots !== shots) this.arrival = 0;
+    }
+    if (this.arrival <= 0) this.enemies.update(dt);
+    this.loot.update(dt); this.manifest.update(); this.fx.update(dt);
     if (this.rescueMode) this.rescue.update(dt);
     this.sound.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.player.yaw);
     this.sound.update(dt);
@@ -7695,6 +7886,7 @@ class Game {
       this.scene.environment = null;
       this.vmScene.environment = null;
     }
+    this.fitting.scene.environment = this.scene.environment;
     this.resetPerformance();
     this.ui.showcase.setQuality(); this.ui.showcase.needsThumbs = true;
     this.ui.syncSettings();

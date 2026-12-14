@@ -44,10 +44,12 @@ try {
     }
     const fitting = game.fitting;
     const renderer = game.ui.showcase.renderer;
-    camera.position.set(0,1.64,-.72);
-    camera.lookAt(0,1.55,0);
+    fitting.scene.environment = game.ui.showcase.envTex;
+    camera.position.set(0,1.65,-.625);
+    camera.lookAt(0,1.59,0);
     for (const name of Object.keys(fitting.looks)) {
       fitting.choose(name);
+      fitting.looks[name].pose(0,0,0);
       fitting.looks[name].root.rotation.y = -.18;
       renderer.render(fitting.scene,camera);
       capture(name.toLowerCase(),renderer.domElement,204,180);

@@ -387,11 +387,24 @@
       .launch { padding: 2px 5px; font-size: .62rem; }
       footer { margin-top: 3px; font-size: .58rem; }
     }
-    @media (max-width: 359px) and (max-height: 622px) {
+    @media (min-width: 1000px) and (max-width: 1199px) and (min-height: 651px) {
+      .play { column-gap: 4px; }
+      .card h2 { margin-left: 8px; font-size: .94rem; }
+      .launch { margin-right: 8px; padding-inline: 6px; font-size: .7rem; gap: 4px; }
+    }
+    @media (min-width: 640px) and (max-width: 699px) {
+      .play { grid-template-areas: "art title cta" "art desc desc"; }
+    }
+    @media (max-width: 359px) and (max-height: 645px) {
       .grid { gap: 2px; }
-      .play { padding-block: 1px; }
-      .card h2 { margin-bottom: 0; }
-      .launch { padding-block: 1px; }
+      .play { padding-block: 1px; column-gap: 5px; }
+      .card h2 { margin-bottom: 0; font-size: .81rem; }
+      .launch { font-size: .64rem; padding: 1px 4px; }
+    }
+    @media (max-width: 359px) and (max-height: 600px) {
+      .shelf-head { flex-wrap: wrap; gap: 3px; }
+      h1 { font-size: .94rem; }
+      .count { padding-block: 0; }
     }
     @media (prefers-reduced-motion: reduce) {
       .play, .preview img, .launch, .langs button { transition: none; }

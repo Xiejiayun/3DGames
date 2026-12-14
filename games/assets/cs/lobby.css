@@ -101,6 +101,15 @@
 .portrait{position:relative;flex:1;min-width:0;display:flex;align-items:end;justify-content:center;overflow:hidden}
 #actor-stage{position:absolute;bottom:0;width:100%;height:min(93vh,98vw);cursor:grab;touch-action:none}
 #actor-stage:active{cursor:grabbing}
+#portrait-zoom{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  position:absolute;right:var(--pad);top:clamp(20px,4vh,50px);z-index:2;
+  border:1px solid #cadfef5e;background:#091826a8;color:#ebfaff;
+  font-size:12px;font-weight:600;min-height:38px;padding:0 13px;border-radius:3px;
+}
+#portrait-zoom:is(:hover,:focus-visible){color:var(--amber);border-color:currentColor}
+#portrait-zoom[aria-pressed=true] :is(.plus,span:first-of-type),
+#portrait-zoom[aria-pressed=false] span:last-of-type{display:none}
 .portrait::after{
   content:"";position:absolute;inset:0;pointer-events:none;
   background:linear-gradient(0deg,#040c17f5,transparent 32%);
@@ -114,8 +123,29 @@
 #profile-name{font-size:clamp(32px,4.2vw,68px);line-height:1.12;font-weight:900}
 .turn-hint{font-size:11px;color:#c8daec;letter-spacing:.08em;display:flex;gap:12px;align-items:center}
 .turn-hint::before,.turn-hint::after{content:"";width:34px;height:1px;background:#acd8e8a8}
+@media(min-width:1150px){
+  .portrait::after{background:linear-gradient(12deg,#030b1794,transparent 24%)}
+  .signature{position:absolute;bottom:0;left:5%;align-items:start;max-width:30%}
+  #profile-name{font-size:clamp(32px,3vw,54px)}
+  .turn-hint::before{display:none}
+}
 #pause-identity{color:var(--c-cool);margin:0 0 6px;font-size:13px;font-weight:600}
 #route-sheet{width:100%;max-height:31vh;object-fit:contain;background:#060d16;margin:0 auto 9px}
+#guide-switch{
+  border:1px solid #6cd7e877;letter-spacing:.03em;background:#13374a80;color:#91ebff;
+  width:100%;font-weight:700;font-size:12px;pointer-events:auto;cursor:pointer;padding:9px;margin-bottom:10px;
+}
+#guide-switch[aria-pressed=true]{background:#5fd8e8;color:#071521}
+.itinerary{
+  display:flex;flex-wrap:wrap;list-style:none;gap:4px 15px;
+  color:#ebc584;font-size:12px;line-height:1.43;margin:9px 0;
+}
+.itinerary li::before{content:"○";margin-right:5px}
+.itinerary li.done{color:#83eab2}
+.itinerary li.done::before{content:"✓"}
+#pause button[hidden],#end button[hidden],#guide-switch[hidden]{display:none}
+#pause:has(#btn-restart:not([hidden])) .btn-row .btn{padding-inline:14px;font-size:12px}
+#pause-note{line-height:1.6;letter-spacing:.06em}
 #medals{margin:-4px 0 16px;font-size:13px;line-height:1.5;color:#c4d1df}
 #end-stars{display:block;color:var(--c-gold);font-size:34px;letter-spacing:.17em}
 #interaction{
@@ -129,6 +159,21 @@
 #hud.escorting #objective{border-top-color:#ffc45c}
 #obj-task{min-width:0}
 #obj-count{white-space:nowrap}
+#obj-guide:not([hidden]){
+  display:flex;align-items:center;gap:6px;margin-top:6px;
+  color:#ffcd70;font-size:12px;font-weight:600;line-height:1.2;
+}
+#obj-guide.exit{color:#91ffc0}
+#obj-guide.cache{color:#80e9ff}
+#guide-turn{
+  flex:none;width:12px;height:14px;clip-path:polygon(50% 0,100% 100%,50% 75%,0 100%);
+  background:currentColor;
+}
+#guide-name{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#guide-party{white-space:nowrap;font-weight:600;color:#9af2dc;margin-left:auto}
+#obj-time{white-space:nowrap}
+#obj-level{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:none}
+#hud.escorting .obj-top{gap:5px;letter-spacing:.02em}
 #obj-time::after{content:attr(data-limit);color:var(--c-gold)}
 #obj-time.late::after{color:var(--c-dim);text-decoration:line-through}
 #bn-sub,#bn-tip,#bn-eyebrow,.bn-title{text-shadow:0 1px 6px black,0 2px 12px #081321}
@@ -172,6 +217,10 @@
   #btn-deploy{font-size:13px;letter-spacing:.08em;padding-inline:14px}
   .launch-options{column-gap:10px}
 }
+@media(min-width:626px) and (max-width:1149px) and (min-height:551px){
+  #actor-stage{bottom:16vh;height:min(81vh,84vw)}
+  .signature{margin-bottom:3vh}
+}
 @media(max-width:625px){
   #start{--pad:14px;flex-direction:column-reverse;background:linear-gradient(0deg,#07101a99,transparent)}
   .start-panel{width:100%;flex:1;justify-content:space-between;border:0;border-top:1px solid #899aaa5e}
@@ -179,7 +228,9 @@
   .portrait{flex:0 0 clamp(100px,23vh,220px);align-items:center;justify-content:end}
   #actor-stage{left:0;width:54%;height:100%}
   .portrait::after{background:linear-gradient(-90deg,#040b17eb,transparent 76%),linear-gradient(0deg,#08122170,transparent 30%)}
-  .signature{margin:0 0 0 auto;width:50%;gap:3px}
+  .signature{margin:0 0 32px auto;width:50%;gap:3px}
+  #portrait-zoom{top:auto;bottom:clamp(3px,3.7vh,25px);right:25%;transform:translateX(50%);padding:0 10px;min-height:32px;font-size:11px}
+  @media (max-height:690px){#portrait-zoom{bottom:5px}}
   #profile-side,.turn-hint{font-size:10px;letter-spacing:0}
   .turn-hint::before,.turn-hint::after{width:10px}
   #profile-name{font-size:clamp(21px,6.4vw,32px)}
@@ -201,13 +252,22 @@
   .mission-summary:has(#route-sheet:not([hidden])){order:-1}
   .help-panel{grid-template-columns:minmax(0,1fr)}
   #objective{max-width:none}
+  #topright{top:124px}
   .obj-main,#hud .obj-main{font-size:12px;line-height:1.28}
   #obj-level{font-size:10px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
   #obj-time::after{display:none}
   #interaction{font-size:12px;padding:7px 11px}
 }
+@media(min-width:626px) and (max-width:1120px),(max-height:560px){
+  #hud.escorting #obj-time{font-size:11px;letter-spacing:0}
+}
 @media(max-height:440px) and (max-width:625px){
   .portrait{display:none}
+}
+@media(min-width:626px) and (max-height:550px){
+  #portrait-zoom{right:10px;top:8px;min-height:34px;padding:0 8px}
+  .signature{margin-bottom:12px;gap:2px}
+  #profile-name{font-size:26px}
 }
 @media(prefers-reduced-motion:reduce){
   .locations button,.locations img,.side{transition:none}
@@ -267,10 +327,18 @@
 .touch-mode #ammo-res,.touch-mode #ammo .sep{font-size:14px}
 .touch-mode #hud{--radar-size:clamp(80px,22vmin,132px)}
 @media(max-width:640px){
-  .touch-mode .touch-tools{top:110px}
-  .touch-mode #topright{top:154px}
+  .touch-mode .touch-tools{top:124px}
+  .touch-mode #topright{top:167px}
   .touch-mode #interaction{top:55%}
   .touch-mode #touch-controls [data-pad="reload"]{font-size:10.5px}
+}
+@media(max-width:900px),(max-height:540px){
+  #obj-guide:not([hidden]){font-size:11px;margin-top:4px;gap:5px;letter-spacing:0}
+  #guide-turn{height:11px;width:10px}
+  .obj-main{letter-spacing:0}
+}
+@media(max-width:420px){
+  #guide-party{display:none}
 }
 @media(max-height:500px){
   .touch-mode #interaction{top:61%}

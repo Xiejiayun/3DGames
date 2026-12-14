@@ -5,16 +5,21 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 export const SITES = ['pier', 'souk', 'summit'];
 export const SUITS = { ct: ['Osprey', 'Rime'], t: ['Ember', 'Dune'] };
 
-// Planar UVs on the flat-shaded faces keep grain at the same scale on walls,
-// clothing and props without embedding a separate texture for every colour.
-function projectSurface(geometry, repeat) {
+// Project each smooth garment in its rest pose. Switching projection axes
+// per vertex causes diagonal bands along the folds as the character turns.
+function projectSurface(geometry, fabric) {
   if (geometry.attributes.uv) return;
   const {position:p,normal:n} = geometry.attributes;
   const uv = new Float32Array(p.count * 2);
   for (let i=0; i<p.count; i++) {
+    if (fabric) {
+      uv[2*i] = (p.getX(i)+p.getZ(i)*.48)*3.2;
+      uv[2*i+1] = (p.getY(i)+p.getZ(i)*.24)*3.2;
+      continue;
+    }
     const x = Math.abs(n.getX(i)), y = Math.abs(n.getY(i)), z = Math.abs(n.getZ(i));
-    uv[2*i] = (x>y && x>z ? p.getZ(i) : p.getX(i)) * repeat;
-    uv[2*i+1] = (y>=x && y>=z ? p.getZ(i) : p.getY(i)) * repeat;
+    uv[2*i] = (x>y && x>z ? p.getZ(i) : p.getX(i)) * .36;
+    uv[2*i+1] = (y>=x && y>=z ? p.getZ(i) : p.getY(i)) * .36;
   }
   geometry.setAttribute('uv',new T.BufferAttribute(uv,2));
 }
@@ -26,8 +31,10 @@ export function detailSurfaces(assets, tf) {
     const canvas = tf.canvas(512,512), c = canvas.getContext('2d');
     c.fillStyle = '#fcfcfc'; c.fillRect(0,0,512,512);
     if (fabric) {
-      c.fillStyle = '#38536d31';
+      c.fillStyle = '#50657825';
       for (let y=0;y<512;y+=4) for(let x=(y%8);x<512;x+=8) c.fillRect(x,y,4,2);
+      c.fillStyle='#60707f14';
+      for (let i=0;i<512;i+=8) c.fillRect(i,0,1,512);
     } else if (stone) {
       tf.speckle(c,0,0,512,512,450,['#876845','#595256'],32,.064);
       tf.speckle(c,0,0,512,512,2900,['#fde1be','#8c8374'],7,.13);
@@ -43,9 +50,17 @@ export function detailSurfaces(assets, tf) {
   const dress = mesh => {
     if (!mesh.isMesh) return;
     const mat = mesh.material;
+    if (mat.name==='Visor') mat.envMapIntensity=1.18;
+    if (mat.name==='Complexion') mat.envMapIntensity=.24;
     if (!textures[mat.name]) return;
     mat.map = textures[mat.name];
-    projectSurface(mesh.geometry,mat.name==='Tailoring'?3.6:.36);
+    const fabric = mat.name==='Tailoring';
+    if (fabric) {
+      mat.bumpMap=mat.map;
+      mat.bumpScale=.033;
+      mat.envMapIntensity=.33;
+    }
+    projectSurface(mesh.geometry,fabric);
   };
   assets.cast.traverse(dress);
   for (const {model} of assets.sites) model.traverse(dress);
@@ -70,7 +85,7 @@ export async function loadScenes(progress) {
       if (!o.isMesh) return;
       if (o.material.name === 'Lantern') o.material = lamp;
       else {
-        o.castShadow = !/Forest|Peaks|NorthTerminal|Refinery|Tycho/.test(o.name);
+        o.castShadow = !/Forest|Peaks|NorthTerminal|Refinery|Tycho|Citadel|Estuary|Viaduct|Launch|Aerostat|CableCar|SkylineExpress/.test(o.name);
         o.receiveShadow = true;
         o.material.envMapIntensity = o.material.name === 'Glazing' ? .42 : .18;
       }
@@ -80,43 +95,70 @@ export async function loadScenes(progress) {
   return { cast, sites };
 }
 
-// A shared articulated body for the lobby, civilian escorts and end of mission.
+// A blink closes faster than it opens. The short cycle only draws the
+// additional lids while they are visible, with no work behind tinted visors.
+export function blink(lids,time) {
+  if(!lids) return;
+  const t=time%4.63-3.28;
+  lids.visible=t>0 && t<.19;
+  if(lids.visible) lids.scale.y=T.MathUtils.smoothstep(Math.min(t/.066,(.19-t)/.124),0,1);
+}
+
+// A shared articulated body for the lobby and civilian escorts.
 // The GLB stores rest coordinates in metres so skin changes never move a pivot.
 export function person(cast, name) {
   const root = cast.getObjectByName(name).clone(true);
   root.position.set(0,0,0);
   const joint = key => root.getObjectByName(name + '_' + key);
+  joint('Ready')?.removeFromParent();
   const legs = [joint('ThighL'), joint('ThighR')], shins = [joint('ShinL'), joint('ShinR')];
   const arms = [joint('ArmL'), joint('ArmR')], body = joint('Body'), head = joint('Head');
+  const elbows = [joint('ForearmL'),joint('ForearmR')], lids=joint('Lids');
+  // Convert the authored pivots to parent space, from the fingertips in.
+  const bind = (child,parent) => {
+    child.position.sub(parent.position);
+    parent.add(child);
+  };
   for (let j = 0; j < 2; j++) {
-    shins[j].position.sub(legs[j].position);
-    legs[j].add(shins[j]);
+    bind(shins[j],legs[j]);
+    bind(elbows[j],arms[j]);
+    bind(arms[j],body);
   }
+  bind(joint('Face'),head);
+  if(lids) { bind(lids,head); lids.visible=false; }
+  if(joint('Optics')) bind(joint('Optics'),head);
+  bind(head,body);
   return { root, pose(phase, stride, idle, waiting = false) {
-    const s = Math.sin(phase) * stride;
+    const s = Math.sin(phase) * stride, breath = Math.sin(idle*1.85);
     for (let j=0; j<2; j++) {
       const sign = j ? 1 : -1;
       legs[j].rotation.x = s * sign * .57 + stride * .085;
       shins[j].rotation.x = -Math.max(0, Math.cos(phase) * sign) * .92 * stride;
-      arms[j].rotation.x = -s * sign * .46 - .07 + .025 * Math.cos(idle * 1.7 + j);
-      arms[j].rotation.z = sign * .085;
+      arms[j].rotation.x = -s * sign * .46 - .085 + .018 * Math.cos(idle * 1.7 + j);
+      arms[j].rotation.z = sign * (.056 + .009*breath);
+      elbows[j].rotation.x = .14 + .21 * stride - .12*s*sign + .017*breath;
+      elbows[j].rotation.z = -sign*.084;
     }
     if (waiting) {
-      arms[1].rotation.z = 2.48 + .24 * Math.sin(idle*3);
-      arms[1].rotation.x = .16;
+      arms[1].rotation.z = 2.12 + .08 * Math.sin(idle*3);
+      arms[1].rotation.x = -.26;
+      elbows[1].rotation.x = .46;
+      elbows[1].rotation.z = .8 + .32 * Math.sin(idle*3+.65);
     }
     body.rotation.y = s * -.12;
-    body.position.y = 1.02 + .005 * Math.sin(idle*2) + .016 * Math.abs(s);
-    head.position.y = body.position.y + .52;
-    head.rotation.y = .085 * Math.sin(idle*.85);
-    head.rotation.x = .025 * Math.cos(idle*1.25);
+    body.position.y = 1.02 + .004 * breath + .016 * Math.abs(s);
+    body.rotation.x = -.08 * stride + .012 * breath;
+    body.rotation.z = .019 * Math.sin(idle*.8) - .041*s;
+    head.rotation.y = .09 * Math.sin(idle*.85) + .068*s;
+    head.rotation.x = .025 * Math.cos(idle*1.25) + .056 * stride;
+    blink(lids,idle);
   }};
 }
 
 function studio() {
   const scene = new T.Scene();
-  scene.add(new T.HemisphereLight(0xe3f1ff, 0x908581, 1.83));
-  for (const [x,y,z,c,k] of [[-3,5,-4,0xffe0c1,2.45],[2,2,1,0x74dfff,3.25],[-2,1,1,0xffa666,1.6]]) {
+  scene.add(new T.HemisphereLight(0xe3f1ff, 0x908581, 1.38));
+  for (const [x,y,z,c,k] of [[-3,4,-4,0xffe0c1,2.6],[2,2,1,0x74dfff,3.25],[-2,1,1,0xffa666,1.6],[1,.4,-3,0xc9e8ff,.66]]) {
     const l = new T.DirectionalLight(c,k);
     l.position.set(x,y,z); scene.add(l);
   }
@@ -129,6 +171,13 @@ export class FittingRoom {
     this.looks = {};
     this.spin = 0;
     this.anchor = document.querySelector('#actor-stage');
+    this.zoom = document.querySelector('#portrait-zoom');
+    if(innerWidth<=625) this.zoom.setAttribute('aria-pressed','true');
+    this.zoom.addEventListener('click', () => {
+      const close = this.zoom.getAttribute('aria-pressed') !== 'true';
+      this.zoom.setAttribute('aria-pressed',String(close));
+      this.onChange?.();
+    });
     this.camera = new T.PerspectiveCamera(37,1,.02,8);
     for (const name of Object.values(SUITS).flat()) {
       const actor = this.looks[name] = person(cast,name);
@@ -159,9 +208,12 @@ export class FittingRoom {
     actor.pose(0,0,time);
     actor.root.rotation.y = -.28 + this.spin + Math.sin(time*.6)*.1;
     this.camera.aspect = width / height;
-    const closeup = innerWidth<=625;
-    this.camera.position.set(0,1.45,closeup ? -1.31 : -Math.max(2.21,1.19/this.camera.aspect));
-    this.camera.lookAt(0,closeup ? 1.414 : 1.15,0);
+    const detail = this.zoom.getAttribute('aria-pressed') === 'true';
+    const heightAtCenter = detail ? 1.54 : .925;
+    const distance = detail ? Math.max(1,.735/this.camera.aspect)
+      : Math.max(3.06,1.26/this.camera.aspect);
+    this.camera.position.set(0,detail ? 1.614 : 1.43,-distance);
+    this.camera.lookAt(0,heightAtCenter,0);
     this.camera.updateProjectionMatrix();
     r.clearDepth();
     r.setViewport(left, innerHeight-bottom, width, height);
@@ -183,7 +235,41 @@ export function placeStructures(map) {
   }
 }
 
-function floorTexture(tf, winter) {
+// Motion belongs to the active location only. These objects are well outside
+// the playable volume and never enter the static collision or shadow passes.
+export function animateLocation(map) {
+  const part = id => map.model.getObjectByName(map.key+'_'+id);
+  if (map.key==='pier') {
+    const ferry = part('Launch');
+    map.animateScenery = t => {
+      const x = -144 + ((t*3.45+157)%288);
+      ferry.position.set(x,-2.82+.075*Math.sin(t*1.6),91);
+      ferry.rotation.x=.022*Math.sin(t*1.21);
+    };
+    for (const x of [-78,78]) map.glowSprite(x,76.8,116,0xff6052,6.3,.64);
+  } else if (map.key==='souk') {
+    const balloon = part('Aerostat');
+    map.animateScenery = t => {
+      balloon.position.set(36+Math.sin(t*.033)*25,26+Math.sin(t*.17)*2,-31+Math.sin(t*.064)*14);
+      balloon.rotation.y=t*.055;
+      balloon.rotation.z=.028*Math.sin(t*.56);
+    };
+  } else {
+    const train = part('SkylineExpress');
+    const cabins = [part('CableCar-1'),part('CableCar1')];
+    map.animateScenery = t => {
+      train.position.set(159-((t*9+169)%382),22.54,-73);
+      cabins.forEach((cab,i) => {
+        const side=i?1:-1, x=side*86*Math.sin(t*.047+.47);
+        cab.position.set(x,21.04+.00094*x*x,25+.14*x+side*2.32);
+        cab.rotation.set(.024*Math.cos(t*1.21+i*4),-.139,.016*Math.sin(.8*t+side));
+      });
+    };
+  }
+  map.animateScenery(0);
+}
+
+function floorTexture(tf, winter, width, depth) {
   const n=768, canvas=tf.canvas(n,n), c=canvas.getContext('2d');
   const colors = winter ? ['#a3b8ca','#b6cbd9','#bbcbd6','#b6c6cf'] : ['#d5b288','#caa47f','#dfc29c','#d7b594'];
   c.fillStyle=winter?'#667f98':'#99734f'; c.fillRect(0,0,n,n);
@@ -204,7 +290,7 @@ function floorTexture(tf, winter) {
     a.addColorStop(0,winter?'#f4fbff99':'#80583b21'); a.addColorStop(1,'#ffffff00');
     c.fillStyle=a; c.fillRect(x-100,y-100,200,200);
   }
-  return tf.tex(canvas,{repeat:[14,10]});
+  return tf.tex(canvas,{repeat:[width/6.4,depth/6.4]});
 }
 
 function sky(map, winter) {
@@ -267,7 +353,7 @@ export function buildDistrict(map, shared) {
   const {scene,world}=map;
   map.M = {glowTex:shared.glowTex,shaftTex:shared.shaftTex,darkSteel:shared.darkSteel};
   const floor = map.M.ground = new T.MeshStandardMaterial({
-    map:floorTexture(map.tf,winter), roughness:winter?.57:.88, envMapIntensity:.13, metalness:.025
+    map:floorTexture(map.tf,winter,w,d), roughness:winter?.57:.88, envMapIntensity:.13, metalness:.025
   });
   const paving = new T.Mesh(new T.PlaneGeometry(w,d),floor);
   paving.rotation.x = -Math.PI/2; paving.receiveShadow = true;
@@ -277,12 +363,12 @@ export function buildDistrict(map, shared) {
   map.pavementLighting([]);
   sky(map,winter);
   map.background = winter?0x607ba4:0xf6c893;
-  map.fog = new T.FogExp2(winter?0x98afcf:0xf4cf9e,winter?.009:.008);
+  map.fog = new T.FogExp2(winter?0x98afcf:0xf4cf9e,winter?.0052:.0064);
   scene.add(new T.HemisphereLight(winter?0xaccdff:0xfff6eb,winter?0x47546e:0xb7836d,winter?1.42:1.64));
   const key = new T.DirectionalLight(winter?0xffc4b6:0xffdfae,winter?1.64:2.05);
-  key.position.set(winter?-45:46,winter?50:54,-32); key.castShadow=true;
+  key.position.set(winter?-72:74,winter?82:85,-58); key.castShadow=true;
   key.shadow.mapSize.set(2048,2048);
-  Object.assign(key.shadow.camera,{left:-64,right:64,top:57,bottom:-57,near:1,far:158});
+  Object.assign(key.shadow.camera,{left:-94,right:94,top:84,bottom:-78,near:1,far:215});
   key.shadow.camera.updateProjectionMatrix(); key.shadow.normalBias=.035; key.shadow.bias=-.00026;
   scene.add(key);
   for(const [x,y,z] of (winter?[[0,7,-16],[-18,4,10],[19,4,12]]:[[1,3.6,2],[0,4,18]])){
@@ -290,7 +376,7 @@ export function buildDistrict(map, shared) {
     p.position.set(x,y,z); scene.add(p);
   }
   // Drifting alpine snowfall and windblown pollen use a single points draw.
-  const count=winter?1050:245, pos=new Float32Array(3*count);
+  const count=winter?2460:515, pos=new Float32Array(3*count);
   for(let i=0;i<count;i++) pos.set([(map.rng()-.5)*w,map.rng()*19,(map.rng()-.5)*d],3*i);
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.BufferAttribute(pos,3).setUsage(T.DynamicDrawUsage));
@@ -316,17 +402,32 @@ export function buildDistrict(map, shared) {
 // calculated from the exact Blender footprints, including bridge clearance.
 export function populate(map) {
   const nodes = map.nav.nodes;
+  const plan = map.plan;
+  const starts = [plan.spawn,plan.delivery.spawn,plan.classicSpawn];
+  if (plan.posts.length) map.guardPosts=plan.posts.map(([x,z,y=0])=>({x,z,y,yaw:Math.atan2(x,z)}));
+  const reserved = [...plan.people,...plan.delivery.cargo,plan.exit,plan.secondExit,plan.delivery.exit].filter(Boolean);
   const pool=nodes.filter(p=>p.y<.1 && p.links.length>1 &&
-    Math.hypot(p.x-map.spawn.x,p.z-map.spawn.z)>23 &&
-    !map.plan.posts.some(([x,z])=>Math.hypot(x-p.x,z-p.z)<2) &&
-    !map.plan.people.some(([x,z])=>Math.hypot(x-p.x,z-p.z)<3));
+    starts.every(([x,z])=>Math.hypot(p.x-x,p.z-z)>25) &&
+    map.guardPosts.every(v=>Math.hypot(v.x-p.x,v.z-p.z)>4) &&
+    reserved.every(([x,z])=>Math.hypot(x-p.x,z-p.z)>6));
+  // Give every wing an active patrol, with the early ones near the crossings.
+  const anchors = {
+    pier: [[-39,18],[5,-21],[48,-43],[-70,-38],[70,-4]],
+    souk: [[-30,1],[30,3],[-23,-32],[49,-24],[0,-17]],
+    summit: [[-33,9],[35,12],[9,-14],[-41,-33],[40,-25]],
+  }[map.key];
   map.patrols=[];
   while(map.patrols.length<11 && pool.length) {
-    const i=Math.floor(map.rng()*pool.length);
-    const current=pool.splice(i,1)[0];
+    const anchor=anchors[map.patrols.length];
+    const score = p => anchor ? -Math.hypot(p.x-anchor[0],p.z-anchor[1])
+      : Math.min(...map.patrols.map(({pts})=>Math.hypot(p.x-pts[0][0],p.z-pts[0][1])));
+    pool.sort((a,b)=>score(b)-score(a));
+    const current=pool.shift();
     const route=[current];
     for(let j=0;j<4;j++) {
-      const next=route.at(-1).links.map(l=>nodes[l.to]).filter(n=>n.y<.1&&!route.includes(n));
+      const next=route.at(-1).links.map(l=>nodes[l.to]).filter(n=>n.y<.1&&!route.includes(n) &&
+        starts.every(([x,z])=>Math.hypot(n.x-x,n.z-z)>18) &&
+        Math.hypot(n.x-current.x,n.z-current.z)<26);
       if(!next.length) break;
       route.push(next[Math.floor(map.rng()*next.length)]);
     }
@@ -335,5 +436,4 @@ export function populate(map) {
     map.patrols.push({start:0,pts:[...pts,...pts.slice(1,-1).reverse()]});
   }
   if(map.patrols.length<11) throw new Error(map.key+' · incomplete walking graph');
-  map.guardPosts=map.plan.posts.map(([x,z,y=0])=>({x,z,y,yaw:Math.atan2(x,z)}));
 }

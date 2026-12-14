@@ -43,6 +43,8 @@ metal = material("Anodized", .45, .39)
 glass = material("Glazing", .34, .15)
 light = material("Lantern", .04, .35)
 cloth = material("Tailoring", .025, .8)
+complexion = material("Complexion", 0, .54)
+optics = material("Visor", .43, .17)
 
 
 def blender(xyz):
@@ -161,6 +163,11 @@ class Mesh:
         bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
         bm.to_mesh(me)
         bm.free()
+        if self.default in (cloth, complexion, optics):
+            # Keep pressed edges and seams sharp, interpolate garment and skin normals.
+            for face in me.polygons:
+                face.use_smooth = True
+            me.set_sharp_from_angle(angle=math.radians(49))
         me.update()
         attr = me.color_attributes.new(name="Pigment", type="BYTE_COLOR", domain='POINT')
         palette = {c:tuple(k/255 for k in bytes.fromhex(c)) for c in set(self.colors)}
@@ -231,6 +238,16 @@ class Site(Pack):
                                   exit=exit_point, caches=caches, relay=relay, boxes=[],ramps=[]))
         self.w = width/2
         self.d = depth/2
+        self.landings = []
+
+    def routes(self, cache, seconds, start, cargo, finish, alternate_cache, alternate_seconds, second_exit=None):
+        """Both stories share the scenery, but enter, visit and leave different places."""
+        self.plan.update(cache=cache, seconds=seconds, secondExit=second_exit,
+                         delivery=dict(spawn=start, cargo=cargo, exit=finish,
+                                       cache=alternate_cache, seconds=alternate_seconds))
+        self.landings.extend([cache, start[:2], *cargo, finish, alternate_cache])
+        if second_exit:
+            self.landings.append(second_exit)
 
     def block(self,x,z,w,d,h,color="b88551",base=0):
         # Shared dimensions for authored geometry, minimap and collision volume.
@@ -244,6 +261,10 @@ class Site(Pack):
     def ramp(self, m, x0, x1, z, w, h, col, trim):
         length = x1 - x0
         self.plan["ramps"].append([x0,x1,z,w,h])
+        if h > 2.4:
+            self.landings.extend([[x0-math.copysign(1,length),z],
+                                  [x0+length/3,z,h/3], [x0+length*2/3,z,h*2/3],
+                                  [x1+math.copysign(1,length),z,h]])
         m.part([(x0,0,z-w/2),(x0,0,z+w/2),(x1,0,z+w/2),(x1,0,z-w/2),
                 (x1,h,z+w/2),(x1,h,z-w/2)], [(0,1,2,3),(0,5,4,1),(0,3,5),(1,4,2),(2,4,5,3)], col)
         for side in [-1,1]:
@@ -256,9 +277,10 @@ class Site(Pack):
         # The first pins are gameplay landmarks. Fill in the surrounding streets,
         # deliberately omitting any point embedded in the scenery.
         pins = []
-        for p in [self.plan["spawn"][:2], *self.plan["people"], self.plan["exit"], *self.plan["caches"],
-                  *([self.plan["relay"]] if self.plan["relay"] else []), *extra, *posts]:
-            if p not in pins:
+        for p in [self.plan["spawn"][:2], self.plan["classicSpawn"][:2], *self.plan["people"],
+                  self.plan["exit"], *self.plan["caches"],
+                  *([self.plan["relay"]] if self.plan["relay"] else []), *self.landings, *extra, *posts]:
+            if not any(math.dist((p+[0])[:3], (q+[0])[:3])<.2 for q in pins):
                 pins.append(p)
         for z in zs:
             for x in xs:

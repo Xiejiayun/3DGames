@@ -1,6 +1,7 @@
 """Aurora Terminus. An electric alpine railway crossing a glacial pass."""
 from math import sin, cos, pi, tau
 from geometry import Site, light, metal, glass, tint, rng
+from alpine import terminal_wings
 
 snow, ice, slate, blue, deep = 'f0f5f8','b5d5e2','607b96','285478','182c40'
 red, amber, glow, mint = 'd75232','f4b137','ffda94','8ce6f0'
@@ -120,9 +121,10 @@ def relay(s):
 
 
 def terminus():
-    s = Site("summit",96,64,[0,26,.38],[8.2,7.64,21,0,4.1,-16],
-        [[-35,-23],[34,-24]],[0,26],
+    s = Site("summit",152,112,[0,44,.36],[31.5,12.3,39,1,6.1,-14],
+        [[-57,-32],[0,-41,4.5]],[58,-37],
         [[-25,14],[6,-27],[36,6],[-18,-2,5.2],[24,-19]],[0,-2,5.2])
+    s.plan['classicSpawn'] = [0,26,.38]
     s.wall()
     m=s.mesh("Platforms")
     for x in (-17,19):
@@ -196,23 +198,25 @@ def terminus():
             for offset in [-2.5,2.5]:
                 m.box(x+offset,12.72,z,1.81,.3,.77,glow,light)
             s.block(x,z,.54,.54,13,"ac6541")
-        m.box(side*48.4,1.15,0,.74,2.3,64,blue)
-        m.box(side*48.4,2.33,0,.84,.23,64,snow)
-        m.box(0,1.15,32.4*side,96,2.3,.74,blue)
-        m.box(0,2.33,32.4*side,96,.23,.84,snow)
-        for i in range(19):
-            x,z=rng(-59,59),rng(42,65)*side
-            pines(s,x,z,rng(5.4,14),side)
-            pines(s,rng(52,71)*side,rng(-38,38),rng(7,17),side)
+        m.box(side*76.4,1.15,0,.74,2.3,112,blue)
+        m.box(side*76.4,2.33,0,.84,.23,112,snow)
+        m.box(0,1.15,56.4*side,152,2.3,.74,blue)
+        m.box(0,2.33,56.4*side,152,.23,.84,snow)
+        for i in range(30):
+            x,z=rng(-85,85),rng(62,87)*side
+            pines(s,x,z,rng(5.4,15),side)
+            pines(s,rng(81,99)*side,rng(-64,64),rng(7,17),side)
         m=s.mesh("Peaks"+str(side))
         for i in range(18):
-            x,z = (rng(-140,140),rng(86,136)*side) if i%3 else (rng(93,151)*side,rng(-70,70))
-            h,r=rng(38,93),rng(34,65)
+            x,z = (rng(-180,180),rng(120,186)*side) if i%3 else (rng(140,196)*side,rng(-117,117))
+            h,r=rng(70,133),rng(39,66)
             lean=rng(-16,16)
             m.loft(x,-19,z,[(0,r),(h*.58,r*.57,r*.44,lean*.48),(h*.82,r*.23,r*.2,lean*.8),(h,1.46,2,lean)],
                    "6a83a3",n=7)
             m.loft(x,-19,z,[(h*.57,r*.59,r*.47,lean*.5),(h*.8,r*.26,r*.236,lean*.74),(h+1,1,1.5,lean)],snow,n=7)
-    s.pins([-44,-34,-24,-13,-4,4,13,24,34,45],[-27,-18,-7,4,12,19,27],
-           [[k*x,-2,y] for k in (-1,1) for x,y in [(37,0),(31.6,1.65),(26.6,3.5),(21,5.2),(11,5.2)]],
-           [[-9,-2,5.2],[12,-2,5.2],[-32,-14],[31,-20],[-38,4],[30,6]])
+    terminal_wings(s)
+    s.pins([-72,-59,-51,-44,-34,-24,-13,-4,4,13,24,34,45,51,59,72],
+           [-51,-45,-35,-27,-18,-7,4,12,19,27,33,43,52],
+           [[k*11,-2,5.2] for k in (-1,1)],
+           [[12,-41,4.5],[-18,-2,5.2],[-32,-14],[31,-20],[-38,4],[30,6]])
     return s

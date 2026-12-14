@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { startAssetServer } from './_test-utils.mjs';
 
-// Optional browser QA: npm install --no-save --package-lock=false playwright
+// Run after building the self-hosted Three.js bundle.
 const pw = process.env.PLAYWRIGHT_MODULE
   ? createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE)
   : await import('playwright');
@@ -27,14 +27,51 @@ try {
   await page.addInitScript(() => localStorage.setItem('midnight-port.qual', 'low'));
   await page.goto(`${assetServer.origin}/games/cs.html`);
   await page.waitForFunction(() => window.MIDNIGHT_PORT?.map);
+  for (const selector of ['.sides', '#diffs', '#start-qual', '#lang-start']) {
+    assert.equal(await page.locator(selector + ' [aria-pressed="true"]').count(), 1, selector);
+  }
+  await page.locator('.start-keys summary').press('Enter');
+  await page.locator('#start-keys').waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => MIDNIGHT_PORT.state), 'menu');
+  await page.locator('.start-keys summary').press('Enter');
   await page.locator('#btn-deploy').click();
   await page.waitForFunction(() => MIDNIGHT_PORT.state === 'playing');
+  await page.keyboard.down('Tab');
+  await page.locator('#help').waitFor({ state: 'visible' });
+  const frozen = await page.evaluate(() => [MIDNIGHT_PORT.time, MIDNIGHT_PORT.elapsed, MIDNIGHT_PORT.player.yaw]);
+  await page.setViewportSize({ width: 360, height: 568 });
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await page.locator('.help-panel').evaluate(p => p.scrollTop > 0));
+  await page.mouse.wheel(0, 1600);
+  await page.waitForFunction(() => {
+    const p = document.querySelector('.help-panel');
+    return p.scrollTop + p.clientHeight >= p.scrollHeight - 1;
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.keyboard.press('b');
+  await page.evaluate(() => document.dispatchEvent(new MouseEvent('mousemove', { movementX: 25 })));
+  assert.deepEqual(await page.evaluate(() => {
+    const g = MIDNIGHT_PORT;
+    return [g.time, g.elapsed, g.player.yaw, g.input.mdx, g.state];
+  }), [...frozen, 0, 'playing']);
+  await page.keyboard.up('Tab');
+  await page.waitForFunction(t => MIDNIGHT_PORT.elapsed > t, frozen[1]);
+  await page.locator('#help').waitFor({ state: 'hidden' });
   await page.keyboard.press('b');
   await page.waitForFunction(() => MIDNIGHT_PORT.state === 'shop');
   await page.screenshot({ path: join(output, 'shop.png') });
   await page.locator('#shop-close').click();
   await page.waitForFunction(() => ['playing', 'resuming'].includes(MIDNIGHT_PORT.state));
   await page.evaluate(() => { MIDNIGHT_PORT.pause(); MIDNIGHT_PORT.dirty = false; });
+
+  report.spawn = await page.evaluate(() => {
+    const g = MIDNIGHT_PORT, r = g.renderer;
+    g.camera.position.set(-52.5, 1.64, 35); g.camera.lookAt(-35, 1.64, 6);
+    r.clear(); r.render(g.scene, g.camera);
+    const { calls, triangles } = r.info.render;
+    return { calls, triangles };
+  });
+  assert.ok(report.spawn.calls < 440 && report.spawn.triangles > 20000, JSON.stringify(report.spawn));
 
   report.map = await page.evaluate(() => {
     const g = MIDNIGHT_PORT, W = g.world, seen = new Set([0]), todo = [0];
@@ -83,6 +120,43 @@ try {
   });
   for (const run of report.campaign) assert.deepEqual(run.blocked, [], `${run.faction}/${run.level}`);
 
+  report.manifest = await page.evaluate(() => {
+    const g = MIDNIGHT_PORT, m = g.manifest, p = g.player.body.pos;
+    const nodes = [];
+    for (let n = 1; n <= 10; n++) {
+      m.reset(n);
+      const { id, x, y, z } = m.target;
+      if (m.group.visible && g.world.bodyFree(x, y, z, 0.36, 1.8)) nodes.push(id);
+    }
+    g.beginLevel(3, 'new'); g.beginPlay();
+    const cash = g.player.cash;
+    p.copy(m.target); p.y = 0; m.update();
+    const wrongFloor = m.found;
+    p.copy(m.target); m.update(); m.update();
+    const secured = m.found && !m.group.visible && g.player.cash === cash;
+    g.endWin = false; g.finish();
+    const loss = g.player.cash - cash;
+    g.beginLevel(3, 'retry'); g.beginPlay();
+    const retry = m.group.visible && !m.found && m.target.id === nodes[2] && g.elapsed === 0;
+    g.endWin = true; g.finish();
+    const base = g.player.cash - cash;
+    g.beginLevel(3, 'new'); g.beginPlay();
+    p.copy(m.target); g.step(0.01, 0.1);
+    g.endWin = true; g.endT = 0.005; g.step(0.01, 0.1);
+    const once = g.player.cash;
+    g.finish();
+    const result = { nodes, wrongFloor, secured, loss, retry, base, extra: g.player.cash - cash - base,
+      paidOnce: once === g.player.cash, elapsed: g.elapsed, win: g.state === 'won' };
+    g.toMenu(); g.state = 'paused'; g.ui.hide('start');
+    return result;
+  });
+  const { nodes, ...mission } = report.manifest;
+  assert.equal(new Set(nodes).size, 10);
+  assert.deepEqual(mission, {
+    wrongFloor: false, secured: true, loss: 0, retry: true,
+    base: 1000, extra: 250, paidOnce: true, elapsed: 0.1, win: true,
+  });
+
   report.actions = await page.evaluate(() => {
     const g = MIDNIGHT_PORT; g.beginLevel(1, 'new'); g.state = 'paused'; g.player.update(0.016);
     const w = g.weapons; w.inv.ar.mag = 29; w.reload();
@@ -124,14 +198,65 @@ try {
   assert.ok(report.preview.maxExtent < 0.95);
   assert.equal(report.preview.current, 'm4'); assert.equal(report.preview.time, 2.3); assert.equal(report.preview.angle, -1.1);
 
+  report.layouts = [];
+  for (const [width, height] of [[1280, 720], [1024, 768], [667, 375], [390, 844], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    const check = await page.evaluate(() => {
+      const g = MIDNIGHT_PORT, u = g.ui, issues = [], $ = s => document.querySelector(s);
+      g.resize(); g.beginLevel(1, 'new'); g.player.update(0); g.dirty = false;
+      const viewport = [innerWidth, innerHeight];
+      for (const lang of ['en', 'zh']) {
+        u.setLang(lang, false);
+        for (const name of ['start', 'shop', 'pause', 'end']) {
+          if (name === 'end') u.showEnd(true); else u.show(name);
+          const panel = $(name === 'start' ? '.start-content' : '.' + name + '-panel');
+          if (panel.scrollWidth > panel.clientWidth + 1) issues.push([lang, name, 'horizontal scroll']);
+          if (name === 'start' && $('#btn-deploy').getBoundingClientRect().bottom > innerHeight) issues.push([lang, 'deploy']);
+          u.hide(name);
+        }
+        g.state = 'playing'; u.show('hud'); u.update(0.05);
+        const boxes = ['#objective', '#radar-wrap', '#zone', '#topright', '#vitals', '#loadout', '#hint']
+          .map(s => [s, $(s).getBoundingClientRect()]).filter(([, b]) => b.width);
+        for (const [key, b] of boxes) {
+          if (b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight) issues.push([lang, key, 'clipped']);
+          for (const [other, a] of boxes) {
+            if (other < key && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) issues.push([lang, key, other]);
+          }
+        }
+        g.state = 'paused';
+      }
+      const ctx = u.rctx, arc = ctx.arc;
+      let half = 0;
+      ctx.arc = function (x, y, r, start, end) {
+        if (start < 0) half = (end - start) / 2;
+        return arc.apply(this, arguments);
+      };
+      try { u.drawRadar(); } finally { delete ctx.arc; }
+      const projected = Math.atan(Math.tan(g.camera.fov * Math.PI / 360) * innerWidth / innerHeight);
+      g.dirty = false;
+      return { viewport, issues, radarError: Math.abs(half - projected) };
+    });
+    report.layouts.push(check);
+    assert.deepEqual(check.issues, [], `${width}×${height}`);
+    assert.ok(check.radarError < 1e-8);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   for (const quality of ['high', 'med', 'low']) {
     await page.evaluate(q => {
       const g = MIDNIGHT_PORT; g.setQuality(q); g.state = 'paused';
       document.querySelectorAll('.overlay,#hud,#banner').forEach(e => e.classList.add('hidden'));
       g.vmScene.visible = false; g.camera.position.set(13, 5, 35); g.camera.lookAt(24, 2.4, 29.5); g.render();
     }, quality);
-    const sync = await page.evaluate(() => ({ main: MIDNIGHT_PORT.renderer.toneMapping, shop: MIDNIGHT_PORT.ui.showcase.renderer.toneMapping }));
+    const sync = await page.evaluate(() => {
+      const g = MIDNIGHT_PORT;
+      return { main: g.renderer.toneMapping, shop: g.ui.showcase.renderer.toneMapping,
+        cap: Math.max(1, g.renderer.capabilities.getMaxAnisotropy()), aniso: g.map.M.ground.map.anisotropy,
+        rain: g.fx.rainLines.visible, baked: !!(g.map.M.ground.aoMap && g.map.M.ground.lightMap) };
+    });
     assert.equal(sync.main, sync.shop);
+    assert.equal(sync.aniso, Math.min(sync.cap, { high: 4, med: 2, low: 1 }[quality]));
+    assert.equal(sync.rain, quality !== 'low');
+    assert.equal(sync.baked, true);
     await page.screenshot({ path: join(output, `water-${quality}.png`) });
   }
   await page.setViewportSize({ width: 480, height: 900 });

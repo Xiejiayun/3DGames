@@ -46,6 +46,50 @@ test('step clearance does not allow walking through a taller wall', () => {
   assert.ok(body.pos.x <= -0.26);
 });
 
+test('jump height and drop distance agree across fast, slow and uneven frames', () => {
+  const world = new PhysicsWorld();
+  world.addBox(-10, -1, -10, 10, 0, 10, { ground: true });
+  const flight = (y, speed, steps) => {
+    const b = { pos: { x: 0, y, z: 0 }, vel: { x: 0, y: speed, z: 0 }, radius: 0.36, height: 1.8, onGround: false, step: 0.55, airStep: 0.34, snap: 0.42 };
+    let apex = y;
+    for (let i = 0; i < 400 && !b.onGround; i++) {
+      world.moveBody(b, steps[i % steps.length]);
+      apex = Math.max(apex, b.pos.y);
+    }
+    assert.equal(b.onGround, true);
+    return { apex, drop: b.landed ** 2 / (2 * world.gravity) };
+  };
+  for (const steps of [[1 / 20], [1 / 30], [1 / 60], [1 / 144], [0.01, 0.043, 0.018]]) {
+    const jump = flight(0, 8.4, steps);
+    assert.ok(Math.abs(jump.apex - 8.4 ** 2 / (2 * world.gravity)) < 0.008);
+    for (const y of [3.49, 3.5, 3.51, 7.8]) assert.ok(Math.abs(flight(y, 0, steps).drop - y) < 1e-6);
+  }
+});
+
+test('adaptive pixel ratio respects the frame cap and recovers after sustained headroom', () => {
+  const presets = html.slice(html.indexOf('const Quality ='), html.indexOf('class SoundManager'));
+  const methods = html.slice(html.indexOf('  resetPerformance() {'), html.indexOf('  resize() {', html.indexOf('  resetPerformance() {')));
+  const { Quality, game } = vm.runInNewContext(presets + '\n({ Quality, game: new class { ' + methods + ' } })', { window: { devicePixelRatio: 2 } });
+  const ratios = [];
+  game.renderer = { setPixelRatio: v => ratios.push(v) };
+  const run = (fps, seconds) => { for (let i = 0; i < seconds * fps; i++) game.tunePerformance(1 / fps); };
+  for (const [pref, fps, ceiling, floor] of [['low', 30, 0.65, 0.5], ['med', 60, 0.95, 0.6], ['high', 60, 1.25, 0.6]]) {
+    Quality.pref = pref;
+    game.resetPerformance(); game.state = 'playing';
+    const changes = ratios.length;
+    run(fps, 20);
+    assert.equal(ratios.length, changes, 'stable cadence');
+    assert.equal(game.pr, ceiling);
+    run(16, 30);
+    assert.equal(game.pr, floor);
+    game.state = 'paused'; run(fps, 20);
+    assert.equal(game.pr, floor);
+    game.state = 'playing'; run(fps, 65);
+    assert.equal(game.pr, ceiling);
+    assert.equal(ratios.at(-1), ceiling);
+  }
+});
+
 test('barrel changes invalidate static shadows on destruction and reset', () => {
   const start = html.indexOf('  paintDrums() {');
   const end = html.indexOf('  hitDrum(', start);

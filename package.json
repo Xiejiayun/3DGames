@@ -18,6 +18,8 @@
     "test:ironcore": "node scripts/test-ironcore.mjs",
     "test:skyhold": "node scripts/test-skyhold.mjs",
     "test:rift5v5": "node scripts/test-rift5v5.mjs",
+    "test:ringbreak": "node scripts/test-ringbreak.mjs",
+    "build:ringbreak:offline": "node scripts/package-ringbreak.mjs",
     "test:kart": "node scripts/kart-3d-check.mjs",
     "build": "node scripts/build-site.mjs && cf build --mode production",
     "deploy": "npm run build && cf deploy --prebuilt --mode production",

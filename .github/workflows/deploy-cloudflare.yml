@@ -145,6 +145,9 @@ jobs:
           path: ${{ runner.temp }}/flappy-screenshots
           retention-days: 7
 
+      - name: Check Ringbreak flight controls and campaign
+        run: npm run test:ringbreak
+
       - name: Test CS scene regressions
         run: npm test
 

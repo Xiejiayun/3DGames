@@ -14,7 +14,7 @@
 | **Iron Core Arena · 铁核竞技场** | 俯视角机甲生存：三款机甲、八波攻势与波间模块改装 | [`games/ironcore.html`](games/ironcore.html) |
 | **Skyhold Bastion · 浮空要塞** | 3D 塔防：在三座浮岛上搭配五种防御塔，抵御地面与空中攻势 | [`games/skyhold.html`](games/skyhold.html) |
 | **Rift of Champions · 峡谷争锋** | 单机 5v5 MOBA：用键鼠操控英雄，与四名 AI 队友分三路推塔，攻破敌方主水晶 | [`games/rift5v5.html`](games/rift5v5.html) |
-| **Ringbreak · 星环突围** | 3D 飞行战役，驾驶逐光七号护送方舟、穿越跃迁环、突袭暗潮号 | [`games/ringbreak.html`](games/ringbreak.html) |
+| **Ringbreak · 星环突围** | 3D 飞行战役，护送方舟、穿越云顶、扫描卫星并从旗舰撤离 | [`games/ringbreak.html`](games/ringbreak.html) |
 
 ## 午夜港口
 
@@ -50,13 +50,27 @@ node scripts/pack-flappy.mjs
 
 ## 星环突围
 
-从[中文入口](https://game.jeremyxie.com/games/ringbreak?lang=zh)或[英文入口](https://game.jeremyxie.com/games/ringbreak?lang=en)出发。六关战役会在本机保存每关的最高分与最佳星级。菜单中的五架飞船可拖动查看。
+从[中文入口](https://game.jeremyxie.com/games/ringbreak?lang=zh)或[英文入口](https://game.jeremyxie.com/games/ringbreak?lang=en)出发。在机库中点「机组」查看飞行员林遥和领航机器人小珀。可拖动旋转模型，用放大镜或滚轮切换特写。逐光七号的特写能看到座舱内的机组。
 
 - 用鼠标或方向键、WASD 控制准星，按住左键或空格开火。触屏按住并拖动即可飞行和开火。按 Esc 暂停，按 H 查看手册。
 - 按 E、右键或点右下角的护盾。护盾按钮变金时启动可得 300 分，充能缩短到 8 秒。穿环时让准星对准环心，保持到金色圆弧闭合并飞过，获得 1000 分。
+- 领航辅助可自动锁定目标、穿环和跟踪卫星。开火和护盾仍由玩家控制。中英文界面均可关闭普通话配音并保留字幕。
 - 执行 `npm run build:ringbreak:offline` 可在 `offline/ringbreak.html` 生成包含引擎、模型、贴图和语音的离线单文件。
 
-在仓库根目录执行 `blender --background --factory-startup --python-exit-code 1 --python scripts/model-ringbreak.py` 可用 Blender 5.3 重建模型。脚本会写入可编辑的 `art/ringbreak/ringbreak.blend` 和五个 GLB。新增的 `waystations.glb` 包含海面航标 Beacon、跃迁环 Skygate 与轨道中继站 Relay。贴图由 `scripts/paint-ringbreak.py` 生成，语音制作入口为 `scripts/voice-ringbreak.ps1`。日常构建直接使用已提交的游戏资源，无需安装 Blender 或重新生成语音。
+游戏在本机保留每关的最高分与最佳星级。完成任务获得一星，结算时机体完整度至少为 40% 获得两星，护航时方舟也要达到 40%。在两星基础上完成本关挑战即可获得三星。
+
+| 航段 | 通关目标 | 三星挑战 |
+| --- | --- | --- |
+| 晨湾警报 | 拦截三批侦察机，清出撤离航道 | 达成 3 连击 |
+| 撤离航线 | 护送方舟入港，优先处理带感叹号的追击机 | 方舟入港时完整度至少为 85% |
+| 穿越云顶 | 穿过 5 个航标升入轨道，错过可重新对准 | 完美穿环 3 次 |
+| 星环寻迹 | 排除干扰，跟住 3 颗卫星各扫描 2 秒，移开后进度保留 | 至少 2 颗卫星一次扫完 |
+| 贴舰突防 | 进入射程后摧毁甲板上 4 座护盾塔 | 全程不受光带伤害 |
+| 暗潮之心 | 依次击破两侧连接器和核心，穿过撤离环 | 第一次就穿过撤离环 |
+
+在仓库根目录执行 `blender --background --factory-startup --python-exit-code 1 --python scripts/model-ringbreak.py` 可用 Blender 5.3 重建模型。脚本和 `scripts/ringbreak_blender/` 中的机组、机身和场景模块会写入可编辑的 `art/ringbreak/ringbreak.blend` 及七个 Meshopt 压缩 GLB。机组单独导出到 `crew.glb`，避风港、测绘卫星、星球和塔架放在 `horizon.glb`。网页和离线包使用相同的 GLB 及 Three.js 解码器。
+
+`scripts/paint-ringbreak.py` 用 NumPy、Pillow 和 SciPy 生成地表、独立云层、夜间灯光和材质贴图。在 Windows 上用 PowerShell 7 执行 `scripts/voice-ringbreak.ps1` 可重新生成普通话通话，需要 Microsoft Yaoyao、Microsoft Kangkang 和 Python 的 NumPy、SciPy、lameenc。日常构建直接使用已提交的资源，无需安装 Blender 或重新生成语音。
 
 ## 目录结构
 

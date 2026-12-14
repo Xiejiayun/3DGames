@@ -1,4 +1,4 @@
-"""Paint the two distant skies for Ringbreak. Python 3, NumPy, Pillow, SciPy."""
+"""Bake sky, planet, cloud and material maps for Ringbreak. Python 3, NumPy, Pillow, SciPy."""
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -103,95 +103,77 @@ def galaxies():
             + np.array(field.filter(ImageFilter.GaussianBlur(3.55)))*1.29)
 
 
-def planet(im, cx, cy, radius, starx):
-    # Project a fractured landmass, storm layer and night lights onto a sphere
-    u, v = (x-cx)*ar/radius, (y-cy)/radius
-    disk = np.hypot(u, v)
-    altitude = (disk-1)*radius
-    d = np.sqrt(clamp(1-disk*disk))
-    theta = np.arctan2(u, -v)
-    lon, lat = theta*radius, d*radius
-    ux = (starx-cx)*ar / radius
-    uy = -np.sqrt(1-ux**2)
-    shine = np.maximum(0, ux*u+uy*v)
-    day = smooth(.36, 1.01, shine-.45*d)
-    warm = np.exp(-abs(theta-np.arcsin(ux))*radius*3)
-    e = noise(lon, lat, 3.4, 8, .6)
-    f = noise(lon+.043*e, lat+.028*e, 6.6, 8, .68)
-    terrain = smooth(.2, .46, e*.66 + f*.48)
-    land = mix(c(28, 58, 75), c(201, 161, 114), smooth(-1.5, 2, f))
-    water = mix(c(7, 33, 77), c(23, 129, 163), smooth(-2.3, .37, e+.34*f))
-    rgb = mix(water, land, terrain)
-    rgb += c(255, 180, 98)*((1-terrain)*warm**1.6*.37)[..., None]
-    # Wispy fronts and dense, relief-shaded storm systems
-    s = noise(lon*.7, lat, 5, 6, .6)
-    a = noise(lon+.034*s, lat+.073*s, 17, 7, .66)
-    b = noise(lon+.007*a, lat+.011*a, 68, 5, .67)
-    cl = smooth(-.6, 1.87, -.32+1.08*s+.75*a+.45*b)**.7
-    cl += .22*smooth(.6, 2.1, .42*a+b)
-    occlude = np.roll(cl, (6, -3), axis=(0, 1))
-    cloud = c(178, 199, 222) * (1-.33*occlude+.13*(a+b))[..., None]
-    cloud += c(89, 54, 10)*warm[..., None]
-    rgb *= 1-.58*occlude[..., None]
-    rgb = mix(rgb, cloud, clamp(cl))
-    rgb = mix(c(3, 12, 31), rgb, day**1.91)
-    rgb += c(7, 48, 87)*(np.exp(-d*5))[..., None]
-    lights = (smooth(.19, .42, e+.33*f)*smooth(.31, 2.8, f)*smooth(.41, 1.5, b)
-              * smooth(-1.8, 1.3, random.standard_normal((H, W), dtype='f'))**9)
-    rgb += c(255, 174, 61)*((lights+.91*gaussian_filter(lights, 5))*smooth(.82, .08, day)*(1-cl))[..., None]
-    rgb += mix(c(38, 150, 255), c(255, 168, 84), warm**.9)*np.exp(-d*13)[..., None]
-    rgb = mix(im, rgb, smooth(1.1/H, -1.1/H, altitude))
-    glow = np.exp(-np.abs(altitude)*24)*.47+np.exp(-np.abs(altitude)*119)*.85
-    rgb += mix(c(29, 127, 244), c(255, 146, 47), warm**1.8)*glow[..., None]
-    rgb += c(100, 178, 255)*np.exp(-np.abs(altitude)*380)[..., None]
-    return sun(rgb, starx, cy+radius*uy-.067, .784)
-
-
-def moon(im, cx, cy, radius, light):
-    u, v = (x-cx)*ar/radius, (y-cy)/radius
-    disk = np.hypot(u, v)
-    w = np.sqrt(clamp(1-disk*disk))
-    base = noise(u, v, 4, 7, .7)
-    holes = np.zeros_like(w)
-    for _ in range(47):
-        a, b, r = random.uniform(-.8, .8), random.uniform(-.8, .8), random.uniform(.008, .12)
-        if a*a+b*b < .86:
-            crop = np.s_[int((cy+(b-r*1.4)*radius)*H):int((cy+(b+r*1.4)*radius)*H),
-                         int(cx*W+(a-r*1.4)*radius*H):int(cx*W+(a+r*1.4)*radius*H)]
-            rad = np.hypot(u[crop]-a, v[crop]-b)/r
-            holes[crop] += (np.exp(-((rad-1)*6)**2)*.44 - smooth(1, .8, rad))
-    p = clamp(u*light[0]+v*light[1]+w*light[2])**.69
-    rgb = c(8, 16, 30)+c(185, 177, 166)*(p*(.94+.18*base+.42*holes))[..., None]
-    rgb += c(46, 78, 107)*np.exp(-w*6)[..., None]
-    return mix(im, rgb, smooth(1.01, .99, disk)) + c(28, 48, 65)*np.exp(-abs(disk-1)*16)[..., None]
-
-
 def orbit():
-    im = moon(galaxies(), .75, .138, .056, (-.7, .55, -.53))
-    im = planet(im, 1.06, 2.44, 2.205, .538)
-    save(im, 'orbit')
+    # Only the deep field belongs in the backdrop. The globe, rings and
+    # atmosphere move in three dimensions in the renderer.
+    save(galaxies()*.64, 'orbit')
+
+
+def worlds():
+    """Seamless 2:1 maps of Laan, with weather independent of the surface."""
+    rng = np.random.default_rng(7831)
+    h, w = 1536, 3072
+    lat, lon = np.mgrid[0:h, 0:w].astype('f') / np.array([h, w], dtype='f')[:, None, None]
+    lat = (.5-lat)*np.pi
+    def field(u, v, scale, layers=6, falloff=.57):
+        result = np.zeros_like(lon)
+        for octave in range(layers):
+            sx = min(w, scale*2**octave)
+            sy = sx//2
+            tile = rng.standard_normal((sy+6, sx), dtype='f')
+            result += map_coordinates(tile, (3+sy*(v/np.pi+.5), u*sx),
+                                      order=3 if sx < 100 else 1, mode='grid-wrap')*falloff**octave
+        return result
+
+    warp = field(lon, lat, 12)
+    land = field(lon+.013*warp, lat+.043*warp, 9, 10, .66) - .33
+    spine = np.exp(-abs(field(lon+.01*warp, lat, 38, 8, .6))*2.9)
+    erosion = field(lon, lat, 180, 6, .76)
+    high = land + .58*spine + erosion*.075
+    shore = smooth(-.035, .05, land)
+    shallows = np.exp(-np.maximum(-land, 0)*8)
+    water = mix(c(9, 29, 54), c(32, 107, 124), .74*shallows)
+    water += c(2, 7, 12)*field(lon, lat, 18, 4)[..., None]
+    arid = .55-.28*field(lon, lat, 10, 7)-.41*np.cos(5*lat)
+    rock = mix(c(39, 68, 54), c(189, 146, 111), clamp(arid))
+    rock *= (1+.11*erosion+.09*warp)[..., None]
+    rock *= (1+np.clip((high-np.roll(high, 2, axis=1))*.82, -.31, .33))[..., None]
+    rgb = mix(water, rock, shore)
+    icecap = abs(lat) + .077*warp + .047*erosion
+    snow = smooth(1.14, 1.35, icecap) + shore*smooth(2.4, 3.05, high)*smooth(.4, 1, icecap)
+    rgb = mix(rgb, c(218, 225, 226), clamp(snow))
+    Image.fromarray(np.uint8(rgb.clip(0, 255))).save(target/'laan-surface.webp', quality=91, method=6)
+
+    # Deflect latitude bands into cyclonic curls before sampling cloud octaves.
+    u, v = lon.copy(), lat.copy()
+    for cx, cy, r in [(.17,.41,.26),(.74,-.57,.32),(.45,-.32,.21),(.86,.34,.23),(.58,.49,.32)]:
+        dx, dy = ((u-cx+.5)%1-.5)*np.pi*2, v-cy
+        spin = np.exp(-(dx*dx+dy*dy)/(r*r))*np.sign(cy)*3.8
+        u += (dx*(np.cos(spin)-1)-dy*np.sin(spin))/(2*np.pi)
+        v += dx*np.sin(spin)+dy*(np.cos(spin)-1)
+    stream = field(u, v, 12, 5, .48)
+    u += .036*stream
+    v += .049*stream
+    strat = field(u, v*2, 28, 7, .68)
+    clumps = field(u, v, 370, 4, .74)
+    cloud = smooth(-.28, 1.54, strat+.38*stream+.23*clumps+.24*np.cos(lat*10))
+    cloud = clamp(cloud*(.78+.115*clumps)+.27*smooth(.62, 2.4, field(u, v*3, 52)))
+    network = smooth(-.11, 1.34, field(lon, lat, 38, 6))
+    cities = network*shore*np.exp(-abs(land)*1.25)*smooth(1.11, .53, abs(lat))
+    lights = smooth(.85, .998, rng.random(land.shape, dtype='f'))*cities
+    lights = clamp(2.7*lights+gaussian_filter(lights, 2.3))
+    size = (2048, 1024)
+    weather = Image.fromarray(np.uint8(cloud*255)).resize(size, Image.Resampling.LANCZOS).convert('RGBA')
+    # Retain cloud data even in image decoders which premultiply alpha.
+    night = Image.fromarray(np.uint8(lights*191)).resize(size, Image.Resampling.LANCZOS)
+    weather.putalpha(night.point(lambda n: 255-8*round(n/8)))
+    weather.save(target/'laan-weather.webp', quality=89, method=6, exact=True)
 
 
 def morning():
     base = mix(c(19, 54, 104), c(68, 159, 211), smooth(-.09, .325, y))
     base = mix(base, c(255, 217, 179), smooth(.19, .545, y)**2)
-    # A distant, ringed gas giant, fading out in the atmosphere
-    u, v = (x-.303)*ar/.268, (y-.354)/.268
-    disk = np.hypot(u, v)
-    d = np.sqrt(clamp(1-disk*disk))
-    lit = smooth(-.36, .92, u*.87+v*.45-d*.05)
-    a, b = u*.94-v*.342, v*.94+u*.342
-    m = noise(a, b, 3, 5, .65)
-    bands = noise(a*.16, b+.11*d+.018*m, 10, 5, .6)
-    gas = mix(c(43, 88, 147), c(237, 193, 164), lit)
-    gas += (clamp(.16*bands+.15)*(.26+lit))[..., None]*c(95, 87, 82)
-    gas += c(118, 154, 151)*(np.exp(-d*9)*(.34+lit))[..., None]
-    im = mix(base, gas, smooth(1.002, 1, disk)*.93)
-    r = np.hypot(a, b*5)
-    ring = smooth(1.17, 1.19, r)*smooth(2.4, 2.37, r)*(1-.7*smooth(.055, .044, abs(r-1.88)))
-    ring = ring * np.where((b < 0) & (disk < 1), 0, 1)
-    im = mix(im, c(242, 217, 187), ring*clamp(.35+.027*noise(r, r*0, 40, 4))*smooth(-1.9, 1, a))
-    im = mix(im, base, .16+.84*smooth(.14, .53, y))
+    im = base.copy()
     im += c(119, 69, 22)*np.exp(-(((x-.73)*3.8)**2+((y-.378)*4)**2))[..., None]
     # Advected cirrus streaks and a bank of rising clouds
     n = noise(x*ar, y*2.9, 4, 6)
@@ -216,10 +198,6 @@ def morning():
     im = sun(im, .73, .395, .43)
     im = mix(im, c(19, 74, 98), smooth(.5, .76, y))
     save(im, 'morning')
-
-
-
-
 
 def metals():
     # A tiling height/paint field rather than a material per panel. The renderer
@@ -275,11 +253,20 @@ def metals():
             seamless(113, 102)*.29 + seamless(251, 231)*.25 + seamless(681, 524)*.2)
     strata = seamless(37, 4)+seamless(113, 6)*.42 + seamless(450, 43)*.41
     strata = map_coordinates(strata, ((u+.0028*rock)*size, v*size), mode='grid-wrap')
-    for name, tile in [('alloy', surface), ('stone', 150+rock*26+strata*19)]:
+    brushing = 132+8*seamless(335, 32)+13*seamless(128, 7)+16*seamless(15, 900)
+    scars = Image.new('L', (size, size), 0)
+    strokes = ImageDraw.Draw(scars)
+    for _ in range(4100):
+        sx, sy = rng.integers(0, size, 2)
+        span = rng.uniform(1, 25)
+        strokes.line((sx, sy, sx+span, sy+span*rng.uniform(-.29, .22)), int(rng.uniform(26, 105)))
+    brushing += np.asarray(scars)
+    for name, tile in [('alloy', surface), ('stone', 150+rock*26+strata*19), ('brushed', brushing)]:
         Image.fromarray(np.uint8(tile.clip(0, 255))).save(target / f'{name}.webp', quality=91, method=6)
 
 
 if __name__ == '__main__':
     orbit()
     morning()
+    worlds()
     metals()

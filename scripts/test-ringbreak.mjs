@@ -22,27 +22,60 @@ function attachFlightChecks() {
   const raf = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = fn => fn === frame ? 0 : raf(fn);
   window.flightChecks = {
+    inspect() {
+      display.gl.info.reset();
+      display.menu(0);
+      const model = display.model;
+      const materials = {};
+      model.traverse(o => {
+        if (o.isMesh) materials[o.material.name] = o.material;
+      });
+      const portraitColors = ['#face', '#base'].map(selector => {
+        const canvas = $(selector);
+        const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+        return new Set(new Uint32Array(pixels.data.buffer)).size;
+      });
+      return {
+        close: display.close, portraitColors,
+        pilot: !!model.getObjectByName('FlightHelmet'), droid: !!model.getObjectByName('Amber'),
+        rig: !!model.getObjectByName('ServiceRig'), boots: !!model.getObjectByName('FlightBoots')?.visible,
+        metal: materials.Titanium?.metalness, suit: materials.Fabric?.roughness,
+        glazing: materials.Quartz?.transparent, draws: display.gl.info.render.calls,
+      };
+    },
     state() {
       const g = game;
+      const tower = g?.enemies.find(e => e.kind === 'Conduit');
       return {
         mode, level: g?.id, phase: g?.phase, done: g?.done, hp: g?.player.hp, shield: g?.player.shield,
         cool: g?.player.cool, score: g?.score, fired: g?.fired, input: g?.control, held: input.pointer,
         perfect: g?.perfectGates, pulses: g?.perfectPulses, ready: g?.pulseOpportunity(), records,
         relay: display.relay.visible, ring: display.hoop.visible, beacons: display.batch.Beacon.cursor,
+        ark: g?.ark.hp, transit: g?.ark.progress, port: display.haven.visible, kills: g?.kills,
+        altitude: g?.altitude, misses: g?.gateMisses, left: g?.ring && g.ring.life - g.ring.age,
+        dish: display.dish.visible, jammed: g?.survey?.jammed, reading: g?.survey?.held, clean: g?.cleanScans,
+        station: tower && tower.d + g.distance, distance: tower?.d, escape: g?.escaping, stars: g?.stars,
+        globe: display.space.laan.visible, giant: display.space.giant.visible,
       };
     },
     step(seconds, drive) {
       const g = game;
       for (let tick = 0; tick < Math.round(seconds * 60) && mode === 'play'; tick++) {
-        if (drive === 'pilot') {
+        if (['pilot', 'escort', 'unlock', 'exit', 'late'].includes(drive)) {
           if (g.phase !== 'combat') break;
-          const targets = g.enemies.filter(e => e.age > .1);
-          const target = g.ring || targets.find(e => e.special || e.ark) || targets[0];
-          if (target && tick % 6 === 0) {
+          const scan = g.survey && !g.survey.jammed;
+          if ((drive === 'unlock' && scan) || (drive === 'exit' && g.escaping)) break;
+          const targets = g.enemies.filter(e => e.age > .1 && !e.leaving);
+          const target = g.ring || (scan && g.survey) || targets.find(e => e.special || e.ark || e.jammer)
+            || (drive !== 'escort' && targets[0]);
+          if (drive === 'late' && (!g.ring || g.ring.life - g.ring.age > .15)) {
+            input.x = .9;
+            input.y = -.55;
+          } else if (target && tick % 6 === 0) {
             input.x = target.x;
             input.y = target.y;
           }
-          input.pointer = !g.ring;
+          input.pointer = !!target && !g.ring;
           if (g.pulseOpportunity()) g.pulse();
         }
         if (drive === 'warning' && g.pulseOpportunity()) break;
@@ -61,7 +94,7 @@ function attachFlightChecks() {
       const row = new Uint8Array(gl.drawingBufferWidth * 4);
       gl.readPixels(0, gl.drawingBufferHeight >> 1, gl.drawingBufferWidth, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
       const colors = new Set(new Uint32Array(row.buffer)).size;
-      const selectors = ['#mission', '#score', '#ability', '#hp', '#radio', '#tools', '#tip', '#danger', '#continue'];
+      const selectors = ['#mission', '#score', '#ability', '#hp', '#radio', '#tools', '#tip', '#danger', '#continue', '#banner'];
       const visible = selectors.map(s => $(s)).filter(el => el.checkVisibility());
       for (const [i, el] of visible.entries()) {
         const a = el.getBoundingClientRect();
@@ -116,6 +149,18 @@ async function draw(page) {
 try {
   const page = await openFlight(960, 540);
   await page.click('#mute');
+  const inspect = () => page.evaluate(() => flightChecks.inspect());
+  const craft = await inspect();
+  assert.ok(craft.pilot && craft.droid && !craft.boots && craft.glazing);
+  assert.ok(craft.metal > .7 && craft.suit > .75 && craft.portraitColors.every(n => n > 100));
+  await page.click('#crew');
+  assert.ok((await inspect()).boots);
+  await page.click('#inspect');
+  assert.ok((await inspect()).close);
+  await page.click('#nextModel');
+  const amber = await inspect();
+  assert.ok(amber.rig && amber.droid && !amber.close);
+  await page.click('#crew');
   await page.click('#nextModel');
   assert.equal(await page.innerText('#shipText strong'), '方舟号');
   await page.click('#chapters');
@@ -156,17 +201,61 @@ try {
     const view = await draw(page);
     assert.equal(view.ring, i === 2);
     assert.equal(view.relay, i === 3 || i === 4);
+    assert.equal(view.giant, i < 3);
+    assert.equal(view.globe, i >= 3);
+    if (i === 1) {
+      const lost = await step(page, 50);
+      assert.equal(lost.phase, 'failed');
+      assert.ok(!lost.ark && lost.hp > 0 && lost.records.length === 1, 'losing Ark ends the mission');
+      await draw(page);
+      await page.click('#continue');
+      await page.click('[data-do="retry"]');
+      const approach = await step(page, 24, 'escort');
+      assert.ok(approach.transit > .6 && approach.transit < 1 && approach.phase === 'combat');
+      assert.ok((await draw(page)).port);
+      assert.match(await page.innerText('#counter'), /%$/);
+    }
     if (i === 2) {
       await page.mouse.move(910, 477);
       await step(page, 4.5);
       assert.equal((await draw(page)).done, 0, 'missed gate gives no credit');
+      const late = await step(page, 5.9, 'late');
+      assert.deepEqual([late.done, late.misses], [0, 2], 'last-instant alignment cannot pass a gate');
     }
-    const finish = await step(page, 80, 'pilot');
+    if (i === 3) {
+      assert.ok(view.dish && view.jammed && !view.reading);
+      const ready = await step(page, 10, 'unlock');
+      assert.equal(ready.jammed, false);
+      const partial = await step(page, 1, 'pilot');
+      assert.ok(partial.reading > .3 && partial.reading < 1 && !partial.done);
+      const tracked = await step(page, .24, 'pilot');
+      assert.equal(tracked.fired, partial.fired, 'tracking a friendly satellite suppresses fire');
+      await page.mouse.move(33, 478);
+      const away = await step(page, .61);
+      assert.ok(away.reading >= tracked.reading && away.reading < tracked.reading + .15, 'scan pauses without losing the fix');
+      await draw(page);
+    }
+    if (i === 4) {
+      const near = await step(page, 3);
+      assert.ok(near.distance < view.distance && Math.abs(near.station - view.station) < .001);
+    }
+    if (i === 5) {
+      const exit = await step(page, 50, 'exit');
+      assert.ok(exit.escape && exit.phase === 'combat' && exit.records.length === 5);
+      assert.ok((await draw(page)).ring, 'core collapse opens a playable exit');
+      await page.mouse.move(871, 439);
+      const shock = await step(page, exit.left + .2);
+      assert.equal(shock.misses, 1);
+      assert.ok(shock.phase === 'combat' && shock.records.length === 5);
+    }
+    const finish = await step(page, 80, i === 1 ? 'escort' : 'pilot');
     assert.equal(finish.phase, 'cleared', 'mission ' + (i + 1));
     assert.equal(finish.records.length, i + 1);
     assert.ok(finish.records[i].score > 0 && finish.records[i].stars >= 1);
-    if (i === 2) assert.equal(finish.perfect, 5, 'all five replacement or following gates can be centered');
-    if (i === 5) assert.ok(finish.pulses > 0, 'final approach rewards a timed shield');
+    if (i === 1) assert.ok(finish.transit === 1 && finish.kills < 9 && finish.ark >= 85, 'escort has no kill quota');
+    if (i === 2) assert.deepEqual([finish.perfect, finish.altitude], [5, 1], 'five steady passes reach orbit');
+    if (i === 3) assert.deepEqual([finish.done, finish.clean], [3, 2]);
+    if (i === 5) assert.ok(finish.pulses > 0 && finish.stars < 3, 'missing the exit costs the third star');
     await step(page, 1);
     await draw(page);
     await page.click('#continue');
@@ -178,6 +267,10 @@ try {
   assert.equal(await page.innerText('#completed'), '06');
   await page.click('#chapters');
   assert.equal(await page.locator('.waypoint:enabled').count(), 6);
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.click('[data-do="go1"]');
+  await step(page, 1);
+  await draw(page);
   await page.close();
 
   const mobile = await openFlight(320, 568, true);
@@ -207,7 +300,7 @@ try {
   await mobile.keyboard.up('Space');
   await mobile.close();
   assert.deepEqual(errors, []);
-  console.log('PASS Ringbreak: local WebGL assets, six missions, retry, save, precision, shield, pointer, keyboard, touch and bilingual HUD');
+  console.log('PASS Ringbreak: Blender crew and planets, six missions, escort, gate timing, satellite scans, deck, escape, save, touch and bilingual HUD');
 } finally {
   await browser.close();
 }

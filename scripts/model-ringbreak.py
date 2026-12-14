@@ -3,6 +3,8 @@ import math
 from math import sin, cos, pi
 from pathlib import Path
 import random
+import sys
+from types import SimpleNamespace
 
 import bpy
 import bmesh
@@ -10,6 +12,9 @@ from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+sys.dont_write_bytecode = True
+from ringbreak_blender import crew, airframes, scenery
 SOURCE = ROOT / 'art/ringbreak'
 OUTPUT = ROOT / 'games/assets/ringbreak'
 for p in SOURCE, OUTPUT:
@@ -40,14 +45,20 @@ def material(label, metal, rough, emission=False):
     return mat
 
 
-paint = material('Enamel', .24, .38)
-alloy = material('Titanium', .67, .34)
-glass = material('Canopy', .58, .105)
+paint = material('Enamel', .13, .48)
+alloy = material('Titanium', .81, .37)
+glass = material('Canopy', .45, .13)
+windshield = material('Quartz', .12, .11)
+visor = material('Visor', .9, .13)
+fabric = material('Fabric', .01, .86)
+rubber = material('Rubber', .02, .72)
 lamp = material('Luminous', .05, .3, True)
 stone = material('Strata', .04, .83)
+surfaces = SimpleNamespace(paint=paint, metal=alloy, glass=glass, visor=visor, light=lamp,
+                           fabric=fabric, rubber=rubber, windshield=windshield, rock=stone)
 # sRGB paint chips
-ivory, white, cool, steel, edge = 'e1e5dc', 'fffdf1', 'afbdc7', '708298', '343f51'
-coal, black, engine, accent, yellow = '202c40', '0e1624', '455167', 'fb621c', 'ffaf23'
+ivory, white, cool, steel, edge = 'bcbeb7', 'e8e7de', '999fa4', '77808c', '3a414c'
+coal, black, engine, accent, yellow = '2e343b', '14171c', '4d535e', 'c65025', 'd99b39'
 rust, aqua, ice, signal, jet = 'b53919', '15dcff', '9dffff', 'ff273f', '1384ff'
 blue, red, hot, cherry, copper = '196aba', 'c82840', 'ffedd6', '69182b', 'ba7145'
 
@@ -57,19 +68,20 @@ class Mesh:
     def __init__(self, name):
         self.name = name
         self.points, self.faces, self.mats, self.colors = [], [], [], []
-        self.slots = []
+        self.slots, self.smooth = [], []
         self.transform = Matrix.Identity(4)
 
-    def part(self, verts, faces, color, mat=paint):
+    def part(self, verts, faces, color, mat=paint, smooth=False):
         if mat not in self.slots:
             self.slots.append(mat)
         k = len(self.points)
         self.points.extend(self.transform @ Vector(p) for p in verts)
         self.faces.extend(tuple(k+i for i in f) for f in faces)
         self.mats.extend([self.slots.index(mat)]*len(faces))
+        self.smooth.extend([smooth]*len(faces))
         self.colors.extend([color]*len(verts))
 
-    def rings(self, rings, color, mat=paint, closed=False):
+    def rings(self, rings, color, mat=paint, closed=False, smooth=False):
         n, l = len(rings[0]), len(rings)
         faces = []
         if not closed:
@@ -79,7 +91,19 @@ class Mesh:
             for i in range(n):
                 k = (i+1) % n
                 faces.append((a+i, a+k, b+k, b+i))
-        self.part([v for ring in rings for v in ring], faces, color, mat)
+        self.part([v for ring in rings for v in ring], faces, color, mat, smooth)
+
+    def loft(self, sections, color, mat=paint, n=18):
+        """Sections are (cx, cy, height, x radius, y radius), ordered vertically."""
+        rings = [[(x+a*cos(i*tau/n), y+b*sin(i*tau/n), z) for i in range(n)]
+                 for x, y, z, a, b in sections]
+        self.rings(rings, color, mat, smooth=True)
+
+    def oval(self, origin, radii, color, mat=paint, n=16, bands=9):
+        x, y, z = origin
+        a, b, h = radii
+        angles = [-pi*.497 + pi*.994*i/bands for i in range(bands+1)]
+        self.loft([(x, y, z+h*sin(t), a*cos(t), b*cos(t)) for t in angles], color, mat, n)
 
     def panel(self, verts, z, thick, color, mat=paint, bevel=0):
         x = sum(p[0] for p in verts)/len(verts)
@@ -110,7 +134,7 @@ class Mesh:
                 (a, high-h), (b, high), (-b, high), (-a, high-h), (-a, low+h)]])
         self.rings(rings, color, mat)
 
-    def lathe(self, xyz, profile, color, mat=alloy, n=18, axis='y', loop=False, offset=0):
+    def lathe(self, xyz, profile, color, mat=alloy, n=18, axis='y', loop=False, offset=0, smooth=False):
         x, y, z = xyz
         def point(a, r, t):
             b, d = r*cos(t), r*sin(t)
@@ -119,7 +143,7 @@ class Mesh:
             if axis == 'x':
                 return x+a, y+b, z+d
             return x+b, y+d, z+a
-        self.rings([[point(a, r, tau*i/n+offset) for i in range(n)] for a, r in profile], color, mat, loop)
+        self.rings([[point(a, r, tau*i/n+offset) for i in range(n)] for a, r in profile], color, mat, loop, smooth)
 
     def disc(self, xyz, r, length, color, mat=alloy, n=16, axis='y'):
         self.lathe(xyz, [(-length*.5, r), (length*.5, r)], color, mat, n, axis)
@@ -137,6 +161,7 @@ class Mesh:
         for s in self.slots:
             obj_mesh.materials.append(s)
         obj_mesh.polygons.foreach_set('material_index', self.mats)
+        obj_mesh.polygons.foreach_set('use_smooth', self.smooth)
         bm = bmesh.new()
         bm.from_mesh(obj_mesh)
         bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
@@ -147,13 +172,17 @@ class Mesh:
         lut = {v: tuple(i/255 for i in bytes.fromhex(v))+(1.,) for v in set(self.colors)}
         # Bake a short-range ambient shadow into the vertex colours. The same
         # shading survives instancing, even without browser shadow maps.
-        radius = {'Kestrel': .84, 'Amber': .24, 'Deck': 4.7, 'Spire': 2.9,
-                  'Skygate': .75, 'Beacon': 2.6, 'Relay': 2.2,
+        radius = {'Kestrel': .84, 'Amber': .27, 'Deck': 4.7, 'Spire': 2.9,
+                  'Pilot': .14, 'FlightHelmet': .055, 'FlightBoots': .11, 'ServiceRig': .26,
+                  'Ark': .58, 'Fang': .42, 'Anvil': .54, 'Survey': .43, 'Haven': 3.6,
+                  'Skygate': .75, 'Beacon': 2.6, 'Relay': 2.2, 'Plinth': 2.8, 'Resonator': .37,
                   'Undertow': 4.9, 'Mesa': 5, 'Islet': 3.2}.get(self.name, 0)
         if radius:
-            tree = BVHTree.FromPolygons(self.points, [p.vertices[:] for p in obj_mesh.polygons])
+            tree = BVHTree.FromPolygons(self.points, [p.vertices[:] for p in obj_mesh.polygons
+                                                      if self.slots[p.material_index] != windshield])
             directions = [Vector((cos(i*2.4), sin(i*2.4), .61+i%3*.45)).normalized() for i in range(11)]
-            omit = {v for f in obj_mesh.polygons if self.slots[f.material_index] in (lamp, glass) for v in f.vertices}
+            omit = {v for f in obj_mesh.polygons if self.slots[f.material_index] in (lamp, glass, windshield, visor)
+                    for v in f.vertices}
         for i, col in enumerate(self.colors):
             shade = lut[col]
             if radius and i not in omit:
@@ -165,7 +194,7 @@ class Mesh:
                     length = tree.ray_cast(origin, facing @ d, radius)[3]
                     if length is not None:
                         cover += 1-length/radius
-                shade = tuple(channel*(1-cover*.034) for channel in shade[:3])+(1.,)
+                shade = tuple(channel*(1-cover*.043) for channel in shade[:3])+(1.,)
             rgba.data[i].color_srgb = shade
         obj = bpy.data.objects.new(self.name, obj_mesh)
         current.objects.link(obj)
@@ -187,6 +216,7 @@ def export(filename, spot):
     # The design table in the .blend is spread out after export. Each GLB part has a clean origin.
     bpy.ops.export_scene.gltf(filepath=str(OUTPUT / f'{filename}.glb'), export_format='GLB',
         use_selection=True, export_yup=True, export_vertex_color='ACTIVE',
+        export_meshopt_compression_enable=True, export_meshopt_extension='EXT_meshopt_compression',
         export_animations=False, export_cameras=False, export_lights=False, export_texcoords=False)
     for obj in current.objects:
         if not obj.parent:
@@ -352,40 +382,15 @@ def kestrel():
     m.hull([(4.816, .441, -.21, .391), (5.021, .397, -.216, .376)], accent)
     m.hull([(5.688, .311, -.301, .328), (6.09, .21, -.252, .266),
             (6.805, .081, -.18, .096)], engine, alloy)
-    m.hull([(-1.242, .733, .426, .838), (-.664, .834, .441, 1.083),
-            (.281, .883, .53, 1.033), (1.929, .744, .465, .826), (2.877, .51, .401, .676)], black)
-    # Faceted canopy and bonded ribs
-    profiles = [(-.891, .551, .754, 1.176), (-.272, .729, .754, 1.525),
-                (.804, .751, .721, 1.615), (1.72, .637, .637, 1.364),
-                (2.732, .416, .581, .721)]
-    m.hull(profiles, '16456a', glass, inset=.48)
-    for j in [0, 1, 3]:
-        y, a, b, h = profiles[j]
-        m.hull([(y-.047, a+.025, b-.05, h+.019), (y+.042, a+.027, b-.05, h+.04)],
-               coal if j else accent, alloy, inset=.48)
-    m.hull([(-1.192, .441, .614, 1.017), (-.833, .595, .755, 1.301),
-            (-.296, .711, .802, 1.538)], accent, inset=.5)
+    airframes.cabin(m, surfaces)
+    airframes.detail(m, place, surfaces)
     m.box((0, -2.571, .548), (.825, .731, .117), coal, alloy, .112)
     for i in range(5):
         m.box((0, -2.847+i*.13, .618), (.61, .064, .046), steel, alloy)
     for r, h, shade in [(.673, .764, engine), (.568, .85, black), (.492, .951, yellow), (.48, 1.017, coal)]:
         m.disc((0, -1.647, h), r, .139, shade, alloy, 16, 'z')
     body = m.build()
-    # Amber is a swivelling box-shaped cockpit mechanic. Pilot-facing HUD has the same expression.
-    head = Mesh('Amber')
-    head.box((0, 0, 0), (1.112, .803, .812), yellow, paint, .189)
-    head.box((0, -.071, .313), (.953, .81, .242), accent, paint, .111)
-    head.box((0, -.38, -.009), (1.035, .202, .58), coal, alloy, .09)
-    head.box((0, -.469, .014), (.914, .131, .469), black, glass, .056)
-    for s in [-1, 1]:
-        head.box((s*.192, -.536, .031), (.116, .049, .267), ice, lamp, .019)
-        head.disc((s*.554, -.075, .05), .24, .125, edge, alloy, 12, 'x')
-        head.disc((s*.633, -.075, .05), .19, .089, ivory, paint, 12, 'x')
-        head.disc((s*.678, -.075, .05), .122, .017, accent, paint, 12, 'x')
-        head.box((s*.32, -.293, -.304), (.284, .139, .119), ivory, paint, .054)
-    head.tube((.386, .122, .31), (.594, .192, .75), .036, coal)
-    head.box((.598, .192, .753), (.107, .113, .156), aqua, lamp, .042)
-    head.build((0, -1.647, 1.391), body)
+    airframes.elevons(Mesh, body, surfaces)
 
 
 kestrel()
@@ -436,6 +441,7 @@ def squadron():
         m.disc((s*.626, -2.664, -.436), .194, .184, signal, lamp, 8)
         m.transform = Matrix.Identity(4)
     m.disc((0, -2.124, -.064), .419, .26, signal, lamp, 10)
+    airframes.scout(m, place, surfaces, False)
     m.build()
     # Armored escort, differentiated from the scouts by the wide, flat carrier pods.
     m = Mesh('Anvil')
@@ -456,6 +462,7 @@ def squadron():
             m.box((3.226*s, 3.451, .344-.334*j), (1.24, .209, .119), signal, lamp)
         m.disc((3.228*s, -3.627, .118), .47, .24, signal, lamp, 8)
         m.transform = Matrix.Identity(4)
+    airframes.scout(m, place, surfaces, True)
     m.build()
     # Civilian evacuation barge with turquoise medical crosses
     m = Mesh('Ark')
@@ -479,6 +486,7 @@ def squadron():
     m.box((0, -.754, 1.501), (2.096, 4.263, .583), ivory, paint, .451)
     for a, b in [(1.71, .611), (.62, 1.718)]:
         m.box((0, -.754, 1.813), (a, b, .069), '07afa6')
+    airframes.transport(m, surfaces)
     m.build()
 
 
@@ -591,6 +599,7 @@ def flagship():
     m.transform = Matrix.Identity(4)
     for i in range(6):
         m.disc((-10.45+i*4.172, -45, .917), 1.751, 2.52, signal, lamp, 10)
+    airframes.flagship(m, surfaces)
     m.build()
 
 
@@ -662,7 +671,7 @@ def ridge(name, spires, tall):
         scale = 1 if k == 0 else rng(.19, .74)
         angle = rng(0, tau)
         height = tall * (1 if k == 0 else rng(.21, .74))
-        layers = [(-4, 1.66), (.06, 1.19), (.26, 1.01), (.39, .8), (.416, .93),
+        layers = [(-.25, 1.45), (.06, 1.29), (.26, 1.08), (.39, .91), (.416, .97),
                   (.44, .914), (.457, .807), (.64, .674), (.73, .732), (.75, .69),
                   (.93, .576), (.974, .627), (1, .59)]
         shape = [rng(.77, 1.27) for _ in range(n)]
@@ -672,19 +681,19 @@ def ridge(name, spires, tall):
             for i in range(n):
                 a = angle+tau*i/n
                 r = scale*radius*shape[i]*rng(.94, 1.06)
-                h = height*z + (rng(-.87, .62) if j < 11 else rng(-.28, .1))
+                h = height*(z+.039*sin(3*a+angle)+.023*sin(a*7+z)) + (rng(-.87, .62) if j < 11 else rng(-.28, .1))
                 ring.append((x+13.7*r*cos(a)+min(1, z)*1.4, y+10*r*sin(a), h))
             strata.append(ring)
         m.rings(strata, 'a96048', stone)
-        tints = ['424658', '874a45', 'aa5741', 'c67551', 'e09a65', 'd98756', 'a95b43',
-                 'c87754', 'e38b5d', 'c1744d', 'ce8351', 'f9b17d', 'c59368']
+        tints = ['343b49', '625453', '936651', 'b58061', 'ae805f', '986848', '795041',
+                 'ab7556', 'c39269', '98735b', 'ac7959', 'bd9670', '939061']
         for j, col in enumerate(tints):
             for point in range(n):
                 off = rng(.78, 1.1)*min(1.13, shape[point])
                 m.colors[-n*(len(tints)-j)+point] = ''.join('%02x' % min(255, int(t*off)) for t in bytes.fromhex(col))
         if height < 15:
             m.rings([strata[-1], [(u*.92+x*.08, v*.92+y*.08, h+.38) for u, v, h in strata[-1]]],
-                    '648376', stone)
+                    '637448', stone)
     m.build()
 
 
@@ -701,8 +710,12 @@ def city():
         m.lathe((x, y, 0), [(h*.519, w*.998), (h*.91, w*.947)], '22435c', paint, 9, 'z')
         m.lathe((x, y, 0), [(h*.891, w*1.03), (h*.96, w*1.16), (h*1.03, w*.827)], accent, paint, 9, 'z')
         for k in range(3):
-            m.disc((x, y, h*(.58+k*.103)), w*1.034, .116, aqua if not k else cool,
+            m.disc((x, y, h*(.58+k*.103)), w*1.034, .116, 'b2d5d7' if not k else cool,
                    lamp if not k else paint, 9, 'z')
+        for k in range(3):
+            m.box((x,y-.907*w,h*(.599+k*.108)),(.61*w,.117,.213), hot, lamp)
+        if i%2:
+            m.tube((0,0,9),(x,y,h*.68),.231,steel,alloy,6)
         m.disc((x, y, h*1.096), .135, h*.263, steel, paint, 6, 'z')
         m.disc((x, y, h*1.236), .141, .27, ice, lamp, 6, 'z')
     m.lathe((0, 0, 14), [(-.37, 8), (.37, 8), (.31, 7.37), (-.31, 7.37)],
@@ -846,6 +859,41 @@ relay()
 export('waystations', (78, 0, 0))
 bpy.data.objects['Beacon'].location.x += 21
 bpy.data.objects['Relay'].location += Vector((0, 57, 32))
+
+batch('06  |  Crew')
+crew.astronaut(Mesh, place, surfaces)
+crew.navigator(Mesh, place, surfaces)
+export('crew', (9, -3, 1))
+bpy.data.objects['Pilot'].location.x += 2
+
+batch('07  |  The outer harbour')
+scenery.build(Mesh, place, surfaces)
+export('horizon', (34, -72, 0))
+bpy.data.objects['Survey'].location.x += 26
+bpy.data.objects['Globe'].location.x -= 27
+bpy.data.objects['Resonator'].location += Vector((26, -11, 2))
+bpy.data.objects['Plinth'].location.x += 34
+
+# Show the assembled flight pose in the editor too. Linked copies use the same
+# data as the standing crew and are made only after all seven GLBs are written.
+batch('08  |  Flight positions')
+
+
+def flight_copy(name, parent, xyz):
+    item = bpy.data.objects[name].copy()
+    current.objects.link(item)
+    item.parent = parent
+    item.location = xyz
+    return item
+
+
+seated = flight_copy('Pilot', bpy.data.objects['Kestrel'], (0, .47, .86))
+seated.scale = (.95, .95, .95)
+flight_copy('FlightHelmet', seated, (0, 0, .568))
+flight_copy('Amber', bpy.data.objects['Kestrel'], (0, -1.647, 1.391))
+pane = windshield.node_tree.nodes.get('Principled BSDF')
+pane.inputs['Alpha'].default_value = .27
+windshield.diffuse_color = (.51, .72, .87, .27)
 
 # Leave the editor in a useful presentation pose.
 scene.world = bpy.data.worlds.new('Hangar')

@@ -10,7 +10,11 @@ const threePkg = JSON.parse(await readFile(join(root, "node_modules/three/packag
 const threeVersion = threePkg.version;
 
 async function collectFiles() {
-  const files = ["index.html", ...ringbreakFiles.map(name => `games/assets/ringbreak/${name}`)];
+  const files = [
+    "index.html",
+    ...["sky-post.glb", "flight.js", "harbor.js"].map(name => `games/assets/flappy/${name}`),
+    ...ringbreakFiles.map(name => `games/assets/ringbreak/${name}`),
+  ];
   for (const asset of (await readdir(join(root, "games/assets/cs"))).sort()) {
     if (/\.(glb|webp|css|js)$/.test(asset)) files.push(`games/assets/cs/${asset}`);
   }

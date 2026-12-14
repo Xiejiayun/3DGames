@@ -7,7 +7,7 @@
 | 游戏 | 类型 | 入口 |
 | --- | --- | --- |
 | **Midnight Port · 午夜港口** | 3D 战术射击，三站营救与经典清场 | [`games/cs.html`](games/cs.html) |
-| **Flappy Bird 3D** | 3D 街机飞行 | [`games/flappy.html`](games/flappy.html) |
+| **Sky Post · 云端邮差** | 3D 街机飞行，收集邮件穿过 18 座航标 | [`games/flappy.html`](games/flappy.html) |
 | **Turbo Kart 3D · 极速卡丁车** | 3D 卡丁车竞速 | [`games/kart.html`](games/kart.html) |
 | **Ace Archipelago · 王牌群岛** | 3D 现代海岛空战（[场景清单与验收](docs/ace-scene-review.md)） | [`games/ace.html`](games/ace.html) |
 | **Prism Vault · 棱镜密室** | 3D 光学解谜：在十间密室中用镜子、棱镜与滤色晶体引导光束 | [`games/prism.html`](games/prism.html) |
@@ -31,6 +31,22 @@
 可编辑工程在 [`art/cs/MidnightPort.blend`](art/cs/MidnightPort.blend)。用 Blender 5.3 在仓库根目录运行 `blender --background --factory-startup --python-exit-code 1 --python scripts/model-cs.py` 可从 `scripts/cs_blender/` 重新生成工程和四个 GLB。场景根节点携带碰撞体、坡道与任务坐标，地图和角色共用米制坐标。编辑脚本后重新生成会覆盖现有工程，请另存手工修改。日常部署直接使用已提交的 GLB。
 
 执行 `npm run build` 后可运行 `node scripts/render-cs-menu.mjs` 重建大厅缩略图。运行 `npm test` 和 `npm run test:cs:browser` 检查物理、导航、角色切换、护送路线、结算和界面。浏览器脚本使用 Playwright Chromium，也可将 `CS_CHROME` 设为本机 Chrome 可执行文件路径。
+
+## 云端邮差
+
+[中文游戏](https://game.jeremyxie.com/games/flappy?lang=zh) · [English](https://game.jeremyxie.com/games/flappy?lang=en) · [下载 Blender 导出的场景 GLB](https://game.jeremyxie.com/games/assets/flappy/sky-post.glb)
+
+点击、轻触、按空格或 ↑ 振翅。穿过灯塔湾、风车果园和钟楼镇，每段六座航标。飞近信封即可收信，收四封信获得一次自动护航，最多保留一次。送达后可以带着分数继续无尽航线。用 ← → 换羽色，按 P 或 Esc 暂停，按 M 开关音效。本机保留原入口的最高分和设置。
+
+[`sky-post.glb`](games/assets/flappy/sky-post.glb) 可独立打开，使用内嵌顶点颜色和 `Postcard` 相机。游戏复用模型中的岛屿、风车、信号塔和角色关节，由 Three.js 绘制天空、动态水面和植被。振翅、眨眼、飘带、光照变化和邮路逻辑在浏览器中运行。
+
+日常构建直接使用已提交的 GLB。美术修改可在仓库根目录用 Blender 5.3 执行下列步骤。第一步生成可直接使用的场景，后两步用可选工具压缩并校验发布版。
+
+```sh
+blender --background --factory-startup --python-exit-code 1 --python scripts/model-flappy.py
+npm install --no-save --package-lock=false --ignore-scripts @gltf-transform/core@4.5.1 @gltf-transform/extensions@4.5.1 @gltf-transform/functions@4.5.1 gltf-validator@2.0.0-dev.3.10
+node scripts/pack-flappy.mjs
+```
 
 ## 星环突围
 
@@ -64,6 +80,7 @@
 │   ├── rift5v5.html
 │   ├── ringbreak.html
 │   ├── assets/cs/        # 三张地图、角色、营救逻辑与大厅
+│   ├── assets/flappy/    # 云端邮差场景、固定步长飞行模拟及渲染模块
 │   └── assets/ringbreak/ # 飞行场景、贴图、通话字幕和配音
 ├── scripts/             # 静态站点构建脚本
 ├── index.html           # 游戏合集首页
@@ -96,7 +113,7 @@
 
 - PR 和 `main` 推送并行运行四组校验，覆盖 Ace 玩法、Ace WebGL、动作游戏（含星环突围）、首页与策略游戏。四项全部成功后，汇总检查 `Validate site` 才通过。校验使用本地构建的 Three.js 依赖包，不读取部署凭据。
 - `Deploy production (main only)` 是独立的正式部署任务，仅在 `main` 的 push 或手动运行事件中、且 `Validate site` 成功后执行，检出同一次运行的准确提交重新构建并部署。PR 和其他分支会跳过此任务。
-- 构建脚本将首页、游戏页面、预览图、午夜港口的运行资源和 `scripts/package-ringbreak.mjs` 列出的文件复制到 `dist/`，生成共享的 Three.js 模块、GLTFLoader、Meshopt 解码器与 Cloudflare 响应头。只部署 `dist/` 目录。
+- 构建脚本将首页、游戏页面、预览图、《午夜港口》和《云端邮差》的运行资源，以及 `scripts/package-ringbreak.mjs` 列出的文件复制到 `dist/`，生成共享的 Three.js 模块、GLTFLoader、Meshopt 解码器与 Cloudflare 响应头。只部署 `dist/` 目录。
 - `index.html` 为首页，各游戏的直达路径见游戏列表。不存在的路径返回 404。
 - 同一分支的发布使用固定的并发组。即使工作流改名，也请保留原组名，让新旧任务继续排在同一队列，避免旧版本晚发布而覆盖新版。手动运行非 `main` 分支只校验，不更新线上站点。
 - 若账户中已存在同名 Worker，部署会更新该 Worker；需要另一个站点时，先修改 `cloudflare.config.ts` 中的 `worker.name`。
@@ -111,6 +128,7 @@ npm run build
 npm test
 npm run test:cs:browser
 npm run test:home
+npm run test:flappy
 npm run test:prism
 npm run test:ironcore
 npm run test:skyhold

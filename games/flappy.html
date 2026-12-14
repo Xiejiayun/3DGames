@@ -2,355 +2,428 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Flappy Bird 3D</title>
-<link rel="icon" id="favicon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%232e79c7'/%3E%3Cstop offset='1' stop-color='%237bc4ee'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Cellipse cx='29' cy='34' rx='18' ry='15' fill='%23ffd659'/%3E%3Cellipse cx='24' cy='37' rx='9' ry='6' fill='%23fff3b8'/%3E%3Ccircle cx='37' cy='28' r='6' fill='%23fff'/%3E%3Ccircle cx='39' cy='28' r='2.8' fill='%231b2530'/%3E%3Cpolygon points='44,32 58,36 44,41' fill='%23ff7b29'/%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>云端邮差 · Sky Post</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23144e78'/%3E%3Crect x='8' y='15' width='48' height='34' rx='5' fill='%23ffecb4'/%3E%3Cpath d='M9 17l23 18 23-18' fill='%23fffefa' stroke='%23e59531' stroke-width='3'/%3E%3Ccircle cx='32' cy='34' r='7' fill='%23ee4134'/%3E%3C/svg%3E">
+<link rel="preload" href="./assets/flappy/sky-post.glb" as="fetch" crossorigin>
 <style>
   :root {
-    --paper: #ffffff;
-    --muted: rgba(255, 255, 255, 0.74);
-    --glass: rgba(16, 26, 38, 0.48);
-    --glass-strong: rgba(16, 26, 38, 0.66);
-    --line: rgba(255, 255, 255, 0.22);
-    --chip: rgba(255, 255, 255, 0.12);
-    --chip-hover: rgba(255, 255, 255, 0.2);
-    --chip-on: rgba(255, 255, 255, 0.28);
-    --accent: #ffb62e;
-    --accent-deep: #f2870f;
-    --accent-ink: #3a2203;
-    --danger: #ff7a59;
-    --badge: #ff4d4d;
-    --shade: rgba(0, 0, 0, 0.32);
-    --sky-a: #7fb2dd;
-    --sky-b: #d3e8f4;
-    --font: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --ink: #123659;
+    --paper: #fff8df;
+    --sea: #047d91;
+    --gold: #ffbd23;
+    --berry: #c63c35;
+    --outline: 3px solid var(--ink);
+    --press: 0 4px 0 var(--ink), 0 7px 12px #12365935;
+    --top: max(env(safe-area-inset-top), clamp(12px, 2.8vh, 28px));
+    --edge: clamp(14px, 2vw, 34px);
+    --pad-x: max(env(safe-area-inset-left), env(safe-area-inset-right), var(--edge));
+    --pad-y: max(env(safe-area-inset-bottom), 4.6vh);
+    --font: 'Avenir Next', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+    --heavy: 'Arial Rounded MT Bold', 'Arial Black', 'Segoe UI Black', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body {
-    inline-size: 100%; block-size: 100%; overflow: hidden; background: var(--sky-a);
-    font-family: var(--font); color: var(--paper);
+  * { box-sizing: border-box; margin: 0; padding: 0 }
+  html, body, #ui { height: 100%; width: 100%; overflow: hidden }
+  html, body { overflow: clip; overscroll-behavior: none }
+  body {
+    position: fixed; inset: 0;
+    background: #58c9ef; color: var(--ink); font: 700 16px/1.32 var(--font);
     user-select: none; -webkit-user-select: none; touch-action: none; -webkit-tap-highlight-color: transparent;
   }
-  canvas { display: block; }
-  button { font-family: inherit; }
-  #ui { position: fixed; inset: 0; pointer-events: none; }
-
-  /* ---------- in-game HUD ---------- */
-  #score {
-    position: absolute; inset-block-start: max(3.2vh, env(safe-area-inset-top)); inset-inline: 0; text-align: center;
-    font-size: clamp(46px, 9.5vh, 96px); font-weight: 900; line-height: 1; letter-spacing: 1px; display: none;
-    text-shadow: 0 3px 0 var(--shade), 0 10px 28px rgba(0, 0, 0, 0.4);
+  canvas { display: block }
+  body > canvas, body > svg { position: absolute; inset: 0 }
+  body > svg { width: 0; height: 0; overflow: hidden }
+  svg { width: 1.4em; height: 1.4em; flex: none; display: block }
+  button, a {
+    font: inherit; color: inherit; cursor: pointer; pointer-events: auto; text-decoration: none; touch-action: manipulation;
+    border: 0; background: none; transition: transform .14s, filter .14s, box-shadow .14s;
   }
-  #score.pop { animation: pop 0.2s ease-out; }
-  @keyframes pop { 0% { transform: scale(1.3); } 100% { transform: scale(1); } }
-  .chip svg, .top-btn svg { inline-size: 18px; block-size: 18px; flex: none; }
-  #topBtns {
-    position: absolute; inset-block-start: max(14px, env(safe-area-inset-top)); inset-inline-start: 14px;
-    display: flex; gap: 8px; z-index: 4;
+  button:focus-visible, a:focus-visible { outline: 4px solid #0cf; outline-offset: 4px; z-index: 5 }
+  @media (hover:hover) {
+    button:hover, a:hover { transform: translateY(-2px); filter: brightness(1.066) }
   }
-  .top-btn {
-    pointer-events: auto; cursor: pointer; display: flex; align-items: center; justify-content: center;
-    border: 1px solid var(--line); border-radius: 999px; background: var(--glass); color: var(--paper);
-    inline-size: 38px; block-size: 38px; padding: 0;
-    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); transition: background .15s;
+  button:active, a:active { transform: translateY(3px) scale(.97) }
+  [hidden] { display: none !important }
+  #ui, #vignette, .panel, #loading, #loadError, #flash { position: absolute; inset: 0; pointer-events: none }
+  #vignette { background: radial-gradient(ellipse at center, transparent 54%, #10527e29 100%) }
+  #topBtns, #home, #meter { position: absolute; top: var(--top); display: flex; align-items: center; gap: 11px }
+  #topBtns { right: var(--pad-x) }
+  #home, #meter { left: var(--pad-x) }
+  .round, .ticket, .cta {
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 99px; background: var(--paper); border: var(--outline); box-shadow: var(--press);
   }
-  .top-btn:hover { background: var(--glass-strong); }
-  .top-btn.off { opacity: 0.55; }
-  #pauseBtn { display: none; }
-  #pausePanel { justify-content: center; gap: 18px; background: rgba(8, 14, 22, 0.44); }
-  .pause-title { font-size: clamp(32px, 6vw, 56px); font-weight: 900; letter-spacing: 2px; text-shadow: 0 3px 0 var(--shade); }
-  .btn-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
-  .start.ghost { background: var(--glass-strong); color: var(--paper); border: 1px solid var(--line); }
-  .medal { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 800; padding: 4px 12px; border-radius: 999px; background: var(--chip); }
-  .medal.bronze { color: #e29d5e; border: 1px solid rgba(226,157,94,.45); }
-  .medal.silver { color: #e2e8f0; border: 1px solid rgba(226,232,240,.5); }
-  .medal.gold { color: #ffd659; border: 1px solid rgba(255,214,89,.55); }
-  .medal.plat { color: #8ce8ff; border: 1px solid rgba(140,232,255,.6); }
-
-  /* ---------- panels ---------- */
-  .panel {
-    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
-    opacity: 0; visibility: hidden; transition: opacity 0.35s ease, visibility 0s linear 0.35s;
+  .round {
+    width: clamp(44px, 5.9vh, 56px); aspect-ratio: 1;
+    font-size: clamp(15px, 2vh, 21px); box-shadow: inset 0 -4px #f2dab2, inset 0 3px white, var(--press);
   }
-  .panel.show { opacity: 1; visibility: visible; transition: opacity 0.35s ease; }
-  .panel:not(.show), .panel:not(.show) * { pointer-events: none !important; }
-
-  #startPanel {
-    justify-content: space-between;
-    padding: max(4.5vh, env(safe-area-inset-top)) 14px max(3vh, env(safe-area-inset-bottom));
-  }
+  .round svg, .icon { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round }
+  #muteBtn:not(.off) #muteCross, #muteBtn.off #muteWave { display: none }
+  .ticket { gap: 7px; padding: 5px 12px; font-weight: 900 }
+  #bestPill svg { width: 21px; color: #d78512; fill: var(--gold) }
+  .panel { display: flex; flex-direction: column; align-items: center; justify-content: center }
+  #startPanel { justify-content: space-between; padding: max(5.7vh, env(safe-area-inset-top)) 10px var(--pad-y) }
   .title {
-    font-size: clamp(32px, 7vw, 74px); font-weight: 900; letter-spacing: 2px; line-height: 1.05; text-align: center;
-    text-shadow: 0 3px 0 var(--shade), 0 12px 34px rgba(0, 0, 0, 0.45);
+    display: flex; align-items: center; justify-content: center; white-space: nowrap; gap: .08em;
+    transform: rotate(-4deg); font: 1000 min(11vh, 11vw, 125px)/1.18 var(--heavy);
+    color: #fffbe3; filter: drop-shadow(0 .065em 0 #112f52) drop-shadow(0 .072em .06em #1043704d);
   }
-  .title span { color: var(--accent); }
-  .menu {
-    pointer-events: auto; inline-size: min(620px, 100%); max-block-size: 100%; overflow-y: auto; touch-action: pan-y;
-    display: flex; flex-direction: column; gap: 12px; flex: none;
-    background: var(--glass); border: 1px solid var(--line); border-radius: 22px; padding: 16px 18px 14px;
-    -webkit-backdrop-filter: blur(12px) saturate(1.2); backdrop-filter: blur(12px) saturate(1.2);
-    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.3);
+  .title strong {
+    font: inherit; letter-spacing: .055em; color: inherit; paint-order: stroke fill;
+    -webkit-text-stroke: .11em var(--ink);
+    text-shadow: 0 .036em #f8c384, .028em .075em var(--ink); transform: skew(-6deg);
   }
-  .menu-label { font-size: 12px; font-weight: 700; letter-spacing: 0.14em; color: var(--muted); margin-block-end: 7px; }
-  .choices { display: grid; gap: 8px; }
-  #birdChoices { grid-template-columns: repeat(3, 1fr); }
-  #qualChoices { grid-template-columns: repeat(4, 1fr); }
-  .qual-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block-end: 7px; }
-  .qual-head .menu-label { margin-block-end: 0; }
-  .qual-note { font-size: 11px; font-weight: 700; color: var(--accent); opacity: 0.92; }
-  .chip {
-    pointer-events: auto; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
-    border: 2px solid transparent; border-radius: 16px; background: var(--chip); color: var(--paper);
-    font-size: 15px; font-weight: 700; line-height: 1.2; padding: 10px 8px;
-    transition: transform 0.12s, background 0.15s, border-color 0.15s, box-shadow 0.15s;
+  .title strong + strong { color: #ffd440; text-shadow: 0 .046em #f67b27, .03em .069em var(--ink) }
+  .title svg { height: .78em; width: 1.13em; margin-inline: .06em }
+  .title svg:last-child { transform: scaleX(-1) }
+  :lang(en).title { font-size: min(11.3vh, 10.2vw, 128px) }
+  :lang(en).title strong { letter-spacing: -.017em }
+  :lang(en).title strong + strong { margin-left: .078em }
+  .menu { display: flex; flex-direction: column; align-items: center; gap: clamp(13px, 2.37vh, 24px) }
+  #birdChoices { display: flex; align-items: center; gap: 6px }
+  .bird {
+    display: grid; place-items: center; width: clamp(43px, 5.8vh, 53px); aspect-ratio: 1;
+    border-radius: 50%;
   }
-  .chip:hover { background: var(--chip-hover); }
-  .chip:active { transform: scale(0.96); }
-  .chip.sel { background: var(--chip-on); border-color: var(--paper); box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.16); }
-  .chip.bird { flex-direction: column; gap: 3px; padding: 8px 6px 9px; }
-  .chip.bird canvas { inline-size: 46px; block-size: 46px; }
-  .start {
-    pointer-events: auto; cursor: pointer; border: 0; border-radius: 16px; padding: 13px 34px;
-    background: linear-gradient(var(--accent), var(--accent-deep)); color: var(--accent-ink);
-    font-size: clamp(18px, 3vw, 22px); font-weight: 900; letter-spacing: 1px;
-    box-shadow: 0 5px 0 rgba(0, 0, 0, 0.28), 0 12px 24px rgba(0, 0, 0, 0.25); transition: transform 0.08s, filter 0.15s;
+  .bird i {
+    display: grid; place-items: center; width: 74%; height: 74%; background: var(--paint); color: #fff;
+    border: 3px solid #fffada; border-radius: 50%; box-shadow: 0 0 0 2px var(--ink), 0 4px 0 var(--ink), inset 0 -4px #06264f2b;
   }
-  .start:hover { filter: brightness(1.07); }
-  .start:active { transform: translateY(3px); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.28); }
-  .hint { font-size: 12.5px; color: var(--muted); text-align: center; }
-
-  #overPanel { justify-content: center; gap: 2.2vh; background: rgba(8, 14, 22, 0.34); }
-  .go-title {
-    font-size: clamp(38px, 8vw, 78px); font-weight: 900; letter-spacing: 2px; color: var(--danger);
-    text-shadow: 0 3px 0 var(--shade), 0 12px 34px rgba(0, 0, 0, 0.45);
-    transform: translateY(-18px); transition: transform 0.45s cubic-bezier(0.2, 1.6, 0.4, 1);
+  .bird.sel i { transform: scale(1.21) }
+  .bird svg { stroke: white; stroke-width: 3.5; filter: drop-shadow(0 2px 1px #183252ac) }
+  .bird:not(.sel) svg { visibility: hidden }
+  [data-bird="blue"] { --paint: #25a8fe }
+  [data-bird="red"] { --paint: #ff554a }
+  [data-bird="yellow"] { --paint: #ffca29 }
+  .cta {
+    gap: .42em; padding: .54em 1.1em .65em; color: #15324b; background: linear-gradient(#ffde52, #ffb317);
+    border: 3px solid var(--ink); font: 1000 clamp(18px, 2.6vh, 27px)/1.13 var(--heavy);
+    box-shadow: inset 0 4px #fff497, inset 0 -6px #ec8120, var(--press); text-shadow: 0 1px #ffec93;
   }
-  #overPanel.show .go-title { transform: translateY(0); }
-  .card {
-    min-inline-size: 250px; background: var(--glass-strong); border: 1px solid var(--line); border-radius: 20px; padding: 14px 28px;
-    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.3);
+  #startBtn {
+    position: relative; width: clamp(217px, 32vh, 320px); max-width: 84vw;
+    font-size: clamp(24px, 3.65vh, 38px); border-width: 4px;
+    box-shadow: inset 0 5px #fff5a8, inset 0 -7px #e5771d, 0 5px 0 var(--ink), 0 11px 23px #12365955;
   }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 26px; margin-block: 6px; }
-  .row span { font-size: 15px; font-weight: 700; letter-spacing: 0.12em; color: var(--muted); }
-  .row b { font-size: 38px; font-weight: 900; line-height: 1.1; }
-  #newBest {
-    display: none; font-style: normal; font-size: 12px; font-weight: 900; color: var(--paper);
-    background: var(--badge); padding: 3px 8px; border-radius: 7px; margin-inline-start: auto;
+  #startBtn::after {
+    position: absolute; top: 15%; left: 8%; content: ''; background: #fffada; width: 9%; height: 7%;
+    transform: rotate(-13deg); border-radius: 50%;
   }
-
-  /* ---------- overlays ---------- */
-  #vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 46%, rgba(0, 0, 0, 0) 58%, rgba(6, 14, 26, 0.26) 100%); }
-  #flash { position: absolute; inset: 0; background: var(--paper); opacity: 0; pointer-events: none; }
-  #flash.on { opacity: 0.85; transition: none; }
-  #flash.off { opacity: 0; transition: opacity 0.4s ease-out; }
-  #loading {
-    position: absolute; inset: 0; display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: center;
-    background: linear-gradient(var(--sky-a), var(--sky-b)); font-weight: 700; font-size: 16px; text-align: center; padding: 24px;
-    transition: opacity 0.5s ease, visibility 0s linear 0.5s;
+  #startBtn svg { width: 1em; height: 1em; fill: var(--ink); transform: rotate(3deg) }
+  #startBtn:lang(zh-CN) { letter-spacing: .1em }
+  .hint, #notice, #tip {
+    display: flex; align-items: center; gap: 6px; text-align: center; color: #fffced; font-weight: 800;
+    background: #0f345cdf; border-radius: 30px; font-size: clamp(13px, 1.83vh, 18px); padding: 8px 18px;
+    text-shadow: 0 1px #1c2b43;
   }
-  #loading.hide { opacity: 0; visibility: hidden; }
-  #loadSlow { font-size: 13px; font-weight: 500; opacity: 0.85; min-block-size: 1.3em; }
-  .spinner {
-    inline-size: 46px; block-size: 46px; border-radius: 50%;
-    border: 5px solid rgba(255, 255, 255, 0.35); border-block-start-color: var(--paper); animation: spin 0.9s linear infinite;
+  #hud.frozen * { animation-play-state: paused }
+  #hud { font-variant-numeric: tabular-nums }
+  #scoreBlock { position: absolute; top: var(--top); left: 50%; transform: translateX(-50%); text-align: center }
+  #score {
+    font: 1000 clamp(41px, 7.7vh, 84px)/1 var(--heavy); color: white; paint-order: stroke fill;
+    -webkit-text-stroke: .106em var(--ink); filter: drop-shadow(0 4px var(--ink));
   }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  #loadError {
-    position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
-    background: #1d2a38; text-align: center; padding: 24px; font-size: 17px; line-height: 1.6;
+  #score.pop { animation: pop .19s ease-out }
+  @keyframes pop { from { transform: scale(1.24) } }
+  #legLabel { color: white; font-size: clamp(11px, 1.72vh, 16px); margin-top: 10px; padding: 3px 10px; background: #0e3c61e6; border-radius: 18px; white-space: nowrap }
+  #meter { gap: 7px; padding: 4px 12px; min-height: 46px }
+  #meter svg { width: 31px; height: 31px }
+  #meter b { font: 900 20px/1.1 var(--heavy) }
+  #meter div { display: flex; gap: 3px }
+  #meter i { height: 12px; width: 7px; border-radius: 3px; background: #c9d7d5; transform: skew(-12deg) }
+  #meter i.lit { background: #ffb218; box-shadow: 0 0 0 1px #c75e16 }
+  #meter.ready { background: #fff9a1; box-shadow: var(--press), 0 0 20px #ffa60e }
+  #notice, #tip {
+    position: absolute; left: 50%; bottom: var(--pad-y); transform: translateX(-50%); white-space: nowrap;
+    background: #0c365ae8; padding: 8px 16px; max-width: 94vw;
   }
-
-  @media (max-height: 470px) {
-    #startPanel { padding-block: 8px; }
-    .title { font-size: clamp(22px, 7.5vh, 40px); }
-    .menu { gap: 8px; padding: 10px 14px; border-radius: 18px; }
-    .chip { padding: 6px 8px; font-size: 14px; }
-    .chip.bird { flex-direction: row; gap: 5px; padding: 5px 4px; }
-    .menu-label { margin-block-end: 4px; }
-    .chip.bird canvas { inline-size: 30px; block-size: 30px; }
-    .start { padding: 9px 28px; }
-    .hint { display: none; }
-    .card { padding: 8px 24px; }
-    .row b { font-size: 30px; }
-    .go-title { font-size: clamp(26px, 12vh, 44px); }
-    #overPanel { gap: 8px; }
-    #overPanel .hint { display: none; }
+  #notice { color: #ffe06c }
+  #mailFx { position: absolute; left: 28%; top: 45%; opacity: 0; width: 38px; height: 38px }
+  #mailFx.fly { animation: route .46s cubic-bezier(.38,.19,.86,.51) }
+  @keyframes route {
+    0% { transform: scale(.8) rotate(18deg); opacity: 0 }
+    24% { opacity: 1; transform: scale(1.3) rotate(-8deg) }
+    95% { opacity: 1 }
+    100% { left: var(--pad-x); top: var(--top); transform: scale(.79); opacity: 0 }
   }
-  @media (max-height: 290px) {
-    #startPanel { justify-content: center; }
-    .title, .go-title { display: none; }
-    .card { padding: 4px 20px; }
-    .row { margin-block: 2px; }
-    .row b { font-size: 24px; }
+  .shade { background: #0d355c54; backdrop-filter: blur(4px); padding: max(12px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom)); pointer-events: auto; z-index: 3 }
+  .postcard {
+    position: relative; background: var(--paper); border: var(--outline); border-radius: 26px;
+    overflow: auto; max-height: 100%; width: min(430px, 98%); text-align: center; touch-action: pan-y;
+    box-shadow: 0 6px var(--ink), 0 14px 34px #102d5766; padding: clamp(20px, 4vh, 40px) clamp(16px, 3vw, 30px) clamp(22px, 4vh, 36px);
+    display: flex; flex-direction: column; gap: clamp(12px, 2.35vh, 24px); align-items: stretch;
+    animation: arrive .25s ease-out;
+  }
+  @keyframes arrive { from { transform: translateY(12px) scale(.94); opacity: .45 } }
+  .postcard::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 10px;
+    background: repeating-linear-gradient(-53deg, #df4933 0 13px, transparent 13px 26px, #1793b4 26px 39px, transparent 39px 52px);
+  }
+  .postcard > * { flex: none }
+  .postcard h2 { font: 1000 clamp(23px, 4.65vh, 40px)/1.2 var(--heavy) }
+  .postcard p { color: #30516b; font-size: 15px; line-height: 1.58 }
+  .postcard .cta { font-size: 21px; min-width: 45% }
+  .postcard .actions { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; align-items: center }
+  .ghost { font-size: 16px; color: var(--sea); padding: 10px; text-decoration: underline; text-underline-offset: 4px }
+  .choices { display: flex; gap: 6px }
+  .chip { flex: 1; border-radius: 12px; background: #f3e4c7; padding: 11px 3px; font-size: 15px }
+  .chip.sel { background: var(--sea); color: white }
+  .figures { display: grid; grid-template-columns: repeat(3,1fr); padding: 12px 0; border: 2px dashed #c5a87a; border-width: 2px 0 }
+  .figures div + div { border-left: 2px dotted #c5a87a }
+  .figures span { color: #3b627b; font-size: 14px }
+  .figures b { display: block; font: 900 clamp(26px, 4.65vh, 39px)/1.22 var(--heavy) }
+  #medalBadge { color: var(--berry); font-size: 15px }
+  #flash { background: #ffdfbb; opacity: 0 }
+  #flash.on { animation: blink .27s ease-out }
+  @keyframes blink { from { opacity: .44 } }
+  #loadError, #loading { z-index: 5; display: grid; place-content: center; gap: 15px; background: radial-gradient(ellipse at 50% 85%, #d1fcf6, #59c8ed); pointer-events: auto; text-align: center; padding: 24px }
+  #loading.hide { opacity: 0; visibility: hidden; transition: .28s; pointer-events: none }
+  #loading svg { width: 86px; height: 70px; justify-self: center; animation: fly .95s ease-in-out infinite alternate }
+  @keyframes fly { from { transform: translateY(4px) rotate(-7deg) } to { transform: translateY(-5px) rotate(4deg) } }
+  #loadSlow { min-height: 1.4em; font-size: 13px }
+  #loadError button { justify-self: center }
+  @media (max-aspect-ratio: 1/1) {
+    #startPanel { padding-top: max(13.5vh, 82px, calc(65px + env(safe-area-inset-top))) }
+    .title { font-size: min(13.15vw, 9.5vh) }
+    :lang(en).title { font-size: min(11vw, 9.5vh) }
+    #topBtns { gap: 7px }
+    .hint, #tip, #notice { font-size: 13px; padding: 7px 12px }
+    #meter { gap: 5px; min-height: 42px; padding: 3px 8px }
+    #meter svg { width: 24px }
+    #meter i { width: 5px }
+    #legLabel { font-size: 11px }
+  }
+  @media (max-width: 440px) {
+    #meter { flex-wrap: wrap; width: 79px; justify-content: center; gap: 0 8px; min-height: 49px; padding-bottom: 6px }
+    #meter i { width: 10px; height: 6px }
+    #score { font-size: 44px }
+    .hint, #tip, #notice { white-space: normal; width: max-content; max-width: 94vw }
+  }
+  @media (max-height: 540px) and (orientation: landscape) {
+    :root { --pad-y: max(3.3vh, env(safe-area-inset-bottom)) }
+    #startPanel { padding-top: 4vh }
+    .title, :lang(en).title { font-size: min(11vh, 7.4vw) }
+    .menu { gap: 8px }
+    #startBtn { font-size: 19px; width: 190px; padding: 9px 14px 11px }
+    .bird { width: 38px }
+    .hint { display: none }
+    #score { font-size: 36px }
+    #legLabel { font-size: 11px; margin-top: 6px }
+    #tip, #notice { font-size: 12px; padding: 5px 12px }
+    .postcard { gap: 9px; padding: 18px 14px }
+    .postcard h2 { font-size: 24px }
+    .postcard p { font-size: 13px }
+    .postcard .cta { font-size: 17px }
+    .figures { padding: 7px 0 }
+    .figures span { font-size: 12px }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after { animation: none !important; transition: none !important }
   }
 </style>
 </head>
 <body>
+<svg aria-hidden="true">
+  <defs>
+    <symbol id="mail" viewBox="0 0 48 40">
+      <g stroke="#143855" stroke-width="2.6" stroke-linejoin="round">
+        <rect x="3" y="6" width="42" height="29" rx="5" fill="#fff5cd"/>
+        <path d="M5 32 24 17 43 32" stroke="#cc7c28" fill="#ffe6a4"/>
+        <path d="M5 8 24 23 43 8" fill="#fffef3"/>
+        <circle cx="24" cy="23" r="6" fill="#fc5446"/>
+      </g>
+    </symbol>
+    <symbol id="wing" viewBox="0 0 104 72">
+      <path d="M96 30C66 32 41 24 7 6Q5 30 37 39L26 39Q34 54 56 55L50 59Q65 72 95 63Z" fill="#fff9db" stroke="#123659" stroke-width="8" stroke-linejoin="round"/>
+      <path d="M90 53Q61 56 52 51M89 42Q54 42 35 33" fill="none" stroke="#ebb069" stroke-width="4" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="againIcon" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></symbol>
+  </defs>
+</svg>
 <div id="ui">
   <div id="vignette"></div>
-  <div id="score" aria-live="polite">0</div>
-  <div id="topBtns">
-    <a id="homeBtn" class="top-btn" href="../index.html" aria-label="Home" title="Home" style="text-decoration:none">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/></svg>
-    </a>
-    <button id="muteBtn" class="top-btn" type="button" aria-label="Mute">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path id="muteWave" d="M15.5 8.5a5 5 0 0 1 0 7M19 5a9 9 0 0 1 0 14"/></svg>
-    </button>
-    <button id="pauseBtn" class="top-btn" type="button" aria-label="Pause">
-      <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
-    </button>
-  </div>
-  <div id="startPanel" class="panel">
-    <div class="title">FLAPPY BIRD <span>3D</span></div>
+  <section id="startPanel" class="panel" hidden>
+    <h1 class="title">
+      <svg aria-hidden="true"><use href="#wing"/></svg>
+      <strong data-i18n="titleA"></strong><strong data-i18n="titleB"></strong>
+      <svg aria-hidden="true"><use href="#wing"/></svg>
+    </h1>
     <div class="menu" id="menu">
-      <div>
-        <div class="menu-label" data-i18n="chooseBird"></div>
-        <div class="choices" id="birdChoices">
-          <button type="button" class="chip bird" data-bird="blue"><canvas width="96" height="96"></canvas><span data-i18n="blue"></span></button>
-          <button type="button" class="chip bird" data-bird="red"><canvas width="96" height="96"></canvas><span data-i18n="red"></span></button>
-          <button type="button" class="chip bird" data-bird="yellow"><canvas width="96" height="96"></canvas><span data-i18n="yellow"></span></button>
-        </div>
+      <div id="birdChoices" role="group" data-label="chooseBird">
+        <button class="bird" data-bird="blue" data-label="blue"><i><svg class="icon"><use href="#check"/></svg></i></button>
+        <button class="bird" data-bird="red" data-label="red"><i><svg class="icon"><use href="#check"/></svg></i></button>
+        <button class="bird" data-bird="yellow" data-label="yellow"><i><svg class="icon"><use href="#check"/></svg></i></button>
       </div>
-      <div>
-        <div class="qual-head">
-          <div class="menu-label" data-i18n="chooseQual"></div>
-          <span class="qual-note" id="qualNote"></span>
-        </div>
-        <div class="choices" id="qualChoices">
-          <button type="button" class="chip" data-qual="auto" data-i18n="qualAuto"></button>
-          <button type="button" class="chip" data-qual="high" data-i18n="qualHigh"></button>
-          <button type="button" class="chip" data-qual="med" data-i18n="qualMed"></button>
-          <button type="button" class="chip" data-qual="low" data-i18n="qualLow"></button>
-        </div>
-      </div>
-      <button type="button" id="startBtn" class="start" data-i18n="start"></button>
+      <button id="startBtn" class="cta">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.54C4 2.52 6.07 1.28 7.84 2.3L21 9.8c1.74 1 1.74 3.4 0 4.4L7.84 21.7C6.05 22.72 4 21.48 4 19.46z"/></svg>
+        <span data-i18n="start"></span>
+      </button>
       <div class="hint" data-i18n="hint"></div>
     </div>
-  </div>
-
-  <div id="pausePanel" class="panel">
-    <div class="pause-title" data-i18n="paused"></div>
-    <div class="btn-row">
-      <button id="resumeBtn" type="button" class="start" data-i18n="resume"></button>
-      <button id="pauseRestartBtn" type="button" class="start ghost" data-i18n="restart"></button>
+    <div id="home">
+      <a id="homeBtn" class="round" href="../index.html" data-label="home">
+        <svg viewBox="0 0 24 24"><path d="M2.5 10.5 12 3l9.5 7.5M5 9.5V20h5v-6h4v6h5V9.5"/></svg>
+      </a>
+      <span class="ticket" id="bestPill" hidden>
+        <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M6 4h12v5c0 8-12 8-12 0ZM12 15v6m-5 0h10M6 6H2q0 6 5 6m11-6h4q0 6-5 6"/></svg>
+        <b id="record">0</b>
+      </span>
     </div>
-  </div>
-
-  <div id="overPanel" class="panel">
-    <div class="go-title" data-i18n="over"></div>
-    <div class="card">
-      <div class="row"><span data-i18n="score"></span><b id="finalScore">0</b></div>
-      <div class="row"><span data-i18n="best"></span><em id="newBest" data-i18n="newBest"></em><b id="bestScore">0</b></div>
-      <div class="row"><span data-i18n="medal"></span><span id="medalBadge" class="medal">—</span></div>
+  </section>
+  <div id="hud" hidden>
+    <div id="scoreBlock"><div id="score" aria-live="polite">0</div><div id="legLabel"></div></div>
+    <div class="ticket" id="meter">
+      <svg aria-hidden="true"><use href="#mail"/></svg>
+      <b id="mailTotal">0</b>
+      <div aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     </div>
-    <button id="playBtn" type="button" class="start" data-i18n="again"></button>
-    <div class="hint" data-i18n="againHint"></div>
+    <div id="tip" data-i18n="tip"></div>
+    <div id="notice" role="status" hidden></div>
+    <svg id="mailFx" aria-hidden="true"><use href="#mail"/></svg>
   </div>
-
+  <div id="topBtns" hidden>
+    <button id="muteBtn" class="round" data-label="mute">
+      <svg viewBox="0 0 24 24"><path d="M11 4 6 9H2v6h4l5 5z" fill="currentColor"/><path id="muteWave" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/><path id="muteCross" d="m16 9 6 6m0-6-6 6"/></svg>
+    </button>
+    <button id="optionsBtn" class="round" data-label="options">
+      <svg viewBox="0 0 24 24"><path d="M3 5h3m4 0h11M3 12h11m4 0h3M3 19h4m4 0h10"/><circle cx="8" cy="5" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="9" cy="19" r="2"/></svg>
+    </button>
+    <button id="pauseBtn" class="round" data-label="pause" hidden>
+      <svg viewBox="0 0 24 24" style="stroke-width:5"><path d="M7.5 5v14M16.5 5v14"/></svg>
+    </button>
+  </div>
+  <section id="optionsPanel" class="panel shade" role="dialog" aria-modal="true" aria-labelledby="optTitle" hidden>
+    <div class="postcard">
+      <h2 id="optTitle" data-i18n="options"></h2>
+      <p data-i18n="mission"></p><p id="keys" data-i18n="controls"></p>
+      <h3 data-i18n="chooseQual"></h3>
+      <div id="qualChoices" class="choices" role="group" data-label="chooseQual">
+        <button class="chip" data-qual="auto" data-i18n="qualAuto"></button>
+        <button class="chip" data-qual="high" data-i18n="qualHigh"></button>
+        <button class="chip" data-qual="med" data-i18n="qualMed"></button>
+        <button class="chip" data-qual="low" data-i18n="qualLow"></button>
+      </div>
+      <button id="closeBtn" class="cta" data-i18n="back"></button>
+    </div>
+  </section>
+  <section id="pausePanel" class="panel shade" role="dialog" aria-modal="true" aria-labelledby="pauseTitle" hidden>
+    <div class="postcard">
+      <h2 id="pauseTitle" data-i18n="paused"></h2>
+      <p data-i18n="mission"></p>
+      <button class="cta" id="resumeBtn" data-i18n="resume"></button>
+      <div class="actions">
+        <button class="ghost" id="pauseRestartBtn" data-i18n="restart"></button>
+        <button class="ghost" id="pauseHomeBtn" data-i18n="menu"></button>
+      </div>
+    </div>
+  </section>
+  <section id="overPanel" class="panel shade" role="dialog" aria-modal="true" aria-labelledby="resultTitle" hidden>
+    <div class="postcard">
+      <h2 id="resultTitle"></h2>
+      <div class="figures">
+        <div><span data-i18n="score"></span><b id="finalScore">0</b></div>
+        <div><span data-i18n="letters"></span><b id="finalMail">0</b></div>
+        <div><span data-i18n="best"></span><b id="bestScore">0</b></div>
+      </div>
+      <div id="medalBadge"></div>
+      <p id="reason"></p>
+      <div class="actions">
+        <button class="cta" id="playBtn"></button>
+        <button class="round" id="retryBtn" data-label="restart"><svg viewBox="0 0 24 24"><use href="#againIcon"/></svg></button>
+        <button class="ghost" id="overHomeBtn" data-i18n="menu"></button>
+      </div>
+    </div>
+  </section>
   <div id="flash"></div>
-  <div id="loading"><div class="spinner"></div><div id="loadingText">Loading…</div><div id="loadSlow"></div></div>
-  <div id="loadError"><div></div></div>
+  <div id="loading" role="status">
+    <svg aria-hidden="true"><use href="#mail"/></svg><div id="loadingText">Sky Post</div><div id="loadSlow"></div>
+  </div>
+  <div id="loadError" role="alert" hidden><p></p><button id="reload" class="cta" data-i18n="reload"></button></div>
 </div>
-
 <script type="module">
-/* =====================================================================
-   FLAPPY BIRD 3D  —  single file, no external images or audio.
-   Three.js r186 comes from a CDN; every texture, model and sound is generated in code.
-   ===================================================================== */
 const $ = id => document.getElementById(id);
-
-/* ---------------------------------------------------------------------
-   0. Language + boot helpers
-   --------------------------------------------------------------------- */
-const _qsLang = new URLSearchParams(location.search).get('lang');
-const LANG = (_qsLang === 'zh' || _qsLang === 'en') ? _qsLang : (/^zh/i.test(navigator.language || '') ? 'zh' : 'en');
+const query = new URLSearchParams(location.search);
+const lang = query.get('lang');
+const LANG = ['zh','en'].includes(lang) ? lang : /^zh/i.test(navigator.language) ? 'zh' : 'en';
+const COARSE = matchMedia('(pointer: coarse)').matches;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const TEXT = {
   zh: {
-    loading: '正在搭建场景…', slow: '加载比较慢。如果一直停在这里，请检查网络后刷新页面。',
-    loadSky: '正在计算天空与光照…', loadMtn: '正在生成远山…', loadCloud: '正在生成云朵…', loadLand: '正在铺设地形…',
-    chooseBird: '选择小鸟', blue: '小蓝', red: '小红', yellow: '小黄',
-    chooseQual: '画质模式', qualAuto: '自动', qualHigh: '高', qualMed: '中', qualLow: '低 (CPU)', qualCpuHint: '检测到无GPU软渲染，已自动启用低画质',
-    start: '开始游戏', hint: '点击画面 / 空格 / ↑ 起飞 · ← → 换小鸟 · P 暂停 · M 静音', hintTouch: '点击屏幕任意位置起飞',
-    over: '游戏结束', score: '得分', best: '最高分', newBest: '新纪录', again: '再玩一次', againHint: '也可以按 空格 / 回车',
-    paused: '已暂停', resume: '继续游戏', restart: '重新开始',
-    medal: '奖牌', medalNone: '暂无', medalBronze: '🥉 铜牌', medalSilver: '🥈 银牌', medalGold: '🥇 金牌', medalPlat: '💎 白金',
-    errCdn: '3D 引擎（Three.js）加载失败。请检查网络连接后刷新页面。',
-    errGl: '当前浏览器无法启用 WebGL，3D 游戏无法运行。',
-    contextLost: '图形连接中断，正在恢复场景…'
+    titleA: '云端', titleB: '邮差', loading: '正在装载航空邮件…', slow: '加载较慢，请检查网络连接。',
+    loadSky: '点亮天空…', loadMtn: '铺开远山…', loadCloud: '吹散晨雾…', loadLand: '准备起飞…',
+    home: '游戏大厅', mute: '静音', pause: '暂停', menu: '返回菜单', back: '完成', reload: '重新加载',
+    chooseBird: '选择羽色', blue: '天蓝', red: '珊瑚红', yellow: '向日葵黄',
+    options: '飞行指南与设置', chooseQual: '画质', qualAuto: '自动', qualHigh: '高', qualMed: '中', qualLow: '低',
+    start: '起飞', hint: '点击或按空格振翅 · 穿过航标收信', hintTouch: '轻点屏幕振翅，穿过航标收信',
+    mission: '穿过 18 座航标，把信送到钟楼镇。每收 4 封信可抵挡一次碰撞，护航不能叠加。',
+    controls: '点击、空格或 ↑ 振翅。← → 换羽色，P 暂停，M 静音。', touch: '轻点振翅，松手滑翔。点右上角暂停。',
+    tip: '集齐 4 封信，自动护航一次', charged: '护航就绪', rescue: '护航生效',
+    legs: ['灯塔湾', '风车果园', '钟楼镇', '无尽航线'], over: '航行结束', delivered: '邮件已送达',
+    score: '航标', best: '最佳', letters: '信件', newBest: '新纪录', again: '再飞一次',
+    endless: '继续远航', paused: '飞行暂停', resume: '继续飞行', restart: '重新起飞',
+    high: '撞到了上方邮旗。等小鸟稍微下降再振翅。', low: '碰到了下方灯塔。接近通道时提前轻点。',
+    ground: '落到草地上了。连续轻点，让小鸟保持高度。', finished: '三段邮路已完成。继续挑战无尽航线，分数和护航会保留。',
+    medals: ['见习邮差', '铜翼邮差', '银翼邮差', '金翼邮差', '白金邮差'], perfect: '全信件送达',
+    errLoad: '航线资源未能载入，请检查网络后重试。', errGl: '无法启动 3D 场景，请确认浏览器支持 WebGL 2。',
+    contextLost: '图形连接中断，正在恢复航线…'
   },
   en: {
-    loading: 'Building the scene…', slow: 'This is taking a while. If it stays here, check your connection and reload.',
-    loadSky: 'Computing the sky and light…', loadMtn: 'Raising the mountains…', loadCloud: 'Growing the clouds…', loadLand: 'Laying out the land…',
-    chooseBird: 'CHOOSE YOUR BIRD', blue: 'Blue', red: 'Red', yellow: 'Yellow',
-    chooseQual: 'GRAPHICS', qualAuto: 'Auto', qualHigh: 'High', qualMed: 'Med', qualLow: 'Low (CPU)', qualCpuHint: 'Software WebGL detected — Low mode active',
-    start: 'Start', hint: 'Click / Space / ↑ flap  ·  ← → bird  ·  P pause  ·  M mute', hintTouch: 'Tap anywhere to flap',
-    over: 'GAME OVER', score: 'SCORE', best: 'BEST', newBest: 'NEW', again: 'Play Again', againHint: 'or press Space / Enter',
-    paused: 'PAUSED', resume: 'Resume', restart: 'Restart',
-    medal: 'MEDAL', medalNone: 'NONE', medalBronze: '🥉 BRONZE', medalSilver: '🥈 SILVER', medalGold: '🥇 GOLD', medalPlat: '💎 PLATINUM',
-    errCdn: 'Could not load the 3D engine (Three.js). Check your connection and reload the page.',
-    errGl: 'WebGL is not available in this browser, so the 3D game cannot start.',
-    contextLost: 'Graphics connection lost. Restoring the scene…'
+    titleA: 'Sky', titleB: 'Post', loading: 'Packing the mail…', slow: 'Taking longer than usual. Please check your connection.',
+    loadSky: 'Lighting the sky…', loadMtn: 'Raising the peaks…', loadCloud: 'Clearing the mist…', loadLand: 'Ready for takeoff…',
+    home: 'Game collection', mute: 'Mute', pause: 'Pause', menu: 'Main menu', back: 'Done', reload: 'Reload',
+    chooseBird: 'Plumage', blue: 'Sky blue', red: 'Coral', yellow: 'Sunflower',
+    options: 'Flight guide', chooseQual: 'Graphics', qualAuto: 'Auto', qualHigh: 'High', qualMed: 'Med', qualLow: 'Low',
+    start: 'Take off', hint: 'Click or press Space to flap and collect mail', hintTouch: 'Tap to flap and collect mail',
+    mission: 'Fly through 18 beacons to Bellhaven. Collect four letters to block one crash. You can hold one shield at a time.',
+    controls: 'Click, Space or ↑ to flap. Use ← → for colours, P to pause and M for sound.', touch: 'Tap to flap. Lift your finger to glide. Pause at the top right.',
+    tip: 'Four letters earn a shield', charged: 'Shield ready', rescue: 'Shield used',
+    legs: ['Beacon Bay', 'Windmill Grove', 'Bellhaven', 'Endless'], over: 'Flight ended', delivered: 'Mail delivered!',
+    score: 'Beacons', best: 'Best', letters: 'Letters', newBest: 'Personal best', again: 'Fly again',
+    endless: 'Fly endless', paused: 'Paused', resume: 'Resume', restart: 'Restart',
+    high: 'You clipped a banner. Glide a little longer before the next flap.', low: 'You hit a beacon. Flap a little earlier on approach.',
+    ground: 'You landed in the grass. Tap again before you lose too much height.', finished: 'All three stops complete. Keep your score and shield on the endless route.',
+    medals: ['Flight log', 'Bronze wings', 'Silver wings', 'Gold wings', 'Platinum wings'], perfect: 'Every letter delivered',
+    errLoad: 'Could not load the route. Check your connection and try again.', errGl: 'This flight needs a browser with WebGL 2.',
+    contextLost: 'Graphics connection lost. Restoring your route…'
   }
 }[LANG];
 document.documentElement.lang = LANG === 'zh' ? 'zh-CN' : 'en';
+document.title = LANG === 'zh' ? '云端邮差 · Sky Post' : 'Sky Post';
 for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = TEXT[el.dataset.i18n];
+for (const el of document.querySelectorAll('[data-label]')) {
+  el.setAttribute('aria-label', TEXT[el.dataset.label]);
+  if (el.tagName !== 'DIV') el.title = TEXT[el.dataset.label];
+}
+if (COARSE) {
+  document.querySelector('.hint').textContent = TEXT.hintTouch;
+  $('keys').textContent = TEXT.touch;
+}
+$('reload').onclick = () => location.reload();
 $('loadingText').textContent = TEXT.loading;
 const slowTimer = setTimeout(() => { $('loadSlow').textContent = TEXT.slow; }, 12000);
 function showError(msg) {
   clearTimeout(slowTimer);
-  const box = $('loadError');
-  box.firstElementChild.textContent = msg;
-  box.style.display = 'flex';
+  $('loadError').firstElementChild.textContent = msg;
+  $('loadError').hidden = false;
   $('loading').classList.add('hide');
 }
-const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
+const nextFrame = () => new Promise(r => requestAnimationFrame(r));
 function setLoading(key) { $('loadingText').textContent = TEXT[key]; return nextFrame(); }
 
-/* ---------------------------------------------------------------------
-   1. Three.js from self-hosted vendor bundle (with CDN fallback for standalone)
-   --------------------------------------------------------------------- */
-const LOCAL_THREE_URL = '../vendor/three-0.186.1.module.js';
-const CDN_URLS = [
-  'https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js',
-  'https://unpkg.com/three@0.186.1/build/three.module.js'
-];
-function loadThree() {
-  return import(LOCAL_THREE_URL).catch(() => {
-    const primary = import(CDN_URLS[0]);
-    const backup = new Promise((resolve, reject) => {
-      let started = false;
-      const start = () => { if (!started) { started = true; import(CDN_URLS[1]).then(resolve, reject); } };
-      const timer = setTimeout(start, 7000);
-      primary.then(() => clearTimeout(timer), start);
-    });
-    return Promise.any([primary, backup]);
-  });
-}
-let THREE = null;
-try { THREE = await loadThree(); }
-catch (err) { showError(TEXT.errCdn); throw new Error('Three.js could not be loaded from either CDN'); }
-
-/* ---------------------------------------------------------------------
-   2. Config
-   --------------------------------------------------------------------- */
-const CFG = {
-  STEP: 1 / 240,          // fixed physics step (s): identical feel on 60 / 120 / 144 Hz
-  GRAVITY: 21,            // units / s^2
-  FLAP_V: 8.2,            // upward velocity after a flap
-  MAX_FALL: 13.5,         // terminal velocity
-  SPEED: 4.6,             // forward speed (units / s)
-  PIPE_GAP: 3.7,          // gap height
-  PIPE_SPACING: 7.6,
-  PIPE_COUNT: 14,
-  FIRST_PIPE_X: 18,
-  PIPE_R: 0.95, RIM_R: 1.2, RIM_H: 0.6,
-  GAP_MIN: 3.4, GAP_MAX: 9.8, GAP_MAX_DELTA: 3.6,
-  START_Y: 6.2, CEILING: 14, GROUND_Y: 0,
-  REST_Y: 0.5,            // bird centre height when it lies on the ground
-  HITBOX_SCALE: 0.9,      // bird hitbox is 10% smaller than its body
-  SHAKE_DUR: 0.45,
-  BEST_KEY: 'flappy3d_best', BIRD_KEY: 'flappy3d_bird', MUTE_KEY: 'flappy3d_mute', QUAL_KEY: 'flappy3d_qual'
-};
+let THREE, CFG, Flight, buildHarbor, createLake, SKINS, diorama;
+try {
+  const [engine, { GLTFLoader }, simulation, harbor] = await Promise.all([
+    import('../vendor/three-0.186.1.module.js'),
+    import('../vendor/three-0.186.1-gltf.module.js'),
+    import('./assets/flappy/flight.js'),
+    import('./assets/flappy/harbor.js')
+  ]);
+  THREE = engine;
+  ({ CFG, Flight } = simulation);
+  ({ buildHarbor, createLake, SKINS } = harbor);
+  diorama = (await new GLTFLoader().loadAsync('./assets/flappy/sky-post.glb')).scene;
+} catch (err) { showError(TEXT.errLoad); throw err; }
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -361,7 +434,6 @@ const damp = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-ra
 /* ---------------------------------------------------------------------
    3. Renderer, scene, camera
    --------------------------------------------------------------------- */
-const COARSE = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);   // phones / tablets
 function detectSoftwareGL() {
   try {
     const c = document.createElement('canvas');
@@ -378,12 +450,12 @@ function detectSoftwareGL() {
 const IS_SOFTWARE_GL = detectSoftwareGL();
 const WORLD_SEED = (() => {
   const q = new URLSearchParams(location.search).get('seed');
-  return q !== null && /^\d{1,9}$/.test(q) ? Number(q) : Math.floor(Math.random() * 999983);
+  return q !== null && /^\d{1,9}$/.test(q) ? Number(q) : 1428;
 })();
 const QUAL_PRESETS = {
-  high: { maxPixelRatio: 2, shadowSize: 2048, shadows: true, env: true, grass: 1, mist: true, antialias: true, simpleSky: false, farStep: COARSE ? 2 : 1, clouds: COARSE ? 0.7 : 1, fpsCap: 0 },
+  high: { maxPixelRatio: 2, shadowSize: 2048, shadows: true, env: true, grass: 1, mist: true, antialias: true, simpleSky: false, farStep: 1, clouds: 1, fpsCap: 0 },
   med:  { maxPixelRatio: 1.25, shadowSize: 1024, shadows: true, env: true, grass: 0.45, mist: true, antialias: false, simpleSky: false, farStep: 2, clouds: 0.7, fpsCap: 0 },
-  low:  { maxPixelRatio: 0.7, shadowSize: 512, shadows: false, env: false, grass: 0, mist: false, antialias: false, simpleSky: true, farStep: 4, clouds: 0.4, fpsCap: 30 }
+  low:  { maxPixelRatio: 1, shadowSize: 512, shadows: false, env: false, grass: 0, mist: false, antialias: false, simpleSky: true, farStep: 4, clouds: 0.4, fpsCap: 30 }
 };
 let qualPref = (() => { try { const v = localStorage.getItem(CFG.QUAL_KEY); return ['auto', 'high', 'med', 'low'].includes(v) ? v : 'auto'; } catch { return 'auto'; } })();
 const resolveQual = p => p === 'auto' ? (IS_SOFTWARE_GL ? 'low' : COARSE ? 'med' : 'high') : p;
@@ -393,7 +465,6 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ antialias: qCfg.antialias, powerPreference: qCfg.antialias ? 'high-performance' : 'low-power' });
 } catch (err) { showError(TEXT.errGl); throw err; }
-if (COARSE) document.querySelector('#menu .hint').textContent = TEXT.hintTouch;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY.maxPixelRatio));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.autoClear = false;
@@ -407,9 +478,9 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const bgScene = new THREE.Scene();
 renderer.setClearColor(new THREE.Color().setRGB(0.6, 0.7, 0.82));
-const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.12, 2600);
+const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.12, 2600);
 scene.add(camera);
-const bgCamera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 20, 100000);
+const bgCamera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 20, 100000);
 
 /* ---------------------------------------------------------------------
    4. Random numbers + tileable value noise
@@ -633,7 +704,7 @@ const detailTex = canvasTexture(512, 512, (g, w, h) => {
 });
 // Mowed lawn under the flight path: alternating light / dark stripes across the direction of travel.
 const lawnTex = canvasTexture(512, 512, (g, w, h) => {
-  const band = g.createLinearGradient(0, 0, w, 0), A = '#86b24b', B = '#699839';
+  const band = g.createLinearGradient(0, 0, w, 0), A = '#9dcd48', B = '#86bd43';
   band.addColorStop(0, A); band.addColorStop(0.47, A); band.addColorStop(0.53, B); band.addColorStop(0.97, B); band.addColorStop(1, A);
   g.fillStyle = band; g.fillRect(0, 0, w, h);
   paintGrassDetail(g, w, h, mulberry32(8), 200, 5600);
@@ -675,23 +746,12 @@ const rippleTex = (() => {
   t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   return t;
 })();
-// Soft dark disc used as contact shadow where a pipe meets the ground.
+// Soft dark disc used as contact shadow where a beacon meets the ground.
 const contactTex = canvasTexture(64, 64, (g) => {
   const gr = g.createRadialGradient(32, 32, 6, 32, 32, 32);
   gr.addColorStop(0, 'rgba(0,0,0,0.42)'); gr.addColorStop(0.5, 'rgba(0,0,0,0.26)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
 }, { repeat: false });
-// Faint vertical streaks so the pipe paint is not perfectly uniform.
-const pipeTex = canvasTexture(256, 256, (g, w, h) => {
-  g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
-  const rng = mulberry32(31);
-  for (let i = 0; i < 70; i++) {
-    const x = rng() * w, ww = 1 + rng() * 5;
-    g.fillStyle = rng() < 0.6 ? `rgba(20,60,25,${0.02 + rng() * 0.04})` : `rgba(255,255,255,${0.02 + rng() * 0.04})`;
-    g.fillRect(x, 0, ww, h); if (x + ww > w) g.fillRect(x - w, 0, ww, h);
-  }
-});
-
 /* ---------------------------------------------------------------------
    6. Geometry helpers
    --------------------------------------------------------------------- */
@@ -810,7 +870,7 @@ const SKY = (() => {
   return { scale, amb, sunColor: new THREE.Color().setRGB(sunT[0] / mx, sunT[1] / mx, sunT[2] / mx) };
 })();
 const SUN_I = 3.1;
-const ENV_K = 0.72;
+const ENV_K = 0.48;
 const SUN_RAD = SKY.sunColor.clone().multiplyScalar(SUN_I / Math.PI);
 const AMB_UP = new THREE.Color().setRGB(SKY.amb[0] * ENV_K, SKY.amb[1] * ENV_K, SKY.amb[2] * ENV_K);
 const GROUND_ALBEDO = new THREE.Color().setRGB(0.07, 0.10, 0.045);
@@ -881,11 +941,13 @@ vec3 skyLook(vec3 d) {
 }`;
 const CS = { PX: 64000, HZ: 32000 };
 const ATMO_U = {
+  uDusk: { value: 0 },
   uSkyTex: { value: skyRT.texture }, uMie: { value: 2.6e-5 }, uFade: { value: new THREE.Vector2(14000, 22000) },
   uCloudShadowTex: { value: null }, uCloudOff: { value: 0 }, uCloudShadowK: { value: 0.62 }
 };
 const ATMO_PARS = GLSL_ATMO_CONST + /* glsl */`
 uniform sampler2D uSkyTex;
+uniform float uDusk;
 uniform float uMie;
 uniform vec2 uFade;
 uniform sampler2D uCloudShadowTex;
@@ -919,7 +981,10 @@ function withAtmo(mat, key, cloud = true) {
       .replace('#include <fog_vertex>', '#include <fog_vertex>\nvAtmoRel = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <fog_pars_fragment>', '#include <fog_pars_fragment>\nvarying vec3 vAtmoRel;\n' + ATMO_PARS)
-      .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = atmoApply(gl_FragColor.rgb, vAtmoRel);\n#include <tonemapping_fragment>');
+      .replace('#include <tonemapping_fragment>', `
+        vec3 haze = mix(vec3(.37,.697,.79), vec3(.67,.42,.45), uDusk);
+        gl_FragColor.rgb = mix(atmoApply(gl_FragColor.rgb, vAtmoRel), haze, .68 * smoothstep(36.,165.,length(vAtmoRel)));
+        #include <tonemapping_fragment>`);
     if (cloud) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>',
         THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );',
@@ -932,7 +997,7 @@ function withAtmo(mat, key, cloud = true) {
 }
 
 const skyUniforms = {
-  uSkyTex: { value: skyRT.texture }, uSun: { value: SUN_DIR }, uMode: { value: 0 },
+  uSkyTex: { value: skyRT.texture }, uSun: { value: SUN_DIR }, uMode: { value: 0 }, uDusk: ATMO_U.uDusk,
   uSunDisc: { value: SKY.sunColor.clone().multiplyScalar(60) }, uGround: { value: GROUND_RAD },
   uCirrusOff: { value: new THREE.Vector2(WORLD_SEED % 97, WORLD_SEED % 61) },
   uCirrusLit: { value: SUN_RAD.clone().multiplyScalar(0.95).add(AMB_UP.clone().multiplyScalar(0.9)) }
@@ -952,7 +1017,7 @@ function makeSkyMat(mode) {
       uniform sampler2D uSkyTex;
       uniform vec3 uSun, uSunDisc, uGround, uCirrusLit;
       uniform vec2 uCirrusOff;
-      uniform float uMode;
+      uniform float uMode, uDusk;
       varying vec3 vDir;
       ` + GLSL_SKYLOOK + /* glsl */`
       float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -972,6 +1037,16 @@ function makeSkyMat(mode) {
           float c = smoothstep(0.52, 0.86, w) * patchy * smoothstep(0.005, 0.12, d.y) * (1.0 - smoothstep(0.5, 0.95, d.y));
           col = mix(col, uCirrusLit * (0.8 + 0.4 * w), c * 0.42);
         }
+        if (uMode < .5) {
+          float gradient = smoothstep(-.015,.42,d.y);
+          vec3 noon = mix(vec3(.65,.946,1.), vec3(.018,.35,.905),gradient);
+          vec3 late = mix(vec3(1.,.572,.246), vec3(.371,.213,.598),gradient);
+          col = mix(col, mix(noon, late, uDusk), .84);
+          vec3 sunset = normalize(vec3(.237, .25 - .111 * uDusk, -1.));
+          float radius = length(d - sunset);
+          col += uDusk * vec3(1.,.58,.19) * (.59 * exp(-9.7 * radius) + .45 * exp(-30. * radius));
+          col = mix(col, vec3(1.51,1.27,.782), uDusk * (1. - smoothstep(.041,.043,radius)));
+        }
         col += uSunDisc * smoothstep(0.99996, 0.999985, dot(d, uSun));
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
@@ -984,32 +1059,45 @@ sky.frustumCulled = false;
 sky.renderOrder = -100;
 bgScene.add(sky);
 
-const hemiLight = new THREE.HemisphereLight(0xb8d8ff, 0x567438, 0.55);
+const dayFill = C(0xfffbec), eveningFill = C(0xffce9e);
+const dayColor = C(0xffefca), eveningColor = C(0xffac72);
+const hemiLight = new THREE.HemisphereLight(dayFill, 0xffdcce, 1.48);
+const rimLight = new THREE.DirectionalLight(0xfff7db, 1.64);
+rimLight.position.set(5, 4, -6);
+scene.add(rimLight);
 scene.add(hemiLight);
 
-const sun = new THREE.DirectionalLight(SKY.sunColor, SUN_I);
+const sun = new THREE.DirectionalLight(dayColor, 2.35);
 sun.target.position.set(12, 0, -8);
 sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 170);
 sun.castShadow = true;
 sun.shadow.mapSize.set(QUALITY.shadowSize, QUALITY.shadowSize);
-Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 20, far: 360 });
+Object.assign(sun.shadow.camera, { left: -36, right: 36, top: 36, bottom: -36, near: 20, far: 360 });
 sun.shadow.camera.updateProjectionMatrix();
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.035;
 scene.add(sun, sun.target);
 
-let cachedEnvTex = null;
-async function bakeSky() {
-  runPass(skyBakeMat, skyRT);
-  const envScene = new THREE.Scene();
-  envScene.add(new THREE.Mesh(sky.geometry, makeSkyMat(1)));
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  cachedEnvTex = pmrem.fromScene(envScene, 0, 0.1, 100).texture;
-  pmrem.dispose();
-  if (qCfg.env) {
-    scene.environment = cachedEnvTex;
-    scene.environmentIntensity = ENV_K;
+let environmentTarget = null;
+function applyEnvironment() {
+  scene.environment = null;
+  scene.environmentIntensity = qCfg.env ? ENV_K : 0;
+  if (!qCfg.env) return;
+  if (!environmentTarget) {
+    // Only the small glossy parts use these highlights. Water has its own planar pass.
+    const envScene = new THREE.Scene();
+    const envMaterial = makeSkyMat(1);
+    envScene.add(new THREE.Mesh(sky.geometry, envMaterial));
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    environmentTarget = pmrem.fromScene(envScene, 0, .1, 100, { size: 64 });
+    envMaterial.dispose();
+    pmrem.dispose();
   }
+  scene.environment = environmentTarget.texture;
+}
+function bakeSky() {
+  runPass(skyBakeMat, skyRT);
+  applyEnvironment();
 }
 
 /* ---------------------------------------------------------------------
@@ -1021,9 +1109,9 @@ const rowU = r => BGT.U0 * (Math.exp(BGT.K * r) - 1);
 const GLSL_BGT = /* glsl */`
 const int BG_ROWS = ${BGT.ROWS};
 const float BG_U0 = ${BGT.U0.toFixed(4)}, BG_K = ${BGT.K.toFixed(4)};
-float rowZ(int row) { int sd = row >= BG_ROWS ? 1 : 0; float u = BG_U0 * (exp(BG_K * float(row - sd * BG_ROWS)) - 1.0); return sd == 1 ? u : -u; }
+float rowZ(int row) { return BG_U0 * (1.0 - exp(BG_K * float(row))); }
 `;
-const bgHeightRT = new THREE.WebGLRenderTarget(BGT.COLS, BGT.ROWS * 2, {
+const bgHeightRT = new THREE.WebGLRenderTarget(BGT.COLS, BGT.ROWS, {
   type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
   depthBuffer: false, generateMipmaps: false
 });
@@ -1037,7 +1125,7 @@ const bgGenMat = new THREE.ShaderMaterial({
     uniform vec3 uSun;
     void main() {
       int row = int(gl_FragCoord.y), col = int(floor(gl_FragCoord.x) + uColOffset);
-      if (row - (row >= BG_ROWS ? BG_ROWS : 0) >= 88 && (col & 3) != 0) { gl_FragColor = vec4(0.0); return; }
+      if (row >= 88 && (col & 3) != 0) { gl_FragColor = vec4(0.0); return; }
       vec2 p = vec2(float(col) * ${BGT.CELL.toFixed(1)}, rowZ(row));
       float h = bgHeight(p, 9, uSeed);
       float vis = 1.0, t = 30.0;
@@ -1064,20 +1152,21 @@ function bgGenerate(c0, c1) {
   for (let c = c0; c < c1;) {
     const tx = ((c % BGT.COLS) + BGT.COLS) % BGT.COLS, n = Math.min(c1 - c, BGT.COLS - tx);
     bgGenMat.uniforms.uColOffset.value = c - tx;
-    runPass(bgGenMat, bgHeightRT, [tx, 0, n, BGT.ROWS * 2]);
+    runPass(bgGenMat, bgHeightRT, [tx, 0, n, BGT.ROWS]);
     c += n;
   }
 }
 function bgSync(sc) {
   const want1 = Math.floor(sc / BGT.CELL) - BGT.LEFT + BGT.COLS;
-  if (want1 <= bgCols.end) return;
-  bgGenerate(Math.max(bgCols.end, want1 - BGT.COLS), want1);
+  if (want1 === bgCols.end) return;
+  if (want1 > bgCols.end) bgGenerate(Math.max(bgCols.end, want1 - BGT.COLS), want1);
+  else bgGenerate(want1 - BGT.COLS, Math.min(want1, bgCols.end - BGT.COLS)); // restart
   bgCols.end = want1;
 }
 async function bakeFarTerrain(sc, onProgress) {
   const want1 = Math.floor(sc / BGT.CELL) - BGT.LEFT + BGT.COLS, want0 = want1 - BGT.COLS;
-  for (let c = want0; c < want1; c += 256) {
-    bgGenerate(c, Math.min(c + 256, want1));
+  for (let c = want0; c < want1; c += 1024) {
+    bgGenerate(c, Math.min(c + 1024, want1));
     if (onProgress) await onProgress();
   }
   bgCols.end = want1;
@@ -1099,20 +1188,20 @@ const farMat = new THREE.ShaderMaterial({
     vec4 tx(int c, int row) { return texelFetch(uHeightTex, ivec2(c & ${BGT.COLS - 1}, row), 0); }
     float dec(vec4 v) { return (floor(v.r * 255.0 + 0.5) * 256.0 + floor(v.g * 255.0 + 0.5)) * 0.1 - 100.0; }
     float hgt(int c, int row, int k) {
-      if (k <= 1) return dec(tx(c, row));
       int c0 = c - (c & (k - 1));
-      return mix(dec(tx(c0, row)), dec(tx(c0 + k, row)), float(c - c0) / float(k));
+      float h = dec(tx(c0, row));
+      if (c0 != c) h = mix(h, dec(tx(c0 + k, row)), float(c - c0) / float(k));
+      return h;
     }
     void main() {
       int c = uOrigin + int(aGrid.x), row = int(aGrid.y + 0.5), cs = int(aGrid.z + 0.5), rs = int(aGrid.w + 0.5), k = int(aK + 0.5);
       float h = hgt(c, row, k);
       vec4 t0 = tx(c, row);
-      int lo = row >= BG_ROWS ? BG_ROWS : 0;
-      int r0 = max(row - rs, lo), r1 = min(row + rs, lo + BG_ROWS - 1);
+      int r0 = max(row - rs, 0), r1 = min(row + rs, BG_ROWS - 1);
       float gx = (hgt(c + cs, row, k) - hgt(c - cs, row, k)) / (float(2 * cs) * ${BGT.CELL.toFixed(1)});
       float gz = (dec(tx(c, r1)) - dec(tx(c, r0))) / (rowZ(r1) - rowZ(r0));
       vN = normalize(vec3(-gx, 1.0, -gz));
-      vec4 wp = modelMatrix * vec4(position.x, h, position.z, 1.0);
+      vec4 wp = modelMatrix * vec4(position.x, h * .55, position.z, 1.0);
       vWorld = wp.xyz;
       vT = vec2(float(c) * ${BGT.CELL.toFixed(1)}, position.z);
       vH = h; vShadow = t0.b; vAO = t0.a;
@@ -1162,7 +1251,10 @@ const farMat = new THREE.ShaderMaterial({
       float NdL = max(dot(N, uSun), 0.0);
       vec3 amb = mix(uAmbDown, uAmbUp, N.y * 0.5 + 0.5) * (0.3 + 0.7 * vAO);
       vec3 col = alb * (uSunRad * NdL * vShadow * cloudShadow(vWorld) + amb);
-      gl_FragColor = vec4(atmoApply(col, vWorld - cameraPosition), 1.0);
+      vec3 air = mix(vec3(.345,.668,.807),vec3(.226,.508,.76),smoothstep(450.,2400.,h));
+      air = mix(air, mix(vec3(.762,.36,.32),vec3(.44,.234,.432),smoothstep(0.,2800.,h)),uDusk);
+      vec3 peaks = atmoApply(col, vWorld - cameraPosition);
+      gl_FragColor = vec4(mix(peaks,air,.51 + .14*(1.-snow)), 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`
@@ -1171,57 +1263,52 @@ const farMeshes = [];
 function buildFarBands() {
   const q = QUALITY.farStep;
   const spec = (parts) => parts.map(([a, b, s]) => [a, b, Math.min(16, s * q)]);
-  const sides = [
-    { lo: 0, bands: [
-      { rows: [0, 86, 1], cols: spec([[-960, -280, 8], [-280, -128, 4], [-128, 200, 1], [200, 512, 4], [512, 1536, 8]]) },
-      { rows: [86, 286, 2], cols: spec([[-2560, -1792, 16], [-1792, -768, 8], [-768, 768, 4], [768, 1536, 8]]) }] },
-    { lo: BGT.ROWS, bands: [
-      { rows: [0, 86, 1], cols: spec([[-64, 512, 2], [512, 1536, 8]]) },
-      { rows: [86, 286, 2], cols: spec([[-64, 768, 4], [768, 1536, 8]]) }] }
+  // The side camera only sees the mountains across the lake (negative Z).
+  const bands = [
+    { rows: [0, 86, 1], cols: spec([[-960, -280, 8], [-280, -128, 4], [-128, 200, 1], [200, 512, 4], [512, 1536, 8]]) },
+    { rows: [86, 286, 2], cols: spec([[-2560, -1792, 16], [-1792, -768, 8], [-768, 768, 4], [768, 1536, 8]]) },
   ];
   const stepAt = (cols, c) => { for (const [a, b, s] of cols) if (c >= a && c <= b) return s; return Infinity; };
-  for (const side of sides) {
-    side.bands.forEach((band, bi) => {
-      const [r0, r1, rs] = band.rows, rows = [];
-      for (let r = r0; r <= r1; r += rs) rows.push(r);
-      const list = [];
-      for (const [a, b, s] of band.cols) for (let c = a; c < b; c += s) list.push([c, s]);
-      const last = band.cols[band.cols.length - 1];
-      list.push([last[1], last[2]]);
-      const other = side.bands[1 - bi].cols, edgeRow = bi === 0 ? r1 : r0;
-      for (let s0 = 0; s0 < list.length - 1; s0 += 72) {
-        const seg = list.slice(s0, Math.min(list.length, s0 + 73));
-        const nC = seg.length, nR = rows.length, pos = new Float32Array(nC * nR * 3), grid = new Float32Array(nC * nR * 4), kk = new Float32Array(nC * nR), idx = [];
-        let zmin = Infinity, zmax = -Infinity;
-        rows.forEach((r, j) => {
-          const z = (side.lo ? 1 : -1) * rowU(r);
-          zmin = Math.min(zmin, z); zmax = Math.max(zmax, z);
-          seg.forEach(([c, s], i) => {
-            const v = j * nC + i, os = stepAt(other, c);
-            pos.set([c * BGT.CELL, 0, z], v * 3);
-            const onEdge = r === edgeRow && os !== Infinity;
-            grid.set([c, side.lo + r, onEdge ? Math.max(s, os) : s, onEdge ? 1 : rs], v * 4);
-            kk[v] = onEdge && os > s ? os : 1;
-          });
+  bands.forEach((band, bi) => {
+    const [r0, r1, rs] = band.rows, rows = [];
+    for (let r = r0; r <= r1; r += rs) rows.push(r);
+    const list = [];
+    for (const [a, b, s] of band.cols) for (let c = a; c < b; c += s) list.push([c, s]);
+    const last = band.cols[band.cols.length - 1];
+    list.push([last[1], last[2]]);
+    const other = bands[1 - bi].cols, edgeRow = bi === 0 ? r1 : r0;
+    for (let s0 = 0; s0 < list.length - 1; s0 += 72) {
+      const seg = list.slice(s0, Math.min(list.length, s0 + 73));
+      const nC = seg.length, nR = rows.length, pos = new Float32Array(nC * nR * 3), grid = new Float32Array(nC * nR * 4), kk = new Float32Array(nC * nR), idx = [];
+      let zmin = Infinity, zmax = -Infinity;
+      rows.forEach((r, j) => {
+        const z = -rowU(r);
+        zmin = Math.min(zmin, z); zmax = Math.max(zmax, z);
+        seg.forEach(([c, s], i) => {
+          const v = j * nC + i, os = stepAt(other, c);
+          pos.set([c * BGT.CELL, 0, z], v * 3);
+          const onEdge = r === edgeRow && os !== Infinity;
+          grid.set([c, r, onEdge ? Math.max(s, os) : s, onEdge ? 1 : rs], v * 4);
+          kk[v] = onEdge && os > s ? os : 1;
         });
-        for (let j = 0; j < nR - 1; j++) for (let i = 0; i < nC - 1; i++) {
-          const a = j * nC + i, b = a + 1, d = a + nC, e = d + 1;
-          if (side.lo) idx.push(a, d, b, b, d, e); else idx.push(a, b, d, b, e, d);
-        }
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-        geo.setAttribute('aGrid', new THREE.BufferAttribute(grid, 4));
-        geo.setAttribute('aK', new THREE.BufferAttribute(kk, 1));
-        geo.setIndex(idx);
-        const x0 = seg[0][0] * BGT.CELL, x1 = seg[nC - 1][0] * BGT.CELL;
-        geo.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, 1600, (zmin + zmax) / 2),
-          Math.hypot((x1 - x0) / 2 + 64, (zmax - zmin) / 2, 1900));
-        const mesh = new THREE.Mesh(geo, farMat);
-        bgScene.add(mesh);
-        farMeshes.push(mesh);
+      });
+      for (let j = 0; j < nR - 1; j++) for (let i = 0; i < nC - 1; i++) {
+        const a = j * nC + i, b = a + 1, d = a + nC, e = d + 1;
+        idx.push(a, b, d, b, e, d);
       }
-    });
-  }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('aGrid', new THREE.BufferAttribute(grid, 4));
+      geo.setAttribute('aK', new THREE.BufferAttribute(kk, 1));
+      geo.setIndex(idx);
+      const x0 = seg[0][0] * BGT.CELL, x1 = seg[nC - 1][0] * BGT.CELL;
+      geo.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, 1600, (zmin + zmax) / 2),
+        Math.hypot((x1 - x0) / 2 + 64, (zmax - zmin) / 2, 1900));
+      const mesh = new THREE.Mesh(geo, farMat);
+      bgScene.add(mesh);
+      farMeshes.push(mesh);
+    }
+  });
 }
 function updateFar(sc) {
   bgSync(sc);
@@ -1366,7 +1453,7 @@ async function bakeClouds(onProgress) {
     u.uOff.value.set(rng() * 10, rng() * 10, rng() * 10);
     const col = i % TILE.COLS, row = Math.floor(i / TILE.COLS);
     runPass(cloudBakeMat, cloudAtlas, [col * TILE.W, row * TILE.H, TILE.W, TILE.H]);
-    if (onProgress) await onProgress();
+    if (onProgress && i % 2) await onProgress();
   }
 }
 const CLOUD_WIND = 5;
@@ -1452,7 +1539,9 @@ function buildCloudField() {
         vec4 t = texture2D(uAtlas, vUv);
         if (t.a < 0.004) discard;
         vec3 col = (uCloudSun * mix(t.r, t.g, uViewMix) + uCloudAmb * t.b) * 2.0 / t.a * vTint;
-        gl_FragColor = vec4(atmoApply(col, vRel), t.a);
+        float haze = smoothstep(6800., 19400., length(vRel));
+        vec3 tint = mix(vec3(.97,1.,1.02),vec3(1.,.768,.573),uDusk);
+        gl_FragColor = vec4(tint * (.371 + .738 * col), t.a * (1. - haze * .96));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -1507,7 +1596,7 @@ function terrainH(x, z) {
 }
 const TC = {
   meadowA: C(0x7f9f48), meadowB: C(0x618837), meadowC: C(0x9da555), hillA: C(0x57803d), hillB: C(0x3f682f),
-  sand: C(0xc8b68a), wet: C(0x74674b), bed: C(0x2f352a)
+  sand: C(0xcecd74), wet: C(0x60a776), bed: C(0x2f6359)
 };
 function terrainColor(x, z, h, out) {
   const n1 = vnoise(x, z, 32, 51), n2 = vnoise(x, z, 8, 52), n3 = vnoise(x, z, 96, 53);
@@ -1521,7 +1610,7 @@ function terrainColor(x, z, h, out) {
   }
   out.multiplyScalar(0.9 + 0.2 * n2);
 }
-const ROWS_NEAR = [9, 10.5, 12, 14, 17, 20, 24, 28, 33, 39, 46, 54, 63, 74, 86, 100, 116, 134, 154, 176, 200, 225, 248, 270];
+const ROWS_NEAR = [9, 10.5, 12, 14, 17, 20, 24, 28, 33];
 const ROWS_FAR = [9, 9.8, 10.6, 11.4, 12.2, 13, 13.8, 14.6, 15.4, 16.2, 17, 18, 19, 20.5, 22.5, 25, 29, 35, 43, 53, 63, 71, 77, 82, 86, 90, 94, 98, 102,
   106, 110, 114, 118, 122, 127, 133, 141, 151, 163, 177, 193, 211, 231, 250, 270].map(u => -u);
 function buildTerrainGeo(x0) {
@@ -1565,9 +1654,9 @@ const tuftGeo = (() => {
     const ang = b / 4 * TAU + rng() * 1.1, ca = Math.cos(ang), sa = Math.sin(ang);
     const h = 0.7 + rng() * 0.5, w = 0.055 + rng() * 0.03, lean = 0.12 + rng() * 0.3, off = 0.03 + rng() * 0.09;
     const P = (t, s) => [ca * (off + lean * t * h) - sa * w * s * (1 - 0.82 * t), h * t, sa * (off + lean * t * h) + ca * w * s * (1 - 0.82 * t), t];
-    const a0 = P(0, -1), a1 = P(0, 1), b0 = P(1, -1), b1 = P(1, 1);
+    const a0 = P(0, -1), a1 = P(0, 1), tip = P(1, 0);
     const nx = ca * 0.3, nz = sa * 0.3, l = Math.hypot(nx, 1, nz);
-    for (const v of [a0, a1, b1, a0, b1, b0, a0, b1, a1, a0, b0, b1]) {          // both windings: visible from either side
+    for (const v of [a0, a1, tip, a0, tip, a1]) {          // both windings: visible from either side
       pos.push(v[0], v[1], v[2]);
       nor.push(nx / l, 1 / l, nz / l);
       const k = 0.42 + 0.8 * v[3];
@@ -1683,11 +1772,8 @@ function buildChunk(ci) {
   for (let n = 850; n-- > 0;) {             // short lawn grass under the flight path
     const v = R(0.85, 1.15); tuft(R(0, CHUNK_L), R(-9, 9), R(0.24, 0.36), R(0.8, 1.2), 0.24 * v, 0.46 * v, 0.09 * v);
   }
-  for (let n = 1250; n-- > 0;) {            // taller meadow grass in front
-    const v = R(0.8, 1.2), y = rng(); tuft(R(0, CHUNK_L), R(9, 46), R(0.5, 1.0), R(0.8, 1.3), lerp(0.22, 0.36, y) * v, lerp(0.40, 0.46, y) * v, lerp(0.08, 0.12, y) * v);
-  }
-  for (let n = 200; n-- > 0;) {             // big clumps further out
-    const v = R(0.8, 1.15); tuft(R(0, CHUNK_L), R(46, 110), R(1.0, 1.7), R(0.8, 1.2), 0.25 * v, 0.40 * v, 0.09 * v);
+  for (let n = 1210; n-- > 0;) {            // taller meadow grass in front
+    const v = R(0.8, 1.2), y = rng(); tuft(R(0, CHUNK_L), R(9, 25), R(0.4, .78), R(0.8, 1.3), lerp(0.22, 0.36, y) * v, lerp(0.40, 0.46, y) * v, lerp(0.08, 0.12, y) * v);
   }
   for (let n = 300; n-- > 0;) {             // strip between lawn and lake
     const lx = R(0, CHUNK_L), z = -R(9, shoreNear(x0 + lx) - 0.4), v = R(0.8, 1.2);
@@ -1695,7 +1781,7 @@ function buildChunk(ci) {
   }
   for (let n = 130; n-- > 0;) {             // reeds along the waterline
     const lx = R(0, CHUNK_L), z = -(shoreNear(x0 + lx) + R(-1.3, 1.2)), v = R(0.8, 1.15);
-    if (H(lx, z) > WATER_Y - 0.45) grass.push([lx, H(lx, z), z, rng() * TAU, R(0.7, 1.1), R(1.5, 2.6), R(0.7, 1.1), 0.44 * v, 0.46 * v, 0.14 * v]);
+    if (H(lx, z) > WATER_Y - 0.45) grass.push([lx, H(lx, z), z, rng() * TAU, R(0.42, .87), R(.56, 1.13), R(0.42, .87), 0.34 * v, 0.56 * v, 0.09 * v]);
   }
   for (let i = grass.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)), t = grass[i]; grass[i] = grass[j]; grass[j] = t; }
   const grassMesh = instanced(tuftGeo, grassMat, grass, false);
@@ -1724,7 +1810,7 @@ function buildChunk(ci) {
   for (let n = 7; n-- > 0;) { const lx = R(0, CHUNK_L); bush(lx, -(shoreFar(x0 + lx) + R(2, 16)), R(1.3, 2.6)); }
   group.add(instanced(bushGeo, plantMat, bushes, true));
 
-  // --- trees: forest behind the lake, a looser tree line beyond the front meadow ---
+  // --- trees: forest on the opposite lakeshore ---
   const conifers = [[], []], broadleaf = [[], []];              // [0] = far (no shadow), [1] = near the shadow area
   const tree = (lx, z) => {
     const v = R(0.78, 1.22), y = H(lx, z) - 0.15, near = Math.abs(z) < 80 ? 1 : 0;
@@ -1732,7 +1818,6 @@ function buildChunk(ci) {
     else { const hgt = R(7, 11.5), w = hgt * R(1.0, 1.3); broadleaf[near].push([lx, y, z, rng() * TAU, w, hgt, w, v * R(0.9, 1.2), v, v * R(0.8, 1.1)]); }
   };
   for (let n = 46; n-- > 0;) { const lx = R(0, CHUNK_L), sF = shoreFar(x0 + lx); tree(lx, -(sF + 5 + Math.pow(rng(), 1.6) * (262 - sF))); }
-  for (let n = 30; n-- > 0;) tree(R(0, CHUNK_L), 46 + Math.pow(rng(), 1.3) * 220);
   for (const near of [0, 1]) for (const m of [instanced(coniferGeo, plantMat, conifers[near], !!near), instanced(broadleafGeo, plantMat, broadleaf[near], !!near)]) if (m) group.add(m);
 
   scene.add(group);
@@ -1744,24 +1829,7 @@ for (let i = 0; i < CHUNK_N; i++) chunks.push(buildChunk(i));
 /* ---------------------------------------------------------------------
    11. Lake
    --------------------------------------------------------------------- */
-const WATER_W = 1150, WATER_D = 300, RIPPLE_TILE = 15;
-rippleTex.repeat.set(WATER_W / RIPPLE_TILE, WATER_D / RIPPLE_TILE);
-const waterUniforms = { uRipB: { value: new THREE.Vector2() } };
-const waterMat = new THREE.MeshStandardMaterial({
-  color: C(0x1b4652), roughness: 0.09, metalness: 0, normalMap: rippleTex, normalScale: new THREE.Vector2(0.07, 0.07)
-});
-waterMat.onBeforeCompile = shader => {                      // second ripple layer moving in another direction
-  const chunk = THREE.ShaderChunk.normal_fragment_maps, needle = 'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;';
-  if (!chunk.includes(needle)) return;
-  shader.uniforms.uRipB = waterUniforms.uRipB;
-  shader.fragmentShader = 'uniform vec2 uRipB;\n' + shader.fragmentShader.replace('#include <normal_fragment_maps>',
-    chunk.replace(needle, 'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz + texture2D( normalMap, vNormalMapUv * 0.37 + uRipB ).xyz - 1.0;'));
-};
-withAtmo(waterMat, 'water');
-const water = new THREE.Mesh(new THREE.PlaneGeometry(WATER_W, WATER_D).rotateX(-Math.PI / 2), waterMat);
-water.position.set(120, WATER_Y, -8 - WATER_D / 2);
-water.receiveShadow = true;
-scene.add(water);
+const lake = createLake(THREE, scene, renderer, rippleTex, WATER_Y);
 
 /* ---------------------------------------------------------------------
    12. Lake mist & distant bird silhouettes for atmospheric depth
@@ -1798,204 +1866,10 @@ for (let i = 0; i < 7; i++) {
 flock.position.set(160, 32, -135);
 scene.add(flock);
 
-/* ---------------------------------------------------------------------
-   13. Pipes: glossy painted metal, flared rim with a hollow opening
-   --------------------------------------------------------------------- */
-const PIPE_LEN = 30, PIPE_EXT = 280, PIPE_WALL = 0.13, PIPE_DEPTH = 2.6;
-// Lathe profile with helper points next to every corner of a flat face: flats keep clean normals, bevels stay round.
-function latheProfile(pts, bevel) {
-  const out = [], e = 0.012;
-  pts.forEach((p, i) => {
-    const a = pts[i - 1], b = pts[i + 1];
-    const da = a ? Math.hypot(p[0] - a[0], p[1] - a[1]) : 0, db = b ? Math.hypot(b[0] - p[0], b[1] - p[1]) : 0;
-    if (a && da > bevel * 2) out.push(new THREE.Vector2(p[0] + (a[0] - p[0]) / da * e, p[1] + (a[1] - p[1]) / da * e));   // helper on the long (flat) side only
-    out.push(new THREE.Vector2(p[0], p[1]));
-    if (b && db > bevel * 2) out.push(new THREE.Vector2(p[0] + (b[0] - p[0]) / db * e, p[1] + (b[1] - p[1]) / db * e));
-  });
-  return out;
-}
-// Local origin = centre of the opening; the pipe extends towards -y. The upper pipe is the same mesh turned upside down.
-const pipeGeo = (() => {
-  const R = CFG.PIPE_R, RR = CFG.RIM_R, RH = CFG.RIM_H, Ri = R - PIPE_WALL, b = 0.06;
-  const rim = new THREE.LatheGeometry(latheProfile([[R, -RH], [RR - b, -RH], [RR, -RH + b], [RR, -b], [RR - b, 0], [Ri + b, 0], [Ri, -b], [Ri, -PIPE_DEPTH], [0.001, -PIPE_DEPTH]], b), 30);
-  paint(rim, (o, x, y, z) => {
-    const r = Math.hypot(x, z);
-    let k = 1;
-    if (r < Ri + 0.002 && y < -b * 0.5) k = lerp(0.5, 0.06, clamp(-y / PIPE_DEPTH, 0, 1));     // inside of the pipe gets darker with depth
-    if (r < Ri * 0.99 && y < -PIPE_DEPTH + 0.01) k = 0.03;
-    o[0] = o[1] = o[2] = k;
-  });
-  const neck = new THREE.CylinderGeometry(R, R, 0.8, 30, 1, true).translate(0, -RH - 0.4, 0);
-  paint(neck, (o, x, y) => { o[0] = o[1] = o[2] = lerp(0.5, 1, clamp((-RH - y) / 0.8, 0, 1)); });   // soft occlusion under the rim
-  const body = new THREE.CylinderGeometry(R, R, PIPE_LEN - 0.8, 30, 1, true).translate(0, -RH - 0.8 - (PIPE_LEN - 0.8) / 2, 0);
-  paint(body, o => { o[0] = o[1] = o[2] = 1; });
-  return mergeGeos([rim, neck, body]);
-})();
-// Low-detail version for pipes far ahead (first person shows a long row of them).
-const pipeGeoLow = (() => {
-  const R = CFG.PIPE_R, RR = CFG.RIM_R, RH = CFG.RIM_H, Ri = R - PIPE_WALL;
-  // Match the near rim silhouette and leave the centre open at every LOD.
-  const rim = new THREE.LatheGeometry([
-    [R, -RH], [RR - 0.06, -RH], [RR, -RH + 0.06], [RR, -0.06],
-    [RR - 0.06, 0], [Ri + 0.06, 0], [Ri, -0.06], [Ri, -PIPE_DEPTH], [0, -PIPE_DEPTH]
-  ].map(p => new THREE.Vector2(...p)), 30);
-  paint(rim, (o, x, y, z) => {
-    const inner = Math.hypot(x, z) < Ri + 0.002 && y < -0.03;
-    o[0] = o[1] = o[2] = inner ? lerp(0.5, 0.03, clamp(-y / PIPE_DEPTH, 0, 1)) : 1;
-  });
-  const body = new THREE.CylinderGeometry(R, R, PIPE_LEN, 30, 1, true).translate(0, -RH - PIPE_LEN / 2, 0);
-  paint(body, o => { o[0] = o[1] = o[2] = 1; });
-  return mergeGeos([rim, body]);
-})();
-const pipeExtGeo = paint(new THREE.CylinderGeometry(CFG.PIPE_R, CFG.PIPE_R, PIPE_EXT, 30, 1, true).translate(0, -CFG.RIM_H - PIPE_LEN - PIPE_EXT / 2, 0), o => { o[0] = o[1] = o[2] = 1; });
-pipeTex.repeat.set(3, 1);
-const pipeMat = new THREE.MeshPhysicalMaterial({
-  color: C(0x2b9c3a), map: pipeTex, vertexColors: true, roughness: 0.42, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.08
-});
-withAtmo(pipeMat, 'pipe');
-const contactGeo = new THREE.PlaneGeometry(4.4, 4.4).rotateX(-Math.PI / 2);
-const contactMat = new THREE.MeshBasicMaterial({
-  map: contactTex, transparent: true, depthWrite: false, fog: true, toneMapped: false,
-  polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4
-});
+const harbor = buildHarbor(THREE, scene, diorama, contactTex, WATER_Y, skyUniforms.uDusk);
+const { bird } = harbor;
+diorama = null;
 
-withAtmo(contactMat, 'pipe-contact', false);
-
-class PipePair {
-  constructor() {
-    this.bottom = new THREE.Mesh(pipeGeo, pipeMat);
-    const upper = this.upper = new THREE.Mesh(pipeGeo, pipeMat), ext = new THREE.Mesh(pipeExtGeo, pipeMat);
-    this.top = new THREE.Group();
-    this.top.add(upper, ext);
-    this.top.rotation.x = Math.PI;
-    for (const m of [this.bottom, upper]) { m.castShadow = true; m.receiveShadow = true; }
-    this.contact = new THREE.Mesh(contactGeo, contactMat);
-    this.contact.position.y = 0.03;
-    this.boxes = [new THREE.Box3(), new THREE.Box3(), new THREE.Box3(), new THREE.Box3()];
-    this.x = 0; this.gapY = CFG.START_Y; this.baseY = CFG.START_Y; this.bobAmp = 0; this.bobSpeed = 0; this.bobPhase = 0;
-    this.lo = 0; this.hi = 0; this.scored = false; this.appear = 1;
-    scene.add(this.bottom, this.top, this.contact);
-  }
-  setX(x) { this.x = x; this.bottom.position.x = x; this.top.position.x = x; this.contact.position.x = x; }
-  setGap(y, gap) { this.baseY = y; this.gapY = y; this.lo = y - gap / 2; this.hi = y + gap / 2; this.pose(); }
-  // appear 0 -> 1: the lower pipe rises out of the ground, the upper one comes down from the sky
-  pose() {
-    const e = 1 - Math.pow(1 - clamp(this.appear, 0, 1), 3);
-    this.bottom.position.y = this.lo - (1 - e) * (this.lo + 1.5);
-    this.top.position.y = this.hi + (1 - e) * 60;
-    this.contact.scale.setScalar(Math.max(0.001, e));
-  }
-  updateBoxes() {
-    const x = this.x, R = CFG.PIPE_R, RR = CFG.RIM_R, RH = CFG.RIM_H, b = this.boxes;
-    b[0].min.set(x - R, -60, -R);              b[0].max.set(x + R, this.lo - RH, R);        // lower pipe body
-    b[1].min.set(x - RR, this.lo - RH, -RR);   b[1].max.set(x + RR, this.lo, RR);           // lower rim
-    b[2].min.set(x - R, this.hi + RH, -R);     b[2].max.set(x + R, 400, R);                 // upper pipe body
-    b[3].min.set(x - RR, this.hi, -RR);        b[3].max.set(x + RR, this.hi + RH, RR);      // upper rim
-  }
-}
-const pipes = [];
-for (let i = 0; i < CFG.PIPE_COUNT; i++) pipes.push(new PipePair());
-let lastGapY = CFG.START_Y;
-function randomGap(prev) {
-  const lo = Math.max(CFG.GAP_MIN, prev - CFG.GAP_MAX_DELTA), hi = Math.min(CFG.GAP_MAX, prev + CFG.GAP_MAX_DELTA);
-  return lo + Math.random() * (hi - lo);
-}
-
-/* ---------------------------------------------------------------------
-   14. The bird: round, plush, big shiny eyes, rosy cheeks, three colours
-   --------------------------------------------------------------------- */
-const SKINS = {
-  blue:   { body: 0x38a6f2, belly: 0xeaf6ff, wing: 0x1b7fd4, beak: 0xffb21f, cheek: 0xff8fb0, sheen: 0x8fd0ff },
-  red:    { body: 0xee3d33, belly: 0xffe4d8, wing: 0xc4251f, beak: 0xffc42e, cheek: 0xff9f8c, sheen: 0xff9a8c },
-  yellow: { body: 0xffcd22, belly: 0xfff4c8, wing: 0xf29a12, beak: 0xff7f17, cheek: 0xff7f9a, sheen: 0xffe88a }
-};
-const SKIN_ORDER = ['blue', 'red', 'yellow'];
-const bird = (() => {
-  const root = new THREE.Group(), body = new THREE.Group();
-  root.add(body);
-  const plush = rough => new THREE.MeshPhysicalMaterial({ roughness: rough, metalness: 0, sheen: 0.45, sheenRoughness: 0.55 });
-  const mats = {
-    body: plush(0.62), belly: plush(0.7), wing: plush(0.6),
-    beak: new THREE.MeshStandardMaterial({ roughness: 0.38, metalness: 0 }),
-    cheek: new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 }),
-    eye: new THREE.MeshPhysicalMaterial({ color: 0x0c0c12, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04 }),
-    glint: new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1.6, 1.6, 1.6) })
-  };
-  const sph = (r, a = 24, b = 16) => new THREE.SphereGeometry(r, a, b);
-  const add = (geo, mat, x, y, z, sx = 1, sy = 1, sz = 1, parent = body) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z); m.scale.set(sx, sy, sz); parent.add(m);
-    return m;
-  };
-  const Z = new THREE.Vector3(0, 0, 1);
-
-  const torso = add(sph(0.56, 40, 28), mats.body, 0, 0, 0, 1.06, 1, 1);
-  add(sph(0.45, 32, 22), mats.belly, 0.12, -0.19, 0, 1, 0.86, 0.88);
-
-  const eyes = [], glints = [];
-  for (const s of [1, -1]) {
-    // eye: flattened glossy bead sitting on the body surface
-    const dir = new THREE.Vector3(0.877, 0.174, 0.447 * s).normalize();
-    const eye = add(sph(0.145, 24, 18), mats.eye, dir.x * 0.545, dir.y * 0.545, dir.z * 0.545, 1, 1.15, 0.65);
-    eye.quaternion.setFromUnitVectors(Z, dir);
-    eyes.push(eye);
-    // Highlights live on the eye's ellipsoid in its local frame, including during blinks.
-    for (const [ex, ey, radius] of [[0.28, 0.32, 0.042], [-0.24, -0.30, 0.019]]) {
-      const ez = Math.sqrt(1 - ex * ex - ey * ey);
-      const glint = add(sph(radius, 12, 8), mats.glint,
-        ex * 0.145, ey * 0.145, ez * 0.145 + 0.002, 1, 1, 0.14, eye);
-      glints.push(glint);
-    }
-    // rosy cheek
-    const cd = new THREE.Vector3(0.62, -0.24, 0.75 * s).normalize();
-    const cheek = add(sph(0.1, 18, 12), mats.cheek, cd.x * 0.54, cd.y * 0.54, cd.z * 0.54, 1, 0.78, 0.42);
-    cheek.quaternion.setFromUnitVectors(Z, cd);
-  }
-
-  const beakTop = add(new THREE.ConeGeometry(0.095, 0.24, 20), mats.beak, 0.655, -0.03, 0, 0.62, 1, 1);
-  beakTop.rotation.z = -Math.PI / 2;
-  const beakLow = add(new THREE.ConeGeometry(0.075, 0.17, 16), mats.beak, 0.625, -0.105, 0, 0.5, 1, 0.9);
-  beakLow.rotation.z = -Math.PI / 2 - 0.16;
-
-  for (const [x, y, rz, len] of [[0.03, 0.6, 0.2, 1.9], [-0.08, 0.585, 0.8, 1.6], [0.11, 0.585, -0.25, 1.3]]) {   // little crest
-    add(sph(0.062, 12, 10), mats.wing, x, y, 0, 0.55, len, 0.55).rotation.z = rz;
-  }
-
-  const wings = [];
-  for (const s of [1, -1]) {                               // pivot at the shoulder: rotating it flaps the wing
-    const pivot = new THREE.Group();
-    pivot.position.set(-0.04, 0.06, 0.47 * s);
-    pivot.userData.side = s;
-    body.add(pivot);
-    add(sph(0.3, 24, 14), mats.wing, -0.06, -0.02, 0.17 * s, 1.0, 0.3, 0.66, pivot);
-    add(sph(0.2, 18, 12), mats.wing, -0.27, -0.035, 0.2 * s, 1.0, 0.26, 0.62, pivot);
-    add(sph(0.14, 16, 10), mats.wing, -0.42, -0.05, 0.19 * s, 1.0, 0.24, 0.6, pivot);
-    wings.push(pivot);
-  }
-
-  const tail = new THREE.Group();
-  tail.position.set(-0.5, 0.1, 0);
-  tail.rotation.z = -0.55;
-  body.add(tail);
-  for (const ry of [0, 0.42, -0.42]) {
-    add(sph(0.16, 16, 10), mats.wing, -0.2 * Math.cos(ry), 0, 0.2 * Math.sin(ry), 1.5, 0.2, 0.55, tail).rotation.y = ry;
-  }
-
-  for (const s of [1, -1]) add(sph(0.07, 12, 8), mats.beak, 0.06, -0.555, 0.15 * s, 1.5, 0.6, 1);                // tiny feet
-
-  root.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  for (const g of glints) g.castShadow = false;
-
-  root.updateMatrixWorld(true);
-  const hitSize = new THREE.Box3().setFromObject(torso).getSize(new THREE.Vector3()).multiplyScalar(CFG.HITBOX_SCALE);
-  scene.add(root);
-  return { root, body, wings, eyes, glints, tail, mats, hitSize };
-})();
-function applySkin(name) {
-  const s = SKINS[name], m = bird.mats;
-  m.body.color.set(s.body); m.belly.color.set(s.belly); m.wing.color.set(s.wing); m.beak.color.set(s.beak); m.cheek.color.set(s.cheek);
-  for (const mat of [m.body, m.belly, m.wing]) mat.sheenColor.set(s.sheen);
-}
 // Feather particle pool (on flap & crash)
 const feathers = (() => {
   const geo = new THREE.SphereGeometry(0.11, 8, 6);
@@ -2014,7 +1888,7 @@ function spawnFeathers(count, burst) {
   for (const f of feathers) {
     if (f.life > 0) continue;
     f.m.material.color.setHex(Math.random() < 0.65 ? s.body : Math.random() < 0.5 ? s.wing : s.belly);
-    f.m.position.set((Math.random() - 0.5) * 0.4, birdY + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.4);
+    f.m.position.set((Math.random() - 0.5) * 0.4, flight.y + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.4);
     f.m.rotation.set(Math.random() * TAU, Math.random() * TAU, Math.random() * TAU);
     f.m.material.opacity = 1; f.m.visible = true;
     const sp = burst ? 4 + Math.random() * 6 : 1.5 + Math.random() * 2;
@@ -2025,40 +1899,6 @@ function spawnFeathers(count, burst) {
     if (--left <= 0) break;
   }
 }
-const birdBox = new THREE.Box3(), birdCenter = new THREE.Vector3();
-
-// 2D portrait for the selection buttons
-function drawBirdIcon(canvas, name) {
-  const g = canvas.getContext('2d'), s = SKINS[name], hex = v => '#' + v.toString(16).padStart(6, '0');
-  g.clearRect(0, 0, 96, 96);
-  g.fillStyle = hex(s.wing);
-  g.beginPath(); g.ellipse(17, 46, 14, 6, -0.5, 0, TAU); g.fill();                         // tail
-  g.beginPath(); g.ellipse(47, 15, 4, 9, -0.2, 0, TAU); g.fill();                          // crest
-  g.beginPath(); g.ellipse(39, 17, 3.5, 7, -0.8, 0, TAU); g.fill();
-  g.fillStyle = hex(s.body);
-  g.beginPath(); g.arc(48, 52, 32, 0, TAU); g.fill();                                      // body
-  g.save();
-  g.beginPath(); g.arc(48, 52, 32, 0, TAU); g.clip();
-  g.fillStyle = hex(s.belly);
-  g.beginPath(); g.ellipse(60, 76, 24, 17, 0, 0, TAU); g.fill();                           // belly
-  const hl = g.createRadialGradient(38, 36, 2, 38, 36, 30);
-  hl.addColorStop(0, 'rgba(255,255,255,0.45)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = hl; g.fillRect(0, 0, 96, 96);
-  g.restore();
-  g.fillStyle = hex(s.wing);
-  g.beginPath(); g.ellipse(35, 58, 14, 9, 0.35, 0, TAU); g.fill();                         // wing
-  g.fillStyle = hex(s.cheek); g.globalAlpha = 0.9;
-  g.beginPath(); g.ellipse(65, 61, 6, 4.5, 0, 0, TAU); g.fill();                           // cheek
-  g.globalAlpha = 1;
-  g.fillStyle = '#14141c';
-  g.beginPath(); g.ellipse(62, 45, 6.5, 7.5, 0, 0, TAU); g.fill();                         // eye
-  g.fillStyle = '#ffffff';
-  g.beginPath(); g.arc(64.5, 42, 2.6, 0, TAU); g.fill();
-  g.beginPath(); g.arc(60.5, 48.5, 1.2, 0, TAU); g.fill();
-  g.fillStyle = hex(s.beak);
-  g.beginPath(); g.moveTo(77, 48); g.lineTo(93, 54); g.lineTo(77, 59); g.closePath(); g.fill();   // beak
-}
-
 /* ---------------------------------------------------------------------
    15. Sound: everything is synthesized with the Web Audio API
    --------------------------------------------------------------------- */
@@ -2121,13 +1961,6 @@ function sfxFlap() {
   noise(t, 0.11, 0.35, 'bandpass', 900, 2600, 1.3);       // wing whoosh
   tone(380, t, 0.09, 'triangle', 0.12, 760);              // little chirp
 }
-function sfxPoint() {
-  if (!actx) return;
-  const t = actx.currentTime;
-  tone(987.77, t, 0.09, 'square', 0.07);
-  tone(1318.51, t + 0.08, 0.3, 'sine', 0.22);
-  tone(2637.02, t + 0.08, 0.18, 'sine', 0.05);
-}
 function sfxCrash() {
   if (!actx) return;
   const t = actx.currentTime;
@@ -2143,341 +1976,361 @@ function sfxSelect() {
   tone(660, actx.currentTime, 0.07, 'sine', 0.12, 990);
 }
 
-/* ---------------------------------------------------------------------
-   16. UI + game state
-   --------------------------------------------------------------------- */
-const scoreEl = $('score'), startPanel = $('startPanel'), overPanel = $('overPanel'), pausePanel = $('pausePanel');
-const pauseBtn = $('pauseBtn'), muteBtn = $('muteBtn'), medalBadge = $('medalBadge');
-const finalScoreEl = $('finalScore'), bestScoreEl = $('bestScore'), newBestEl = $('newBest'), flashEl = $('flash');
-const birdButtons = [...document.querySelectorAll('#birdChoices .chip')];
 function loadPref(key, allowed, fallback) {
   try { const v = localStorage.getItem(key); return allowed.includes(v) ? v : fallback; } catch (e) { return fallback; }
 }
 function savePref(key, value) { try { localStorage.setItem(key, String(value)); } catch (e) { /* storage blocked */ } }
 function loadBest() { try { return parseInt(localStorage.getItem(CFG.BEST_KEY) || '0', 10) || 0; } catch (e) { return 0; } }
 
-let state = 'start';                    // 'start' | 'play' | 'dying' | 'over'
-let paused = false;
-let muted = loadPref(CFG.MUTE_KEY, ['0', '1'], '0') === '1';
+/* --------------------- Flight feedback and input --------------------- */
+const scoreEl = $('score'), meter = $('meter');
+const birdButtons = [...document.querySelectorAll('[data-bird]')];
+const SKIN_ORDER = Object.keys(SKINS);
+const flight = new Flight(flightEvent);
+const panels = ['optionsPanel', 'pausePanel', 'overPanel'];
+let birdSkin = loadPref(CFG.BIRD_KEY, SKIN_ORDER, 'blue');
+let muted = loadPref(CFG.MUTE_KEY, ['0','1'], '0') === '1';
+let best = loadBest(), previousBest = best;
+let dialog = null, noticeUntil = 0, resumeTime = 0;
+let showT = 0, scroll = 0, flapBoost = 0, wingPhase = 0, squash = 0, blinkT = 2;
+let shakeT = 0, camLookY = CFG.START_Y, dusk = 0;
+const isFrozen = () => flight.paused || flight.phase === 'delivered';
+
 function applyMute() {
-  if (master) master.gain.value = muted ? 0 : 0.6;
-  muteBtn.classList.toggle('off', muted);
-  $('muteWave').style.display = muted ? 'none' : '';
+  if (master) master.gain.value = muted ? 0 : .6;
+  $('muteBtn').classList.toggle('off', muted);
+  $('muteBtn').setAttribute('aria-pressed', String(muted));
 }
-function toggleMute() { muted = !muted; savePref(CFG.MUTE_KEY, muted ? '1' : '0'); applyMute(); }
-applyMute();
-
-let score = 0, best = loadBest();
-let birdY = CFG.START_Y, vy = 0, pitch = 0;
-let bobT = 0, dyingT = 0, overT = 0, landed = false;
-let knockV = 0, knockDir = 1;
-let scroll = 0;
-let flapBoost = 0, wingPhase = 0, squash = 0, blinkT = 2, shakeT = 0, showT = 0;
-let birdSkin = loadPref(CFG.BIRD_KEY, SKIN_ORDER, 'yellow');
-const curSpeed = () => CFG.SPEED * (1 + Math.min(0.45, score * 0.008));
-
-function setScore(v) {
-  score = v;
-  scoreEl.textContent = v;
-  scoreEl.classList.remove('pop');
-  void scoreEl.offsetWidth;
-  scoreEl.classList.add('pop');
-}
-function flash() {
-  flashEl.className = 'on';
-  requestAnimationFrame(() => requestAnimationFrame(() => { flashEl.className = 'off'; }));
+function toggleMute() {
+  ensureAudio();
+  muted = !muted;
+  savePref(CFG.MUTE_KEY, muted ? '1' : '0');
+  applyMute();
+  if (!muted) sfxSelect();
 }
 function setBird(name) {
   birdSkin = name;
+  bird.skin(name);
   savePref(CFG.BIRD_KEY, name);
-  applySkin(name);
   for (const b of birdButtons) {
     const on = b.dataset.bird === name;
     b.classList.toggle('sel', on);
-    if (on) { try { $('favicon').href = b.querySelector('canvas').toDataURL('image/png'); } catch (e) { /* not essential */ } }
+    b.setAttribute('aria-pressed', String(on));
   }
   squash = 1;
 }
-function resetPipes() {
-  lastGapY = CFG.START_Y;
-  pipes.forEach((p, i) => {
-    p.setX(CFG.FIRST_PIPE_X + i * CFG.PIPE_SPACING);
-    lastGapY = randomGap(lastGapY);
-    p.scored = false; p.bobAmp = 0; p.bobSpeed = 0; p.bobPhase = 0;
-    p.appear = i < 4 ? 1 : 0;
-    p.setGap(lastGapY, CFG.PIPE_GAP);
+function setDialog(id) {
+  dialog = id && $(id);
+  for (const name of panels) $(name).hidden = name !== id;
+  $('startPanel').inert = $('topBtns').inert = !!dialog;
+  if (dialog) dialog.querySelector('button:not([hidden])').focus({ preventScroll: true });
+}
+function setScreen() {
+  const start = flight.phase === 'start', play = flight.phase === 'play';
+  $('startPanel').hidden = !start;
+  $('topBtns').hidden = !start && !play;
+  $('pauseBtn').hidden = !play;
+  $('optionsBtn').hidden = !start;
+  $('hud').hidden = !play;
+  $('bestPill').hidden = best === 0;
+  $('record').textContent = best;
+  $('bestPill').setAttribute('aria-label', TEXT.best + ' ' + best);
+}
+function animateClass(el, key) {
+  if (reduced.matches) return;
+  el.classList.remove(key);
+  void el.offsetWidth;
+  el.classList.add(key);
+}
+function showNotice(message) {
+  noticeUntil = flight.clock + 1.48;
+  $('notice').textContent = message;
+  $('notice').hidden = false;
+  $('tip').hidden = true;
+}
+function showScore() {
+  scoreEl.textContent = flight.score;
+  $('legLabel').textContent = TEXT.legs[flight.leg] + (flight.leg < 3 ? '  ' + (flight.leg + 1) + '/3' : '');
+  if (flight.score > best) {
+    best = flight.score;
+    savePref(CFG.BEST_KEY, best);
+  }
+}
+function showMail() {
+  $('mailTotal').textContent = flight.mail;
+  meter.setAttribute('aria-label', TEXT.letters + ' ' + flight.mail + ', ' +
+    (flight.shield ? TEXT.charged : flight.charge + '/' + CFG.CHARGE));
+  meter.classList.toggle('ready', flight.shield);
+  meter.querySelectorAll('i').forEach((dot, i) => dot.classList.toggle('lit', flight.charge > i));
+}
+function showResults(success) {
+  setScreen();
+  $('resultTitle').textContent = success ? TEXT.delivered : TEXT.over;
+  $('finalScore').textContent = flight.score;
+  $('finalMail').textContent = flight.mail;
+  $('bestScore').textContent = best;
+  const rank = [6, 12, 18, 36].filter(n => flight.score >= n).length;
+  $('medalBadge').textContent = (flight.score > previousBest ? TEXT.newBest + '  ·  ' : '') +
+    (success && flight.mail === CFG.FINISH ? TEXT.perfect : TEXT.medals[rank]);
+  $('reason').textContent = success ? TEXT.finished : TEXT[flight.cause];
+  $('playBtn').textContent = success ? TEXT.endless : TEXT.again;
+  $('retryBtn').hidden = !success;
+  setDialog('overPanel');
+}
+function chime(notes) {
+  if (!actx) return;
+  notes.forEach((hz, i) => {
+    const t = actx.currentTime + i * .079;
+    tone(hz, t, .34, 'sine', .21);
+    tone(2 * hz, t, .16, 'triangle', .032);
   });
 }
-function togglePause(force) {
-  if (state !== 'play') return;
-  paused = force === undefined ? !paused : !!force;
-  pausePanel.classList.toggle('show', paused);
+function flightEvent(kind) {
+  switch (kind) {
+    case 'flap':
+      flapBoost = squash = 1;
+      sfxFlap();
+      spawnFeathers(2, false);
+      break;
+    case 'mail':
+    case 'charged':
+      showMail();
+      animateClass($('mailFx'), 'fly');
+      if (kind === 'charged') {
+        showNotice(TEXT.charged);
+        chime([659, 830, 988, 1318]);
+      } else {
+        const pitch = [523, 659, 784, 880, 988, 1046][(flight.mail - 1) % 6];
+        chime([pitch, pitch * 1.5]);
+      }
+      break;
+    case 'rescue':
+      showMail();
+      showNotice(TEXT.rescue);
+      spawnFeathers(11, true);
+      chime([1046, 880, 1318]);
+      break;
+    case 'pass':
+      showScore();
+      animateClass(scoreEl, 'pop');
+      if (flight.score % CFG.LEG === 0 && flight.score < CFG.FINISH) {
+        showNotice(TEXT.legs[flight.leg]);
+        chime([523, 659, 784]);
+      } else if (!flight.gates.some(g => g.index === flight.score - 1 && g.taken)) {
+        chime([523]);
+      }
+      break;
+    case 'delivered':
+      showScore();
+      chime([523, 659, 784, 1046, 1318, 1568]);
+      showResults(true);
+      break;
+    case 'impact':
+      setScreen();
+      shakeT = reduced.matches ? 0 : .24;
+      animateClass($('flash'), 'on');
+      spawnFeathers(18, true);
+      sfxCrash();
+      if (flight.cause !== 'ground') sfxFall();
+      break;
+    case 'over':
+      showResults(false);
+      break;
+  }
 }
 function resetGame() {
-  state = 'start'; paused = false;
-  pausePanel.classList.remove('show');
-  setScore(0);
-  birdY = CFG.START_Y; vy = 0; pitch = 0; bobT = 0; landed = false; flapBoost = 0;
+  flight.reset();
+  previousBest = best;
+  scroll = shakeT = flapBoost = resumeTime = squash = noticeUntil = 0;
+  camLookY = CFG.START_Y;
+  blinkT = 2;
   for (const f of feathers) { f.life = 0; f.m.visible = false; }
-  resetPipes();
-  scoreEl.style.display = 'none';
-  pauseBtn.style.display = 'none';
-  overPanel.classList.remove('show');
-  startPanel.classList.add('show');
+  $('mailFx').classList.remove('fly');
+  $('hud').classList.remove('frozen');
+  $('notice').hidden = true;
+  $('tip').hidden = false;
+  setDialog(null);
+  setScreen();
+  showScore();
+  showMail();
+  measureShowBand();
 }
-function startGame() {
-  state = 'play'; paused = false;
-  startPanel.classList.remove('show');
-  scoreEl.style.display = 'block';
-  pauseBtn.style.display = 'flex';
+function togglePause(force = !flight.paused) {
+  if (flight.phase !== 'play') return;
+  flight.paused = force;
+  resumeTime = force ? 0 : .42;
+  if (windGain) windGain.gain.value = 0;
+  setDialog(force ? 'pausePanel' : null);
+  $('hud').classList.toggle('frozen', force);
 }
-function flap() {
-  vy = CFG.FLAP_V;
-  flapBoost = 1;
-  squash = 1;
-  sfxFlap();
-  spawnFeathers(2, false);
+function action() {
+  if (!window.__fb3dReady || dialog) return;
+  ensureAudio();
+  applyMute();
+  resumeTime = 0;
+  const launch = flight.phase === 'start';
+  flight.flap();
+  if (launch) setScreen();
 }
-function die(hitGround, pipe) {
-  if (state !== 'play') return;
-  state = 'dying'; paused = false;
-  dyingT = 0;
-  landed = !!hitGround;
-  vy = hitGround ? 0 : Math.min(vy, 1.5);
-  knockDir = pipe && pipe.x < 0 ? -1 : 1;
-  knockV = hitGround ? 0 : 3.4;
-  shakeT = CFG.SHAKE_DUR;
-  pauseBtn.style.display = 'none';
-  flash();
-  sfxCrash();
-  spawnFeathers(18, true);
-  if (!hitGround) sfxFall();
+function retry() {
+  resetGame();
+  action();
 }
-function showGameOver() {
-  state = 'over';
-  overT = 0;
-  const isNew = score > best;
-  if (isNew) { best = score; savePref(CFG.BEST_KEY, best); }
-  finalScoreEl.textContent = score;
-  bestScoreEl.textContent = best;
-  newBestEl.style.display = isNew ? 'inline-block' : 'none';
-  const m = score >= 50 ? ['plat', 'medalPlat'] : score >= 35 ? ['gold', 'medalGold'] : score >= 20 ? ['silver', 'medalSilver'] : score >= 10 ? ['bronze', 'medalBronze'] : ['', 'medalNone'];
-  medalBadge.className = 'medal ' + m[0];
-  medalBadge.textContent = TEXT[m[1]];
-  scoreEl.style.display = 'none';
-  pauseBtn.style.display = 'none';
-  overPanel.classList.add('show');
+function playAgain() {
+  if (flight.phase === 'delivered') {
+    setDialog(null);
+    flight.proceed();
+    setScreen();
+    showScore();
+    showNotice(TEXT.legs[3]);
+  } else if (flight.phase === 'over') {
+    retry();
+  }
 }
-function onAction() {
-  ensureAudio(); applyMute();
-  if (paused) return;
-  if (state === 'start') { startGame(); flap(); }
-  else if (state === 'play') flap();
+function closeOptions() {
+  setDialog(null);
+  $('startBtn').focus({ preventScroll: true });
 }
-
-/* ---------------------------------------------------------------------
-   17. Input: left mouse button, Space, Up arrow, touch; plus the menu
-   --------------------------------------------------------------------- */
-window.addEventListener('pointerdown', e => {
-  if (e.pointerType === 'mouse' && e.button !== 0) return;
-  if (e.target instanceof Element && e.target.closest('#menu, #overPanel, #pausePanel, #topBtns')) return;
+function chooseBird(key) {
+  ensureAudio();
+  applyMute();
+  sfxSelect();
+  setBird(key);
+}
+for (const button of birdButtons) {
+  button.addEventListener('click', () => { chooseBird(button.dataset.bird); button.blur(); });
+}
+for (const [id, handler] of Object.entries({
+  startBtn: action, playBtn: playAgain, retryBtn: retry, muteBtn: toggleMute,
+  pauseBtn: () => togglePause(true), resumeBtn: () => togglePause(false),
+  pauseRestartBtn: retry, pauseHomeBtn: resetGame, overHomeBtn: resetGame,
+  optionsBtn: () => setDialog('optionsPanel'), closeBtn: closeOptions
+})) {
+  $(id).addEventListener('click', e => { e.currentTarget.blur(); handler(); });
+}
+$('optionsPanel').addEventListener('click', e => { if (e.target === $('optionsPanel')) closeOptions(); });
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || !e.isPrimary) return;
   e.preventDefault();
-  onAction();
+  document.activeElement?.blur();
+  action();
 }, { passive: false });
-window.addEventListener('contextmenu', e => e.preventDefault());
-window.addEventListener('keyup', e => { if (e.code === 'Space') e.preventDefault(); });
-
 window.addEventListener('keydown', e => {
-  if (e.code === 'Space' || e.code === 'ArrowUp') {
+  if (e.altKey || e.metaKey || e.ctrlKey || !window.__fb3dReady) return;
+  const key = e.code;
+  if (key === 'Tab' && dialog) {
+    const controls = [...dialog.querySelectorAll('button:not([hidden])')];
+    const pos = controls.indexOf(document.activeElement);
+    if ((e.shiftKey && pos <= 0) || (!e.shiftKey && (pos < 0 || pos === controls.length - 1))) {
+      e.preventDefault();
+      controls[e.shiftKey ? controls.length - 1 : 0].focus();
+    }
+    return;
+  }
+  if (e.repeat) {
+    if (['Space','ArrowUp','Enter'].includes(key)) e.preventDefault();
+    return;
+  }
+  if (key === 'KeyM') { toggleMute(); return; }
+  if (dialog === $('optionsPanel')) {
+    if (key === 'Escape') closeOptions();
+    return;
+  }
+  if ((key === 'Escape' || key === 'KeyP') && flight.phase === 'play') {
+    e.preventDefault(); togglePause(); return;
+  }
+  if (key === 'Escape' && dialog === $('overPanel')) { resetGame(); return; }
+  if (key === 'Space' || key === 'ArrowUp' || key === 'Enter') {
+    if (key !== 'ArrowUp' && e.target.closest('a,button')) return;
     e.preventDefault();
-    if (e.repeat) return;
-    if (state === 'over') { if (overT > 0.5) { ensureAudio(); resetGame(); } return; }
-    if (paused) { togglePause(false); return; }
-    onAction();
-  } else if (e.code === 'Enter') {
-    if (state === 'over' && overT > 0.5) { e.preventDefault(); resetGame(); }
-    else if (state === 'start') { e.preventDefault(); onAction(); }
-    else if (paused) { e.preventDefault(); togglePause(false); }
-  } else if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat && state === 'play') {
-    e.preventDefault(); togglePause();
-  } else if (e.code === 'KeyM' && !e.repeat) {
-    ensureAudio(); toggleMute();
-  } else if (state === 'start' && !e.repeat) {
+    if (flight.paused) togglePause(false);
+    else if (dialog === $('overPanel')) playAgain();
+    else action();
+  } else if (flight.phase === 'start') {
     const i = SKIN_ORDER.indexOf(birdSkin);
-    let next = null;
-    if (e.code === 'ArrowLeft') next = SKIN_ORDER[(i + 2) % 3];
-    else if (e.code === 'ArrowRight') next = SKIN_ORDER[(i + 1) % 3];
-    else if (/^(Digit|Numpad)[123]$/.test(e.code)) next = SKIN_ORDER[Number(e.code.slice(-1)) - 1];
-    if (next) { e.preventDefault(); ensureAudio(); sfxSelect(); setBird(next); }
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      e.preventDefault();
+      chooseBird(SKIN_ORDER[(i + (key === 'ArrowLeft' ? 2 : 1)) % 3]);
+    } else if (/^(Digit|Numpad)[123]$/.test(key)) chooseBird(SKIN_ORDER[Number(key.slice(-1)) - 1]);
   }
 });
-for (const b of birdButtons) {
-  drawBirdIcon(b.querySelector('canvas'), b.dataset.bird);
-  b.addEventListener('click', () => { ensureAudio(); sfxSelect(); setBird(b.dataset.bird); b.blur(); });
-}
-$('startBtn').addEventListener('click', e => { e.currentTarget.blur(); onAction(); });
-$('playBtn').addEventListener('click', e => { e.currentTarget.blur(); ensureAudio(); resetGame(); });
-muteBtn.addEventListener('click', () => { muteBtn.blur(); ensureAudio(); toggleMute(); });
-pauseBtn.addEventListener('click', () => { pauseBtn.blur(); togglePause(); });
-$('resumeBtn').addEventListener('click', () => { $('resumeBtn').blur(); togglePause(false); });
-$('pauseRestartBtn').addEventListener('click', () => { $('pauseRestartBtn').blur(); resetGame(); });
 
-/* ---------------------------------------------------------------------
-   18. Camera rig: side view
-   --------------------------------------------------------------------- */
-let camLookY = CFG.START_Y;
-const showBand = { top: 0.18, bottom: 0.52 };              // free part of the start screen, as fractions of its height
+/* --------------------- Framing and animation --------------------- */
+const showBand = { top: .19, bottom: .69 };
 function measureShowBand() {
-  const h = window.innerHeight || 1, t = document.querySelector('#startPanel .title').getBoundingClientRect(), m = $('menu').getBoundingClientRect();
-  if (t.height > 0 && m.height > 0 && m.top > t.bottom) { showBand.top = t.bottom / h; showBand.bottom = m.top / h; }
+  if (flight.phase !== 'start') return;
+  showBand.top = document.querySelector('.title').getBoundingClientRect().bottom / innerHeight;
+  showBand.bottom = $('menu').getBoundingClientRect().top / innerHeight;
 }
-const sideCam = { dist: 17, x: 4.2, lookX: 4.2 };
-const camGoal = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 50 };
-const _mat = new THREE.Matrix4(), _eye = new THREE.Vector3(), _tgt = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
-function lookFrom(ex, ey, ez, tx, ty, tz) {
-  _eye.set(ex, ey, ez); _tgt.set(tx, ty, tz);
-  camGoal.pos.copy(_eye);
-  camGoal.quat.setFromRotationMatrix(_mat.lookAt(_eye, _tgt, _up));
-}
-function updateCamera(dt) {
-  camLookY = damp(camLookY, CFG.START_Y + (birdY - CFG.START_Y) * 0.3, 3, dt);
-  if (state === 'start') {
-    // Centre the hero in the space actually left between the title and menu.
-    const tanHalf = Math.tan(36 * Math.PI / 360);
-    const bandH = Math.max(0.12, showBand.bottom - showBand.top);
-    const visibleH = Math.max(1.7 / (bandH * 0.75), 2.5 / camera.aspect);
-    const dist = visibleH / (2 * tanHalf), ndcY = 1 - showBand.top - showBand.bottom;
-    lookFrom(0.77 * dist, birdY + 0.1 * dist, 0.63 * dist, 0, birdY, 0);
-    camGoal.pos.addScaledVector(_tgt.set(0, 1, 0).applyQuaternion(camGoal.quat), -ndcY * tanHalf * dist);
-    camGoal.fov = 36;
-  } else {
-    lookFrom(sideCam.x, camLookY, sideCam.dist, sideCam.lookX, camLookY, 0);
-    camGoal.fov = 50;
-  }
-  camera.position.copy(camGoal.pos);
-  camera.quaternion.copy(camGoal.quat);
-  camera.fov = camGoal.fov;
-  if (shakeT > 0 && !paused) {                                        // brief shake on impact
+let frameWidth = 0;
+function updateCamera(dt, intro) {
+  const aspect = camera.aspect, tan = Math.tan(camera.fov * Math.PI / 360);
+  const gap = showBand.bottom - showBand.top;
+  const heroHeight = Math.max(1.83 / Math.max(.14, gap), 2.93 / aspect);
+  const playHeight = Math.min(28, Math.max(14.76, 10.8 / aspect));
+  const h = lerp(playHeight, heroHeight, intro);
+  frameWidth = h * aspect;
+  const x = Math.min(7.5, frameWidth * .224) * (1 - intro);
+  camLookY = damp(camLookY, 6.5 + (flight.y - 6.5) * .16, 3.6, dt);
+  const dist = h / (2 * tan);
+  const titleCenter = (showBand.top + showBand.bottom) / 2;
+  const aim = lerp(camLookY, CFG.START_Y + (titleCenter - .505) * h, intro);
+  const rise = h * lerp(.044, .083, intro);
+  camera.position.set(x, aim + rise, dist);
+  camera.lookAt(x, aim, 0);
+  if (shakeT > 0) {
     shakeT = Math.max(0, shakeT - dt);
-    const m = 0.5 * (shakeT / CFG.SHAKE_DUR);
-    camera.position.x += (Math.random() * 2 - 1) * m;
-    camera.position.y += (Math.random() * 2 - 1) * m;
-    camera.rotateZ((Math.random() * 2 - 1) * m * 0.06);
-  }
-  camera.updateProjectionMatrix();
-  bird.root.visible = true;
-  sky.position.copy(camera.position);
-}
-
-/* ---------------------------------------------------------------------
-   19. Physics (fixed time step)
-   --------------------------------------------------------------------- */
-function scrollWorld(h, movePipes) {
-  const sp = movePipes ? curSpeed() : CFG.SPEED;
-  scroll += sp * h;
-  if (!movePipes) return;
-  let maxX = -Infinity;
-  for (const p of pipes) {
-    p.setX(p.x - sp * h);
-    if (p.bobAmp > 0) {
-      p.bobPhase += p.bobSpeed * h;
-      const y = p.baseY + Math.sin(p.bobPhase) * p.bobAmp;
-      p.lo = y - CFG.PIPE_GAP / 2; p.hi = y + CFG.PIPE_GAP / 2; p.pose();
-    }
-    if (p.x > maxX) maxX = p.x;
-  }
-  for (const p of pipes) {
-    if (p.x < -26) {
-      lastGapY = randomGap(lastGapY);
-      maxX += CFG.PIPE_SPACING;
-      p.setX(maxX); p.scored = false; p.appear = 0;
-      const move = score >= 12 && Math.random() < 0.28;
-      p.bobAmp = move ? 0.8 + Math.random() * 0.5 : 0;
-      p.bobSpeed = move ? 1.4 + Math.random() * 0.8 : 0;
-      p.bobPhase = Math.random() * TAU;
-      p.setGap(lastGapY, CFG.PIPE_GAP);
-    }
+    camera.position.x += Math.sin(shakeT * 95) * shakeT * .7;
+    camera.position.y += Math.cos(shakeT * 71) * shakeT * .56;
   }
 }
 function update(h) {
-  if (paused) return;
-  if (state === 'start') {
-    bobT += h;
-    birdY = CFG.START_Y + Math.sin(bobT * 3.2) * 0.16;
-    vy = 0;
-    pitch = damp(pitch, Math.sin(bobT * 3.2 + 0.6) * 0.1, 8, h);
-    scrollWorld(h, false);
-  } else if (state === 'play') {
-    vy = Math.max(vy - CFG.GRAVITY * h, -CFG.MAX_FALL);
-    birdY += vy * h;
-    if (birdY > CFG.CEILING) { birdY = CFG.CEILING; if (vy > 0) vy = 0; }
-    const target = vy > 0 ? Math.min(0.55, vy * 0.06) : Math.max(-1.35, vy * 0.085);
-    pitch = damp(pitch, target, vy > 0 ? 14 : 6, h);
-    scrollWorld(h, true);
-
-    for (const p of pipes) {
-      if (!p.scored && p.x < 0) { p.scored = true; setScore(score + 1); sfxPoint(); }
-    }
-    birdBox.setFromCenterAndSize(birdCenter.set(0, birdY, 0), bird.hitSize);
-    if (birdBox.min.y <= CFG.GROUND_Y) { birdY = CFG.REST_Y; die(true); return; }
-    for (const p of pipes) {
-      if (Math.abs(p.x) > CFG.RIM_R + 1.5) continue;
-      p.updateBoxes();
-      for (const box of p.boxes) if (birdBox.intersectsBox(box)) { die(false, p); return; }
-    }
-  } else if (state === 'dying') {
-    dyingT += h;
-    if (!landed) {
-      const hx = bird.hitSize.x / 2, hy = bird.hitSize.y / 2;
-      let over = false, support = -Infinity;               // is a pipe under the bird, and where is its top?
-      for (const p of pipes) {
-        if (Math.abs(p.x) < CFG.RIM_R + hx) { over = true; if (birdY - hy > p.lo - 0.4) support = Math.max(support, p.lo); }
-      }
-      knockV = over ? Math.max(knockV, 3) : damp(knockV, 0, 7, h);
-      const dx = knockDir * knockV * h;                    // the world shifts under the bird
-      scroll -= dx;
-      for (const p of pipes) p.setX(p.x + dx);
-      vy = Math.max(vy - CFG.GRAVITY * h, -CFG.MAX_FALL);
-      birdY += vy * h;
-      if (birdY - hy < support) { birdY = support + hy; if (vy < 0) vy = 0; }      // slide along the top of a pipe, never through it
-      if (birdY <= CFG.REST_Y) { birdY = CFG.REST_Y; vy = 0; landed = true; }
-    }
-    pitch = damp(pitch, -1.45, 7, h);
-    if (landed && dyingT > 0.6) showGameOver();
-  } else if (state === 'over') {
-    overT += h;
-  }
+  if (flight.paused) return;
+  if (resumeTime > 0) { resumeTime -= h; return; }
+  flight.advance(h);
+  scroll = flight.travel;
 }
-
-/* ---------------------------------------------------------------------
-   20. Per-frame visuals
-   --------------------------------------------------------------------- */
-const _fwd = new THREE.Vector3();
-let viewMix = 0;
 function animateVisuals(dt) {
-  dt = paused ? 0 : dt; // One visual clock freezes particles, clouds, blinking and pipe reveals too.
-  const alive = state === 'start' || state === 'play';
-  if (!paused) showT += dt;
+  dt = isFrozen() ? 0 : dt;
+  const alive = flight.phase === 'start' || flight.phase === 'play' || flight.phase === 'delivered';
+  const intro = flight.phase === 'start' ? 1 : reduced.matches ? 0 : 1 - smooth01(flight.clock / .435);
+  showT += dt;
+  if (!$('tip').hidden && flight.clock > 3.4) $('tip').hidden = true;
+  if (!$('notice').hidden && flight.clock > noticeUntil) $('notice').hidden = true;
 
-  // --- bird ---
-  bird.root.position.set(0, birdY, 0);
-  bird.root.rotation.z = pitch;
+  const float = reduced.matches ? 0 : Math.sin(showT * 2.68) * intro;
+  const rescue = flight.assist;
+  const lift = rescue && !reduced.matches ? Math.sin(Math.PI * Math.min(1, rescue.age / rescue.duration)) : 0;
+  bird.root.position.set(0, flight.y + float * .065, 1.52 * lift);
+  bird.root.rotation.z = flight.pitch + float * .046;
   squash = damp(squash, 0, 9, dt);
-  bird.body.scale.set(1 - 0.07 * squash, 1 + 0.1 * squash, 1 - 0.07 * squash);
-  flapBoost = Math.max(0, flapBoost - dt * 3);
-  if (alive && !paused) {
-    wingPhase += dt * (11 + flapBoost * 28);
-    const a = Math.sin(wingPhase) * (0.5 + flapBoost * 0.55) + 0.12;
-    for (const w of bird.wings) w.rotation.x = -w.userData.side * a;
-    bird.tail.rotation.y = Math.sin(wingPhase * 0.5) * 0.12;
-  } else if (!paused) {
-    for (const w of bird.wings) w.rotation.x = damp(w.rotation.x, w.userData.side * 0.4, 6, dt);
+  const pulse = reduced.matches ? 0 : squash;
+  const size = 1 + (1 - intro) * .047;
+  bird.body.scale.set((1 - .044 * pulse) * size, (1 + .069 * pulse) * size, size);
+  flapBoost = Math.max(0, flapBoost - dt * 3.64);
+  if (alive) {
+    wingPhase += dt * (10 + flapBoost * 20 - intro * (reduced.matches ? 8 : 5));
+    const a = Math.sin(wingPhase) * (.44 + flapBoost * .49) + .05;
+    bird.wings[0].rotation.x = -a;
+    bird.wings[1].rotation.x = a;
+    bird.tail.rotation.y = Math.sin(wingPhase * .5) * .112;
+    bird.tail.rotation.z = Math.sin(wingPhase * .48) * .117;
+  } else {
+    for (const [i, w] of bird.wings.entries()) w.rotation.x = damp(w.rotation.x, i ? -.4 : .4, 6, dt);
   }
   blinkT -= dt;
-  if (blinkT < -0.13) blinkT = 2 + Math.random() * 3;
-  const shut = !alive || blinkT < 0;
-  for (const e of bird.eyes) e.scale.y = damp(e.scale.y, shut ? 0.12 : 1.12, 30, dt);
-  for (const g of bird.glints) g.visible = !shut;
+  if (blinkT < -.125) blinkT = 2 + Math.random() * 3;
+  for (const e of bird.eyes) e.scale.z = damp(e.scale.z, !alive || blinkT < 0 ? .07 : 1, 36, dt);
+  harbor.poseBird(showT, intro, flight.shield, !!flight.assist, reduced.matches);
+  updateCamera(dt, intro);
+  harbor.placeIslands(camera, showT, scroll, intro, reduced.matches, showBand.top);
+  harbor.placeGates(flight, showT, frameWidth / 2, camera.position.x, reduced.matches);
+
+  // Long afternoon light develops over the last approach to Bellhaven.
+  dusk = sstep(74, 139, scroll) * (1 - sstep(155, 228, scroll));
+  skyUniforms.uDusk.value = dusk;
+  sun.color.copy(dayColor).lerp(eveningColor, dusk);
+  hemiLight.color.copy(dayFill).lerp(eveningFill, dusk);
 
   // --- feathers ---
   for (const f of feathers) {
@@ -2499,17 +2352,16 @@ function animateVisuals(dt) {
     c.group.position.x = wx;
     const cx = wx + CHUNK_L / 2;
     const lod = (cx < -100 ? 0 : cx < 80 ? 1 : cx < 200 ? 1 - (cx - 80) / 120 * 0.9 : 0) * adaptive.grass;
-    if (c.grassMesh) { c.grassMesh.count = Math.floor(c.grassFull * lod); c.grassMesh.visible = c.grassMesh.count > 0; }
-    if (c.flowerMesh) { c.flowerMesh.count = Math.floor(c.flowerFull * lod); c.flowerMesh.visible = c.flowerMesh.count > 0; }
+    // The lawns occupy a much narrower depth band than the entire terrain chunk.
+    const visible = Math.abs(cx - camera.position.x) < frameWidth / 2 + camera.aspect * 9 + CHUNK_L / 2 + 3;
+    if (c.grassMesh) { c.grassMesh.count = Math.floor(c.grassFull * lod); c.grassMesh.visible = visible && c.grassMesh.count > 0; }
+    if (c.flowerMesh) { c.flowerMesh.count = Math.floor(c.flowerFull * lod); c.flowerMesh.visible = visible && c.flowerMesh.count > 0; }
   }
 
   windUniforms.uWind.value = showT;
 
-  // --- water ripples, lake mist, distant flock ---
-  const sp = alive && !paused ? curSpeed() : 0;
-  rippleTex.offset.set((scroll / RIPPLE_TILE + showT * 0.012) % 1, (showT * 0.02) % 1);
-  waterUniforms.uRipB.value.set((scroll / RIPPLE_TILE * 0.37 - showT * 0.016) % 1, (showT * -0.011) % 1);
-  if (!paused) windDrift += CLOUD_WIND * dt;
+  const sp = flight.phase === 'play' && !flight.paused ? flight.speed : 0;
+  windDrift += CLOUD_WIND * dt;
   for (const m of lakeMist) m.visible = qCfg.mist;
   flock.visible = qCfg.mist;
   if (qCfg.mist) {
@@ -2525,25 +2377,12 @@ function animateVisuals(dt) {
     }
   }
 
-  // --- pipes ---
-  for (const p of pipes) {
-    if (p.appear < 1) { p.appear = Math.min(1, p.appear + dt / 1.1); p.pose(); }
-    const geo = p.x > 55 ? pipeGeoLow : pipeGeo;
-    if (p.bottom.geometry !== geo) { p.bottom.geometry = geo; p.upper.geometry = geo; }
-  }
-
-  updateCamera(dt);
-
-  // --- far mountains, ray-marched clouds, cirrus ---
   updateFar(scroll);
-  _fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
-  viewMix = clamp(_fwd.x / Math.max(1e-3, Math.hypot(_fwd.x, _fwd.z)), 0, 1);
-  updateClouds(camera.position, viewMix);
+  updateClouds(camera.position, 0);
   ATMO_U.uCloudOff.value = (scroll + windDrift) % CS.PX;
-  if (!paused) skyUniforms.uCirrusOff.value.x += dt * 0.004;
-
+  skyUniforms.uCirrusOff.value.x += dt * .004;
   if (windGain) {
-    const target = state === 'play' && !paused ? 0.045 + Math.min(0.06, Math.abs(vy) * 0.004) : 0.015;
+    const target = flight.paused ? 0 : flight.phase === 'play' ? .041 + Math.min(.055, Math.abs(flight.vy) * .004) : .009;
     windGain.gain.value = damp(windGain.gain.value, target, 3, dt);
   }
 }
@@ -2580,12 +2419,9 @@ const adaptive = {
   }
 };
 function onResize() {
+  paintedFreeze = false;
   const w = window.innerWidth, h = window.innerHeight, aspect = w / h;
   camera.aspect = aspect;
-  sideCam.dist = aspect < 1.2 ? 17 * Math.min(2.3, 1.2 / aspect) : 17;      // pull back on portrait screens so the playfield still fits
-  const k = Math.min(1, aspect);
-  sideCam.x = 4.2 * k;
-  sideCam.lookX = 4.2 * k;
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(adaptive.pixelRatio);
   renderer.setSize(w, h);
@@ -2618,26 +2454,22 @@ function setQuality(pref) {
     sun.shadow.needsUpdate = true;
   }
   renderer.toneMapping = qCfg.simpleSky ? THREE.NoToneMapping : THREE.NeutralToneMapping;
-  if (qCfg.env && cachedEnvTex) {
-    scene.environment = cachedEnvTex;
-    scene.environmentIntensity = ENV_K;
-  } else {
-    scene.environment = null;
-    scene.environmentIntensity = 0;
-  }
+  applyEnvironment();
   adaptive.enabled = true;
   adaptive.warmup = 2;
   adaptive.pending = null;
   adaptive.apply(Math.min(window.devicePixelRatio || 1, QUALITY.maxPixelRatio), QUALITY.grass);
-  for (const b of document.querySelectorAll('#qualChoices .chip')) b.classList.toggle('sel', b.dataset.qual === qualPref);
-  const note = $('qualNote');
-  if (note) note.textContent = (qualPref === 'auto' && IS_SOFTWARE_GL) ? TEXT.qualCpuHint : '';
+  for (const b of document.querySelectorAll('#qualChoices .chip')) {
+    const on = b.dataset.qual === qualPref;
+    b.classList.toggle('sel', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
 }
 for (const b of document.querySelectorAll('#qualChoices .chip')) {
-  b.addEventListener('click', () => { ensureAudio(); sfxSelect(); setQuality(b.dataset.qual); });
+  b.addEventListener('click', () => { ensureAudio(); applyMute(); sfxSelect(); setQuality(b.dataset.qual); });
 }
 
-let running = true, booted = false, last = performance.now(), acc = 0;
+let running = true, booted = false, last = performance.now(), acc = 0, paintedFreeze = false;
 function renderFrame(dt) {
   animateVisuals(dt);
   camera.updateMatrixWorld();
@@ -2648,6 +2480,7 @@ function renderFrame(dt) {
   }
   bgCamera.updateMatrixWorld();
   sky.position.copy(camera.position);
+  lake.reflect(camera, showT, scroll, dusk, qCfg.simpleSky ? 320 : 640, !booted || dt === 0);
   renderer.setRenderTarget(null);
   renderer.clear();
   renderer.render(bgScene, bgCamera);
@@ -2656,19 +2489,25 @@ function renderFrame(dt) {
 }
 function tick(now) {
   if (!running) return;
+  if (paintedFreeze && isFrozen() && booted) {
+    last = now;
+    requestAnimationFrame(tick);
+    return;
+  }
   if (qCfg.fpsCap > 0 && (now - last) < (1000 / qCfg.fpsCap) - 1) {
     requestAnimationFrame(tick);
     return;
   }
   let dt = (now - last) / 1000;
   last = now;
-  adaptive.sample(dt);
+  if (!isFrozen()) adaptive.sample(dt);
   dt = clamp(dt, 0, 0.1);               // no huge jump after a tab switch
-  if (!paused) {
+  if (!isFrozen()) {
     acc += dt;
     while (acc >= CFG.STEP) { update(CFG.STEP); acc -= CFG.STEP; }
   }
   renderFrame(dt);
+  paintedFreeze = isFrozen();
   if (!booted) {
     booted = true;
     clearTimeout(slowTimer);
@@ -2679,7 +2518,7 @@ function tick(now) {
 }
 
 function pauseIfPlaying() {
-  if (state === 'play' && !paused) togglePause(true);
+  if (flight.phase === 'play' && !flight.paused) togglePause(true);
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pauseIfPlaying();
@@ -2691,16 +2530,16 @@ renderer.domElement.addEventListener('webglcontextlost', event => {
   event.preventDefault();
   running = false;
   window.__fb3dReady = false;
-  if (state === 'play') togglePause(true);
+  if (flight.phase === 'play') togglePause(true);
   $('loadingText').textContent = TEXT.contextLost;
   $('loading').classList.remove('hide');
 });
 renderer.domElement.addEventListener('webglcontextrestored', async () => {
   try {
     // All baked render targets lose their contents along with the WebGL context.
-    if (cachedEnvTex) cachedEnvTex.dispose();
-    cachedEnvTex = null;
-    await bakeSky();
+    environmentTarget?.dispose();
+    environmentTarget = null;
+    bakeSky();
     await bakeFarTerrain(scroll, nextFrame);
     await bakeClouds(nextFrame);
     renderer.shadowMap.needsUpdate = true;
@@ -2709,26 +2548,30 @@ renderer.domElement.addEventListener('webglcontextrestored', async () => {
   } catch (err) { showError(TEXT.errGl); console.error('Scene restoration failed', err); }
 });
 
-setBird(birdSkin);
-squash = 0;
-await setLoading('loadSky');
-await bakeSky();
-await setLoading('loadMtn');
-await bakeFarTerrain(scroll, nextFrame);
-buildFarBands();
-await setLoading('loadCloud');
-await bakeClouds(nextFrame);
-buildCloudField();
-await setLoading('loadLand');
-setQuality(qualPref);
-resetGame();
-for (const p of pipes) { p.appear = 1; p.pose(); }
-onResize();
-updateCamera(0);
-camera.position.copy(camGoal.pos); camera.quaternion.copy(camGoal.quat); camera.fov = camGoal.fov; camera.updateProjectionMatrix();
-try { await renderer.compileAsync(bgScene, bgCamera); await renderer.compileAsync(scene, camera); }
-catch (err) { try { renderer.compile(bgScene, bgCamera); renderer.compile(scene, camera); } catch (e) { /* optional */ } }
-requestAnimationFrame(t => { last = t; tick(t); });
+try {
+  setBird(birdSkin);
+  applyMute();
+  await setLoading('loadSky');
+  bakeSky();
+  await setLoading('loadMtn');
+  await bakeFarTerrain(0, nextFrame);
+  buildFarBands();
+  await setLoading('loadCloud');
+  await bakeClouds(nextFrame);
+  buildCloudField();
+  await setLoading('loadLand');
+  setQuality(qualPref);
+  resetGame();
+  onResize();
+  updateCamera(0, 1);
+  if (renderer.extensions.has('KHR_parallel_shader_compile')) {
+    await Promise.all([renderer.compileAsync(bgScene, bgCamera), renderer.compileAsync(scene, camera)]);
+  } else {
+    renderer.compile(bgScene, bgCamera);
+    renderer.compile(scene, camera);
+  }
+  requestAnimationFrame(t => { last = t; tick(t); });
+} catch (err) { showError(TEXT.errGl); throw err; }
 </script>
 </body>
 </html>

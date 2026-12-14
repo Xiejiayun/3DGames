@@ -31,7 +31,7 @@ const server = createServer(async (req, res) => {
 if (!process.env.HOME_URL) await new Promise(ready => server.listen(0, '127.0.0.1', ready));
 const origin = process.env.HOME_URL || `http://127.0.0.1:${server.address().port}`;
 const games = [
-  ['cs', 'midnight-port', '午夜港口', 'Midnight Port'], ['flappy', 'flappy-bird', '像素飞鸟', 'Flappy Bird 3D'],
+  ['cs', 'midnight-port', '午夜港口', 'Midnight Port'], ['flappy', 'sky-post', '云端邮差', 'Sky Post'],
   ['kart', 'turbo-kart', '极速卡丁车', 'Turbo Kart 3D'], ['ace', 'ace-archipelago', '王牌群岛', 'Ace Archipelago'],
   ['prism', 'prism-vault', '棱镜密室', 'Prism Vault'], ['ironcore', 'iron-core-arena', '铁核竞技场', 'Iron Core Arena'],
   ['skyhold', 'skyhold-bastion', '浮空要塞', 'Skyhold Bastion'], ['rift5v5', 'rift-of-champions', '峡谷争锋', 'Rift of Champions'],

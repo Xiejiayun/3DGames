@@ -11,6 +11,9 @@ const threeVersion = threePkg.version;
 
 async function collectFiles() {
   const files = ["index.html", ...ringbreakFiles.map(name => `games/assets/ringbreak/${name}`)];
+  for (const asset of (await readdir(join(root, "games/assets/cs"))).sort()) {
+    if (/\.(glb|webp|css|js)$/.test(asset)) files.push(`games/assets/cs/${asset}`);
+  }
   for (const name of (await readdir(join(root, "games"))).sort()) {
     if (name.endsWith(".html")) files.push(`games/${name}`);
   }
@@ -43,6 +46,10 @@ const externalThree = {
 };
 
 await Promise.all([
+  copyFile(
+    join(root, "node_modules/three/examples/jsm/libs/meshopt_decoder.module.js"),
+    join(output, "vendor", `three-${threeVersion}-meshopt.module.js`),
+  ),
   build({
     entryPoints: [join(root, "node_modules/three/build/three.module.js")],
     bundle: true,
@@ -114,4 +121,4 @@ await writeFile(join(output, "_headers"), [
   "",
 ].join("\n"));
 
-console.log(`Prepared ${files.length} site files + 4 shared Three.js ${threeVersion} vendor bundles in dist/.`);
+console.log(`Prepared ${files.length} site files + 5 Three.js ${threeVersion} vendor modules in dist/.`);

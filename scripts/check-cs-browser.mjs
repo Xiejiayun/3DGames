@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { startAssetServer } from './_test-utils.mjs';
+import { checkRescue } from './check-cs-rescue.mjs';
 
 // Run after building the self-hosted Three.js bundle.
 const pw = process.env.PLAYWRIGHT_MODULE
@@ -26,7 +27,11 @@ try {
   page.on('pageerror', e => errors.push(e.stack));
   await page.addInitScript(() => localStorage.setItem('midnight-port.qual', 'low'));
   await page.goto(`${assetServer.origin}/games/cs.html`);
-  await page.waitForFunction(() => window.MIDNIGHT_PORT?.map);
+  await page.waitForFunction(() => !!window.MIDNIGHT_PORT, null, { timeout: 75000 });
+  assert.equal(await page.evaluate(() => MIDNIGHT_PORT.error?.message), undefined);
+  report.rescue = await checkRescue(page);
+  await page.locator('[data-mode="classic"]').click();
+  await page.locator('[data-site="pier"]').click();
   for (const selector of ['.sides', '#diffs', '#start-qual', '#lang-start']) {
     assert.equal(await page.locator(selector + ' [aria-pressed="true"]').count(), 1, selector);
   }
@@ -192,7 +197,7 @@ try {
       }
     }
     S.show('m4'); S.time = 2.3; S.render(-1.1);
-    S.snapshot('pistol', document.querySelector('.side canvas'));
+    S.snapshot('pistol', document.createElement('canvas'));
     return { maxExtent, current: S.current, time: S.time, angle: S.pivot.rotation.y };
   });
   assert.ok(report.preview.maxExtent < 0.95);

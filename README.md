@@ -6,7 +6,7 @@
 
 | 游戏 | 类型 | 入口 |
 | --- | --- | --- |
-| **Midnight Port · 午夜港口** | 3D 战术射击 (FPS) | [`games/cs.html`](games/cs.html) |
+| **Midnight Port · 午夜港口** | 3D 战术射击，三站营救与经典清场 | [`games/cs.html`](games/cs.html) |
 | **Flappy Bird 3D** | 3D 街机飞行 | [`games/flappy.html`](games/flappy.html) |
 | **Turbo Kart 3D · 极速卡丁车** | 3D 卡丁车竞速 | [`games/kart.html`](games/kart.html) |
 | **Ace Archipelago · 王牌群岛** | 3D 现代海岛空战（[场景清单与验收](docs/ace-scene-review.md)） | [`games/ace.html`](games/ace.html) |
@@ -15,6 +15,22 @@
 | **Skyhold Bastion · 浮空要塞** | 3D 塔防：在三座浮岛上搭配五种防御塔，抵御地面与空中攻势 | [`games/skyhold.html`](games/skyhold.html) |
 | **Rift of Champions · 峡谷争锋** | 单机 5v5 MOBA：用键鼠操控英雄，与四名 AI 队友分三路推塔，攻破敌方主水晶 | [`games/rift5v5.html`](games/rift5v5.html) |
 | **Ringbreak · 星环突围** | 3D 飞行战役，驾驶逐光七号护送方舟、穿越跃迁环、突袭暗潮号 | [`games/ringbreak.html`](games/ringbreak.html) |
+
+## 午夜港口
+
+从[中文入口](https://game.jeremyxie.com/games/cs?lang=zh)或[英文入口](https://game.jeremyxie.com/games/cs?lang=en)进入，任选起始地图。反恐精英可选鱼鹰和霜刃，恐怖分子可选余烬和沙丘。拖动角色可以旋转预览。
+
+| 地图 | 营救任务 |
+| --- | --- |
+| 七号码头 | 在仓库旁接应领航员，带他去西侧撤离区。 |
+| 琥珀市集 | 找到两名人质，自己决定接应顺序，沿拱廊或露台返回南门。 |
+| 极光车站 | 从东西两侧的坡道登上天桥，恢复中继，再护送两名乘客到站前广场。 |
+
+按住 Tab 暂停并查看路线。靠近目标按住 E 交互，全员在绿色撤离圈停留一秒即可通关。撤离、找到蓝色货单、限时内完成各得一颗星。每张地图按阵营和难度在本机保存最佳星级及用时。经典清场沿用五关战役和无尽挑战，三张地图都可玩。触屏下用左摇杆移动，滑动画面转向，长按交互提示接应人质。
+
+可编辑工程在 [`art/cs/MidnightPort.blend`](art/cs/MidnightPort.blend)。用 Blender 5.3 在仓库根目录运行 `blender --background --factory-startup --python-exit-code 1 --python scripts/model-cs.py` 可从 `scripts/cs_blender/` 重新生成工程和四个 GLB。场景根节点携带碰撞体、坡道与任务坐标，地图和角色共用米制坐标。编辑脚本后重新生成会覆盖现有工程，请另存手工修改。日常部署直接使用已提交的 GLB。
+
+执行 `npm run build` 后可运行 `node scripts/render-cs-menu.mjs` 重建大厅缩略图。运行 `npm test` 和 `npm run test:cs:browser` 检查物理、导航、角色切换、护送路线、结算和界面。浏览器脚本使用 Playwright Chromium，也可将 `CS_CHROME` 设为本机 Chrome 可执行文件路径。
 
 ## 星环突围
 
@@ -36,7 +52,8 @@
 .
 ├── .github/workflows/   # Cloudflare 自动部署工作流
 ├── assets/previews/     # 首页游戏实机截图（WebP）
-├── games/               # 单文件 3D 游戏页面
+├── art/cs/              # 午夜港口 Blender 工程
+├── games/               # 3D 游戏页面与运行资源
 │   ├── cs.html
 │   ├── flappy.html
 │   ├── kart.html
@@ -46,6 +63,7 @@
 │   ├── skyhold.html
 │   ├── rift5v5.html
 │   ├── ringbreak.html
+│   ├── assets/cs/        # 三张地图、角色、营救逻辑与大厅
 │   └── assets/ringbreak/ # 飞行场景、贴图、通话字幕和配音
 ├── scripts/             # 静态站点构建脚本
 ├── index.html           # 游戏合集首页
@@ -78,7 +96,7 @@
 
 - PR 和 `main` 推送并行运行四组校验，覆盖 Ace 玩法、Ace WebGL、动作游戏（含星环突围）、首页与策略游戏。四项全部成功后，汇总检查 `Validate site` 才通过。校验使用本地构建的 Three.js 依赖包，不读取部署凭据。
 - `Deploy production (main only)` 是独立的正式部署任务，仅在 `main` 的 push 或手动运行事件中、且 `Validate site` 成功后执行，检出同一次运行的准确提交重新构建并部署。PR 和其他分支会跳过此任务。
-- 构建脚本将首页、游戏页面、预览图和 `scripts/package-ringbreak.mjs` 列出的运行资源复制到 `dist/`，生成共享的 Three.js 模块、GLTFLoader 与 Cloudflare 响应头。只部署 `dist/` 目录。
+- 构建脚本将首页、游戏页面、预览图、午夜港口的运行资源和 `scripts/package-ringbreak.mjs` 列出的文件复制到 `dist/`，生成共享的 Three.js 模块、GLTFLoader、Meshopt 解码器与 Cloudflare 响应头。只部署 `dist/` 目录。
 - `index.html` 为首页，各游戏的直达路径见游戏列表。不存在的路径返回 404。
 - 同一分支的发布使用固定的并发组。即使工作流改名，也请保留原组名，让新旧任务继续排在同一队列，避免旧版本晚发布而覆盖新版。手动运行非 `main` 分支只校验，不更新线上站点。
 - 若账户中已存在同名 Worker，部署会更新该 Worker；需要另一个站点时，先修改 `cloudflare.config.ts` 中的 `worker.name`。
@@ -90,6 +108,8 @@
 ```sh
 npm ci
 npm run build
+npm test
+npm run test:cs:browser
 npm run test:home
 npm run test:prism
 npm run test:ironcore

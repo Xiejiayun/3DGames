@@ -15,7 +15,7 @@ for (const file of ['sky-post.glb', 'flight.js', 'harbor.js']) {
 const bridge = `window.qa = {
   THREE, scene, camera, renderer, bird, harbor, flight, chunks, terrainH, lumpy, flock, feathers,
   cloudMesh, farMeshes, lakeMist, sun, lake, skyUniforms, cloudAtlas, bgHeightRT, skyRT,
-  setBird, setQuality, resetGame, update, togglePause, CFG,
+  setBird, setQuality, resetGame, update, animateVisuals, togglePause, CFG,
   get state() { return flight.phase; }, get birdY() { return flight.y; },
   get paused() { return flight.paused; },
   stop() { running = false; adaptive.enabled = false; },
@@ -30,9 +30,15 @@ const bridge = `window.qa = {
       update(CFG.STEP);
       if (i % 12 === 0) animateVisuals(.05);
     }
-    renderFrame(0);
+    this.render();
   },
-  render(dt = 0) { renderFrame(dt); }
+  render(dt = 0) {
+    renderFrame(dt);
+    // A single-pixel read completes the render before the next quality change
+    // can dispose its targets. Do not leave a SwiftShader queue for screenshot().
+    const gl = renderer.getContext();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  }
 };`;
 let assetServer, browser;
 const output = process.env.FLAPPY_SCREENSHOTS;
@@ -55,7 +61,7 @@ try {
   async function screenshot(name) {
     if (!output) return;
     await mkdir(output, { recursive: true });
-    await page.screenshot({ path: `${output}/${name}.png`, animations: 'disabled' });
+    await page.screenshot({ path: `${output}/${name}.png`, animations: 'disabled', timeout: 60000 });
   }
   await page.goto(`${assetServer.origin}/games/flappy.html?lang=zh`);
   await page.waitForFunction(() => window.__fb3dReady && window.qa, null, { timeout: 60000 });
@@ -179,7 +185,13 @@ try {
       clouds: Array.from(qa.cloudMesh.geometry.attributes.iPos.array),
     });
     const before = snapshot();
-    for (let i = 0; i < 10; i++) { qa.update(0.1); qa.render(0.1); }
+    // Exercise every visual and simulation step, then draw once as the paused game does.
+    for (let i = 0; i < 10; i++) {
+      qa.update(.1);
+      qa.animateVisuals(.1);
+      if (before !== snapshot()) return false;
+    }
+    qa.render(.1);
     return before === snapshot();
   });
   assert(pause, 'pause must freeze all scene transforms, particles and timers');
@@ -189,6 +201,7 @@ try {
     const sample = mode => {
       qa.setQuality(mode); qa.render();
       return { clouds: qa.cloudMesh.geometry.instanceCount,
+        shadowSize: qa.sun.shadow.map?.width,
         triangles: qa.farMeshes.reduce((n, m) => n + m.geometry.index.count / 3, 0),
         geometries: qa.renderer.info.memory.geometries };
     };
@@ -201,10 +214,7 @@ try {
   assert.equal(sceneryQuality.high.geometries, sceneryQuality.again.geometries, 'quality cycling must release replaced terrain geometry');
   assert(sceneryQuality.sunAbove, 'physical sky light must come from above');
   await screenshot('physical-sky-mountains-clouds');
-  const shadows = await page.evaluate(() => {
-    qa.setQuality('med'); qa.render(); const med = qa.sun.shadow.map.width;
-    qa.setQuality('high'); qa.render(); return { med, high: qa.sun.shadow.map.width };
-  });
+  const shadows = { med: sceneryQuality.med.shadowSize, high: sceneryQuality.again.shadowSize };
   assert.deepEqual(shadows, { med: 1024, high: 2048 }, 'quality changes must resize shadow render targets');
   await page.evaluate(() => {
     qa.loss = qa.renderer.getContext().getExtension('WEBGL_lose_context');

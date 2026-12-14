@@ -14,6 +14,17 @@
 | **Iron Core Arena · 铁核竞技场** | 俯视角机甲生存：三款机甲、八波攻势与波间模块改装 | [`games/ironcore.html`](games/ironcore.html) |
 | **Skyhold Bastion · 浮空要塞** | 3D 塔防：在三座浮岛上搭配五种防御塔，抵御地面与空中攻势 | [`games/skyhold.html`](games/skyhold.html) |
 | **Rift of Champions · 峡谷争锋** | 单机 5v5 MOBA：用键鼠操控英雄，与四名 AI 队友分三路推塔，攻破敌方主水晶 | [`games/rift5v5.html`](games/rift5v5.html) |
+| **Ringbreak · 星环突围** | 3D 飞行战役，驾驶逐光七号护送方舟、穿越跃迁环、突袭暗潮号 | [`games/ringbreak.html`](games/ringbreak.html) |
+
+## 星环突围
+
+从[中文入口](https://game.jeremyxie.com/games/ringbreak?lang=zh)或[英文入口](https://game.jeremyxie.com/games/ringbreak?lang=en)出发。六关战役会在本机保存每关的最高分与最佳星级。菜单中的五架飞船可拖动查看。
+
+- 用鼠标或方向键、WASD 控制准星，按住左键或空格开火。触屏按住并拖动即可飞行和开火。按 Esc 暂停，按 H 查看手册。
+- 按 E、右键或点右下角的护盾。护盾按钮变金时启动可得 300 分，充能缩短到 8 秒。穿环时让准星对准环心，保持到金色圆弧闭合并飞过，获得 1000 分。
+- 执行 `npm run build:ringbreak:offline` 可在 `offline/ringbreak.html` 生成包含引擎、模型、贴图和语音的离线单文件。
+
+在仓库根目录执行 `blender --background --factory-startup --python-exit-code 1 --python scripts/model-ringbreak.py` 可用 Blender 5.3 重建模型。脚本会写入可编辑的 `art/ringbreak/ringbreak.blend` 和五个 GLB。新增的 `waystations.glb` 包含海面航标 Beacon、跃迁环 Skygate 与轨道中继站 Relay。贴图由 `scripts/paint-ringbreak.py` 生成，语音制作入口为 `scripts/voice-ringbreak.ps1`。日常构建直接使用已提交的游戏资源，无需安装 Blender 或重新生成语音。
 
 ## 目录结构
 
@@ -33,7 +44,9 @@
 │   ├── prism.html
 │   ├── ironcore.html
 │   ├── skyhold.html
-│   └── rift5v5.html
+│   ├── rift5v5.html
+│   ├── ringbreak.html
+│   └── assets/ringbreak/ # 飞行场景、贴图、通话字幕和配音
 ├── scripts/             # 静态站点构建脚本
 ├── index.html           # 游戏合集首页
 ├── cloudflare.config.ts # Cloudflare Workers 配置
@@ -41,7 +54,7 @@
 └── package.json
 ```
 
-首页在常见桌面、平板及手机尺寸下首屏展示全部八款游戏：桌面用两排海报，小屏幕改用横向缩略卡。每张卡都有完整的实机截图、名称、简短玩法和开始按钮；点击截图或按钮都能进入游戏，也可以用 Tab 和 Enter 选择。页面文案、按钮和图片说明均支持中英文。`assets/previews/` 中的图片来自实际游戏画面，统一为 960 × 540 的 WebP；更新截图时需将图片加入 Git，构建才会收集它们。
+首页在常见桌面、平板及手机尺寸下首屏展示九款游戏。桌面用两排海报，平板可切换为三列，小屏幕改用横向缩略卡。点击截图或按钮都能进入游戏，也可以用 Tab 和 Enter 选择。页面文案、按钮和图片说明均支持中英文。`assets/previews/` 中的图片来自实际游戏画面，统一为 960 × 540 的 WebP。
 
 ## 自动部署到 Cloudflare
 
@@ -63,9 +76,9 @@
 
 ### 部署规则
 
-- PR 和 `main` 推送并行运行 `Validate Ace WebGL`、`Validate Kart, Flappy & CS` 与 `Validate Site, Prism & Strategy Games` 三组离线 WebGL 校验（使用本地构建出的自托管 Three.js 依赖包，不依赖外部 CDN）。三项全部成功后，汇总检查 `Validate site` 才通过。校验不读取部署凭据，不向 Cloudflare 发布。
+- PR 和 `main` 推送并行运行四组校验，覆盖 Ace 玩法、Ace WebGL、动作游戏（含星环突围）、首页与策略游戏。四项全部成功后，汇总检查 `Validate site` 才通过。校验使用本地构建的 Three.js 依赖包，不读取部署凭据。
 - `Deploy production (main only)` 是独立的正式部署任务，仅在 `main` 的 push 或手动运行事件中、且 `Validate site` 成功后执行，检出同一次运行的准确提交重新构建并部署。PR 和其他分支会跳过此任务。
-- 构建脚本将 `index.html`、`games/*.html`、`assets/previews/*.webp` 复制到 `dist/`，并从 `node_modules/three` 打包生成共享的自托管 `dist/vendor/three-*.js` 与 Cloudflare 响应头 `dist/_headers`；只部署 `dist/` 目录。
+- 构建脚本将首页、游戏页面、预览图和 `scripts/package-ringbreak.mjs` 列出的运行资源复制到 `dist/`，生成共享的 Three.js 模块、GLTFLoader 与 Cloudflare 响应头。只部署 `dist/` 目录。
 - `index.html` 为首页，各游戏的直达路径见游戏列表。不存在的路径返回 404。
 - 同一分支的发布使用固定的并发组。即使工作流改名，也请保留原组名，让新旧任务继续排在同一队列，避免旧版本晚发布而覆盖新版。手动运行非 `main` 分支只校验，不更新线上站点。
 - 若账户中已存在同名 Worker，部署会更新该 Worker；需要另一个站点时，先修改 `cloudflare.config.ts` 中的 `worker.name`。
@@ -82,9 +95,10 @@ npm run test:prism
 npm run test:ironcore
 npm run test:skyhold
 npm run test:rift5v5
+npm run test:ringbreak
 npx cf deploy --prebuilt --mode production --dry-run
 ```
 
-以上命令无需 Cloudflare 凭据，也不会上传文件。首页检查需要先运行 `npx playwright install chromium`；默认测试本地构建产物，也可设置 `HOME_URL` 对已部署的站点做相同的只读验证。检查覆盖八张卡片及按钮的首屏可见性、中英文切换、真实入口、键盘操作和手机横竖屏。设置 `HOME_SCREENSHOTS` 可保存各尺寸的截图。依赖版本由 `package-lock.json` 固定。
+以上命令无需 Cloudflare 凭据，也不会上传文件。浏览器检查需要先运行 `npx playwright install chromium`。首页检查默认测试本地构建产物，也可设置 `HOME_URL` 对线上站点做相同的只读验证。检查覆盖九张卡片及按钮的首屏可见性、中英文切换、真实入口、键盘操作和手机横竖屏。设置 `HOME_SCREENSHOTS` 可保存各尺寸的截图。依赖版本由 `package-lock.json` 固定。
 
 如需回滚，在 Cloudflare 控制台打开该 Worker 的 **Deployments**，选择上一版本回滚；同时回退 GitHub 上对应变更，避免下一次推送再次发布问题版本。

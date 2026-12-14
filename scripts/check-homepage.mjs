@@ -35,11 +35,13 @@ const games = [
   ['kart', 'turbo-kart', '极速卡丁车', 'Turbo Kart 3D'], ['ace', 'ace-archipelago', '王牌群岛', 'Ace Archipelago'],
   ['prism', 'prism-vault', '棱镜密室', 'Prism Vault'], ['ironcore', 'iron-core-arena', '铁核竞技场', 'Iron Core Arena'],
   ['skyhold', 'skyhold-bastion', '浮空要塞', 'Skyhold Bastion'], ['rift5v5', 'rift-of-champions', '峡谷争锋', 'Rift of Champions'],
+  ['ringbreak', 'ringbreak', '星环突围', 'Ringbreak'],
 ].map(([slug, preview, zh, en]) => ({ href: `games/${slug}.html`, image: `assets/previews/${preview}.webp`, zh, en }));
 const entryHref = (game, lang) => game.href === 'games/rift5v5.html' ? game.href : `${game.href}?lang=${lang}`;
 const sizes = [[1920, 1080], [1920, 651], [1440, 900], [1440, 675], [1366, 768], [1280, 720], [1024, 768],
   [820, 1180], [768, 1024], [768, 600], [640, 844], [640, 480], [500, 568], [390, 844], [375, 667], [360, 640],
-  [320, 740], [320, 568], [844, 390], [568, 320]];
+  [320, 740], [320, 568], [844, 390], [568, 320], [540, 720], [744, 510], [1280, 580],
+  [320, 544], [640, 660], [1000, 660]];
 let browser;
 try {
   browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });

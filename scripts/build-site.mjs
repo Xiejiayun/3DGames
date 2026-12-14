@@ -2,6 +2,7 @@ import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promi
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { files as ringbreakFiles } from "./package-ringbreak.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = join(root, "dist");
@@ -9,7 +10,7 @@ const threePkg = JSON.parse(await readFile(join(root, "node_modules/three/packag
 const threeVersion = threePkg.version;
 
 async function collectFiles() {
-  const files = ["index.html"];
+  const files = ["index.html", ...ringbreakFiles.map(name => `games/assets/ringbreak/${name}`)];
   for (const name of (await readdir(join(root, "games"))).sort()) {
     if (name.endsWith(".html")) files.push(`games/${name}`);
   }
@@ -32,7 +33,14 @@ for (const file of files) {
 
 const threeOut = join(output, "vendor", `three-${threeVersion}.module.js`);
 const addonsOut = join(output, "vendor", `three-${threeVersion}-addons.module.js`);
+const gltfOut = join(output, "vendor", `three-${threeVersion}-gltf.module.js`);
 const prismOut = join(output, "vendor", `three-${threeVersion}-prism.js`);
+const externalThree = {
+  name: "external-three-vendor",
+  setup(b) {
+    b.onResolve({ filter: /^three$/ }, () => ({ path: `./three-${threeVersion}.module.js`, external: true }));
+  },
+};
 
 await Promise.all([
   build({
@@ -59,12 +67,16 @@ await Promise.all([
     format: "esm",
     platform: "browser",
     outfile: addonsOut,
-    plugins: [{
-      name: "external-three-vendor",
-      setup(b) {
-        b.onResolve({ filter: /^three$/ }, () => ({ path: `./three-${threeVersion}.module.js`, external: true }));
-      },
-    }],
+    plugins: [externalThree],
+  }),
+  build({
+    entryPoints: [join(root, "node_modules/three/examples/jsm/loaders/GLTFLoader.js")],
+    bundle: true,
+    minify: true,
+    format: "esm",
+    platform: "browser",
+    outfile: gltfOut,
+    plugins: [externalThree],
   }),
   build({
     stdin: {
@@ -102,4 +114,4 @@ await writeFile(join(output, "_headers"), [
   "",
 ].join("\n"));
 
-console.log(`Prepared ${files.length} site files + 3 shared Three.js ${threeVersion} vendor bundles in dist/.`);
+console.log(`Prepared ${files.length} site files + 4 shared Three.js ${threeVersion} vendor bundles in dist/.`);

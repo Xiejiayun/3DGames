@@ -8,12 +8,17 @@ const assetDir = 'games/assets/ringbreak';
 const types = { glb: 'model/gltf-binary', mp3: 'audio/mpeg', webp: 'image/webp', json: 'application/json' };
 export const files = [
   'kestrel.glb', 'squadron.glb', 'laan.glb', 'undertow.glb', 'waystations.glb',
-  'orbit.webp', 'morning.webp', 'alloy.webp', 'stone.webp', 'radio.mp3', 'radio.json',
+  'crew.glb', 'horizon.glb', 'orbit.webp', 'morning.webp', 'laan-surface.webp', 'laan-weather.webp',
+  'alloy.webp', 'brushed.webp', 'stone.webp', 'radio.mp3', 'radio.json',
 ];
 
 // The site uses shared vendor modules. Only the file:// version embeds the engine and assets.
 async function offlinePage() {
   const engineLicense = await readFile(join(root, 'node_modules/three/LICENSE'), 'utf8');
+  const decoder = await readFile(join(root, 'node_modules/three/examples/jsm/libs/meshopt_decoder.module.js'), 'utf8');
+  const notice = decoder.match(/^\/\/ (Copyright .+)$/m);
+  if (!notice) throw new Error('Missing Meshopt copyright in Three.js distribution');
+  const licenses = engineLicense.replace('Permission is hereby', () => 'Meshoptimizer ' + notice[1] + '\n\nPermission is hereby');
   const page = await readFile(join(root, 'games/ringbreak.html'), 'utf8');
   const scripts = /<script type="importmap">[\s\S]*?<\/script>\s*<script type="module" id="flight">([\s\S]*?)<\/script>/;
   const match = scripts.exec(page);
@@ -28,7 +33,7 @@ async function offlinePage() {
   const { outputFiles } = await build({
     stdin: { contents: code, resolveDir: root, sourcefile: 'ringbreak.html' },
     bundle: true, format: 'iife', target: 'es2022', minify: true, write: false,
-    banner: { js: '/* ' + engineLicense + ' */' },
+    banner: { js: '/* ' + licenses + ' */' },
   });
   return page.replace(scripts, () => '<script>' + outputFiles[0].text + '</script>');
 }

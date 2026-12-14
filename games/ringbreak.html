@@ -35,6 +35,10 @@ svg{display:block;flex-shrink:0}
 body[data-mode=menu] #space{cursor:grab}
 body[data-mode=menu] #space:active{cursor:grabbing}
 body[data-mode=play] #space{cursor:none}
+#home.zoom::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#030c1e98 25%,transparent 53%)}
+@media(max-aspect-ratio:1/1){
+  #home.zoom::before{background:linear-gradient(#030b1bd1,transparent 31%,transparent 52%,#020a19ee 75%)}
+}
 #home{
   background:linear-gradient(90deg,rgba(0,6,18,.51) 0,rgba(2,10,23,.32) 23%,rgba(1,8,19,0) 49%),
     linear-gradient(0deg,rgba(0,5,14,.79),transparent 22%,transparent 84%,rgba(0,8,19,.32));
@@ -96,6 +100,8 @@ h1,h2,h3,p{margin:0}
 #shipText strong{font-size:17px;letter-spacing:.18em;text-indent:.18em}
 #shipText small{font-size:12px;color:#bdd2ea;letter-spacing:.13em;text-indent:.13em}
 #shipText small span{color:var(--gold);font-family:var(--digits)}
+#showcase #crew{min-width:53px;width:auto;padding:0 10px;font-weight:700;font-size:13px;border-radius:4px}
+#showcase [aria-pressed=true]{color:var(--gold);border-color:var(--gold)}
 /* In-flight instruments */
 #hud{--goal:clamp(218px,21vw,362px);--corner:clamp(186px,18vw,334px);
   background:linear-gradient(180deg,#020b215e,transparent 18%,transparent 79%,#020a1a6b)}
@@ -136,7 +142,7 @@ h1,h2,h3,p{margin:0}
   padding:10px 24px 11px 13px;max-width:min(48vw,755px);width:max-content;color:white;
   background:linear-gradient(100deg,#05142cf5,#05132ad9 84%,#05132ac4);clip-path:var(--cut);border-left:2px solid var(--ice)}
 #radio[data-who=bot]{border-color:var(--gold)}
-#radio .portrait{width:49px;height:49px;color:var(--ice)}
+#radio .portrait{width:52px;height:52px;flex:none;border:1px solid #addbff60;border-radius:3px}
 #radioHead{display:flex;align-items:center;gap:12px;line-height:1.2;font-size:13px;color:var(--ice);font-weight:700;letter-spacing:.16em}
 #radio[data-who=bot] #radioHead{color:var(--gold)}
 #subtitles{font-size:clamp(14px,1.13vw,21px);font-weight:500;line-height:1.5;margin-top:4px;text-wrap:pretty}
@@ -149,7 +155,13 @@ h1,h2,h3,p{margin:0}
   color:var(--snow);border-radius:4px;max-width:40vw;width:max-content}
 #danger{color:#ffdee5;background:#600720de;border-color:#ff757590;letter-spacing:.13em}
 #banner{position:absolute;top:23%;width:100%;text-align:center;letter-spacing:.2em;line-height:1.5;text-shadow:0 2px 18px #011324,0 1px 4px #00102a}
-#banner small{color:#ffe8a2;font:700 18px var(--digits);letter-spacing:.25em}
+#banner small{color:#ffe8a2;font:700 clamp(12px,2.2vh,18px) var(--font);letter-spacing:.13em}
+#banner p{font-size:clamp(12px,2vh,16px);font-weight:700;color:#ffe8a2;letter-spacing:.06em}
+.objectives{display:grid;gap:4px;margin-top:13px;font-size:14px;color:var(--mist)}
+.objectives div{display:flex;gap:9px;align-items:center}
+.objectives strong{font-size:13px;letter-spacing:.09em;color:var(--gold)}
+.objectives .met{color:var(--ice)}
+.objectives .missed{color:#ff9979}
 #banner h2{font-size:clamp(28px,4vw,70px);font-weight:900;font-style:italic}
 
 /* Mission log and pause deck */
@@ -326,6 +338,16 @@ h1,h2,h3,p{margin:0}
   .logbook{font-size:12px}
 }
 @media(max-width:359px){#tools{gap:4px}.wingbrand{gap:5px}.emblem{width:37px}}
+@media(max-width:860px) and (orientation:landscape),(max-width:410px){
+  #showcase{gap:7px}
+  #showcase #crew{min-width:45px;font-size:12px;padding:0 6px}
+  #shipText{min-width:105px}
+}
+@media(max-width:720px) and (orientation:landscape){
+  #history>span{display:none}
+  #history{gap:7px}
+  #segments i{width:10px}
+}
 html:lang(en) :is(#front .btn,.btn,.panel h2,#banner,#shipText strong,#shipText small,#radioHead,
   #ability,#tip,#danger,#missionTitle,.waypoint b,.landscape strong){letter-spacing:.025em}
 html:lang(en) #front .btn{padding:0 6%;gap:5%}
@@ -341,6 +363,7 @@ html:lang(en) .keyGrid h3{font-size:15px}
   html:lang(en) #goalRow{font-size:12px}
   html:lang(en) #ability{font-size:11px}
   html:lang(en) #subtitles{font-size:11px}
+  #banner{top:max(25%,calc(var(--top) + 77px))}
 }
 @media(prefers-reduced-motion:reduce){*,::before,::after{transition:none!important;animation:none!important}}
 </style>
@@ -373,13 +396,7 @@ html:lang(en) .keyGrid h3{font-size:15px}
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="m12 1 3.1 7.5 8.4.8-6.4 5.5L19 23l-7-4.2L5 23l1.9-8.2L.5 9.3l8.4-.8z"/></symbol>
   <symbol id="i-aim" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></symbol>
-  <symbol id="bot" viewBox="0 0 60 60">
-    <path d="m44 14 6-9" stroke="#adbbcf" stroke-width="3"/><circle cx="50" cy="5" r="3" fill="#7fffff"/>
-    <path d="M9 16 17 10h26l8 6v28l-9 8H18l-9-8z" fill="#ffb62e" stroke="#ffe097" stroke-width="2"/>
-    <path d="M14 15h32l5 5H9z" fill="#ff721e"/><rect x="1" y="25" width="58" height="16" rx="5" fill="#bbd6dd"/>
-    <rect x="7" y="19" width="46" height="27" rx="10" fill="#233451"/><rect x="10" y="22" width="40" height="21" rx="8" fill="#041224"/>
-    <path d="M22 28v8m16-8v8" stroke="#60fbff" stroke-width="5" stroke-linecap="round"/>
-  </symbol>
+  <symbol id="i-inspect" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></symbol>
 </defs>
 </svg>
 <canvas id="space" aria-label="星环突围 3D 飞行场景"></canvas>
@@ -412,9 +429,11 @@ html:lang(en) .keyGrid h3{font-size:15px}
   </div>
   <div id="history"><span>战役进度</span><div id="segments" aria-hidden="true"></div><b><span id="completed">00</span> / 06</b></div>
   <div id="showcase" role="group" aria-label="机库预览，可拖动模型旋转">
-    <button id="prevModel" class="iconBtn" aria-label="查看上一架" title="上一架"><svg class="ico"><use href="#i-left"/></svg></button>
+    <button id="crew" class="iconBtn">机组</button>
+    <button id="prevModel" class="iconBtn" aria-label="上一个模型" title="上一个模型"><svg class="ico"><use href="#i-left"/></svg></button>
     <div id="shipText" aria-live="polite"><strong>逐光七号</strong><small><span>01</span>　星际截击机</small></div>
-    <button id="nextModel" class="iconBtn" aria-label="查看下一架" title="下一架"><svg class="ico"><use href="#i-right"/></svg></button>
+    <button id="nextModel" class="iconBtn" aria-label="下一个模型" title="下一个模型"><svg class="ico"><use href="#i-right"/></svg></button>
+    <button id="inspect" class="iconBtn" title="切换特写，可拖动旋转" aria-label="切换特写，可拖动旋转" aria-pressed="false"><svg class="ico"><use href="#i-inspect"/></svg></button>
   </div>
 </main>
 <div id="hud" class="layer" hidden>
@@ -433,13 +452,13 @@ html:lang(en) .keyGrid h3{font-size:15px}
   </button>
   <button id="continue" class="btn" hidden><span>查看结算</span><svg class="ico"><use href="#i-right"/></svg></button>
   <div id="radio" role="status" hidden>
-    <svg class="portrait" id="face"><use href="#bot"/></svg>
-    <svg class="portrait ico" id="base"><use href="#i-radio"/></svg>
+    <canvas class="portrait" id="face" width="144" height="144" aria-hidden="true"></canvas>
+    <canvas class="portrait" id="base" width="144" height="144" aria-hidden="true"></canvas>
     <div><div id="radioHead"><span id="who"></span><span id="waves"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
     <p id="subtitles"></p></div>
   </div>
   <div id="tip" hidden></div><div id="danger" hidden></div>
-  <div id="banner" hidden><small></small><h2></h2></div>
+  <div id="banner" hidden><small></small><h2></h2><p></p></div>
 </div>
 <div id="actions" class="layer" hidden>
   <div id="tools">
@@ -478,14 +497,19 @@ function loadError(message) {
 window.loadingTimer = setTimeout(() => loadError(L('加载时间过长，请检查网络。离线游玩请打开单文件版。','Loading timed out. Check your connection or open the offline edition.')), 45000);
 </script>
 <script type="importmap">
-{"imports":{"three":"../vendor/three-0.186.1.module.js","three/addons/loaders/GLTFLoader.js":"../vendor/three-0.186.1-gltf.module.js"}}
+{"imports":{
+  "three":"../vendor/three-0.186.1.module.js",
+  "three/addons/loaders/GLTFLoader.js":"../vendor/three-0.186.1-gltf.module.js",
+  "three/addons/libs/meshopt_decoder.module.js":"../vendor/three-0.186.1-meshopt.module.js"
+}}
 </script>
 <script type="module" id="flight">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 const embedded = null;
-const asset = name => embedded ? embedded[name] : './assets/ringbreak/'+name;
+const asset = name => embedded ? embedded[name] : './assets/ringbreak/'+name+'?v=horizon';
 const $ = selector => document.querySelector(selector);
 if(english){
   $('.brandname').innerHTML='AURORA<small>SQUADRON</small>';
@@ -495,7 +519,8 @@ if(english){
   }))$(selector).textContent=text;
   for(const [selector,text] of Object.entries({
     '#space':'Ringbreak 3D flight','h1':'Ringbreak','.game-logo':'Ringbreak','#front':'Main menu',
-    '#showcase':'Hangar preview, drag to rotate','#prevModel':'Previous ship','#nextModel':'Next ship',
+    '#showcase':'Hangar preview, drag to rotate','#prevModel':'Previous model','#nextModel':'Next model',
+    '#inspect':'Toggle close-up, drag to rotate',
     '#lobby':'Back to arcade','#settings':'Settings','#pause':'Pause · Esc','#full':'Full screen',
     '#ability':'Pulse shield · E or right click',
   })){
@@ -540,42 +565,86 @@ function flightInput(){
 let input=flightInput();
 
 
-// Project the two tileable surface maps on the dominant face axis in object space.
-// This keeps the finish fixed to the part as the droid turns or a fighter banks.
-function surfaceDetail(mat,kind,scale){
-  const rock=kind==='stone', tex=skies[kind];
-  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.anisotropy=4;tex.colorSpace=THREE.NoColorSpace;
-  mat.customProgramCacheKey=()=>kind+scale;
+// Object-space triplanar projection keeps the surface fixed to a part as it
+// banks. Height derivatives perturb the normal without tangents or UV seams.
+function surfaceDetail(mat,scale){
+  const rock=mat.name==='Strata', cloth=mat.name==='Fabric'||mat.name==='Rubber';
+  const paint=mat.name==='Enamel';
+  mat.customProgramCacheKey=()=>mat.name+scale;
   mat.onBeforeCompile=shader=>{
-    shader.uniforms.finishMap={value:tex};
-    shader.vertexShader='varying vec2 panelUv;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    shader.uniforms.finishMap={value:rock?skies.stone:skies.alloy};
+    shader.uniforms.grainMap={value:skies.brushed};
+    const vary='varying vec3 partCoord, partNormal;\n';
+    shader.vertexShader=vary+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
-      vec3 weights=abs(normal);
-      vec2 axis=weights.y>max(weights.x,weights.z)?position.xz:vec2(weights.x>weights.z?position.z:position.x,position.y);
-      panelUv=axis/${scale.toFixed(2)};
+      partCoord=position/${scale.toFixed(3)};
+      partNormal=normal;
     `);
-    shader.fragmentShader='varying vec2 panelUv;uniform sampler2D finishMap;\n'+shader.fragmentShader
+    shader.fragmentShader=vary+`
+      uniform sampler2D finishMap, grainMap;
+      float grainAt(sampler2D tile, vec3 p, vec3 w){
+        return dot(w,vec3(texture2D(tile,p.zy).r,texture2D(tile,p.xz).r,texture2D(tile,p.xy).r));
+      }
+    `+shader.fragmentShader
       .replace('#include <color_fragment>',`
         #include <color_fragment>
-        float grain=texture2D(finishMap,panelUv).r;
+        vec3 axes=pow(abs(partNormal),vec3(6.));
+        axes/=max(.0001,axes.x+axes.y+axes.z);
         ${rock?`
-        float strata=texture2D(finishMap,panelUv*vec2(.27,.53)).r;
-        diffuseColor.rgb*=max(.08,.56+1.06*(grain-.6)+.56*(strata-.57));
+          float stone=grainAt(finishMap,partCoord,axes);
+          float strata=grainAt(finishMap,partCoord*vec3(.27,.59,.29),axes);
+          float relief=stone*.64+strata*.36;
+          diffuseColor.rgb*=clamp(.86+1.45*(relief-.59),.21,1.28);
+          float roughDelta=(.6-relief)*.32;
+        `:cloth?`
+          float grain=grainAt(grainMap,partCoord,axes);
+          float weave=grainAt(grainMap,partCoord.yzx*3.1,axes.yzx);
+          float relief=.23*grain+.25*weave;
+          diffuseColor.rgb*=.84+.30*grain;
+          float roughDelta=(.25-relief)*.46;
         `:`
-        float plate=clamp((grain-.3)*1.8,.14,1.2);
-        diffuseColor.rgb*=mix(vec3(.24,.25,.28),vec3(1.03),plate);
+          float plate=grainAt(finishMap,partCoord,axes);
+          float grain=grainAt(grainMap,partCoord*2.71,axes);
+          float seam=1.-smoothstep(.34,.62,plate);
+          float worn=smoothstep(.71,.91,grain+.23*max(plate-.68,0.));
+          float relief=.38*plate+.145*grain-.083*seam;
+          diffuseColor.rgb*=(.62+.42*plate+.1*grain)*(1.-seam*.51);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.36,.355,.32),worn*.51);
+          float roughDelta=(.52-grain)*.59+seam*.16-worn*.22;
         `}
       `).replace('#include <roughnessmap_fragment>',`
         #include <roughnessmap_fragment>
-        roughnessFactor=clamp(roughnessFactor+(.7-grain)*.34,.1,.97);
+        roughnessFactor=clamp(roughnessFactor+roughDelta,.12,.98);
+      `).replace('#include <metalnessmap_fragment>',`
+        #include <metalnessmap_fragment>
+        ${paint?'metalnessFactor=mix(metalnessFactor,.78,worn);':''}
+      `).replace('#include <normal_fragment_maps>',`
+        #include <normal_fragment_maps>
+        vec3 across=normalize(dFdx(-vViewPosition)+vec3(1.e-8));
+        vec3 along=normalize(dFdy(-vViewPosition)+vec3(1.e-8));
+        vec3 bumps=dFdx(relief)*across+dFdy(relief)*along;
+        normal=normalize(normal-(bumps-normal*dot(normal,bumps))*${rock?'1.4':'.95'});
       `);
+  };
+}
+function glazing(mat){
+  mat.transparent=true;mat.depthWrite=false;mat.opacity=.18;
+  mat.envMapIntensity=1.28;
+  mat.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      float rim=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
+      diffuseColor.a+=.48*rim+.14*min(1.,length(outgoingLight));
+      outgoingLight+=vec3(.07,.17,.22)*rim;
+      #include <opaque_fragment>
+    `);
   };
 }
 // Render assets are immutable. Every actor shares geometry and the same few materials.
 async function loadPack() {
-  const loader = new GLTFLoader(), textures = new THREE.TextureLoader();
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), textures = new THREE.TextureLoader();
   const files = ['kestrel.glb','squadron.glb','laan.glb','undertow.glb','waystations.glb',
-    'orbit.webp','morning.webp','alloy.webp','stone.webp','radio.json'];
+    'crew.glb','horizon.glb','orbit.webp','morning.webp','alloy.webp','stone.webp','brushed.webp',
+    'laan-surface.webp','laan-weather.webp','radio.json'];
   // A slow or unavailable voice track must never block flight or text comms.
   track=fetch(asset('radio.mp3'),{priority:'low'}).then(res=>res.ok?res.arrayBuffer():null).catch(()=>null);
   const shared = new Map();
@@ -587,12 +656,15 @@ async function loadPack() {
       gltf.scene.traverse(o=>{
         if(!o.isMesh)return;
         const label=o.material.name;
-        const key=(file==='undertow.glb'||file==='laan.glb'?'large':'small')+label;
+        const size=file==='crew.glb'?'crew':file==='undertow.glb'||file==='laan.glb'?'large':'small';
+        const key=size+label;
         if (!shared.has(key)) {
           const mat = label==='Luminous' ? new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false}) : o.material;
           mat.name=label;mat.side=THREE.FrontSide;
-          if(label==='Canopy'){mat.envMapIntensity=1.8;mat.roughness=.145}
-          if(label==='Enamel'){mat.roughness=.335;mat.envMapIntensity=.62}
+          if(label==='Quartz')glazing(mat);
+          if(label==='Visor')mat.envMapIntensity=1.54;
+          if(label==='Canopy'){mat.envMapIntensity=1.25;mat.roughness=.165}
+          if(label==='Enamel')mat.envMapIntensity=.71;
           shared.set(key,mat);
         }
         o.material=shared.get(key);
@@ -610,9 +682,19 @@ async function loadPack() {
     $('#loadLine i').style.width=(++loaded/files.length*90)+'%';
   }
   await Promise.all(files.map(read));
+  for(const name of ['brushed','alloy','stone']){
+    const tex=skies[name];
+    tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+    tex.anisotropy=4;tex.colorSpace=THREE.NoColorSpace;
+  }
+  for(const name of ['laan-surface','laan-weather']){
+    skies[name].wrapS=THREE.RepeatWrapping;skies[name].anisotropy=4;
+  }
+  skies['laan-weather'].colorSpace=THREE.NoColorSpace;
   for(const [key,mat] of shared){
-    if(mat.name==='Enamel'||mat.name==='Titanium')surfaceDetail(mat,'alloy',key.startsWith('large')?20:6.1);
-    if(mat.name==='Strata')surfaceDetail(mat,'stone',14);
+    if(mat.name==='Enamel'||mat.name==='Titanium')surfaceDetail(mat,key.startsWith('large')?19:key.startsWith('crew')?.88:6.15);
+    if(mat.name==='Strata')surfaceDetail(mat,13);
+    if(mat.name==='Fabric'||mat.name==='Rubber')surfaceDetail(mat,.25);
   }
 }
 
@@ -621,12 +703,15 @@ function environment(renderer){
   const w=256,h=128,data=new Float32Array(w*h*4);
   for(let j=0,k=0;j<h;j++)for(let i=0;i<w;i++){
     const u=i/w,v=j/h;
-    const top=smooth((v-.45)*9), strip=Math.exp(-Math.pow((v-.42)*33,2));
-    const box= (u>.15&&u<.26&&v>.58&&v<.73 || u>.52&&u<.54&&v>.57&&v<.89 || u>.85&&u<.92&&v>.43&&v<.65)?1:0;
-    const sun=20*Math.exp(-((u-.722)**2+(v-.667)**2)*423);
-    data[k++]=.083+top*.36+sun+box*2.8+strip*.8;
-    data[k++]=.113+top*.59+sun*.65+box*3.5+strip*.92;
-    data[k++]=.174+top*.95+sun*.36+box*4.8+strip*1.2;
+    // A cold planetary limb under the craft and a narrow, brighter stellar key.
+    const zenith=smooth((v-.47)*5),horizon=.392+.074*Math.sin(u*tau+.38);
+    const limb=Math.exp(-Math.pow((v-horizon)*35,2));
+    const ocean=smooth((horizon-v)*9);
+    const box=(u>.15&&u<.21&&v>.58&&v<.73 || u>.52&&u<.54&&v>.57&&v<.89 || u>.85&&u<.90&&v>.43&&v<.65)?1:0;
+    const sun=50*Math.exp(-((u-.722)**2+(v-.667)**2)*1390);
+    data[k++]=.036+zenith*.15+sun+box*3.2+limb*.94+ocean*.048;
+    data[k++]=.054+zenith*.22+sun*.72+box*3.5+limb*1.42+ocean*.119;
+    data[k++]=.094+zenith*.32+sun*.49+box*4.1+limb*2.23+ocean*.213;
     data[k++]=1;
   }
   const src=new THREE.DataTexture(data,w,h,THREE.RGBAFormat,THREE.FloatType);
@@ -655,65 +740,249 @@ const plumeGeo=new THREE.CylinderGeometry(.42,1,1,16,1,true).rotateX(Math.PI/2).
 const plumeMaterial=new THREE.ShaderMaterial({
   transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
   vertexShader:'varying vec2 q;void main(){q=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader:'varying vec2 q;void main(){float a=pow(1.-q.y,2.2);gl_FragColor=vec4(mix(vec3(.02,.27,1.),vec3(.68,1.,1.),a*a),a*.74);}'
+  fragmentShader:`varying vec2 q;
+    void main(){
+      float fade=pow(1.-q.y,2.5);
+      float compression=.54+.31*pow(.5+.5*cos(q.y*37.),3.);
+      vec3 color=mix(vec3(.181,.403,.89),vec3(.75,.96,1.),fade*fade);
+      gl_FragColor=vec4(color,compression*fade*.81);
+    }`
 });
 function powerplant(parent,x,y,z,radius){
   const jet=new THREE.Group();jet.position.set(x,y,z);parent.add(jet);
   const gas=new THREE.Mesh(plumeGeo,plumeMaterial);
   gas.scale.set(radius,radius,radius*9.4);jet.add(gas);
-  flare(jet,0x2982ff,0,0,.07,8.7*radius,8.7*radius,.88);
-  flare(jet,0x69edff,0,0,.09,4.5*radius,4.5*radius,.98);
-  flare(jet,0xacfcff,0,0,.28,10*radius,.69*radius,.92);
+  flare(jet,0x2982ff,0,0,.07,6.8*radius,6.8*radius,.62);
+  flare(jet,0x69edff,0,0,.09,4.25*radius,4.25*radius,.84);
+  flare(jet,0xacfcff,0,0,.28,8.1*radius,.52*radius,.72);
   flare(jet,0x2798ff,0,0,radius*1.5,5*radius,5.5*radius,.65);
   return gas;
 }
 function copyModel(name){
   const group=new THREE.Group();
   group.add(modules[name].clone());
+  if(name==='Kestrel'){
+    const pilot=modules.Pilot.clone(), head=modules.Amber.clone();
+    pilot.getObjectByName('FlightBoots').visible=false;
+    pilot.position.set(0,.86,-.47);pilot.scale.setScalar(.95);
+    head.position.set(0,1.391,1.647);
+    group.add(pilot,head);
+  }
+  if(name==='Amber')group.add(modules.ServiceRig.clone());
   return group;
 }
 const hangar=[
-  {key:'Kestrel',name:'逐光七号',role:'星际截击机',span:13.4,pitch:.53,yaw:-.91,lean:.16},
+  {key:'Kestrel',name:'逐光七号',role:'星际截击机',span:13.4,pitch:.46,yaw:-.91,lean:.13,close:[0,1.267,.15,3.5]},
   {key:'Ark',name:'方舟号',role:'星际撤离船',span:15.8,pitch:.43,yaw:-1.07,lean:.13},
   {key:'Fang',name:'夜蝠',role:'暗潮侦察机',span:9.2,pitch:.41,yaw:-2.37,lean:.11},
   {key:'Anvil',name:'赤铠',role:'暗潮重型机',span:12.9,pitch:.44,yaw:-2.47,lean:.16},
-  {key:'Undertow',name:'暗潮号',role:'深空旗舰',span:88,pitch:.33,yaw:-2.14,lean:.15}
+  {key:'Undertow',name:'暗潮号',role:'深空旗舰',span:88,pitch:.33,yaw:-2.14,lean:.15},
+  {key:'Pilot',name:'林遥',role:'逐光七号飞行员',span:1.92,pitch:.039,yaw:2.69,lean:0,crew:true,close:[0,.605,-.03,.883]},
+  {key:'Amber',name:'小珀',role:'领航机器人',span:1.96,pitch:.15,yaw:-.36,lean:.035,crew:true,close:[0,.119,.17,1.34]}
 ];
 if(english){
-  const roles=['Interceptor','Evacuation ship','Scout','Heavy fighter','Flagship'];
-  hangar.forEach((craft,i)=>{craft.name=i?craft.key:'Kestrel Seven';craft.role=roles[i]});
+  const roles=['Interceptor','Evacuation ship','Scout','Heavy fighter','Flagship','Kestrel pilot','Navigator'];
+  hangar.forEach((craft,i)=>{craft.name=['Kestrel Seven','','','','','Yao Lin'][i]||craft.key;craft.role=roles[i]});
 }
 const sceneFov=54, tanFov=Math.tan(sceneFov*Math.PI/360);
 function at(object, u, v, depth) {
   object.position.set((2*u-1)*depth*tanFov*(width/height),(1-2*v)*depth*tanFov,-depth);
 }
 function rigLights(scene,studio){
-  const hemisphere=new THREE.HemisphereLight(0xd4eaff,0x6982b1,studio?1.03:1.55);
-  const sunny=new THREE.DirectionalLight(0xffddb5,studio?3.12:2.39);
-  sunny.position.set(-3,6,-3);
-  const blue=new THREE.DirectionalLight(0x81bcff,studio?2.03:1.25);
-  blue.position.set(4,1.5,4);
-  const edge=new THREE.DirectionalLight(0xffb76c,1.81);
-  edge.position.set(-6,.3,-3);
+  const hemisphere=new THREE.HemisphereLight(0xe3efff,0x5476a0,studio?.79:1.09);
+  const sunny=new THREE.DirectionalLight(0xffe1c8,studio?3.58:3.12);
+  sunny.position.set(-4,5,2.4);
+  const blue=new THREE.DirectionalLight(0x9ec4f2,studio?1.1:.94);
+  blue.position.set(5,1.5,4);
+  const edge=new THREE.DirectionalLight(0xffc68b,studio?2.87:1.93);
+  edge.position.set(1,2,-5);
   scene.add(hemisphere,sunny,blue,edge);
   return {hemisphere,sunny,blue,edge};
 }
+// Distant bodies use an orthographic camera so a planet at the edge of a
+// wide cockpit view remains spherical. Geometry, spin and light are independent
+// of the camera-relative star field. One unit is half the viewport height.
+function celestialScene(){
+  const scene=new THREE.Scene(),lens=new THREE.OrthographicCamera(-1,1,1,-1,.1,80);
+  lens.position.z=10;
+  const altitudeMix={value:1},time={value:0};
+  const sky=new THREE.Mesh(new THREE.PlaneGeometry(2,2), new THREE.ShaderMaterial({
+    depthTest:false,depthWrite:false,
+    uniforms:{sunrise:{value:skies.morning},space:{value:skies.orbit},
+      crop:{value:skies.morning.repeat},offset:{value:skies.morning.offset},height:altitudeMix},
+    vertexShader:`varying vec2 st; void main(){st=uv;gl_Position=vec4(position.xy,1.,1.);}`,
+    fragmentShader:`
+      varying vec2 st;
+      uniform sampler2D sunrise,space;
+      uniform vec2 crop,offset;
+      uniform float height;
+      void main(){
+        vec2 p=st*crop+offset;
+        vec3 stars=texture2D(space,p).rgb;
+        vec2 q=vec2(p.x,p.y+.22*height);
+        vec3 dawn=texture2D(sunrise,q).rgb;
+        float clear=smoothstep(.03,.97,height+(st.y-.5)*height*(1.-height)*2.3);
+        vec3 stratosphere=vec3(.045,.19,.39)*exp(-8.*abs(q.y-.55));
+        gl_FragColor=vec4(mix(dawn,stars,clear)+stratosphere*clear*(1.-clear)*3.,1.);
+        #include <colorspace_fragment>
+      }`
+  }));
+  sky.renderOrder=-10;sky.frustumCulled=false;scene.add(sky);
+  let sphere;
+  modules.Globe.traverse(o=>{if(o.isMesh)sphere=o.geometry});
+  const vertexShader=`
+    varying vec3 surface,eyeNormal;
+    void main(){
+      surface=position;
+      eyeNormal=normalMatrix*position;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    }`;
+  const sun={value:new THREE.Vector3()},axis={value:new THREE.Vector3()};
+  const uniforms={terrain:{value:skies['laan-surface']},weather:{value:skies['laan-weather']},sun,axis,time,height:altitudeMix};
+  const header=`
+    varying vec3 surface,eyeNormal;
+    uniform sampler2D terrain,weather;
+    uniform vec3 sun,axis;
+    uniform float time,height;
+    vec2 coordinates(vec3 n){
+      return vec2(.5+atan(n.x,n.z)*.159154943,.5+asin(clamp(n.y,-1.,1.))*.318309886);
+    }
+    float ringBand(float r){
+      return (smoothstep(1.22,1.37,r)-smoothstep(1.96,2.07,r))*
+             (1.-.91*(smoothstep(1.64,1.66,r)-smoothstep(1.71,1.72,r)));
+    }`;
+  function body(fragment,transparent=false){
+    const material=new THREE.ShaderMaterial({uniforms,vertexShader,transparent,fragmentShader:header+fragment});
+    const m=new THREE.Mesh(sphere,material);
+    scene.add(m);return m;
+  }
+  const laan=body(`
+    void main(){
+      vec3 n=normalize(eyeNormal);
+      vec2 uv=coordinates(normalize(surface));
+      vec3 rock=texture2D(terrain,uv).rgb;
+      float water=smoothstep(.002,.032,rock.b-rock.r)*smoothstep(.0,.027,rock.b-rock.g+.012);
+      float day=dot(n,sun);
+      float light=smoothstep(-.1,.18,day);
+      vec2 wind=vec2(time*.00066,.0018*sin(uv.x*25.13+time*.12));
+      vec2 cloudUV=uv+wind;
+      float air=texture2D(weather,cloudUV).r;
+      float shade=texture2D(weather,cloudUV+vec2(-.002,.003)/(max(.24,day))).r;
+      float cities=(1.-texture2D(weather,uv).a)*1.33;
+      vec3 silver=vec3(1.05,.96,.87)*max(0.,day);
+      float gloss=pow(max(0.,dot(n,normalize(sun+vec3(0.,0.,1.)))),94.);
+      rock+=vec3(.001,.033,.102)*water;
+      vec3 ground=(rock*(.023+1.04*silver)+gloss*water*vec3(1.18,1.08,.92))*(1.-shade*.57);
+      ground+=vec3(1.,.467,.17)*cities*(1.-light)*1.46;
+      vec3 clouds=vec3(.013,.029,.068)+vec3(.83,.9,1.)*(.063*light+.87*silver);
+      vec3 color=mix(ground,clouds,smoothstep(.05,1.,air)*.85);
+      float limb=1.-max(n.z,0.);
+      color+=vec3(.009,.079,.249)*(.31+light)*(.128+pow(limb,1.87));
+      color+=vec3(.42,.78,1.)*(.19+.82*light)*pow(limb,5.);
+      color+=vec3(.72,.189,.033)*exp(-abs(day)*14.)*(.16+limb*.58);
+      gl_FragColor=vec4(color,1.);
+      #include <colorspace_fragment>
+    }`);
+  const halo=body(`
+    void main(){
+      vec3 n=normalize(eyeNormal);
+      float r=length(n.xy)*1.043;
+      float light=smoothstep(-.36,.33,dot(n,sun));
+      float a=exp(-abs(r-1.)*105.)*(1.-smoothstep(1.,1.043,r));
+      gl_FragColor=vec4(.29,.68,1.,a*(.25+.69*light));
+    }`,true);
+  halo.material.side=THREE.BackSide;halo.material.depthWrite=false;halo.material.blending=THREE.AdditiveBlending;
+  const giant=body(`
+    void main(){
+      vec3 n=normalize(eyeNormal);
+      vec2 uv=coordinates(normalize(surface));
+      float eddies=texture2D(weather,uv*vec2(2.,1.)).r;
+      float y=uv.y+.004*eddies+.003*sin(uv.x*21.99+uv.y*63.);
+      float bands=.5+.26*sin(y*68.)+.13*cos(y*128.)+.108*sin(y*351.)+.09*eddies;
+      vec3 gas=mix(vec3(.147,.23,.35),vec3(.94,.691,.47),bands);
+      float d=-dot(n,axis)/max(.08,dot(sun,axis));
+      float shadow=d>0.?ringBand(length(n+sun*d)):0.;
+      gas*=.12+max(0.,dot(n,sun))*(1.-.38*shadow);
+      gas+=vec3(.048,.18,.32)*pow(1.-max(n.z,0.),1.93);
+      vec3 haze=vec3(.073,.215,.412);
+      gl_FragColor=vec4(gas+haze*(1.-height)*.75,.62+height*.34);
+      #include <colorspace_fragment>
+    }`,true);
+  const rings=new THREE.Mesh(new THREE.RingGeometry(1.21,2.08,160),new THREE.ShaderMaterial({
+    uniforms,transparent:true,side:THREE.DoubleSide,depthWrite:false,
+    vertexShader,fragmentShader:header+`
+      void main(){
+        float r=length(surface.xy);
+        vec3 p=normalize(eyeNormal)*r;
+        float shadow=dot(p,sun)<0.?1.-smoothstep(.95,1.06,length(cross(p,sun))):0.;
+        float dust=.68+.11*sin(r*407.)+.16*cos(r*124.)+.12*sin(r*53.);
+        vec3 gravel=mix(vec3(.34,.28,.27),vec3(.97,.845,.683),dust)*(1.-.86*shadow);
+        gl_FragColor=vec4(gravel,ringBand(r)*dust*(.56+height*.41));
+        #include <colorspace_fragment>
+      }`
+  }));
+  // Draw the globe first, so its depth occludes the far half of the annulus.
+  rings.rotation.x=Math.PI/2;rings.renderOrder=2;rings.material.forceSinglePass=true;giant.add(rings);
+  const star=new THREE.Group();
+  flare(star,0xffa160,0,0,0,1.54,1.54,.41);
+  flare(star,0xffe5be,0,0,0,.41,.41,.92);
+  flare(star,0xffddbc,0,0,0,1.78,.023,.56);
+  flare(star,0xffffff,0,0,0,.128);
+  scene.add(star);
+  return {scene,lens,laan,giant,halo,rings,star,
+    draw(gl,id,t,altitude,dx,dy){
+      const ar=width/height,portrait=ar<=1;
+      lens.right=ar;lens.left=-ar;lens.updateProjectionMatrix();
+      time.value=t;altitudeMix.value=altitude;
+      laan.visible=halo.visible=altitude>.12;
+      giant.visible=id>=0&&id<=2;
+      star.visible=altitude>.53;star.scale.setScalar(smooth((altitude-.53)/.47));
+      if(giant.visible){
+        const r=portrait?.214:id===1?.395:.329;
+        giant.scale.setScalar(r);
+        const turn=(ar*1.23+.49)*smooth((altitude-.38)/.62);
+        giant.position.set((portrait?-.28:id===1?.051:-.401)*ar+dx-turn,.524+.03*id-.66*altitude+dy,-5);
+        giant.rotation.set(.283,.53+t*.011,.276,'ZXY');
+        axis.value.set(0,1,0).applyQuaternion(giant.quaternion);
+      }
+      const [x,y,r,tilt]=id===-1?[.53,-1.805,2.1,.44]:
+        id===2?[.15,-3.03-(1-altitude)*2.67,2.94,-.24]:
+        id===3?[.71,-1.154,1.38,-.39]:id===4?[-.82,-.66,1.3,.59]:[.517,-.157,.72,-.23];
+      sun.value.set(mix(.87,-.74,altitude),.572,.266-.328*altitude).normalize();
+      if(laan.visible){
+        const shift=portrait?.59:1;
+        laan.scale.setScalar(r*shift);
+        laan.position.set(x*ar+dx,y*shift-(portrait?.23:0)+dy,0);
+        laan.rotation.set(-.39,.47+id*.76+t*.0063,tilt,'ZXY');
+        halo.position.copy(laan.position);halo.scale.copy(laan.scale).multiplyScalar(1.043);
+        star.position.set((id===4?.31:-.199)*ar+dx,(id===5?.61:.352)+dy,-4);
+      }
+      gl.clear();gl.render(scene,lens);gl.clearDepth();
+    }
+  };
+}
+
 class Display {
   constructor(){
     const gl=this.gl=new THREE.WebGLRenderer({canvas:$('#space'),antialias:true,alpha:false,powerPreference:'high-performance'});
     gl.autoClear=false;gl.info.autoReset=false;
+    gl.shadowMap.enabled=true;gl.shadowMap.type=THREE.PCFShadowMap;
     gl.toneMapping=THREE.ACESFilmicToneMapping;gl.toneMappingExposure=1.02;
     this.ctx=$('#markers').getContext('2d');
     this.fly=new THREE.Scene();
     this.studio=new THREE.Scene();
     this.orbit=new THREE.Scene();
     this.env=environment(gl);
+    this.space=celestialScene();
     for(const scene of [this.fly,this.studio,this.orbit]) scene.environment=this.env.texture;
     this.skyCam=new THREE.PerspectiveCamera(sceneFov,1,.1,1900);
     this.lens=new THREE.PerspectiveCamera(34,1,.05,1600);
     this.lights=rigLights(this.fly,false);
-    rigLights(this.studio,true);rigLights(this.orbit,false);
-    this.orbit.background=skies.orbit;
+    this.key=rigLights(this.studio,true).sunny;rigLights(this.orbit,false);
+    this.key.castShadow=true;this.key.shadow.mapSize.set(1024,1024);
+    this.key.shadow.bias=-.00018;this.key.shadow.radius=2;
+    this.studio.add(this.key.target);
+    this.pivot=new THREE.Vector3();
     this.gallery=new THREE.Group();this.studio.add(this.gallery);
     this.angle=this.rise=this.index=0;this.model=null;
     this.mx=this.my=0;this.tx=this.ty=0;
@@ -730,6 +999,7 @@ class Display {
       this.orbit.add(wing);this.birds.push(wing);
     }
     this.t=0;this.resize();
+    this.portraits();
     this.prepareFlight();
   }
   resize(){
@@ -740,16 +1010,48 @@ class Display {
     this.ctx.canvas.width=Math.round(width*ratio);this.ctx.canvas.height=Math.round(height*ratio);
     this.ctx.setTransform(ratio,0,0,ratio,0,0);
   }
+  // Render both radio portraits once on the game's own context.
+  portraits(){
+    const gl=this.gl, cam=new THREE.PerspectiveCamera(28,1,.03,8);
+    const scene=new THREE.Scene();scene.environment=this.env.texture;
+    scene.background=new THREE.Color(0x132839);
+    rigLights(scene,true);
+    const size=Math.min(144,width,height);
+    gl.setViewport(0,0,size,size);
+    for(const [key,selector,yaw,y,d] of [['Pilot','#base',2.8,.685,1.193],['Amber','#face',-.247,.047,2.85]]){
+      const item=copyModel(key);
+      item.rotation.y=yaw;item.position.set(0,-y,-d);scene.add(item);
+      gl.clear();gl.render(scene,cam);
+      const n=Math.round(size*gl.getPixelRatio());
+      $(selector).getContext('2d').drawImage(gl.domElement,0,gl.domElement.height-n,n,n,0,0,144,144);
+      scene.remove(item);
+    }
+    gl.setViewport(0,0,width,height);
+  }
+  zoom(close){
+    this.close=close;
+    $('#home').classList.toggle('zoom',close);
+    this.angle=this.rise=0;
+    $('#inspect').setAttribute('aria-pressed',String(close));
+  }
   show(i){
     this.index=(i+hangar.length)%hangar.length;
     const info=hangar[this.index];
-    this.angle=this.rise=0;this.jets=[];
+    this.zoom(false);this.jets=[];
+    setText($('#crew'),info.crew?L('舰队','Fleet'):L('机组','Crew'));
     if(this.model){
       this.model.traverse(o=>{if(o.isSprite)o.material.dispose()});
       this.gallery.remove(this.model);
     }
     this.model=copyModel(info.key);
     this.gallery.add(this.model);this.bot=this.model.getObjectByName('Amber');
+    this.helmet=this.model.getObjectByName('FlightHelmet');
+    this.model.traverse(o=>{
+      if(o.isMesh&&!o.material.transparent)o.castShadow=o.receiveShadow=true;
+    });
+    const r=info.span*.75,shadow=this.key.shadow;
+    Object.assign(shadow.camera,{left:-r,right:r,top:r,bottom:-r,near:.1,far:5*r});
+    shadow.camera.updateProjectionMatrix();shadow.normalBias=.00135*info.span;
     if(this.index===0)for(const s of [-1,1]){
       this.jets.push(powerplant(this.model,s*1.538,.035,3.617,.527));
       flare(this.model,s===1?0x73ffff:0xff4120,s*6.59,.068,2.987,1.04);
@@ -771,7 +1073,7 @@ class Display {
     const gl=this.gl, aspect=width/height, portrait=aspect<=1, info=hangar[this.index];
     const t=this.t, idle=settings.motion?1:0;
     this.mx=damp(this.mx,this.tx*idle,4,dt);this.my=damp(this.my,this.ty*idle,4,dt);
-    this.sky(skies.orbit,this.mx*.006,this.my*-.006);
+    this.sky(skies.morning,this.mx*.006,this.my*-.006);
     this.ctx.clearRect(0,0,width,height);
     const forms=[
       [.538,.798,.081,-.953,.12],[.432,.759,.041,-.997,.11],[.474,.892,.041,-.93,.19],
@@ -782,22 +1084,32 @@ class Display {
       const m=this.birds[i], [x,y,k,b,angle]=forms[i];
       const u=portrait ? [.14,.06,.21,.82,.91,.71,.5,.42,.91][i] : x;
       const v=portrait ? [.515,.49,.494,.31,.29,.323,.31,.267,.532][i] : y;
-      m.visible=!(portrait && (i===2 || i>5));
+      m.visible=!this.close&&!info.crew&&!(portrait && (i===2 || i>5));
       at(m,u+.017*Math.sin(t*.21+i)*idle-this.mx*k*.09,v+.008*Math.sin(t*.465+i*.71)*idle+this.my*.007,85);
       m.rotation.set(.448,b,angle+Math.sin(t*.59+i)*.054*idle,'ZXY');
       m.scale.setScalar((portrait?.75:1)*k*aspect*8.1);
     }
-    const span=info.span;
-    const viewH=span*Math.max(1/(aspect*(portrait?.87:.554)),portrait?2.45:1.01);
-    const centerX=portrait?.54:.713, centerY=portrait?.423:.501;
+    const close=this.close;
+    const span=close?(info.close?.[3]||info.span*.59):info.span;
+    const viewH=span*(info.crew?(portrait?3.27:1.45):Math.max(1/(aspect*(portrait?.87:.543)),portrait?2.56:1.055));
+    const centerX=portrait?.5:.711, centerY=portrait?.411:.493;
     this.lens.setViewOffset(width,height,width*(.5-centerX),height*(.5-centerY),width,height);
-    this.gallery.position.set(0,viewH*.01*idle*Math.sin(t*1.05),-viewH/(2*Math.tan(this.lens.fov*Math.PI/360)));
-    this.gallery.rotation.z=info.lean+.017*idle*Math.sin(t*.79);
-    this.model.rotation.set(info.pitch+this.rise+.027*idle*Math.sin(t*.48)+this.my*.079,
-        info.yaw+this.angle+.043*idle*Math.cos(t*.43)+this.mx*.089,0,'XYZ');
-    if(this.bot)this.bot.rotation.y=.38+.28*Math.sin(t*1.14)*idle;
-    this.jets.forEach((p,i)=>p.scale.z=(5.43+.45*Math.sin(21*t+i)*idle));
-    gl.clear();gl.render(this.orbit,this.skyCam);gl.clearDepth();gl.render(this.studio,this.lens);
+    this.gallery.position.set(0,viewH*.008*idle*Math.sin(t*1.05),-viewH/(2*Math.tan(this.lens.fov*Math.PI/360)));
+    this.gallery.rotation.z=info.lean+.016*idle*Math.sin(t*.79);
+    const cockpit=close&&this.index===0;
+    const yaw=cockpit?-2.38:info.yaw;
+    this.model.rotation.set((cockpit?.29:info.pitch)+this.rise+.022*idle*Math.sin(t*.48)+this.my*.079,
+        yaw+this.angle+.043*idle*Math.cos(t*.43)+this.mx*.089,0,'XYZ');
+    if(close&&info.close)this.pivot.fromArray(info.close);
+    else this.pivot.set(0,info.key==='Amber'?-.154:0,0);
+    this.model.position.copy(this.pivot).negate().applyQuaternion(this.model.quaternion);
+    this.key.target.position.copy(this.gallery.position);
+    this.key.position.set(-.78,1,.74).multiplyScalar(info.span).add(this.gallery.position);
+    if(this.bot)this.bot.rotation.set(.066*idle*Math.cos(t*.731),.12+.23*Math.sin(t*1.14)*idle,0);
+    if(this.helmet)this.helmet.rotation.set((cockpit?.105:0)+.038*idle*Math.sin(t*1.37),(cockpit?-.53:0)+.096*idle*Math.sin(t*.77),0);
+    this.jets.forEach((p,i)=>p.scale.z=4.88+.31*Math.sin(21*t+i)*idle);
+    this.space.draw(gl,-1,t*idle,1,-.018*this.mx,-.013*this.my);
+    gl.render(this.orbit,this.skyCam);gl.clearDepth();gl.render(this.studio,this.lens);
   }
 }
 
@@ -805,30 +1117,39 @@ class Display {
 // ---- Fixed-step flight model. Coordinates x/y are normalized bearings, d is forward depth.
 // The camera and targeting display share this pinhole projection, including after a resize.
 const stages = [
-  {name:'晨湾警报', place:'澜星 · 晨湾', task:'拦截敌机', count:6, waves:[1,2,3],
-   open:'launch', end:'safe', note:'拦截三批侦察机。让红色目标进入准星，按住开火。'},
-  {name:'撤离航线', place:'澜星 · 赤岩峡湾', task:'护送方舟', count:10,waves:[3,3,4],
-   open:'ark', end:'arkClear', note:'掩护方舟撤离。优先拦截带感叹号的敌机，启动护盾也能修复方舟。'},
-  {name:'穿越云顶', place:'澜星 · 跃迁走廊', task:'穿过蓝环', count:5,
-   open:'rings', end:'jump',note:'对准蓝环，保持到穿过。稳住准星，让金色圆弧闭合，可获完美穿环。错过后会有新航标。'},
-  {name:'星环伏击', place:'外环 · 碎星带', task:'击退护航军', count:13,waves:[4,4,5],
-   open:'orbit', end:'orbitClear',note:'清理三波护航机，重型机需要持续命中。左右移动躲开红色光球。'},
-  {name:'贴舰突防', place:'暗潮号 · 上层甲板', task:'摧毁护盾塔', count:4,
-   open:'deck',end:'deckClear',note:'对准金色菱形，逐座摧毁塔顶光球。红色光带亮起时移到两边或开启护盾。'},
-  {name:'暗潮之心', place:'暗潮号 · 舰首', task:'破坏连接器', count:2,
-   open:'boss',end:'won',note:'击破两侧连接器，再攻击中央核心。护盾能抵挡旗舰的扫射。'}
+  {
+    name:L('晨湾警报','Dawn Bay'),place:L('澜星 · 晨湾','Laan · Dawn Bay'),task:L('拦截敌机','Intercept'),
+    count:6,waves:[1,2,3],open:'launch',end:'safe',
+    note:L('为撤离船清出航道。跟随红色标记，按住开火，拦截三批侦察机。','Clear the route for the Ark. Follow the red markers and hold to fire at three waves of scouts.'),
+    bonus:L('达成 3 连击','Chain 3 kills'),earned:g=>g.bestCombo>=3
+  },{
+    name:L('撤离航线','Evacuation'),place:L('澜星 · 赤岩峡湾','Laan · Red Fjord'),task:L('护送入港','Escort Ark'),
+    waves:[2,3,4],open:'ark',end:'arkClear',
+    note:L('护送方舟到避风港。带感叹号的敌机会追击方舟，优先拦截它们可加快航程。护盾能同时修复两船。','Escort the Ark to Haven. Take out ships marked ! to speed up the crossing. Your shield repairs both ships.'),
+    bonus:L('方舟入港时完整度 ≥ 85%','Deliver Ark at 85% hull or above'),earned:g=>g.ark.hp>=85
+  },{
+    name:L('穿越云顶','Cloud Run'),place:L('澜星 · 跃迁走廊','Laan · Jump corridor'),task:L('穿过蓝环','Pass gates'),
+    count:5,open:'rings',end:'jump',
+    note:L('循着信号升入轨道。对准蓝环，稳住到穿过。金色圆弧闭合可获完美穿环，错过后会补发航标。','Follow the signal into orbit. Stay centered until you pass each gate. Fill the gold arc for a perfect pass. Missed gates are replaced.'),
+    bonus:L('完美穿环 3 次','Make 3 perfect passes'),earned:g=>g.perfectGates>=3
+  },{
+    name:L('星环寻迹','Triangulation'),place:L('外环 · 碎星带','Outer ring · Asteroids'),task:L('定位旗舰','Triangulate'),
+    count:3,open:'orbit',end:'orbitClear',
+    note:L('在碎星带找回暗潮号的航迹。击破带感叹号的干扰机，再用准星跟住蓝色卫星 2 秒。移开后可接着扫描。','Recover Undertow’s track. Clear the jammers marked !, then follow each cyan satellite for 2 seconds. You can resume a scan.'),
+    bonus:L('至少 2 颗卫星一次扫完','Scan 2 satellites without a break'),earned:g=>g.cleanScans>=2
+  },{
+    name:L('贴舰突防','Deck Run'),place:L('暗潮号 · 上层甲板','Undertow · Upper deck'),task:L('摧毁盾塔','Hit towers'),
+    count:4,open:'deck',end:'deckClear',
+    note:L('沿甲板接近四座护盾塔，锁定金色菱形后持续开火。红色光带亮起时，移到两侧或开护盾。','Approach four towers along the deck. Fire when the gold diamond locks. Steer clear of the red lanes or use your shield.'),
+    bonus:L('全程不受光带伤害','Take no beam damage'),earned:g=>g.beamHits===0
+  },{
+    name:L('暗潮之心','Undertow'),place:L('暗潮号 · 舰首','Undertow · Bow'),task:L('破坏连接器','Break links'),
+    count:2,open:'boss',end:'won',
+    note:L('先切断舰首两侧的连接器，再击破核心。跟随蓝环撤离，错过会受到冲击波伤害。','Break the two links, then the core. Steer through the exit gate. A shock wave hits if you miss it.'),
+    bonus:L('一次穿过撤离环','Escape on the first pass'),earned:g=>g.gateMisses===0
+  }
 ];
-if(english){
-  const missions=[
-    ['Dawn Bay','Laan · Dawn Bay','Intercept','Stop three waves of scouts. Follow the red markers and hold to fire.'],
-    ['Evacuation','Laan · Red Fjord','Escort Ark','Protect the Ark. Intercept ships marked ! first. Your shield repairs the Ark too.'],
-    ['Cloud Run','Laan · Jump corridor','Fly through','Stay centered on each gate until you pass it. Fill the gold arc for a perfect pass. Missed gates are replaced.'],
-    ['Ambush','Outer ring · Asteroids','Clear escorts','Clear three waves. Keep firing at the heavy ships and dodge the red orbs.'],
-    ['Deck Run','Undertow · Upper deck','Hit towers','Hit the glowing towers marked by gold diamonds. Evade the red beam or use your shield.'],
-    ['Undertow','Undertow · Bow','Break links','Break both side links to expose the central core. Your shield can block the beam.']
-  ];
-  stages.forEach((s,i)=>{[s.name,s.place,s.task,s.note]=missions[i]});
-}
+const crossing=1080,dockDepth=78,scanTime=2,captureTime=.26;
 const heroDepth=13, shieldTime=12, shieldDuration=2.85, pulseWindow=.55, gateHold=.85, comboTime=5.75;
 const clampX=x=>clamp(x,-.91,.91),clampY=y=>clamp(y,-.67,.75);
 function separation(a,b){
@@ -836,6 +1157,16 @@ function separation(a,b){
 }
 function onCourse(ball,player){
   return ball.ark||Math.hypot((ball.tx-player.x)*clamp(width/height,.67,2),ball.ty-player.y)<.158;
+}
+function bearingGap(a,b){
+  return Math.hypot((a.x-b.x)*width,(a.y-b.y)*height)/Math.min(width,height);
+}
+function channelWidth(index){
+  return [31,38,29][index]*clamp(.57+.28*width/height,.72,1.32);
+}
+function deckFrame(p){
+  const gain=settings.motion?1:0;
+  return {x:-p.x*3.11*gain,y:-p.pitch*1.81*gain,angle:p.bank*.042*gain};
 }
 function carrier(t){
   const d=122+Math.sin(t*.49)*4;
@@ -863,18 +1194,21 @@ class Flight {
     this.t=0;this.lastAdvance=0;this.distance=0;this.wave=0;this.done=0;
     this.phase='combat';this.finish=0;this.serial=0;this.score=0;this.kills=0;this.combo=0;this.chain=0;
     this.player={x:0,y:-.42,d:heroDepth,bank:0,pitch:0,hp:100,inv:0,shield:0,cool:0,recharge:shieldTime};
-    this.ark={x:-.44,y:-.342,d:29,hp:100};
-    this.aim={x:0,y:.085};this.lock=null;this.ring=null;this.gateIndex=0;this.passedGate=null;this.core=false;
+    this.ark={x:-.44,y:-.342,d:29,hp:100,progress:0};
+    this.altitude=index<3?0:1;
+    this.survey=null;this.cleanScans=0;this.departing=null;
+    this.beamHits=0;this.escaping=false;this.escapeAt=0;this.gateMisses=0;
+    this.aim={x:0,y:.085};this.lock=null;this.ring=null;this.passedGate=null;this.core=false;
     this.perfectGates=0;this.perfectPulses=0;this.bestCombo=0;this.perfectPulse=false;
     this.shots=[];this.rays=[];this.lanes=[];this.enemies=[];
-    this.pending=[];this.fired=0;this.wait=0;this.lastHit=-9;this.spawnAt=2.3;
-    this.guardsAt=8.1;this.laneAt=index===4?8.55:6.85;
+    this.pending=[];this.fired=0;this.wait=0;this.lastHit=-9;this.spawnAt=index===5?2.8:2.3;
+    this.guardsAt=index===2?12.8:8.1;this.laneAt=index===4?8.55:6.85;
     this.flash=0;this.repair=0;this.confirm=0;this.wasHit=false;this.hintAt=12;
     this.notice='';this.noticeUntil=0;this.log=[];this.seen=new Set();
     this.say(this.zone.open,4);
     if(index===0) this.after(4.93,'control');
     if(index===2) this.after(5.45,'ringAim');
-    if(index===3) this.after(5.65,'ace');
+
     if(index===4) this.after(5.31,'towerAim');
   }
   event(type,data={}){
@@ -901,32 +1235,109 @@ class Flight {
     e.width=(heavy?.145:.098);
     return e;
   }
+  withdraw(){
+    for(const e of this.enemies){
+      if(!e.leaving)e.leaving={x:e.x,y:e.y,d:e.d,t:0};
+    }
+    this.rays.length=0;this.lock=null;
+  }
+  travel(dt){
+    if(this.id===1){
+      // The convoy covers a fixed distance. Clearing its pursuers buys time, and
+      // any remaining escorts break away at each bend in the fjord.
+      const ark=this.ark;
+      if(this.phase!=='combat'||this.t<1.6)return;
+      const pursued=this.enemies.some(e=>e.ark&&!e.leaving);
+      this.distance=Math.min(crossing,this.distance+dt*(pursued?24:40));
+      ark.progress=this.distance/crossing;
+      if(this.wave<3&&this.wave>0&&ark.progress>=[0,.321,.635][this.wave]){
+        this.withdraw();this.spawnAt=this.t;
+      }
+      if(ark.progress>=.917&&this.enemies.some(e=>!e.leaving))this.withdraw();
+      const approach=smooth((ark.progress-.81)/.19);
+      ark.x=(-.497+.106*Math.sin(this.t*.437))*(1-approach);
+      ark.d=mix(29,dockDepth,approach);
+      ark.y=mix(-.321+.051*Math.sin(this.t*.687),-7.4/(dockDepth*tanFov),approach);
+    }else if(this.id===4){
+      // Braking distance and the tower share one coordinate on the moving deck.
+      const tower=this.enemies.find(e=>e.kind==='Conduit');
+      const speed=tower?clamp((tower.d-38)*2.4,0,41):41;
+      this.distance+=dt*speed;
+    }else this.distance+=dt*([22,0,34,49,0,14][this.id]);
+  }
   squad(){
-    const n=this.zone.waves[this.wave++];
-    const group=formation[n];
+    const n=this.zone.waves[this.wave++],group=formation[n];
     for(let i=0;i<n;i++){
-      const [x,y]=group[i], heavy=this.id!==0&&(i===this.wave%n||(this.id===3&&this.wave===3&&i===4));
-      this.fighter(x*(this.wave%2===0?-1:1),y,heavy,i*.45,this.id===1&&(i===0||this.wave===3&&i===2));
+      const [x,y]=group[i],escort=this.id===1;
+      const heavy=escort&&i===this.wave%n;
+      const pursuer=escort&&(i===0||this.wave>=2&&i===2);
+      this.fighter(x*(this.wave%2===0?-1:1),y,heavy,i*.45,pursuer);
     }
     if(this.wave>1){
-      this.hint(L('第 '+this.wave+' 波　/　共 3 波','Wave '+this.wave+' / 3'),2.55);
-      if(this.id===1)this.say(this.wave===2?'arkMid':'arkEnd',2);
-      else if(this.id===3)this.say('swarm',1,true);
+      if(this.id===1){
+        this.hint(this.wave===2?L('进入峡湾　保护方舟','Fjord ahead · Cover the Ark'):L('最后一段　前方是避风港','Final approach to Haven'));
+        this.say(this.wave===2?'arkMid':'arkEnd',2);
+      }else this.hint(L('第 '+this.wave+' 波　/　共 3 波','Wave '+this.wave+' / 3'),2.55);
     }
     this.spawnAt=Infinity;
+  }
+  beacon(){
+    const route=[[-.26,.13],[.44,.31],[.13,-.125],[-.56,.275],[.38,.1]];
+    const [x,y]=this.escaping?[this.gateMisses%2?.41:-.411,.259]:route[this.done];
+    const life=this.escaping?5.36:4.99-this.done*.27;
+    this.ring={x,y,d:154,age:0,life,origin:x,aligned:false,capture:0,hold:0};
+    this.event('ping');
+  }
+  contact(){
+    const k=this.done;
+    const [x,y]=[[.45,.19],[-.389,.29],[.21,-.073]][k];
+    this.survey={x,y,sx:x,sy:y,d:138,age:0,held:0,away:0,broken:false,jammed:true,scanning:false};
+    const positions=[[-.46,.16],[.106,.363],[-.15,-.134],[.56,.127]];
+    const count=k+1,sign=x>0?1:-1;
+    for(let i=0;i<count+(k===2?1:0);i++){
+      const [u,v]=positions[i];
+      const e=this.fighter(sign*u,v,k>0&&i===0,i*.392,false,true);
+      e.jammer=i<count;
+    }
+    if(k>0)this.say('swarm',2,true);
+    this.hint(L('拦截「!」干扰机　恢复信号','Target ! to restore the signal'),3.2);
+  }
+  scan(dt){
+    const s=this.survey;
+    if(!s)return;
+    if(s.jammed){
+      if(this.enemies.some(e=>e.jammer&&e.hp>0&&!e.leaving))return;
+      s.jammed=false;this.event('ping');this.say('ace',3,true);
+      this.hint(L('跟住蓝色卫星　自动扫描','Track the cyan satellite to scan'),3.3);
+      this.lastAdvance=this.t;
+      return;
+    }
+    if(s.scanning){
+      s.held+=dt;s.away=0;this.lastAdvance=this.t;
+      if(s.held+1e-6<scanTime)return;
+      if(!s.broken){this.cleanScans++;this.event('perfect')}
+      const reward=s.broken?720:1000;
+      this.score+=reward;this.done++;this.event('gate',{at:s,bonus:reward});
+      this.departing=s;this.survey=null;this.withdraw();
+      if(this.done===this.zone.count)this.end(true);
+      else{
+        this.spawnAt=this.t+2.11;
+        this.hint(L('坐标已记录　前往下一颗卫星','Fix acquired · Next satellite ahead'),2);
+      }
+    }else if(s.held>0){
+      s.away+=dt;
+      if(s.away>.21)s.broken=true;
+    }
   }
   objectives(){
     if(this.t>=this.spawnAt){
       this.spawnAt=Infinity;
       if(this.zone.waves)this.squad();
-      else if(this.id===2){
-        const gates=[[-.26,.13],[.44,.31],[.13,-.125],[-.56,.275],[.38,.1],[-.22,.34],[.47,-.119]];
-        const [x,y]=gates[this.gateIndex++%gates.length];
-        this.ring={x,y,d:153,age:0,life:4.99-this.done*.27,origin:x,aligned:false,hold:0};
-        this.event('ping');
-      }else if(this.id===4){
-        const aim=[[-.414,-.038],[.449,.044],[-.273,.223],[.214,-.075]][this.done];
-        this.entity('Conduit',...aim,135,19+this.done*2,{width:.125});
+      else if(this.id===2||this.escaping)this.beacon();
+      else if(this.id===3)this.contact();
+      else if(this.id===4){
+        const [x,y]=[[-15.1,-.72],[16.35,1.56],[-11.54,4.25],[11.45,-1.29]][this.done];
+        this.entity('Conduit',0,0,151,19+this.done*2,{width:.125,deckX:x,deckY:y,station:this.distance+151});
       }else if(this.id===5){
         if(!this.core){
           for(const side of [-1,1])this.entity('Link',side*.446,.12,83,24,{side,width:.121});
@@ -936,6 +1347,7 @@ class Flight {
         }
       }
     }
+    if(this.escaping)return;
     // Escorts in the navigation and capital-ship missions are optional targets.
     if([2,4,5].includes(this.id)&&this.t>=this.guardsAt){
       this.guardsAt=this.t+([0,0,6.8,0,6.45,4.96][this.id]);
@@ -960,12 +1372,22 @@ class Flight {
       const t=e.age;
       if(e.special) {
         if(e.kind==='Conduit'){
-          e.d=40+95*(1-smooth(t/3.5))+Math.cos(t*.74)*3;
-          e.x=e.sx+.115*Math.sin(t*.932+e.seed);e.y=e.sy+Math.sin(t*.85)*.093;
+          const f=deckFrame(this.player),ar=width/height;
+          e.d=e.station-this.distance;
+          e.localX=e.deckX*Math.min(1,ar/1.68);
+          e.x=(e.localX*Math.cos(f.angle)-e.deckY*Math.sin(f.angle)+f.x)/(e.d*tanFov*ar);
+          e.y=(e.localX*Math.sin(f.angle)+e.deckY*Math.cos(f.angle)+f.y)/(e.d*tanFov);
         } else {
           const c=carrier(this.t);
           e.x=(e.side||0)*c.wing;e.y=c.py;e.d=c.front;
         }
+        continue;
+      }
+      if(e.leaving){
+        const p=e.leaving,k=(p.t+=dt)/1.34;
+        e.x=p.x+Math.sign(p.x)*.97*k*k;e.y=p.y+.63*k*k;e.d=p.d+98*k;
+        e.bank=Math.sign(e.x)*.94;
+        if(k>=1)e.hp=0;
         continue;
       }
       const first=this.id===0&&this.wave===1;
@@ -973,10 +1395,11 @@ class Flight {
       const wobble=first?.036:e.heavy?.097:this.id<2?.13:.18;
       e.px=e.x;
       // Enter above the water between the headlands, then fan out into formation.
-      const approach=this.id<3?mix(.37,1,enter):1;
+      e.d=mix(180,42+Math.sin(t*.92+e.seed)*9,enter);
+      const room=this.id<3?(channelWidth(this.id)-11)/(e.d*tanFov*(width/height)):1;
+      const approach=this.id<3?Math.min(mix(.37,1,enter),room/.814):1;
       e.x=clamp(e.sx+Math.sin(t*speed+e.seed)*wobble+(1-enter)*.135*Math.sin(e.seed),-.814,.814)*approach;
       e.y=e.sy+(1-enter)*.32+Math.cos(t*speed*1.117+e.seed)*wobble*.795;
-      e.d=mix(180,42+Math.sin(t*.92+e.seed)*9,enter);
       e.bank=damp(e.bank,clamp((e.px-e.x)*2.5/dt,-.84,.84),6,dt);
       e.shot-=dt;
       if(e.shot<=0){
@@ -989,8 +1412,19 @@ class Flight {
         if(e.ark)this.hint(L('优先拦截「!」敌机　保护方舟','Protect the Ark · Target ! first'),3.5);
       }
     }
-    if (this.ring){
+    if(this.departing){
+      const s=this.departing;
+      s.d-=dt*21;s.x+=Math.sign(s.x)*dt*.71;
+      if(s.d<8)this.departing=null;
+    }
+    if(this.survey){
+      const s=this.survey;
+      s.age+=dt;s.d=mix(138,36,smooth(s.age/3.04));
+      s.x=s.sx+.088*Math.sin(s.age*.62);s.y=s.sy+.074*Math.sin(s.age*.64+1.2);
+    }
+    if(this.ring){
       const r=this.ring;r.age+=dt;
+      if(this.id===2)this.altitude=Math.max(this.altitude,(this.done+smooth(r.age/r.life))/5);
       r.d=mix(154,heroDepth,r.age/r.life);
       r.x=r.origin+.046*Math.sin(r.age*1.21);
     }
@@ -998,14 +1432,14 @@ class Flight {
   pick(){
     let best=Infinity, found=null;
     for(const e of this.enemies){
-      if(e.age<.23||e.hp<=0||e.d>141&&!e.special)continue;
+      if(e.age<.23||e.hp<=0||e.leaving||e.d>141&&!e.special||e.kind==='Conduit'&&e.d>92)continue;
       let reach=(this.id===0?.239:.184)+(e.heavy?.038:e.special?.084:0);
       if(this.control==='touch')reach+=.048;
       const gap=separation(e,this.aim);
       if(gap>reach&&!settings.assist)continue;
       let cost=gap;
       if(e.special)cost-=settings.assist?5:.067;
-      if(e.ark)cost-=settings.assist?3:.032;
+      if(e.ark||e.jammer)cost-=settings.assist?3:.082;
       if(cost<best){found=e;best=cost}
     }
     return found;
@@ -1021,24 +1455,33 @@ class Flight {
     }
     this.control=act.source;
     a.x=damp(a.x,act.x,23,dt);a.y=damp(a.y,act.y,23,dt);
-    const r=this.ring;
-    if(r&&settings.assist){a.x=act.x=damp(act.x,r.x,5,dt);a.y=act.y=damp(act.y,r.y,5,dt)}
+    const r=this.ring,s=this.survey;
+    const nav=r||(s&&!s.jammed?s:null);
+    if(nav&&settings.assist){
+      a.x=act.x=damp(act.x,nav.x,5,dt);a.y=act.y=damp(act.y,nav.y,5,dt);
+    }
     const sync=r?smooth((r.age/r.life-.62)*3.4):0;
     if(r){
-      // Use the short screen edge for a circular tolerance in both orientations.
-      const gap=Math.hypot((a.x-r.x)*width,(a.y-r.y)*height)/Math.min(width,height);
-      r.aligned=settings.assist||gap<.36;
+      const gap=bearingGap(a,r);
+      // A fly-through needs a settled course. The wider capture cone is
+      // separate from the tighter gold arc and allows a small amount of drift.
+      r.capture=clamp(r.capture+dt*(gap<.32?1:-2),0,captureTime+.14);
+      r.aligned=r.capture>=captureTime&&gap<.39;
       r.hold=clamp(r.hold+dt*(gap<.145?1:-2),0,gateHold);
     }
+    if(s)s.scanning=!s.jammed&&bearingGap(a,s)<(this.control==='touch'?.26:.205);
     const x=mix(a.x*.85,r?.aligned?r.x:a.x,sync);
     const y=mix(clamp(a.y*.67-.413,-.69,.116),r?.aligned?r.y:a.y,sync);
     const dx=x-p.x,dy=y-p.y;
     p.x=damp(p.x,x,7.5,dt);p.y=damp(p.y,y,7.5,dt);
     p.bank=damp(p.bank,clamp(-dx*3.36,-.85,.85),8.8,dt);
     p.pitch=damp(p.pitch,clamp(dy*1.68,-.24,.381),7.3,dt);
-    this.ark.x=-.536+.105*Math.sin(this.t*.576);this.ark.y=-.33+.064*Math.sin(this.t*.819);
-    this.lock=this.pick();
+    // Follow the dish with the sight. Holding on a touch screen must not
+    // keep firing through a friendly satellite or the escape corridor.
+    const quiet=this.escaping||s?.scanning;
+    this.lock=quiet?null:this.pick();
     this.wait-=dt;
+    if(quiet){act.taps=0;return}
     const fire=act.pointer||held(act,'fire')||act.taps>0;
     if (fire && this.wait<=0){
       act.taps=0;
@@ -1086,7 +1529,7 @@ class Flight {
     if(!ship.hp)this.end(false);
   }
   scoreHit(e){
-    if(this.phase!=='combat'||e.hp<1)return;
+    if(this.phase!=='combat'||this.escaping||e.hp<1||e.leaving)return;
     this.confirm=.112;e.blink=.084;
     this.lastAdvance=this.t;
     e.hp-=1;this.score+=20;
@@ -1100,7 +1543,7 @@ class Flight {
     this.score+=bonus;
     this.kills++;
     this.event('burst',{at:e,big:e.special,bonus});
-    if(e.guard)return;
+    if(e.guard||this.id===1)return;
     this.done++;
     if(this.zone.waves){
       if(this.id===0&&this.done===1)this.say('first',2);
@@ -1112,7 +1555,12 @@ class Flight {
       if(this.done===4)this.end(true);
       else this.spawnAt=this.t+2.73;
     }else if(this.id===5){
-      if(this.core)this.end(true);
+      if(this.core){
+        this.escaping=true;this.escapeAt=this.t;
+        this.enemies=[];this.shots=[];this.lanes=[];this.rays=[];this.lock=null;
+        this.hint(L('核心崩解　对准蓝环撤离','Core collapsing · Align with the exit gate'),4.6);
+        this.say('escape',6);this.beacon();
+      }
       else if(this.done===2){
         this.core=true;this.spawnAt=this.t+2.32;this.shots.length=0;
         this.hint(L('连接器已断开　核心开启中','Links down · Core opening'),2.3);
@@ -1131,23 +1579,34 @@ class Flight {
     this.enemies=this.enemies.filter(e=>e.hp>0);
     if(this.lock?.hp===0)this.lock=null;
     if(this.phase!=='combat')return;
+    if(this.survey)this.scan(dt);
     if(this.ring&&this.ring.age>=this.ring.life){
       const r=this.ring;
-      if(r.aligned){
-        this.done++;this.lastAdvance=this.t;
+      this.ring=null;
+      if(r.aligned&&bearingGap(this.player,r)<.42){
+        this.lastAdvance=this.t;
         this.player.hp=Math.min(100,this.player.hp+14);
         const perfect=r.hold>=gateHold;
         if(perfect){this.perfectGates++;this.event('perfect')}
         this.score+=perfect?1000:620;this.repair=.61;
         this.event('gate',{at:r});
-        this.hint(perfect?L('完美穿环　+1000','Perfect pass +1000'):L('穿环成功　+620','Gate cleared +620'),1.37);
         this.passedGate={...r,d:heroDepth};
+        if(this.escaping){this.end(true);return}
+        this.done++;
+        this.hint(perfect?L('完美穿环　+1000','Perfect pass +1000'):L('穿环成功　+620','Gate cleared +620'),1.37);
         if(this.done===1)this.say('ringGo',2);
         if(this.done===this.zone.count)this.end(true);
       }else{
-        this.say('ringMiss',3);this.hint(L('错过航标　对准下一个蓝环','Missed · Line up the next gate'),2.61);
+        this.gateMisses++;
+        if(this.escaping){
+          this.wound(false,24);
+          if(this.phase!=='combat')return;
+          this.say('shock',3);this.hint(L('冲击波来袭　对准新航标','Shock wave · Line up the new exit'),2.6);
+        }else{
+          this.say('ringMiss',3);this.hint(L('错过航标　提前对准环心并稳住','Missed · Align earlier and hold steady'),2.61);
+        }
       }
-      this.ring=null;this.spawnAt=this.t+.84;
+      this.spawnAt=this.t+.84;
     }
     for(const ball of this.shots){
       ball.age+=dt;
@@ -1165,10 +1624,13 @@ class Flight {
     for(const lane of this.lanes){
       lane.age+=dt;
       if(lane.age>=lane.delay&&!lane.hit&&Math.abs(this.player.x-lane.x)<lane.w){
+        const hp=this.player.hp;
         this.wound(false,this.core?28:22);lane.hit=true;
+        if(this.player.hp<hp)this.beamHits++;
       }
     }
     this.lanes=this.lanes.filter(l=>l.age<l.delay+.59);
+    if(this.id===1&&this.ark.progress>=1)this.end(true);
   }
   guidance(act){
     this.pending=this.pending.filter(q=>{
@@ -1183,10 +1645,13 @@ class Flight {
     if(this.id===0&&this.wave>1&&this.t>12.1&&this.player.cool===0&&!this.wasHit)
       this.say(act.source==='touch'?'pulseTouch':'pulse',1,true);
     if(this.id===1&&this.t>8.52&&this.enemies.some(e=>e.heavy))this.say('anvil',1,true);
+    if(this.escaping)return;
     const delay=this.t-this.lastAdvance;
     if(delay>10.3&&this.t>this.hintAt&&this.id!==2){
       this.hintAt=this.t+12;
-      if(delay>20&&!settings.assist){
+      if(this.survey&&!this.survey.jammed){
+        this.say('ace',2);this.hint(L('准星跟住卫星 2 秒　进度会保留','Track the satellite for 2s · Progress saved'),4);
+      }else if(delay>20&&!settings.assist){
         this.say('idle',2,true);
         this.hint(L('暂停 → 设置 → 开启领航辅助','Pause → Settings → Pilot assist'),5);
       }else if(!this.fired){
@@ -1204,10 +1669,10 @@ class Flight {
     this.lanes=[];this.shots=[];this.rays=[];this.ring=null;this.lock=null;
     this.noticeUntil=0;
     if(win){
-      this.stars=1+(this.player.hp>=40&&this.ark.hp>=40?1:0)+
-                  (this.player.hp>=78&&this.ark.hp>=78?1:0);
+      const safe=this.player.hp>=40&&this.ark.hp>=40;
+      this.stars=safe?(this.zone.earned(this)?3:2):1;
       this.score+=this.player.hp*10+(this.id===1?this.ark.hp*8:0);
-      this.event('clear');this.say(this.id===5?'escape':this.zone.end,8);
+      this.event('clear');this.say(this.zone.end,8);
     }else{
       this.say(this.ark.hp===0?'lost':'fail',8);
       this.event('burst',{at:this.ark.hp===0?this.ark:this.player,big:true,bonus:0});
@@ -1220,20 +1685,20 @@ class Flight {
       this.passedGate.d-=dt*34;
       if(this.passedGate.d<1)this.passedGate=null;
     }
-    this.distance+=dt*([22,27,34,49,41,14][this.id]);
+    this.travel(dt);
     this.flash=Math.max(0,this.flash-dt*2.46);
     this.repair=Math.max(0,this.repair-dt*1.5);
     this.confirm=Math.max(0,this.confirm-dt);
     if(this.phase!=='combat'){
-      const t=this.finish;
       this.finish+=dt;
-      if(this.phase==='cleared'&&this.id===5){
-        if(Math.floor(t*5)!==Math.floor(this.finish*5)&&t<3.48){
-          this.event('burst',{at:{x:(this.random()-.5)*1.49,y:this.random()*.618-.135,d:50},big:true,bonus:0});
-        }
-        if(t<3.19&&this.finish>=3.19)this.say('won',8);
-      }
       return;
+    }
+    if(this.escaping){
+      const elapsed=this.t-this.escapeAt;
+      if(elapsed<4.13&&Math.floor(elapsed*4)!==Math.floor((elapsed-dt)*4)){
+        const fall=smooth(elapsed/5.13);
+        this.event('burst',{at:{x:(this.random()-.5)*1.25*(1-fall),y:this.random()*.51-.13-fall*.61,d:74},big:true,bonus:0});
+      }
     }
     const p=this.player,wasCooling=p.cool>0;
     p.inv=Math.max(0,p.inv-dt);p.shield=Math.max(0,p.shield-dt);p.cool=Math.max(0,p.cool-dt);
@@ -1333,8 +1798,6 @@ class SoundDesk {
     const bot=item.who==='bot';
     $('#radio').hidden=false;$('#radio').dataset.who=item.who;
     $('#face').hidden=!bot;$('#base').hidden=bot;
-    // SVG elements have no reflected hidden property in some engines.
-    $('#face').classList.toggle('hide',!bot);$('#base').classList.toggle('hide',bot);
     $('#who').textContent=bot?L('小珀  /  领航机器人','Amber  /  Navigator'):L('澜星塔台','Laan Control');
     $('#subtitles').textContent=item.text;
     if(bot){this.note(900,1190,.091,.042);this.note(1280,1540,.128,.042,'sine',.071)}
@@ -1414,57 +1877,105 @@ const sound=new SoundDesk();
 function setPosition(object, p) {
   object.position.set(p.x*p.d*tanFov*(width/height),p.y*p.d*tanFov,-p.d);
 }
-function seaPlane(){
+function seaPlane(reflection){
   const n=256,data=new Uint8Array(n*n*4),rand=rng(338);
   for(let i=0;i<n*n;i++){const a=rand()*255;data.set([a,a,a,255],i*4)}
   const tex=new THREE.DataTexture(data,n,n);
   tex.minFilter=THREE.LinearMipmapLinearFilter;tex.magFilter=THREE.LinearFilter;
   tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.generateMipmaps=true;tex.needsUpdate=true;
   const material=new THREE.ShaderMaterial({
-    uniforms:{travel:{value:0},clock:{value:0},grain:{value:tex},resolution:{value:new THREE.Vector2()},
-      beacons:{value:new THREE.Vector3()},
+    transparent:true,
+    uniforms:{opacity:{value:1},travel:{value:0},clock:{value:0},grain:{value:tex},resolution:{value:new THREE.Vector2()},
+      beacons:{value:new THREE.Vector3()},reflection:{value:reflection},
       sunrise:{value:skies.morning}, skyOffset:{value:skies.morning.offset},skyScale:{value:skies.morning.repeat}},
     vertexShader:`
       varying vec3 pos;
+      varying vec2 water;
       void main(){
+        water=vec2(position.x,-position.y-876.);
         vec4 world=modelMatrix*vec4(position,1.);
         pos=world.xyz;
         gl_Position=projectionMatrix*viewMatrix*world;
       }`,
     fragmentShader:`
       uniform sampler2D grain;
-      uniform sampler2D sunrise;
+      uniform sampler2D sunrise,reflection;
+      varying vec2 water;
       uniform vec2 skyOffset,skyScale;
       uniform vec3 beacons;
-      uniform float travel,clock;
+      uniform float travel,clock,opacity;
       uniform vec2 resolution;
       varying vec3 pos;
       float n(vec2 p){return texture2D(grain,p/256.).r;}
       void main(){
         vec2 uv=gl_FragCoord.xy/resolution;
-        vec2 p=vec2(pos.x,pos.z-travel);
-        float mist=smoothstep(81.,708.,length(pos.xz));
+        vec2 p=water-vec2(0.,travel);
+        float mist=smoothstep(94.,510.,length(pos.xz));
         float w=n(p*vec2(.026,.037))*.59+n(p*vec2(.18,.48)+clock*.21)*.28;
         float w1=n(p*vec2(.42,1.85)-clock*.29)*.75+n(p*vec2(1.21,4.7)+clock*.56)*.25;
         float w2=n(p*vec2(.22,1.8)+w1*.59+clock*.36);
-        float dist=abs(uv.x-.73+((w2-.5)*.33+(w1-.5)*.24)*(1.-uv.y));
-        float gleam=exp(-dist*9.)*smoothstep(.40,.864,w2+.28*w1)*(.68+uv.y);
-        vec3 ocean=mix(vec3(.018,.154,.258),vec3(.164,.435,.528),w*1.19);
-        ocean+=vec3(.11,.147,.155)*(w1-.2+w2*.45);
-        ocean=mix(ocean,vec3(.64,.625,.65),smoothstep(0.,.48,uv.y)*.69);
-        ocean+=vec3(1.,.69,.38)*(gleam*1.57+.33*exp(-dist*8.));
+        vec2 slope=vec2(w1-.5,w2-.5)+.38*(w-.42);
+        vec3 normal=normalize(vec3(.193*slope.x,1.,.121*slope.y));
+        vec3 view=normalize(-pos);
+        float fresnel=.035+.965*pow(1.-max(0.,dot(normal,view)),4.);
+        vec2 ripple=slope*(1.-mist);
+        vec2 st=vec2(uv.x,1.-uv.y)+ripple*vec2(.024,.139);
+        vec3 sky=texture2D(sunrise,st*skyScale+skyOffset).rgb;
+        vec4 reflected=texture2D(reflection,vec2(1.-uv.x,uv.y)+ripple*vec2(.018,.082));
+        sky=mix(sky,reflected.rgb,reflected.a);
+        vec3 ocean=mix(vec3(.005,.047,.084),vec3(.018,.183,.226),w+.26*w2);
+        ocean=mix(ocean,sky,.16+.69*fresnel);
+        float sunX=(.73-skyOffset.x)/skyScale.x;
+        float dist=abs(uv.x-sunX+ripple.x*.26*(1.-uv.y));
+        float glint=exp(-dist*14.)*smoothstep(.51,.94,w2+.23*w1)*(.38+uv.y);
+        ocean+=vec3(1.,.6,.27)*(glint*2.5+.24*exp(-dist*8.))*(1.-reflected.a*.9);
         // Foamy waterline around each caisson, in the same moving frame as the piers.
         float along=mod(p.y+beacons.y+beacons.z*.5,beacons.z)-beacons.z*.5;
         float edge=length(vec2(abs(p.x)-beacons.x,along))-5.1;
         float wake=1.-smoothstep(0.,2.5,abs(edge-.74*w1-.29*sin(clock*2.8)));
         ocean=mix(ocean,vec3(.57,.94,1.),wake*(.21+.78*w2));
-        vec3 haze=pow(texture2D(sunrise,uv*skyScale+skyOffset).rgb,vec3(.4545));
+        vec3 haze=texture2D(sunrise,uv*skyScale+skyOffset).rgb;
         ocean=mix(ocean,haze,mist);
-        gl_FragColor=vec4(ocean,1.);
+        gl_FragColor=vec4(ocean,opacity);
+        #include <colorspace_fragment>
       }`
   });
   const m=new THREE.Mesh(new THREE.PlaneGeometry(3400,1790),material);
-  m.rotation.x=-Math.PI/2;m.position.set(0,-24,-876);
+  m.rotation.x=-Math.PI/2;m.position.set(0,-24,-876);m.renderOrder=-1;
+  return m;
+}
+
+function cloudDeck(){
+  // Broken banks below and above the climb path. The aircraft crosses the
+  // layer between gate two and gate three.
+  const mat=new THREE.ShaderMaterial({
+    uniforms:{map:{value:skies['laan-weather']},travel:{value:0},altitude:{value:0}},
+    side:THREE.DoubleSide,transparent:true,depthWrite:false,
+    vertexShader:`varying vec3 look;
+      void main(){
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        look=p.xyz;gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader:`
+      varying vec3 look;
+      uniform sampler2D map;
+      uniform float travel,altitude;
+      void main(){
+        vec2 p=vec2(look.x,look.z-travel);
+        vec2 uv=p/vec2(1260.,862.)+vec2(.23,1.22);
+        float cloud=texture2D(map,uv).r;
+        float small=texture2D(map,p/vec2(594.,1330.)+vec2(.68,1.06)).r;
+        float thickness=smoothstep(.09,1.29,cloud+.53*small);
+        float edge=smoothstep(18.,53.,-look.z)*(1.-smoothstep(233.,490.,-look.z));
+        float trans=smoothstep(.11,.33,altitude)*(1.-smoothstep(.62,.875,altitude));
+        vec3 cloudLight=mix(vec3(.28,.34,.48),vec3(.98,.858,.761),thickness);
+        gl_FragColor=vec4(cloudLight,edge*thickness*trans*.86);
+        #include <colorspace_fragment>
+      }`
+  });
+  mat.forceSinglePass=true;
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(1640,515),mat);
+  m.rotation.x=-Math.PI/2;m.position.z=-260;m.renderOrder=1;
   return m;
 }
 
@@ -1501,23 +2012,37 @@ class Instances {
 }
 
 function powerCore(){
-  const g=new THREE.Group();
-  const mat=new THREE.MeshBasicMaterial({color:0xffb828,toneMapped:false});
-  const ball=new THREE.Mesh(new THREE.IcosahedronGeometry(1,2),mat);
-  g.add(ball);
-  const net=new THREE.Mesh(new THREE.IcosahedronGeometry(1.15,1),new THREE.MeshBasicMaterial({
-    color:0xffff8a,wireframe:true,transparent:true,opacity:.71,toneMapped:false}));
-  g.add(net);
-  const loops=[];
-  for(let k=0;k<2;k++){
-    const loop=new THREE.Mesh(new THREE.TorusGeometry(1.35+k*.28,.039,6,40),
-        new THREE.MeshBasicMaterial({color:k?0xff732b:0xfff3ae,toneMapped:false}));
-    loops.push(loop);g.add(loop);
-  }
-  flare(g,0xff7a15,0,0,.74,7,7,.85);flare(g,0xffffce,0,0,1.11,3.21,3.21,1);
-  flare(g,0xffb23f,0,0,1.09,11,.48,.88);
-  g.userData={ball,net,loops};
-  return g;
+  const cradle=copyModel('Resonator');
+  // Separate animated light well behind the fixed metallic aperture.
+  const field=new THREE.ShaderMaterial({
+    uniforms:{phase:{value:0},tint:{value:new THREE.Color()},heat:{value:0}},
+    vertexShader:`varying vec3 local;
+      void main(){local=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`
+      varying vec3 local;
+      uniform vec3 tint;
+      uniform float phase,heat;
+      void main(){
+        vec3 p=normalize(local);
+        float u=atan(p.x,p.y),r=length(p.xy);
+        float twist=9.*u+12.*r-phase*2.+2.*sin(5.*u+phase);
+        float pulse=sin(30.*r+phase*4.+1.3*cos(twist));
+        float arc=pow(.5+.5*pulse,4.)*(.5+.5*cos(twist));
+        float rim=pow(r,6.);
+        float brightness=.23+.77*exp(-r*r*5.)+.38*rim+arc*.52;
+        vec3 incandescent=vec3(1.,.861,.512);
+        vec3 col=mix(tint*brightness,incandescent,exp(-r*r*6.)+.42*arc+rim*.24);
+        gl_FragColor=vec4(mix(col,vec3(1.),heat),1.);
+        #include <colorspace_fragment>
+      }`
+  });
+  const ball=new THREE.Mesh(new THREE.SphereGeometry(.978,28,18),field);
+  ball.scale.z=.573;ball.position.z=.113;cradle.add(ball);
+  const glow=flare(cradle,0xff811b,0,0,.74,5.61,5.61,.61);
+  flare(cradle,0xffefc0,0,0,.828,1.52,1.52,.74);
+  flare(cradle,0xffad45,0,0,.849,6.37,.24,.77);
+  cradle.userData={field:field.uniforms,glow};
+  return cradle;
 }
 function navigationRing(){
   const g=copyModel('Skygate');
@@ -1532,14 +2057,82 @@ function navigationRing(){
   g.userData.rim=rim;
   return g;
 }
+// Short ribbons trace the actual wingtips while the aircraft is pulling Gs
+// in humid air. History is in camera-space metres, never screen coordinates.
+class WingVapour {
+  constructor(scene){
+    const capacity=this.capacity=36,geometry=new THREE.BufferGeometry();
+    this.points=new THREE.BufferAttribute(new Float32Array(capacity*4*3),3);
+    this.colors=new THREE.BufferAttribute(new Float32Array(capacity*4*4),4);
+    geometry.setAttribute('position',this.points);
+    geometry.setAttribute('color',this.colors);
+    const indices=[];
+    for(let i=0;i<capacity-1;i++)for(const k of [4*i,4*i+2])indices.push(k,k+1,k+4,k+1,k+5,k+4);
+    geometry.setIndex(indices);
+    const mat=new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,vertexColors:true,side:THREE.DoubleSide});
+    mat.forceSinglePass=true;
+    this.mesh=new THREE.Mesh(geometry,mat);this.mesh.frustumCulled=false;
+    this.samples=[];scene.add(this.mesh);
+  }
+  update(g,craft){
+    const active=settings.motion&&g.altitude<.7&&g.phase==='combat'&&g.t>2;
+    if(!active||g.t<this.samples[0]?.t)this.samples.length=0;
+    if(this.samples[0]?.t===g.t)return;
+    this.mesh.visible=false;
+    if(!active)return;
+    craft.updateMatrix();
+    const load=clamp(Math.abs(g.player.bank)*1.3+Math.abs(g.player.pitch)-.18,0,1);
+    const tips=[-1,1].map(sign=>new THREE.Vector3(sign*6.55,.045,2.91).applyMatrix4(craft.matrix));
+    const history=this.samples;
+    history.unshift({t:g.t,travel:g.distance,tips,load});
+    while(history.length>this.capacity||g.t-history.at(-1).t>.247)history.pop();
+    if(history.length<2||!history.some(s=>s.load>0))return;
+    let vertex=0;
+    for(const sample of history){
+      const age=(g.t-sample.t)/.247;
+      const alpha=sample.load*(1-age)**1.27*(1-g.altitude)*.51;
+      for(const p of sample.tips){
+        for(const side of [-1,1]){
+          this.points.setXYZ(vertex,p.x+side*(.015+age*.065),p.y,p.z+(g.distance-sample.travel)*.79);
+          this.colors.setXYZW(vertex++,.79,.93,1,alpha);
+        }
+      }
+    }
+    this.points.needsUpdate=this.colors.needsUpdate=true;
+    this.mesh.geometry.setDrawRange(0,12*(history.length-1));
+    this.mesh.visible=true;
+  }
+}
+function panelFragments(){
+  const plate=new THREE.Shape();
+  plate.moveTo(-1,-.52);plate.lineTo(.37,-.533);plate.lineTo(1,.17);
+  plate.lineTo(.72,.294);plate.lineTo(.46,.65);plate.lineTo(-.92,.431);plate.closePath();
+  const shard=new THREE.ExtrudeGeometry(plate,{depth:.14,bevelEnabled:false});
+  const mat=new THREE.MeshStandardMaterial({metalness:.72,roughness:.42,color:0xb5b7bb});
+  const pieces=new THREE.InstancedMesh(shard,mat,92);
+  pieces.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  pieces.frustumCulled=false;pieces.count=0;
+  return pieces;
+}
 Display.prototype.prepareFlight=function(){
   const rand=rng(2125);
   this.terrain=new THREE.Group();this.fly.add(this.terrain);
   this.terrainFrustum=new THREE.Frustum();this.terrainProjection=new THREE.Matrix4();
-  this.sea=seaPlane();this.terrain.add(this.sea);
+  this.mirror=new THREE.WebGLRenderTarget(1,1);
+  this.waterCam=this.skyCam.clone();this.waterCam.layers.set(1);
+  this.sea=seaPlane(this.mirror.texture);this.terrain.add(this.sea);
+  this.clouds=cloudDeck();this.fly.add(this.clouds);
+  this.haven=copyModel('Haven');this.terrain.add(this.haven);
+  this.haven.traverse(o=>o.layers.enable(1));
+  this.dish=copyModel('Survey');this.fly.add(this.dish);
+  this.signal=flare(this.dish,0x71f6ff,0,0,2.44,3.4);
   this.batch={};
   for(const [name,n] of Object.entries({Mesa:18,Islet:18,Spire:20,Beacon:10,Deck:10,Basalt:64,Wing:18,Fang:18})){
     this.batch[name]=new Instances(name,n,this.terrain);
+  }
+  for(const light of Object.values(this.lights))light.layers.enable(1);
+  for(const name of ['Mesa','Islet','Beacon','Spire']){
+    for(const mesh of this.batch[name].parts)mesh.layers.enable(1);
   }
   this.rows=Array.from({length:36},(_,i)=>({
     side:i%2===0?-1:1, offset:rand()*24, size:rand()*.87+.78,
@@ -1549,25 +2142,43 @@ Display.prototype.prepareFlight=function(){
     x:(rand()>.5?1:-1)*(13+rand()*94),y:(rand()-.5)*125,
     size:.8+rand()**2*5.6,offset:i*6.11,rotation:rand()*tau
   }));
+  this.vapour=new WingVapour(this.fly);
   this.player=copyModel('Kestrel');
   this.mech=this.player.getObjectByName('Amber');
+  this.pilot=this.player.getObjectByName('FlightHelmet');
+  this.surfaces=['ElevonL','ElevonR'].map(n=>this.player.getObjectByName(n));
   this.fly.add(this.player);
   this.boost=[];
   for(const s of [-1,1]){
     this.boost.push(powerplant(this.player,s*1.538,.035,3.618,.485));
     flare(this.player,s>0?0x84ffff:0xff3236,s*6.59,.066,2.96,.95);
   }
-  this.force=new THREE.Mesh(new THREE.IcosahedronGeometry(1,2),
-    new THREE.MeshBasicMaterial({color:0x42eaff,wireframe:true,transparent:true,opacity:.18,depthWrite:false,blending:THREE.AdditiveBlending}));
+  this.force=new THREE.Mesh(new THREE.SphereGeometry(1,40,28),new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+    uniforms:{clock:{value:0},energy:{value:0},tint:{value:new THREE.Color()}},
+    vertexShader:`varying vec3 eye,axis;
+      void main(){
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        eye=-p.xyz;axis=normalMatrix*normal;gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader:`varying vec3 eye,axis;uniform float energy,clock;uniform vec3 tint;
+      void main(){
+        float incidence=max(0.,dot(normalize(eye),normalize(axis)));
+        float band=cos(incidence*29.-clock*7.);
+        float rim=pow(1.-incidence,2.85);
+        gl_FragColor=vec4(tint,energy*(.033+rim*(1.12+.073*band)+.073*pow(.5+.5*band,9.)));
+      }`
+  }));
   this.fly.add(this.force);
   this.ark=copyModel('Ark');this.fly.add(this.ark);
+  for(const s of [-1,1])powerplant(this.ark,s*4.043,.07,6.04,.51);
   this.carrier=copyModel('Undertow');
   this.fly.add(this.carrier);
   this.hangarLamp=new THREE.Group();this.carrier.add(this.hangarLamp);
   for(const x of [-17,0,17])flare(this.hangarLamp,0xff3325,x,0,-21,13,5,.77);
   this.conduit=copyModel('Conduit');
-  this.stalk=new THREE.Mesh(new THREE.CylinderGeometry(1.89,3.41,1,8),new THREE.MeshStandardMaterial({color:0x28364a,metalness:.38}));
-  this.fly.add(this.conduit,this.stalk);
+  this.stalk=copyModel('Plinth');
+  this.terrain.add(this.conduit,this.stalk);
   this.cores=[powerCore(),powerCore()];this.fly.add(...this.cores);
   this.hoop=navigationRing();this.fly.add(this.hoop);
   this.relay=copyModel('Relay');this.fly.add(this.relay);
@@ -1575,38 +2186,71 @@ Display.prototype.prepareFlight=function(){
   this.fogSpace=new THREE.FogExp2(0x30568a,.00156);
   this.motes=Array.from({length:118},()=>({u:rand()*2-1,v:rand()*2-1,phase:rand(),scale:rand()*.54+.41}));
   this.fx=[];this.flashes=[];this.shake=0;
+  this.fragments=panelFragments();this.shards=[];this.spin=new THREE.Object3D();
+  this.bounce=new THREE.PointLight(0xffa060,0,19);
+  this.fly.add(this.fragments,this.bounce);
+};
+// Reflect only the coast and harbour, at low resolution. The mirror camera
+// shares the rolled waterline. Its horizontal reversal is undone in the water shader.
+Display.prototype.reflectCoast=function(){
+  const gl=this.gl,cam=this.waterCam,world=this.terrain;
+  const ratio=Math.min(1,480/width,270/height);
+  this.mirror.setSize(Math.max(1,Math.round(width*ratio)),Math.max(1,Math.round(height*ratio)));
+  const a=world.rotation.z,nx=-Math.sin(a),ny=Math.cos(a);
+  const offset=2*(world.position.x*nx+world.position.y*ny-24);
+  cam.position.set(nx*offset,ny*offset,0);cam.rotation.z=Math.PI+2*a;
+  cam.projectionMatrix.copy(this.skyCam.projectionMatrix);
+  gl.setRenderTarget(this.mirror);gl.setClearAlpha(0);gl.clear();
+  gl.render(this.fly,cam);
+  gl.setRenderTarget(null);gl.setClearAlpha(1);
 };
 Display.prototype.landscape=function(g){
   const n=g.id,land=n<3, t=g.t, u=g.distance;
   const p=g.player, tilt=settings.motion?1:0;
-  const face=land?skies.morning:skies.orbit;
-  this.fly.background=face;
-  this.fly.fog=land?this.fogLand:this.fogSpace;
-  this.sky(face,.008*p.x*tilt,.006*p.pitch*tilt);
-  this.terrain.position.set(-p.x*8.36*tilt,-p.pitch*3*tilt,0);
-  this.terrain.rotation.z=tilt*(p.bank*.053+.013*Math.sin(t*.34));
-  this.lights.sunny.position.x=land?4:-3;
-  this.lights.hemisphere.intensity=land?1.52:.806;
-  this.lights.edge.intensity=land?.72:1.61;
-  this.sea.visible=land;
+  const climb=g.altitude,harbour=n===1?smooth((g.ark.progress-.73)/.24):0;
+  this.fly.fog=land&&climb<.7?this.fogLand:this.fogSpace;
+  this.sky(skies.morning,.008*p.x*tilt,.006*p.pitch*tilt);
+  this.terrain.position.set(-p.x*8.36*tilt*(1-harbour),-p.pitch*3*tilt*(1-harbour),0);
+  this.terrain.rotation.z=tilt*(p.bank*.053+.013*Math.sin(t*.34))*(1-harbour);
+  if(n===4){
+    const frame=deckFrame(p);
+    this.terrain.position.set(frame.x,frame.y,0);
+    this.terrain.rotation.z=frame.angle;
+  }
+  this.lights.sunny.position.set(mix(4,-3,climb),5,mix(-3,1,climb));
+  this.lights.hemisphere.intensity=mix(1.32,.701,climb);
+  this.lights.edge.intensity=mix(.61,1.71,climb);
+  this.fly.environmentIntensity=mix(1.03,.768,climb);
+  this.haven.visible=n===1&&g.ark.progress>.571;
+  this.haven.position.set(0,-24,-dockDepth-crossing*(1-g.ark.progress));
+  this.clouds.visible=n===2&&climb>.11&&climb<.875;
+  if(n===2){
+    this.terrain.position.y-=climb*climb*539;
+    this.clouds.position.y=(.445-climb)*273;
+    this.clouds.material.uniforms.travel.value=u;
+    this.clouds.material.uniforms.altitude.value=climb;
+  }
+  this.sea.visible=land&&climb<.64;
   // Test individual scenery instances, particularly on narrow portrait screens.
   this.terrain.updateMatrix();
   this.terrainProjection.multiplyMatrices(this.skyCam.projectionMatrix,this.terrain.matrix);
   this.terrainFrustum.setFromProjectionMatrix(this.terrainProjection);
   const {Mesa,Spire,Islet,Basalt,Beacon,Deck,Wing,Fang}=this.batch;
   for(const pool of Object.values(this.batch))pool.start(this.terrainFrustum);
-  if(land){
+  if(this.sea.visible){
     const mats=this.sea.material.uniforms;
+    mats.opacity.value=1-smooth((climb-.31)/.33);
     mats.travel.value=u;mats.clock.value=t;
     this.gl.getDrawingBufferSize(mats.resolution.value);
     // Keep piers outboard of the combat formations. In the climb, each pair
     // reaches the camera just after its gate so the opening stays unobstructed.
-    const lane=[29,34,27][n]*clamp(.57+.28*width/height,.72,1.3);
+    const lane=channelWidth(n);
     const interval=[177,143,181][n],first=[115,132,268][n];
     const corridor=(n===1?36:22)*clamp(width/height*.66,.6,1.46);
     mats.beacons.value.set(lane,first,interval);
     const nearest=(first+20-u%interval+interval)%interval-20;
     for(let d=nearest;d<425;d+=interval){
+      if(n===1&&Math.abs(d+this.haven.position.z)<36)continue;
       for(const side of [-1,1])Beacon.put(side*lane,-24,-d,1,side*.21);
     }
     for(let i=0;i<this.rows.length;i++){
@@ -1617,6 +2261,7 @@ Display.prototype.landscape=function(g){
       const coast=r.x*(island?.73:1)+3.1*Math.sin(i*34);
       const verge=nearPier<31?Math.max(lane+6,corridor):corridor;
       const x=r.side*Math.max(coast,verge+(island?9:16)*r.size);
+      if(n===1&&Math.abs(d+this.haven.position.z)<47&&Math.abs(x)<49)continue;
       const h=r.height*(n===1?1.32:n===2?.677:.943);
       const base=-24.16-(n===2?7.5:0);
       const sc=r.size*(island?.76:1);
@@ -1629,7 +2274,10 @@ Display.prototype.landscape=function(g){
   if(n===3){
     for(const r of this.stones){
       const d=337-((r.offset+u)%367);
-      if(d>0)Basalt.put(r.x,r.y,-d,r.size,r.rotation+t*.15,r.rotation+t*.28);
+      // Leave the navigation corridor open in front of the three dishes.
+      const edge=Math.min(2.3,width/height)*35;
+      const x=Math.abs(r.y)<38?Math.sign(r.x)*(edge+Math.abs(r.x)*.63):r.x;
+      if(d>0)Basalt.put(x,r.y,-d,r.size,r.rotation+t*.15,r.rotation+t*.28);
     }
   }
   if(n===4){
@@ -1653,10 +2301,10 @@ Display.prototype.landscape=function(g){
     this.carrier.rotation.set(.132,2.02+Math.sin(t*.24)*.094,-.15);
   }
   if(n===5){
-    const c=carrier(t),crumbling=g.phase==='cleared';
+    const c=carrier(t);
     const arrival=1-smooth(t/2.8);
-    const fall=crumbling?smooth(g.finish/5):0;
-    this.carrier.scale.setScalar(c.scale*(1-fall*.86));
+    const fall=g.escaping?smooth((t-g.escapeAt)/5.13):0;
+    this.carrier.scale.setScalar(c.scale*(1-fall*.72));
     this.carrier.rotation.set(fall*.83,Math.PI+.361*arrival,fall*.63);
     this.carrier.position.set(0,c.y*c.depth*tanFov-fall*38,-c.depth*(1+arrival));
     this.carrier.visible=fall<.88;
@@ -1668,7 +2316,7 @@ Display.prototype.landscape=function(g){
     const d=25+sortie*10.64;
     const x=side*(10.51+k*3.2+sortie*4.1+Math.sin(t*.74+k)*3);
     const altitude=-1.84+Math.sin(t*.81+k)*2.55+d*((n===2?.283:.071)+.036*k);
-    const y=n===2?Math.max(d*.268,altitude):altitude;
+    const y=n===2?Math.max(d*.268,altitude):n===3?altitude-d*.303:n===1?altitude+d*.208:altitude;
     Wing.put(x,y,-d,(.439+.051*k)*(n===5?.63:1),-.084*side,side*.56*Math.cos(t*.68+k));
   }
   if(n<4){
@@ -1693,20 +2341,36 @@ Display.prototype.actors=function(g){
   const craft=this.player;
   craft.visible=p.hp>0;
   const scale=2*tanFov*heroDepth*Math.min(.255*ar,.425)/13.4;
-  const focus={x:p.x*(1-onward),y:p.y*(1-onward)-.963*(1-arrive)+onward*.07,d:heroDepth+onward**2*119};
+  const focus={x:p.x*(1-onward),y:p.y*(1-onward)-.963*(1-arrive)+onward*(g.id===1?.67:.07),d:heroDepth+onward**2*119};
   setPosition(craft,focus);
   craft.scale.setScalar(scale);
   craft.rotation.set(.164+p.pitch+.156*(1-arrive),-.233*p.x+.198*p.bank,p.bank+(settings.motion?onward*tau:0),'YXZ');
-  this.mech.rotation.y=settings.motion?.25*Math.sin(t*2.21)-p.bank*.7:0;
+  this.vapour.update(g,craft);
+  this.mech.rotation.y=settings.motion?.19*Math.sin(t*1.52)-p.bank*.59:0;
+  this.pilot.rotation.set(-p.pitch*.34,-g.aim.x*.54,p.bank*-.18);
+  this.surfaces.forEach((wing,i)=>wing.rotation.x=-.74*p.pitch+(i?-.318:.318)*p.bank);
   this.boost.forEach((jet,i)=>jet.scale.z=2.96+.25*Math.cos(27*t+i)+2*onward);
   this.force.visible=p.shield>0&&g.phase==='combat';
   this.force.position.copy(craft.position);this.force.rotation.y=t*.632;
   this.force.scale.set(scale*7.3,scale*3.84,scale*7.27);
-  this.force.material.opacity=.18+.05*Math.sin(t*9);
+  const energy=this.force.material.uniforms;
+  energy.clock.value=settings.motion?t:0;
+  energy.tint.value.setHex(g.perfectPulse?0xffd77a:0x76f1ff);
+  energy.energy.value=smooth(p.shield*3);
   this.ark.visible=g.id===1&&g.ark.hp>0;
   if(this.ark.visible){
     setPosition(this.ark,g.ark);this.ark.scale.setScalar(Math.min(.55,.42*ar));
-    this.ark.rotation.set(.066,.088*Math.sin(t*.426),.14*Math.sin(t*.81));
+    const settle=1-smooth((g.ark.progress-.84)/.16);
+    this.ark.rotation.set(.066*settle,.088*Math.sin(t*.426)*settle,.14*Math.sin(t*.81)*settle);
+  }
+  const contact=g.survey||g.departing;
+  this.dish.visible=!!contact;
+  if(contact){
+    setPosition(this.dish,contact);
+    this.dish.rotation.set(-.281,-.24*contact.x,.32*Math.sin(t*.38));
+    this.dish.scale.setScalar(Math.min(1.03,ar*1.05));
+    this.signal.material.color.setHex(contact.jammed?0xff7648:0x56f4ff);
+    this.signal.material.opacity=contact.scanning?1:.59+.27*Math.cos(t*4.7);
   }
   if(!this.foes)this.foes={Fang:new Instances('Fang',6,this.fly),Anvil:new Instances('Anvil',5,this.fly)};
   for(const pool of Object.values(this.foes))pool.start();
@@ -1727,16 +2391,18 @@ Display.prototype.actors=function(g){
     if(pod) {
       this.conduit.visible=this.stalk.visible=true;
       this.conduit.scale.setScalar(radius*.704);
-      setPosition(this.conduit,e);
-      const y=this.conduit.position.y;
-      this.stalk.position.set(this.conduit.position.x,(-24+y)/2,-e.d);
-      this.stalk.scale.set(1,Math.max(.1,y+24),1);
+      const y=e.deckY;
+      this.conduit.position.set(e.localX,y,-e.d);
+      this.stalk.position.set(e.localX,-24,-e.d);
+      const footprint=Math.min(1,ar*1.52);
+      this.stalk.scale.set(footprint,(y+24-5.82*radius)/20,footprint);
     }
-    core.visible=true;setPosition(core,e);core.scale.setScalar(radius*(1+.038*Math.sin(6*t+e.seed)));
-    const {net,loops,ball}=core.userData;
-    net.rotation.set(t,t*.42,t*.21);
-    ball.material.color.setHex(e.blink>0?0xfffff3:reactor?0xff541e:0xffab20);
-    loops[0].rotation.set(t*1.774,.47,t);loops[1].rotation.set(.432,-t*1.534,t*.77);
+    core.visible=true;setPosition(core,e);core.scale.setScalar(radius);
+    const {field,glow}=core.userData;
+    field.phase.value=(settings.motion?t:0)+e.seed;
+    field.heat.value=.64*e.blink/.084;
+    field.tint.value.setHex(reactor?0xff4219:0xff961e);
+    glow.material.opacity=.47+.14*Math.cos(field.phase.value*3.82)+field.heat.value*.34;
   }
   for(const pool of Object.values(this.foes))pool.finish();
   const gate=g.ring||g.passedGate;
@@ -1782,6 +2448,20 @@ Display.prototype.burst=function(message){
   }
   const d=Math.min(p.d,55);
   const x=p.x*d*tanFov*width/height, y=p.y*d*tanFov;
+  if(!small||this.bounce.intensity<24){
+    this.bounce.position.set(x,y,-d+(small?2.1:4.1));
+    this.bounce.intensity=small?32:gate?66:big?411:235;
+    this.bounce.color.setHex(gate?0x5deaff:small?0xffbc67:0xff783d);
+  }
+  if(!small&&!gate&&settings.motion){
+    for(let k=0;k<(big?18:10);k++){
+      const angle=tau*Math.random(),speed=radius*(1+Math.random()*3.26);
+      this.shards.push({x,y,z:-d,age:0,angle,
+        vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,vz:(Math.random()-.25)*16,
+        tumble:(Math.random()-.5)*19,size:radius*(.057+Math.random()*.134),life:.661+Math.random()*1.11});
+    }
+    this.shards.splice(0,Math.max(0,this.shards.length-this.fragments.instanceMatrix.count));
+  }
   for(let k=0;k<(small?6:big?77:42);k++){
     const theta=Math.random()*tau,speed=radius*(1+Math.random()*(small?3:8));
     this.fx.push({x,y,z:d,age:0,vx:Math.cos(theta)*speed,vy:Math.sin(theta)*speed,
@@ -1791,6 +2471,13 @@ Display.prototype.burst=function(message){
 };
 Display.prototype.ageEffects=function(dt){
   this.shake*=Math.exp(-dt*9);
+  this.bounce.intensity*=Math.exp(-dt*11);
+  for(const piece of this.shards){
+    piece.age+=dt;
+    piece.x+=dt*piece.vx;piece.y+=dt*piece.vy;piece.z+=dt*piece.vz;
+    piece.vy-=9.81*dt*(1-game.altitude);
+  }
+  this.shards=this.shards.filter(p=>p.age<p.life&&p.z<-1);
   for(const m of this.flashes)m.age+=dt;
   for(const s of this.fx){
     s.age+=dt;s.x+=s.vx*dt;s.y+=s.vy*dt;s.z+=s.vz*dt;
@@ -1823,10 +2510,6 @@ Display.prototype.fire=function(g,c,unit){
       circle(c,x,y,(1-(1-k)**3)*Math.hypot(width,height)*.73,color,4*unit*(1-k));
       c.globalAlpha=1;
     }
-    const r=Math.min(width*.147,height*.229);
-    c.globalAlpha=.81*clamp(g.player.shield*2,0,1);
-    c.beginPath();c.ellipse(x,y,r,r*.54,0,0,tau);
-    c.lineWidth=1.6*unit;c.strokeStyle=color;c.stroke();c.globalAlpha=1;
   }
   for(const lane of g.lanes){
     const x=projectX(lane.x),r=width*lane.w*.5,hot=lane.age>=lane.delay;
@@ -1910,12 +2593,12 @@ Display.prototype.sights=function(g,c,unit){
     label(c,u,v-47*unit,L('方舟  ','Ark  ')+g.ark.hp+'%',g.ark.hp>38?cyan:'#ff8059',14*unit);
   }
   for(const e of g.enemies){
-    if(e.age<.14||e.hp<1)continue;
-    const [x,y]=pointAt(e), active=g.lock===e;
+    if(e.age<.14||e.hp<1||e.leaving)continue;
+    const [x,y]=pointAt(e),active=g.lock===e,priority=e.ark||e.jammer;
     const r=clamp((e.heavy?4.4:3.57)*height*Math.min(1,1.17*width/height)/(2*e.d*tanFov),18*unit,75*unit);
     const box=e.special?(e.kind==='Heart'?54:37)*unit:r*.84;
     const w=box*1.14,h=box*.693;
-    const col=active||e.special?gold:red;
+    const col=e.kind==='Conduit'&&e.d>92?white:active||e.special?gold:red;
     if(active){
       for(const a of [-1,1])for(const b of [-1,1]){
         c.strokeStyle=col;c.lineWidth=2.15;
@@ -1927,22 +2610,41 @@ Display.prototype.sights=function(g,c,unit){
     }
     const above=y-h-17*unit;
     c.save();c.translate(x,above);c.scale(unit,unit);
-    if(e.special||e.ark){
+    if(e.special||priority){
       c.beginPath();c.moveTo(0,0);c.lineTo(-9,-9);c.lineTo(0,-18);c.lineTo(9,-9);c.closePath();
-      c.fillStyle=e.ark?'#cb1437':'#68390b';c.fill();
+      c.fillStyle=priority?'#cb1437':'#68390b';c.fill();
       c.strokeStyle=col;c.lineWidth=2;c.stroke();
-      if(e.ark)label(c,0,-8,'!',white,14);
+      if(priority)label(c,0,-8,'!',white,14);
       else c.fillStyle=gold,c.fillRect(-2,-11,4,4);
     }else{
       c.beginPath();c.moveTo(-8,-9);c.lineTo(0,-5);c.lineTo(8,-9);c.lineTo(0,0);c.closePath();c.fillStyle=col;c.fill();
     }
     const len=e.special?65:e.heavy?43:33;
-    if(active||e.hp!==e.maxHp||e.special||e.ark||e.heavy){
+    if(active||e.hp!==e.maxHp||e.special||priority||e.heavy){
       c.fillStyle='#101721cd';c.fillRect(-len/2-1,3,len+2,5);
       c.fillStyle=e.blink>0?white:col;c.fillRect(-len/2,4,len*(e.hp/e.maxHp),3);
     }
     c.restore();
     if(e.blink>0)radial(c,x,y,31*unit,'#fff6ca','#ffaf3900');
+  }
+  if(g.survey){
+    const s=g.survey,[x,y]=pointAt(s),r=34*unit;
+    const color=s.jammed?'#bacddd':s.scanning?gold:cyan;
+    c.save();c.lineCap='round';
+    if(s.jammed)c.setLineDash([4,7]);
+    circle(c,x,y,r,'#051a2ccc',5*unit);
+    circle(c,x,y,r,color,1.6*unit);c.setLineDash([]);
+    if(s.held>0)circle(c,x,y,r,gold,4*unit,-Math.PI/2,tau*s.held/scanTime-Math.PI/2);
+    if(!s.scanning&&!s.jammed){
+      const angle=Math.atan2(ay-y,ax-x);
+      c.setLineDash([5,7]);line(c,x+Math.cos(angle)*r,y+Math.sin(angle)*r,ax,ay,cyan,1.5);c.setLineDash([]);
+    }
+    const text=s.jammed?L('信号干扰','Jammed'):
+      (s.scanning?L('扫描中 ','Scanning '):L('对准卫星 ','Track '))+Math.floor(100*s.held/scanTime)+'%';
+    const cx=clamp(x,64*unit,width-64*unit);
+    c.fillStyle='#041527e3';c.fillRect(cx-58*unit,y-r-29*unit,116*unit,21*unit);
+    label(c,cx,y-r-18*unit,text,color,13*unit);
+    c.restore();
   }
   if(g.ring){
     const r=g.ring,[x,y]=pointAt(r),synced=r.hold>=gateHold;
@@ -1954,12 +2656,12 @@ Display.prototype.sights=function(g,c,unit){
       const f=Math.atan2(ay-y,ax-x);
       c.setLineDash([5,6]);line(c,x+Math.cos(f)*31*unit,y+Math.sin(f)*31*unit,ax,ay,cyan,1.7);c.setLineDash([]);
     }
-    const action=synced?L('保持航向','Hold'):r.aligned?L('稳住准星','Steady'):L('对准蓝环','Align');
+    const action=synced?L('保持航向','Hold'):r.capture>0?L('稳住准星','Steady'):L('对准蓝环','Align');
     const seconds=Math.max(0,r.life-r.age).toFixed(1);
     c.fillStyle='#041329de';c.fillRect(x-55*unit,y-63*unit,110*unit,23*unit);
     label(c,x,y-51*unit,action+'  '+seconds+'s',target,14*unit);
   }
-  const color=(g.ring?g.ring.aligned:g.lock)?gold:white;
+  const color=(g.ring?g.ring.aligned:g.lock||g.survey?.scanning)?gold:white;
   c.translate(ax,ay);c.scale(unit,unit);
   const k=g.lock?17:21;
   for(let i=0;i<4;i++){
@@ -1974,7 +2676,21 @@ Display.prototype.sights=function(g,c,unit){
 Display.prototype.flight=function(g){
   const gl=this.gl,c=this.ctx,unit=clamp(Math.min(width/940,height/735),.84,1.49);
   this.landscape(g);this.actors(g);
-  gl.clear();gl.render(this.fly,this.skyCam);
+  this.fragments.count=0;this.fragments.visible=settings.motion&&this.shards.length>0;
+  if(this.fragments.visible){
+    const m=this.spin;
+    for(const piece of this.shards){
+      m.position.set(piece.x,piece.y,piece.z);
+      m.rotation.set(piece.age*piece.tumble,piece.angle+piece.age*3,piece.angle+piece.age*piece.tumble*.5);
+      m.scale.setScalar(piece.size*smooth((piece.life-piece.age)*3));m.updateMatrix();
+      this.fragments.setMatrixAt(this.fragments.count++,m.matrix);
+    }
+    this.fragments.instanceMatrix.needsUpdate=true;
+  }
+  if(this.sea.visible)this.reflectCoast();
+  const tilt=settings.motion?1:0;
+  this.space.draw(gl,g.id,g.t*tilt,g.altitude,-.027*g.player.x*tilt,-.018*g.player.pitch*tilt);
+  gl.render(this.fly,this.skyCam);
   c.clearRect(0,0,width,height);
   if(g.flash>0||g.repair>0){
     const red=g.flash>=g.repair;
@@ -1992,14 +2708,47 @@ Display.prototype.flight=function(g){
   gl.domElement.style.transform=shake>.03?'scale(1.017) translate('+(4*shake*Math.sin(59*g.t))+'px,'+(3*shake*Math.cos(52*g.t))+'px)':'';
 };
 const setText=(element,text)=>{if(element.textContent!==String(text))element.textContent=text};
+function missionStatus(g){
+  const z=g.zone,done=g.phase==='cleared';
+  let goal=z.task,progress=g.done+' / '+z.count;
+  let detail=settings.assist?L('领航辅助已开启','Pilot assist on'):'';
+  if(g.id===1){
+    progress=Math.floor(g.ark.progress*100)+'%';
+    detail=L('方舟完整度　','Ark hull  ')+g.ark.hp+'%';
+  }else if(g.id===2){
+    detail=L('完美穿环　','Perfect  ')+g.perfectGates+' / 5';
+  }else if(g.id===3){
+    const s=g.survey;
+    if(s?.jammed){
+      detail=L('拦截干扰机　','Jammers left  ')+g.enemies.filter(e=>e.jammer&&!e.leaving&&e.hp>0).length;
+    }else if(s){
+      goal=L('扫描卫星','Scan');
+      detail=L('信号同步　','Signal  ')+Math.floor(100*s.held/scanTime)+'%';
+    }else detail=L('已取得坐标　','Fixes  ')+g.done+' / 3';
+  }else if(g.id===4){
+    const tower=g.enemies.find(e=>e.kind==='Conduit');
+    if(tower){
+      if(tower.d>92)goal=L('接近盾塔','Approach');
+      detail=L('距离　','Range  ')+Math.ceil(tower.d)+' m';
+    }else if(!done)detail=L('搜索下一座盾塔','Finding next tower');
+  }else if(g.escaping){
+    goal=L('穿环撤离','Escape');
+    progress=done?'1 / 1':g.ring?Math.max(0,g.ring.life-g.ring.age).toFixed(1)+'s':'0 / 1';
+    detail=g.gateMisses?L('错过航标　','Misses  ')+g.gateMisses:'';
+  }else if(g.core){
+    goal=L('摧毁核心','Hit core');
+    const heart=g.enemies.find(e=>e.kind==='Heart');
+    progress=heart?Math.ceil(100*heart.hp/heart.maxHp)+'%':'';
+  }
+  return {goal,progress,detail};
+}
 function drawHUD(g){
   const p=g.player,skill=$('#ability'), h=g.zone;
   const finish=g.phase!=='combat',timed=g.pulseOpportunity();
-  setText($('#objective'),g.core?L('摧毁核心','Hit core'):h.task);
-  const heart=g.core&&g.enemies.find(e=>e.kind==='Heart');
-  setText($('#counter'),g.core?(g.phase==='cleared'?'0%':heart?Math.ceil(100*heart.hp/heart.maxHp)+'%':''):(g.done+' / '+h.count));
-  const extra=$('#extra');extra.hidden=g.id!==1&&g.id!==2&&!settings.assist;
-  if(!extra.hidden)setText(extra,g.id===1?L('方舟完整度　','Ark hull  ')+g.ark.hp+'%':g.id===2?L('完美穿环　','Perfect  ')+g.perfectGates+' / 5':L('领航辅助已开启','Pilot assist on'));
+  const {goal,progress,detail}=missionStatus(g);
+  setText($('#objective'),goal);setText($('#counter'),progress);
+  const extra=$('#extra');extra.hidden=!detail;
+  if(detail)setText(extra,detail);
   setText($('#health'),p.hp);$('#healthBar').style.width=p.hp+'%';
   $('#hp').style.color=p.hp>50?'var(--ice)':p.hp>30?'var(--gold)':'var(--threat)';
   setText($('#points'),pad(g.score,6));setText($('#streak'),g.chain>0&&!finish?L('连击 × ','Chain × ')+g.combo:L('得分','Score'));
@@ -2020,9 +2769,10 @@ function drawHUD(g){
   banner.hidden=!(intro||finish);
   if(!banner.hidden){
     const lost=g.phase==='failed';
-    setText($('#banner small'),intro?'MISSION   /   '+pad(g.id+1):lost?'SIGNAL LOST':'MISSION COMPLETE');
+    setText($('#banner small'),intro?pad(g.id+1)+'　/　'+h.place:lost?'SIGNAL LOST':'MISSION COMPLETE');
     setText($('#banner h2'),intro?h.name:lost?g.ark.hp?L('机体受损','Hull lost'):L('方舟失联','Ark lost'):g.id===5?L('暗潮陨落','Undertow falls'):g.id===2?L('进入跃迁','Jump engaged'):L('任务完成','Mission complete'));
-    banner.style.opacity=String(intro?1-smooth((g.t-1.38)/.72):smooth(g.finish/.62));
+    setText($('#banner p'),intro?'★★★  '+h.bonus:'');
+    banner.style.opacity=String(intro?1-smooth((g.t-1.65)/.45):smooth(g.finish/.62));
   }
   const danger=$('#danger'),tip=$('#tip');
   const band=g.lanes[0];
@@ -2032,12 +2782,14 @@ function drawHUD(g){
     setText(danger,Math.abs(p.x-band.x)>=band.w?L('已避开光带','Beam clear'):left>0?L('向两侧躲避　','Dodge  ')+left.toFixed(1)+'s':L('离开光带！','Move away!'));
   }
   let guide=g.t<g.noticeUntil?g.notice:'';
-  if(!guide&&g.id===0&&g.done===0&&g.t>1.72){
+  if(!guide&&g.id===0&&g.done===0&&g.t>2.1){
     guide=g.control==='touch'?L('按住并拖动 · 自动开火','Hold and drag to fire'):g.control==='keys'?L('方向键移动　按住空格开火','Arrows to steer · Hold Space to fire'):L('鼠标瞄准　按住左键开火','Aim with mouse · Hold to fire');
   }
-  if(!guide&&g.id===2&&g.done<1&&g.t>1.88)guide=L('保持在环心，等金色圆弧闭合','Stay centered to fill the gold arc');
+  if(!guide&&g.id===2&&g.done<1&&g.t>2.1)guide=L('保持在环心，等金色圆弧闭合','Stay centered to fill the gold arc');
   if(!guide&&g.t<6.67&&g.id===1&&g.t>2.42)guide=L('优先拦截「!」敌机','Target ships marked ! first');
-  if(!guide&&g.id>=4&&g.t>2.32&&g.t<6.66)guide=L('对准金色菱形持续开火','Fire at the gold diamonds');
+  if(!guide&&g.survey&&!g.survey.jammed&&!g.survey.scanning)guide=L('跟住卫星　自动扫描','Track the satellite to scan');
+  if(!guide&&g.escaping)guide=L('跟随蓝环撤离','Follow the exit gate');
+  if(!guide&&g.id>=4&&g.t>2.32&&g.t<6.66)guide=L('菱形变金色后持续开火','Fire at gold diamonds');
   tip.hidden=!guide||!danger.hidden||finish;
   if(!tip.hidden)setText(tip,guide);
 }
@@ -2073,7 +2825,7 @@ function header(title,english,close=true){
 }
 function options(){
   const list=[
-    ['assist',L('领航辅助','Pilot assist'),L('小珀自动瞄准、引导穿环，受到的伤害减半。','Amber aims and steers through gates. Damage is halved.')],
+    ['assist',L('领航辅助','Pilot assist'),L('小珀帮你锁定目标、穿环和扫描，受到的伤害减半。','Amber aims, scans and steers through gates. Damage is halved.')],
     ['voice',L('中文旁白','Mandarin radio'),L('关闭语音后仍会显示通话字幕。','Subtitles stay on when radio voices are off.')],
     ['music',L('配乐','Music'),L('飞行中播放随战况变化的音乐。','The score follows the pace of the mission.')],
     ['motion',L('动态镜头','Camera motion'),L('控制镜头震动、速度线和机库视差。','Toggle shake, speed lines and hangar parallax.')]
@@ -2090,7 +2842,8 @@ function routes(){
       stages.slice(k*3,k*3+3).map((level,i)=>{
         const index=k*3+i,record=records[index],closed=index>records.length;
         const iconText=record?icon('star','star').repeat(record.stars):icon(closed?'lock':'right');
-        const note=record?L('最佳　','Best  ')+pad(record.score,6):closed?L('完成第 '+pad(index)+' 关解锁','Clear mission '+pad(index)):level.task;
+        const note=closed?L('完成第 '+pad(index)+' 关解锁','Clear mission '+pad(index)):
+          level.task+' · '+(record?L('最佳 ','Best ')+pad(record.score,6):'★★★ '+level.bonus);
         return '<button class="waypoint" data-do="go'+index+'" '+(closed?'disabled':'')+'><span>'+pad(index+1)+'</span>'+
             '<span><b>'+level.name+'</b><small>'+note+'</small></span><span class="tail">'+iconText+'</span></button>';
       }).join('')+'</div>';
@@ -2106,12 +2859,24 @@ function manual(){
     ['hull',L('驾驶与瞄准','Steering'),L('战机会自动前进。移动鼠标，或用 WASD、方向键控制准星，机体会跟随。手机上按住拖动，准星在指尖上方。','Your ship follows the sight. Steer with the mouse, WASD or arrows. On a touch screen, drag to aim just above your finger.')],
     ['aim',L('锁定与开火','Target lock'),L('跟随红色标记，准星变金色就已锁定。按住鼠标左键或空格连续开火，触屏按住即可开火。领航辅助可以自动选目标。','Follow red markers until the sight turns gold. Hold left click, Space or your finger on the screen to fire. Pilot assist picks targets for you.')],
     ['shield',L('躲避与修复','Pulse shield'),L('移开机体避开红光。按 E、右键或点护盾，清除光球并修复 28 点机体，充能 12 秒。即将被击中时护盾按钮变金，抓住时机可加 300 分，充能缩短至 8 秒。','Dodge red orbs, or press E, right click or tap the shield to clear them and restore 28 hull points. Use it when the button turns gold for 300 points and an 8s recharge instead of 12s.')],
-    ['chapters',L('任务标记','Objectives'),L('先拦截带感叹号的敌机保护方舟。穿环前对准环心，等金色圆弧闭合并保持到穿过，可获 1000 分。上舰后，瞄准金色菱形标出的发光球。','Protect the Ark by taking out ships marked ! first. Keep the sight centered on a gate until the gold arc fills for 1,000 points. On deck, aim at gold diamonds.')]
+    ['chapters',L('护航与穿环','Escort and gates'),L('先拦截带感叹号的追击机。方舟入港即完成护航。穿环前先稳住准星，金色圆弧闭合后保持到穿过，可获 1000 分。','Protect the Ark from ships marked ! until it docks. Hold the center of each gate until you pass. Fill the gold arc to earn 1,000 points.')],
+    ['radio',L('卫星定位','Satellite fixes'),L('击破带感叹号的干扰机。跟住蓝色卫星，累计扫描 2 秒。移开准星可暂停扫描，触屏保持按住就能跟随。','Clear jammers marked !. Follow a cyan satellite for two seconds to scan it. Move away to pause. On touch screens, keep holding to track.')],
+    ['aim',L('突防与撤离','Breakthrough'),L('护盾塔进入射程后，菱形会变金色。击破四座塔，再瞄准舰首两侧和核心。冲击波到来前，稳住准星穿过撤离环。','When a tower comes in range its diamond turns gold. Destroy all four, then the bow links and the core. Fly through the exit before the shock wave.')]
   ];
   return '<div class="keyGrid">'+cards.map(([key,title,body])=>
     '<section><h3>'+icon(key)+title+'</h3><p>'+body+'</p></section>').join('')+'</div>'+
-    '<p class="manualHelp">'+L('按 Esc 暂停，按 H 查阅手册。每关通过后自动保存。结算时机体和方舟都至少剩 40 点可获两星，至少剩 78 点可获三星。',
-      'Esc pauses. H opens this manual. Cleared missions save automatically. Finish with at least 40% hull for two stars, or 78% for three. The Ark counts too.')+'</p>';
+    '<p class="manualHelp">'+L('Esc 暂停，H 查看手册。过关自动保存并获得一星。机体和方舟完整度都不低于 40% 可获两星，再完成本关挑战可获三星。',
+      'Esc pauses. H opens this manual. Clearing a mission saves one star. Keep both hulls at 40% or better for two, then meet the mission challenge for three.')+'</p>';
+}
+function goals(g,results=false){
+  const safe=g.player.hp>=40&&g.ark.hp>=40;
+  const check=(n,description,met)=>{
+    const mark=results?(met?'✓ ':'× '):'';
+    return '<div><strong>'+'★'.repeat(n)+'</strong><span class="'+(results?(met?'met':'missed'):'')+'">'+mark+description+'</span></div>';
+  };
+  const survival=g.id===1?L('机体和方舟完整度均 ≥ 40%','Both hulls at 40% or above'):L('机体完整度 ≥ 40%','Finish with at least 40% hull');
+  const challenge=L('两星 + ','Two stars + ')+g.zone.bonus;
+  return '<div class="objectives">'+check(2,survival,safe)+check(3,challenge,safe&&g.zone.earned(g))+'</div>';
 }
 function medalRow(g){
   return '<div class="stars" aria-label="'+g.stars+L(' 星',' stars')+'">'+
@@ -2124,12 +2889,13 @@ function ending(g){
   const msg=final?L('暗潮号已经解体。方舟上的居民平安回到晨湾，小珀把你们的航迹存进了飞行日志。','Undertow has fallen. The Ark has returned to Dawn Bay with everyone safe. Amber saved your route in the flight log.'):
     win?L('下一关　','Next · ')+briefing(g.id+1)+'<br>'+stages[g.id+1].note:stages[g.id].note+L(' 需要帮忙时，可以开启领航辅助再试。',' Try again with pilot assist for help.');
   const highlight=g.id===1?[L('方舟剩余','Ark hull'),g.ark.hp+'%']:g.id===2?[L('完美穿环','Perfect'),g.perfectGates+'/5']:
-    g.id>=4?[L('精准脉冲','Perfect pulse'),g.perfectPulses]:[L('最高连击','Top chain'),'×'+g.bestCombo];
+    g.id===3?[L('无中断扫描','Clean scans'),g.cleanScans+'/3']:g.id===4?[L('光带受击','Beam hits'),g.beamHits]:
+    g.id===5?[L('错过撤离环','Missed exits'),g.gateMisses]:[L('最高连击','Top chain'),'×'+g.bestCombo];
   const stats=[[L('本关得分','Score'),pad(g.score,6)],[L('击破','Kills'),g.kills],highlight,[L('机体剩余','Hull'),g.player.hp+'%']];
   const buttons=final?button('home',L('返回主菜单','Main menu'),true)+button('retry',L('重玩本关','Replay'))+button('stages',L('查看战绩','Flight log')):
     win?button('next',L('进入下一关　','Next mission  ')+icon('right'),true)+button('retry',L('重玩本关','Replay'))+button('home',L('主菜单','Main menu')):
     button('retry',L('重新出击','Retry'),true)+button(settings.assist?'settings':'easy',settings.assist?L('设置','Settings'):L('辅助重试','Assist + retry'))+button('home',L('主菜单','Main menu'));
-  return header(title,'MISSION  '+pad(g.id+1)+'　/　'+g.zone.name,false)+(win?medalRow(g):'')+(final?logbook():'')+
+  return header(title,'MISSION  '+pad(g.id+1)+'　/　'+g.zone.name,false)+(win?medalRow(g)+goals(g,true):'')+(final?logbook():'')+
     '<p class="detail">'+msg+'</p><div class="result">'+stats.map(([key,value])=>'<div><b>'+value+'</b>'+key+'</div>').join('')+'</div>'+
     (!saved&&win?'<p class="detail">'+L('浏览器未允许持久存储，本次打开期间可继续战役。','Storage unavailable. Progress lasts until this tab closes.')+'</p>':'')+
     '<div class="menuBtns pair">'+buttons+'</div>';
@@ -2148,7 +2914,7 @@ function showPanel(name,back=''){
       '<div class="menuBtns">'+button('close',L('完成','Done'),true)+'</div>';
   }else if(name==='pause'){
     html=header(L('飞行暂停','Paused'),pad(game.id+1)+'　/　'+game.zone.name)+
-      '<p class="detail">'+game.zone.note+'</p><div class="menuBtns pair">'+button('resume',icon('play')+L('继续飞行','Resume'),true)+
+      '<p class="detail">'+game.zone.note+'</p>'+goals(game)+'<div class="menuBtns pair">'+button('resume',icon('play')+L('继续飞行','Resume'),true)+
       button('manual',L('飞行手册','Flight manual'))+button('settings',L('设置','Settings'))+button('retry',L('重新开始','Restart'))+button('home',L('主菜单','Main menu'))+'</div>';
   }else if(name==='result')html=ending(game);
   const dialog=$('#dialog');
@@ -2181,7 +2947,8 @@ function beginFlight(index){
   sound.reset();sound.resume();
   input=flightInput();
   game=new Flight(index);
-  display.fx.length=display.flashes.length=0;display.shake=0;
+  display.fx.length=display.flashes.length=display.shards.length=display.vapour.samples.length=0;
+  display.shake=display.bounce.intensity=0;
   $('#missionTitle').innerHTML='<span class="num">'+pad(index+1)+' / 06</span>'+game.zone.name;
   shell('play');
   previous=performance.now();fraction=0;
@@ -2257,6 +3024,8 @@ $('#manual').onclick=()=>activate('manual');
 $('#settings').onclick=()=>activate('settings');
 $('#prevModel').onclick=()=>display.show(display.index-1);
 $('#nextModel').onclick=()=>display.show(display.index+1);
+$('#crew').onclick=()=>display.show(hangar[display.index].crew?0:hangar.findIndex(m=>m.crew));
+$('#inspect').onclick=()=>display.zoom(!display.close);
 $('#mute').onclick=mute;
 $('#pause').onclick=pause;
 $('#ability').onclick=()=>{if(mode==='play')game.pulse()};
@@ -2287,6 +3056,9 @@ window.addEventListener('pointerdown',e=>{
   if(e.target.closest('button'))sound.cue('ui');
 },true);
 surface.addEventListener('contextmenu',e=>e.preventDefault());
+surface.addEventListener('wheel',e=>{
+  if(mode==='menu'&&!panel&&!e.ctrlKey&&e.deltaY&&display.close!==(e.deltaY<0))display.zoom(e.deltaY<0);
+},{passive:true});
 function pressSurface(e){
   if(mode==='play'&&e.button===2){game.pulse();return}
   if(panel||pointer!==null||e.button!==0)return;
@@ -2410,7 +3182,7 @@ function frame(now){
         game.tick(step,input);dispatch();display.ageEffects(step);fraction-=step;
       }
       display.flight(game);drawHUD(game);
-      if(game.phase!=='combat'&&game.finish>=(game.phase==='failed'?5.3:game.id===5?8:5.11))result();
+      if(game.phase!=='combat'&&game.finish>=(game.phase==='failed'?5.3:game.id===5?8:5.65))result();
     }
     if(mode!=='paused')sound.tick(dt);
   }

@@ -387,12 +387,12 @@
            (min-width: 700px) and (max-width: 999px) and (aspect-ratio < 4/5) {
       .play { column-gap: 4px; }
       .card h2 { margin-left: 8px; font-size: min(.94rem, 1.9vw); }
-      .launch { margin-right: 8px; padding-inline: 6px; font-size: .7rem; gap: 4px; }
+      .launch { margin-right: 8px; padding-inline: 5px; font-size: .7rem; gap: 4px; }
     }
     @media (min-width: 640px) and (max-width: 699px) {
       .play { grid-template-areas: "art title cta" "art desc desc"; }
     }
-    @media (max-width: 359px) and (max-height: 680px) {
+    @media (max-width: 374px) and (max-height: 680px) {
       .grid { gap: 2px; }
       .play { padding-block: 1px; column-gap: 5px; }
       .card h2 { margin-bottom: 0; font-size: .81rem; }
@@ -402,6 +402,7 @@
       .shelf-head { flex-wrap: wrap; gap: 3px; }
       h1 { font-size: .94rem; }
       .count { padding-block: 0; }
+      .desc { font-size: .67rem; line-height: 1.1; }
       footer { gap: 4px; letter-spacing: 0; }
     }
     @media (prefers-reduced-motion: reduce) {

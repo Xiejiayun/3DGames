@@ -15,6 +15,13 @@
 | **Skyhold Bastion · 浮空要塞** | 3D 塔防：在三座浮岛上搭配五种防御塔，抵御地面与空中攻势 | [`games/skyhold.html`](games/skyhold.html) |
 | **Rift of Champions · 峡谷争锋** | 单机 5v5 MOBA：用键鼠操控英雄，与四名 AI 队友分三路推塔，攻破敌方主水晶 | [`games/rift5v5.html`](games/rift5v5.html) |
 | **Ringbreak · 星环突围** | 3D 飞行战役，护送方舟、穿越云顶、扫描卫星并从旗舰撤离 | [`games/ringbreak.html`](games/ringbreak.html) |
+| **Zero Tide · 零号潮汐** | 单人即时战略：指挥海陆空部队，争夺中继站或摧毁敌方基地 | [`games/ZeroTide.html`](games/ZeroTide.html) |
+
+## 零号潮汐 · 锈湾中继
+
+[在线游玩](https://game.jeremyxie.com/games/ZeroTide)或下载 `games/ZeroTide.html`，用支持 WebGL 2 的浏览器离线打开。游戏使用中文界面，模型、字体和引擎已内嵌，构建时原样发布。
+
+从「开始战役」进入四章故事，第一关要夺取南岸 C 站，护送归港号出海。也可在「遭遇战」选择地图、阵营和胜利规则。按 G 集结陆军、N 选择舰队、F 选择空军，右键下令。触屏可轻点下令、单指拖动地图、双指缩放。
 
 ## 午夜港口
 
@@ -95,6 +102,7 @@ node scripts/pack-flappy.mjs
 │   ├── skyhold.html
 │   ├── rift5v5.html
 │   ├── ringbreak.html
+│   ├── ZeroTide.html
 │   ├── assets/cs/        # 三张地图、角色、任务逻辑与大厅
 │   ├── assets/flappy/    # 云端邮差场景、固定步长飞行模拟及渲染模块
 │   └── assets/ringbreak/ # 飞行场景、贴图、通话字幕和配音
@@ -105,7 +113,7 @@ node scripts/pack-flappy.mjs
 └── package.json
 ```
 
-首页在常见桌面、平板及手机尺寸下首屏展示九款游戏。桌面用两排海报，平板可切换为三列，小屏幕改用横向缩略卡。点击截图或按钮都能进入游戏，也可以用 Tab 和 Enter 选择。页面文案、按钮和图片说明均支持中英文。`assets/previews/` 中的图片来自实际游戏画面，统一为 960 × 540 的 WebP。
+首页在常见桌面、平板及手机尺寸下首屏展示十款游戏。桌面用两排海报，竖屏平板分三排，小屏幕改用横向缩略卡。点击截图或按钮都能进入游戏，也可以用 Tab 和 Enter 选择。首页文案、按钮和图片说明均支持中英文。`assets/previews/` 中的图片来自实际游戏画面，统一为 960 × 540 的 WebP。
 
 ## 自动部署到 Cloudflare
 
@@ -149,10 +157,11 @@ npm run test:prism
 npm run test:ironcore
 npm run test:skyhold
 npm run test:rift5v5
+npm run test:zerotide
 npm run test:ringbreak
 npx cf deploy --prebuilt --mode production --dry-run
 ```
 
-以上命令无需 Cloudflare 凭据，也不会上传文件。浏览器检查需要先运行 `npx playwright install chromium`。首页检查默认测试本地构建产物，也可设置 `HOME_URL` 对线上站点做相同的只读验证。检查覆盖九张卡片及按钮的首屏可见性、中英文切换、真实入口、键盘操作和手机横竖屏。设置 `HOME_SCREENSHOTS` 可保存各尺寸的截图。依赖版本由 `package-lock.json` 固定。
+以上命令无需 Cloudflare 凭据，也不会上传文件。浏览器检查需要先运行 `npx playwright install chromium`。首页检查默认测试本地构建产物，也可设置 `HOME_URL` 对线上站点做相同的只读验证。检查覆盖十张卡片及按钮的首屏可见性、中英文切换、真实入口、键盘操作和手机横竖屏。设置 `HOME_SCREENSHOTS` 可保存各尺寸的截图。`npm run test:zerotide` 离线验证战役和遭遇战的加载、集结陆军与暂停恢复。依赖版本由 `package-lock.json` 固定。
 
 如需回滚，在 Cloudflare 控制台打开该 Worker 的 **Deployments**，选择上一版本回滚；同时回退 GitHub 上对应变更，避免下一次推送再次发布问题版本。

@@ -204,6 +204,9 @@ jobs:
       - name: Check Rift of Champions offline match
         run: npm run test:rift5v5
 
+      - name: Check Zero Tide campaign and skirmish
+        run: npm run test:zerotide
+
       - name: Validate deployment package (dry run, no upload)
         run: npx cf deploy --prebuilt --mode production --dry-run
 

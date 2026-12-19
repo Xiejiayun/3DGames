@@ -12,8 +12,8 @@ const directory = fileURLToPath(root).replace(/[\\/]$/, '');
 const server = createServer(async (req, res) => {
   try {
     const { pathname: path, search } = new URL(req.url, 'http://localhost');
-    if (/^\/games\/[a-z0-9]+\.html$/.test(path)) { res.writeHead(307, { location: path.slice(0, -5) + search }).end(); return; }
-    const asset = /^\/games\/[a-z0-9]+$/.test(path) ? `${path}.html` : path;
+    if (/^\/games\/[a-zA-Z0-9]+\.html$/.test(path)) { res.writeHead(307, { location: path.slice(0, -5) + search }).end(); return; }
+    const asset = /^\/games\/[a-zA-Z0-9]+$/.test(path) ? `${path}.html` : path;
     const file = resolve(directory, '.' + (asset === '/' ? '/index.html' : decodeURIComponent(asset)));
     if (!file.startsWith(directory + sep)) { res.writeHead(403).end(); return; }
     const data = await readFile(file);
@@ -35,13 +35,13 @@ const games = [
   ['kart', 'turbo-kart', '极速卡丁车', 'Turbo Kart 3D'], ['ace', 'ace-archipelago', '王牌群岛', 'Ace Archipelago'],
   ['prism', 'prism-vault', '棱镜密室', 'Prism Vault'], ['ironcore', 'iron-core-arena', '铁核竞技场', 'Iron Core Arena'],
   ['skyhold', 'skyhold-bastion', '浮空要塞', 'Skyhold Bastion'], ['rift5v5', 'rift-of-champions', '峡谷争锋', 'Rift of Champions'],
-  ['ringbreak', 'ringbreak', '星环突围', 'Ringbreak'],
+  ['ringbreak', 'ringbreak', '星环突围', 'Ringbreak'], ['ZeroTide', 'zero-tide', '零号潮汐', 'Zero Tide'],
 ].map(([slug, preview, zh, en]) => ({ href: `games/${slug}.html`, image: `assets/previews/${preview}.webp`, zh, en }));
-const entryHref = (game, lang) => game.href === 'games/rift5v5.html' ? game.href : `${game.href}?lang=${lang}`;
+const entryHref = (game, lang) => ['games/rift5v5.html', 'games/ZeroTide.html'].includes(game.href) ? game.href : `${game.href}?lang=${lang}`;
 const sizes = [[1920, 1080], [1920, 651], [1440, 900], [1440, 675], [1366, 768], [1280, 720], [1024, 768],
   [820, 1180], [768, 1024], [768, 600], [640, 844], [640, 480], [500, 568], [390, 844], [375, 667], [360, 640],
   [320, 740], [320, 568], [844, 390], [568, 320], [540, 720], [744, 510], [1280, 580],
-  [320, 544], [640, 660], [1000, 660]];
+  [320, 544], [360, 544], [420, 625], [412, 800], [640, 660], [720, 960], [1000, 660]];
 let browser;
 try {
   browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });

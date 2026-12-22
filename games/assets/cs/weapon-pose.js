@@ -59,14 +59,25 @@ export function alignSight(model,aim) {
   ring.visible=true;
 }
 
+// Match the point light's 1.8 decay within three metres. Otherwise a
+// muzzle almost touching a surface can wash out the entire target.
+export function flashGain(distance) {
+  return Math.min(1,distance/3)**1.8;
+}
+
+export const STILL_FLASH=.42;
+
 // Keep the first-person light on the barrel's projection ray, and the
 // third-person light on the shooter's side of a nearby wall.
-export function clipMuzzle(world,x,y,z,point) {
+export function clipMuzzle(world,x,y,z,point,impact=Infinity) {
   const dx=point.x-x, dy=point.y-y, dz=point.z-z, length=Math.hypot(dx,dy,dz);
   if(length>.01) {
     const hit=world.raycast(x,y,z,dx/length,dy/length,dz/length,length+.04);
-    if(hit>=0) {
-      const k=Math.max(0,hit-.075)/length;
+    // A close actor or an oblique surface can be nearer than the end
+    // of the barrel, even when the light's projection ray misses it.
+    const stop=hit>=0 ? Math.min(hit,impact) : impact;
+    if(stop<=length+.04) {
+      const k=Math.max(0,stop-.075)/length;
       point.set(x+dx*k,y+dy*k,z+dz*k);
     }
   }

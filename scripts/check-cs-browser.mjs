@@ -21,7 +21,7 @@ import { checkAudio } from './check-cs-audio.mjs';
 import { checkSpatialSound, checkStepCues } from './check-cs-spatial.mjs';
 import { checkActorDetail } from './check-cs-detail.mjs';
 import { checkActorShadows } from './check-cs-shadows.mjs';
-import { checkRoundReplay, checkReplayHighlights } from './check-cs-replay.mjs';
+import { checkRoundReplay, checkCloseShot, checkReplayHighlights } from './check-cs-replay.mjs';
 import { checkFullscreen, checkFreeLook } from './check-cs-screen.mjs';
 import { checkMotion, checkContact, checkIdleRendering } from './check-cs-motion.mjs';
 import { checkKeys } from './check-cs-keys.mjs';
@@ -66,6 +66,7 @@ try {
   report.detail = await checkActorDetail(page);
   report.shadows = await checkActorShadows(page);
   report.replay = await checkRoundReplay(page);
+  report.closeShot = await checkCloseShot(page);
   report.highlights = await checkReplayHighlights(page);
   report.fullscreen = await checkFullscreen(page);
   report.keys = await checkKeys(page);

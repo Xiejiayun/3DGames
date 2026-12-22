@@ -129,13 +129,13 @@ export class PlayerPose {
     return rig;
   }
 
-  muzzle() {
+  muzzle(impact) {
     // First-person hands have their own projection. Store the world barrel
     // at the instant of firing so the follow view can use the same impact.
     const g=this.player.game, eye=g.camera.position;
     const {gun,parts}=this.update(0,this.player.crouchBlend).gear[g.weapons.current];
     const point=gun.localToWorld(new T.Vector3(...parts.muzzle));
-    return clipMuzzle(g.world,eye.x,eye.y,eye.z,point);
+    return clipMuzzle(g.world,eye.x,eye.y,eye.z,point,impact);
   }
 
   trace(ox,oy,oz,dx,dy,dz,limit) {

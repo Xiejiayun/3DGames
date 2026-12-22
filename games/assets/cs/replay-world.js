@@ -2,6 +2,7 @@ import * as T from 'three';
 import { SmokeVolumes, smokeBlocks } from './smoke.js';
 import { ReplayCamera } from './replay-camera.js';
 import { SupplyCases } from './supply-cases.js';
+import { flashGain, STILL_FLASH } from './weapon-pose.js';
 
 const axis=new T.Vector3(0,0,1), delta=new T.Vector3();
 const lens=new T.Vector3(), observer=new T.Vector3(), forward=new T.Vector3();
@@ -133,6 +134,7 @@ export class ReplayWorld {
       }
     }
     let n=0,b=0;
+    const flash=this.game.reduceMotion.matches ? STILL_FLASH : 1;
     if(this.muzzle) this.muzzle.intensity=0;
     for(let i=this.tape.events.length-1;i>=0;i--) {
       const e=this.tape.events[i], age=frame.time-e.time;
@@ -153,7 +155,7 @@ export class ReplayWorld {
         glow.visible=true;
         glow.position.set(x,y,z);
         glow.scale.setScalar(.52+age*3);
-        glow.material.opacity=1-age/.06;
+        glow.material.opacity=flash*(1-age/.06);
       }
       delta.set(e.bx-x,e.by-y,e.bz-z);
       const len=delta.length();
@@ -170,7 +172,7 @@ export class ReplayWorld {
       mesh.material.color.setHex(e.color);
       if(this.muzzle && age<.06 && !e.travel) {
         this.muzzle.position.set(x,y,z);
-        this.muzzle.intensity=100*(1-age/.06);
+        this.muzzle.intensity=100*flash*flash*flashGain(len)*(1-age/.06);
       }
     }
     for(;n<this.lines.length;n++) this.lines[n].visible=false;
@@ -236,8 +238,8 @@ export class ReplayWorld {
     this.hero.visible=this.following;
     // All actor transforms (including visibility) are restored on each sample.
     if(foe && this.following && this.chase.atEye) foe.visible=false;
-    this.flash.intensity=a.flash;
-    for(const node of this.flashes) node.material.opacity=Math.min(1,a.flash/3.2);
+    this.flash.intensity=g.reduceMotion.matches ? Math.min(a.flash,3.2*STILL_FLASH) : a.flash;
+    for(const node of this.flashes) node.material.opacity=Math.min(1,this.flash.intensity/3.2);
     for(const trail of this.trails) trail.visible=false;
     for(const color of this.colors) color.setHex(a.color);
     if(a.drums!==this.drums) g.map.paintDrums(this.drums=a.drums);

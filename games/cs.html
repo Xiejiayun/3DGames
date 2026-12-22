@@ -1130,7 +1130,7 @@ import { SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
 import { inView, clearView, teammateBlocks } from './assets/cs/perception.js';
 import { spaceTeam } from './assets/cs/spacing.js';
 import { displayedHealth, recover, recoverActor } from './assets/cs/vitals.js';
-import { SupportArm, clipMuzzle, alignSight, makeReticle } from './assets/cs/weapon-pose.js';
+import { SupportArm, clipMuzzle, flashGain, STILL_FLASH, alignSight, makeReticle } from './assets/cs/weapon-pose.js';
 import { PierRain } from './assets/cs/weather.js';
 import { SurfaceMarks } from './assets/cs/surface-marks.js';
 import { Cases } from './assets/cs/cases.js';
@@ -6353,10 +6353,10 @@ class WeaponSystem {
     const a = smooth(this.ads);
     return lerp(s, d.adsSpread + bloom * 0.3 + (P.body.onGround ? 0 : d.airSpread * 0.5) + (P.speed > 0.5 ? 0.12 : 0), a);
   }
-  muzzleWorld(out) {
-    return this.attachmentWorld(this.models[this.current].muzzle,out);
+  muzzleWorld(out,impact) {
+    return this.attachmentWorld(this.models[this.current].muzzle,out,impact);
   }
-  attachmentWorld(anchor,out) {
+  attachmentWorld(anchor,out,impact) {
     const g=this.game;
     this.root.updateMatrixWorld(true); anchor.getWorldPosition(out);
     const k = Math.tan((g.camera.fov * DEG) / 2) / Math.tan((g.vmCamera.fov * DEG) / 2);
@@ -6365,7 +6365,7 @@ class WeaponSystem {
     // Pull the light and tracer towards the eye along the same projection
     // ray. Their screen position stays on the barrel, even at a corner.
     const eye=g.camera.position;
-    return clipMuzzle(g.world,eye.x,eye.y,eye.z,out);
+    return clipMuzzle(g.world,eye.x,eye.y,eye.z,out,impact);
   }
 
   fireGun(d, st, time = this.game.time) {
@@ -6405,8 +6405,9 @@ class WeaponSystem {
       g.ui.hitmarker(killed, eh.zone === 'head',!!exit); g.sound.hitmarker(killed, eh.zone === 'head');
     }
 
-    const mz = this.muzzleWorld(_v4), near=entry?.t ?? endT, width=d.scoped ? .045 : .028;
-    g.fx.tracer(mz.x, mz.y, mz.z, ox+dx*near, oy+dy*near, oz+dz*near, d.tracer, width, P.avatar.muzzle());
+    const near=entry?.t ?? endT, mz=this.muzzleWorld(_v4,near), width=d.scoped ? .045 : .028;
+    const bx=ox+dx*near, by=oy+dy*near, bz=oz+dz*near;
+    g.fx.tracer(mz.x, mz.y, mz.z, bx, by, bz, d.tracer, width, P.avatar.muzzle(near));
     if(exit) g.fx.tracer(ox+dx*exit.t,oy+dy*exit.t,oz+dz*exit.t,ox+dx*endT,oy+dy*endT,oz+dz*endT,
       d.tracer,width*penMult,null,exit.t);
     const adsK = lerp(1, 0.72, this.ads), climb = 1 + Math.min(this.burst, 9) * 0.045;
@@ -6422,7 +6423,8 @@ class WeaponSystem {
     if (mdl.flash) { mdl.flash.visible = true; mdl.flash.material.opacity = 1; mdl.flash.material.rotation = Math.random() * TAU; const s = d.flash * rand(0.8, 1.25); mdl.flash.scale.set(s, s, 1); }
     this.vmFlash.intensity = 3.2; mdl.muzzle.getWorldPosition(this.vmFlash.position);
     this.worldFlash.position.copy(mz);
-    this.flashPeak = (d.scoped ? 420 : 240) * (1-.83*this.wall);
+    const gain=flashGain(Math.hypot(bx-mz.x,by-mz.y,bz-mz.z));
+    this.flashPeak = (d.scoped ? 420 : 240) * Math.min(gain,1-.83*this.wall);
     this.worldFlash.intensity = this.flashPeak;
 
     g.sound.shot(d.model); P.noise(d.hear, 'shot');
@@ -6610,7 +6612,7 @@ class WeaponSystem {
     }
     if (this.flashT > 0) {
       this.flashT = Math.max(0, this.flashT - Math.min(dt,this.sinceShot));
-      const k = this.flashT / 0.05 * (g.reduceMotion.matches ? .42 : 1);
+      const k = this.flashT / 0.05 * (g.reduceMotion.matches ? STILL_FLASH : 1);
       this.vmFlash.intensity = 3.2 * k; this.worldFlash.intensity = this.flashPeak * k * k;
       for (const id of ['pistol', 'ar', 'sniper']) { const f = this.models[id].flash; f.material.opacity = k; if (k <= 0) f.visible = false; }
       if (k <= 0) this.worldFlash.intensity = 0;
@@ -7449,9 +7451,9 @@ class Enemy {
     }
   }
 
-  shotMuzzle(ox,oy,oz) {
+  shotMuzzle(ox,oy,oz,impact) {
     const {gun,tip}=this.rig;
-    return clipMuzzle(this.game.world,ox,oy,oz,gun.localToWorld(this.muzzle.copy(tip)));
+    return clipMuzzle(this.game.world,ox,oy,oz,gun.localToWorld(this.muzzle.copy(tip)),impact);
   }
 
   focusLens() {
@@ -7490,7 +7492,6 @@ class Enemy {
     const g = this.game, P = g.player, b = this.body, W = g.world;
     const kn = this.kneelK * 0.4;
     const ox = b.pos.x, oy = b.pos.y + 1.5 - kn, oz = b.pos.z;
-    const {x:mx,y:my,z:mz}=this.shotMuzzle(ox,oy,oz);
     let dx = this.aim.x - ox, dy = this.aim.y - oy, dz = this.aim.z - oz;
     let il = 1 / Math.max(0.001, Math.hypot(dx, dy, dz)); dx *= il; dy *= il; dz *= il;
     const focus = clamp((this.seeT - 1) / 1.2, 0, 1);
@@ -7517,9 +7518,12 @@ class Enemy {
       if (ally==null && tW >= 0 && tW < 150) { g.fx.impact(ox + dx * tW, oy + dy * tW, oz + dz * tW, wnx, wny, wnz, wcol); if (wcol && wcol.drum) g.map.hitDrum(wcol.drum, 30, this); }
       if (P.alive) g.sound.flyby(ox,oy,oz,dx,dy,dz,end);
     }
-    g.fx.tracer(mx, my, mz, ox + dx * end, oy + dy * end, oz + dz * end, this.role === 'sniper' ? 0xff6b5a : 0xffb070, this.role === 'sniper' ? 0.04 : 0.026);
-    g.fx.puff({ x: mx, y: my, z: mz, life: 0.07, s0: 0.5, s1: 0.95, a: 1, add: true, glow: true, color: 0xffc27a, fin: 0, fout: 0.8 });
-    g.fx.flash(mx, my, mz, 0xffb070, 170, 0.08, 18);
+    const {x:mx,y:my,z:mz}=this.shotMuzzle(ox,oy,oz,end);
+    const bx=ox+dx*end, by=oy+dy*end, bz=oz+dz*end;
+    const flash=g.reduceMotion.matches ? STILL_FLASH : 1;
+    g.fx.tracer(mx, my, mz, bx, by, bz, this.role === 'sniper' ? 0xff6b5a : 0xffb070, this.role === 'sniper' ? 0.04 : 0.026);
+    g.fx.puff({ x: mx, y: my, z: mz, life: 0.07, s0: 0.5, s1: 0.95, a: flash, add: true, glow: true, color: 0xffc27a, fin: 0, fout: 0.8 });
+    g.fx.flash(mx, my, mz, 0xffb070, 170*flash*flash*flashGain(Math.hypot(bx-mx,by-my,bz-mz)), 0.08, 18);
     g.sound.shot(this.role === 'sniper' ? 'sniper' : this.ai.rifle, this.muzzle);
     this.mag--; this.kick = 1; this.lastFire = g.time;
     this.shotOrigin.copy(b.pos);

@@ -4,6 +4,7 @@ import { atBeacon, SIGNAL_ROUTES, SIGNAL } from './signal-rules.js';
 import { inView, clearView, teammateBlocks } from './perception.js';
 import { recoverActor } from './vitals.js';
 import { spaceTeam } from './spacing.js';
+import { STILL_FLASH } from './weapon-pose.js';
 import { HazardWatch, RETREAT_SPEED } from './blast-escape.js';
 
 const angle = (x,z) => Math.atan2(-x,-z);
@@ -410,9 +411,9 @@ export class Squad {
     }
     if (e.team==='away' && victim!==hero && hero.alive) g.sound.flyby(x,y,z,dx,dy,dz,dist);
     const color=e.team==='home'?0x8edfff:0xff9864;
-    const {x:mx,y:my,z:mz}=e.shotMuzzle(x,y,z);
+    const {x:mx,y:my,z:mz}=e.shotMuzzle(x,y,z,dist);
     g.fx.tracer(mx,my,mz,end.x,end.y,end.z,color,.026);
-    g.fx.puff({x:mx,y:my,z:mz,life:.07,s0:.43,s1:.84,a:1,add:true,glow:true,color,fin:0,fout:.82});
+    g.fx.puff({x:mx,y:my,z:mz,life:.07,s0:.43,s1:.84,a:g.reduceMotion.matches?STILL_FLASH:1,add:true,glow:true,color,fin:0,fout:.82});
     g.sound.shot(e.faction==='ct'?'m4':'ak',e.muzzle);
     this.hear(e.team,p,e.faction==='ct'?46:50,'shot');
     e.lastFire=g.time; e.kick=1; e.mag--; e.burst--;

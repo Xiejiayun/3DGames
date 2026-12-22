@@ -12,6 +12,7 @@ import { HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
 import { route } from '../games/assets/cs/rescue.js';
 import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
 import { teammateBlocks } from '../games/assets/cs/perception.js';
+import { clipMuzzle, flashGain } from '../games/assets/cs/weapon-pose.js';
 import { PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Cases } from '../games/assets/cs/cases.js';
@@ -571,6 +572,26 @@ test('a third runner waits for room between two stationary teammates',()=>{
     for(let i=0;i<hz;i++) step();
     assert.ok(body.pos.z< -2);
   }
+});
+
+test('near shots stay on the barrel projection and stop before the first impact',()=>{
+  const w=new PhysicsWorld(),eye=new Vector3(0,1.5,0);
+  const tip=new Vector3(.21,1.33,-1.2);
+  const axis=tip.clone().sub(eye).normalize();
+  const shoot=limit=>clipMuzzle(w,eye.x,eye.y,eye.z,tip.clone(),limit);
+  const short=shoot(.51);
+  assert.ok(Math.abs(short.distanceTo(eye)-.435)<1e-7);
+  assert.ok(short.sub(eye).normalize().dot(axis)>.999999);
+  assert.ok(shoot(4).equals(tip));
+  assert.ok(shoot(.02).equals(eye));
+  w.addBox(-1,0,-.47,1,3,-.46);
+  const wall=shoot(3);
+  assert.ok(wall.z>-.46 && wall.distanceTo(eye)<.43);
+  assert.ok(shoot(.15).distanceTo(eye)<wall.distanceTo(eye));
+  assert.equal(flashGain(0),0);
+  assert.equal(flashGain(6),1);
+  for(const d of [.075,.2,.7,1.8,2.99,3])
+    assert.ok(Math.abs(flashGain(d)/d**1.8-1/3**1.8)<1e-7);
 });
 
 test('fire discipline checks height, distance, stance and team membership',()=>{

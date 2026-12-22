@@ -186,6 +186,60 @@ export async function checkRoundReplay(page) {
   return result;
 }
 
+export async function checkCloseShot(page) {
+  const data=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,w=g.weapons,p=g.player,i=g.input,r=g.replay;
+    const ai=g.enemies,{mode}=g,motion=g.reduceMotion.mode,update=ai.update;
+    const frame=()=>g.advancePlay(.025);
+    try {
+      g.setMode('classic');g.beginLevel(1,'new');g.state='playing';
+      g.ui.hide('start');g.ui.show('hud');
+      p.yaw=0;p.pitch=-.42;
+      const foe=ai.list[0];
+      foe.body.pos.copy(p.body.pos);foe.body.pos.z-=.725;foe.yaw=Math.PI;foe.animate(0);
+      ai.update=()=>{};
+      for(let k=0;k<30;k++) frame();
+      const eye=g.camera.position.clone();
+      i.firePressed=true;frame();
+      const line=r.tape.events.find(e=>e.kind==='line');
+      const distance=(x,y,z)=>Math.hypot(x-eye.x,y-eye.y,z-eye.z);
+      const range=distance(line.bx,line.by,line.bz);
+      const clear=range-Math.max(distance(line.ax,line.ay,line.az),eye.distanceTo(line.barrel));
+      const flash=w.worldFlash.intensity;
+      for(let k=0;k<24;k++) frame();
+      g.finish();r.open();
+      const light=()=>{
+        r.seek(line.time-r.track.startTime+.001);
+        r.update(performance.now(),'low');
+        const lamp=r.world.muzzle;
+        const origin=r.world.following?line.barrel:{x:line.ax,y:line.ay,z:line.az};
+        if(lamp.position.distanceTo(origin)>1e-6 || !r.world.lines.some(m=>m.visible))
+          throw Error('close tracer origin');
+        return lamp.intensity;
+      };
+      const first=light();
+      r.view(true);
+      let follow;
+      for(let k=0;k<8;k++) {
+        r.orbit.yaw=k*Math.PI/4;
+        follow=light();
+        if(r.world.following) break;
+      }
+      if(!r.world.following) throw Error('close follow');
+      g.reduceMotion.mode='reduced';
+      const reduced=light();
+      return {hits:g.stats.hits,range,clear,flash,first,follow,reduced};
+    } finally {
+      g.reduceMotion.mode=motion;ai.update=update;r.close();
+      g.pause();g.toMenu();g.setMode(mode);
+    }
+  });
+  assert.ok(data.hits===1 && data.range<.9 && data.clear>=.03,JSON.stringify(data));
+  for(const value of [data.flash,data.first,data.follow]) assert.ok(value>0 && value<30,JSON.stringify(data));
+  assert.ok(data.reduced<=data.follow,JSON.stringify(data));
+  return data;
+}
+
 export async function checkReplayHighlights(page) {
   const result=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT,r=g.replay,t=r.tape,$=id=>document.getElementById(id);

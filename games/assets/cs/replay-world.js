@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { SmokeVolumes } from './smoke.js';
+import { ReplayCamera } from './replay-camera.js';
 
 const axis=new T.Vector3(0,0,1), delta=new T.Vector3();
 
@@ -9,6 +10,7 @@ export class ReplayWorld {
   constructor(game,tape) {
     this.game=game;
     this.tape=tape;
+    this.chase=new ReplayCamera(game.map);
     const world=this.scene=new T.Scene(), view=this.gear=new T.Scene();
     world.background=game.scene.background;
     world.fog=game.scene.fog;
@@ -31,6 +33,10 @@ export class ReplayWorld {
       else if(i===1) view.add(root);
       else world.add(root);
       if(i>=2 && i<2+actors) this.actors.push(root);
+      if(src===tape.hero) {
+        this.hero=root;
+        this.actors.push(root);
+      }
       root.traverse(node=>{
         const original=tape.nodes[this.targets.length];
         this.targets.push(node);
@@ -118,7 +124,16 @@ export class ReplayWorld {
         glow.material.opacity=1-age*2;
       }
       if(e.kind!=='line') continue;
-      delta.set(e.bx-e.ax,e.by-e.ay,e.bz-e.az);
+      const barrel=this.following && e.barrel;
+      const x=barrel ? barrel.x : e.ax, y=barrel ? barrel.y : e.ay, z=barrel ? barrel.z : e.az;
+      if(age<.06 && (barrel || !e.barrel)) {
+        const glow=this.blast(b++);
+        glow.visible=true;
+        glow.position.set(x,y,z);
+        glow.scale.setScalar(.52+age*3);
+        glow.material.opacity=1-age/.06;
+      }
+      delta.set(e.bx-x,e.by-y,e.bz-z);
       const len=delta.length();
       // Keep even a close shot on screen for two 30 Hz playback frames.
       const head=2.5+age*Math.min(340,(len+8.5)/.075), tail=Math.max(0,head-11);
@@ -126,12 +141,12 @@ export class ReplayWorld {
       const mesh=this.line(n++), tip=Math.min(len,head);
       mesh.visible=true;
       delta.normalize();
-      mesh.position.set(e.ax,e.ay,e.az).addScaledVector(delta,(tail+tip)/2);
+      mesh.position.set(x,y,z).addScaledVector(delta,(tail+tip)/2);
       mesh.quaternion.setFromUnitVectors(axis,delta);
       mesh.scale.set(e.width,e.width,Math.max(.05,tip-tail));
       mesh.material.color.setHex(e.color);
       if(this.muzzle && age<.06) {
-        this.muzzle.position.set(e.ax,e.ay,e.az);
+        this.muzzle.position.set(x,y,z);
         this.muzzle.intensity=100*(1-age/.06);
       }
     }
@@ -139,12 +154,15 @@ export class ReplayWorld {
     for(;b<this.blasts.length;b++) this.blasts[b].visible=false;
   }
 
-  render(offset,quality) {
+  render(offset,quality,orbit) {
     const g=this.game, r=g.renderer, camera=this.camera;
     const frame=this.tape.sample(offset,this.targets), {a,b,t,time}=frame;
     camera.aspect=g.camera.aspect;
     camera.fov=T.MathUtils.lerp(a.fov,b.fov,t);
     camera.updateProjectionMatrix();
+    this.view=orbit?.enabled ? this.chase.follow(camera,this.hero,frame,orbit) : camera;
+    this.following=this.view!==camera;
+    this.hero.visible=this.following;
     this.flash.intensity=a.flash;
     for(const node of this.flashes) node.material.opacity=Math.min(1,a.flash/3.2);
     for(const trail of this.trails) trail.visible=false;
@@ -154,10 +172,10 @@ export class ReplayWorld {
     this.smoke.update(a.clouds||[],quality,g.reduceMotion.matches);
     r.clear();
     try {
-      g.actorShadows.begin(g,quality,camera,time,this.actors);
-      r.render(this.scene,camera);
+      g.actorShadows.begin(g,quality,this.view,time,this.actors);
+      r.render(this.scene,this.view);
     } finally { g.actorShadows.end(); }
-    if(a.alive) { r.clearDepth(); r.render(this.gear,g.vmCamera); }
+    if(!this.following && a.alive) { r.clearDepth(); r.render(this.gear,g.vmCamera); }
     return frame;
   }
 }

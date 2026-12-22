@@ -696,7 +696,10 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
   <div id="replay-dir" aria-hidden="true" hidden></div>
   <div class="replay-head">
     <div><b id="replay-title" data-i18n="review.title">Combat replay</b><span id="replay-site"></span></div>
-    <button type="button" id="replay-back" data-i18n="review.back">Back to results</button>
+    <nav>
+      <button type="button" id="replay-view" data-i18n="review.follow" aria-pressed="false" aria-keyshortcuts="V">Follow</button>
+      <button type="button" id="replay-back" data-i18n="review.back">Back to results</button>
+    </nav>
   </div>
   <div class="replay-console">
     <div class="replay-readout"><b id="replay-vitals"></b><span id="replay-event"></span></div>
@@ -1960,6 +1963,7 @@ const I18N = {
     'end.win.sub': 'All {n} hostiles eliminated',
     'review.title': 'Combat replay', 'review.play': 'Play', 'review.pause': 'Pause', 'review.back': 'Back to results',
     'review.slow': 'Half speed', 'review.seek': 'Replay position',
+    'review.follow': 'Follow', 'review.orbit': 'Drag to orbit · Double-tap to reset', 'review.tight': 'Close to cover · Drag to rotate',
     'review.prev': 'Previous hit', 'review.next': 'Next hit',
     'review.hit': 'Hit {name} · {value} HP', 'review.kill': 'Eliminated {name}', 'review.hurt': '{name} · −{value} HP',
     'end.lose.sub': 'Killed by {by} — {n} of {total} hostiles still standing',
@@ -2244,6 +2248,7 @@ const I18N = {
     'end.win.sub': '已消灭全部 {n} 名敌人',
     'review.title': '交火回放', 'review.play': '播放', 'review.pause': '暂停', 'review.back': '返回结算',
     'review.slow': '半速播放', 'review.seek': '回放进度',
+    'review.follow': '跟随视角', 'review.orbit': '拖动旋转 · 双击复位', 'review.tight': '贴近掩体 · 拖动换角度',
     'review.prev': '上一次交火', 'review.next': '下一次交火',
     'review.hit': '命中 {name} · {value} HP', 'review.kill': '击倒 {name}', 'review.hurt': '{name} · −{value} HP',
     'end.lose.sub': '你被 {by} 击杀 —— 仍有 {n} / {total} 名敌人存活',
@@ -3884,8 +3889,8 @@ class PhysicsWorld {
     return this.raycast(ax, ay, az, dx / d, dy / d, dz / d, d - 0.04) < 0;
   }
 
-  sphereContact(px, py, pz, r) {
-    const cols = this._query(px - r, pz - r, px + r, pz + r), C = this.contact;
+  sphereContact(px, py, pz, r, result = this.contact) {
+    const cols = this._query(px - r, pz - r, px + r, pz + r), C = result;
     let deepest = 0;
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
@@ -4939,8 +4944,8 @@ class Effects {
     this.sLife.fill(0); this.sPos.fill(-999); this.sparkGeo.attributes.position.needsUpdate = true;
   }
 
-  tracer(ax, ay, az, bx, by, bz, color = 0xffe2a8, width = 0.028) {
-    this.game.replay.tape.event(this.game.time,'line',{ax,ay,az,bx,by,bz,color,width});
+  tracer(ax, ay, az, bx, by, bz, color = 0xffe2a8, width = 0.028, barrel = null) {
+    this.game.replay.tape.event(this.game.time,'line',{ax,ay,az,bx,by,bz,color,width,barrel});
     const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (len < 1.5) return;
     const t = this.tracers[this.tracerI]; this.tracerI = (this.tracerI + 1) % this.tracers.length;
@@ -5095,7 +5100,7 @@ class Input {
     d.addEventListener('pointerlockchange', () => this.lockChange());
     d.addEventListener('pointerlockerror', () => this.lockError());
     const suspend = () => {
-      if (this.game.state==='replay') this.game.replay.play(false);
+      if (this.game.state==='replay') this.game.replay.suspend();
       this.release(); this.game.pendingPlay = false; this.game.pause();
       this.game.sound.setBackground(true);
     };
@@ -5712,6 +5717,7 @@ class WeaponSystem {
       m.mag.position.set(0, 0, 0); m.mag.visible = true; m.lh.position.set(0, 0, 0);
     }
   }
+  get reloadProgress() { return this.reloading ? this.reloadT / WEAPONS[this.current].reload : 0; }
   reload() {
     const g = this.game, d = WEAPONS[this.current];
     if (d.kind !== 'gun' || this.reloading || this.pending || this.pendingThrow || !g.player.alive) return;
@@ -5796,7 +5802,7 @@ class WeaponSystem {
     }
 
     const mz = this.muzzleWorld(_v4);
-    g.fx.tracer(mz.x, mz.y, mz.z, ox + dx * endT, oy + dy * endT, oz + dz * endT, d.tracer, d.scoped ? 0.045 : 0.028);
+    g.fx.tracer(mz.x, mz.y, mz.z, ox + dx * endT, oy + dy * endT, oz + dz * endT, d.tracer, d.scoped ? 0.045 : 0.028, P.avatar.muzzle());
     const adsK = lerp(1, 0.72, this.ads), climb = 1 + Math.min(this.burst, 9) * 0.045;
     P.addRecoil(d.recV * climb * adsK * (P.crouching ? 0.85 : 1), (Math.random() * 2 - 1) * d.recH * adsK + (d.auto ? Math.sin(this.burst * 0.9) * 0.12 : 0));
     this.burst++; this.bloom = Math.min(d.bloomMax, this.bloom + d.bloom);

@@ -36,6 +36,7 @@ export class ReplayTape {
     this.recording=false;
     this.events=[];
     this.roots=[];
+    this.hero=null;
     this.nodes=[];
     this.head=this.count=this.next=0;
   }
@@ -48,6 +49,8 @@ export class ReplayTape {
     if(g.rescueMode) this.roots.push(g.rescue.group);
     if(g.signalMode) this.roots.push(g.signal.field.root);
     if(g.manifest.group.visible) this.roots.push(g.manifest.group);
+    this.hero=g.player.avatar.update(0).root;
+    this.roots.push(this.hero);
     for(const root of this.roots) root.traverse(node=>this.nodes.push(node));
   }
 
@@ -79,6 +82,7 @@ export class ReplayTape {
     frame.time=time;
     frame.fov=g.camera.fov;
     frame.alive=g.player.alive;
+    frame.height=g.player.body.height;
     frame.life=g.signalMode ? g.signal.deaths : 0;
     frame.hp=Math.ceil(g.player.health);
     frame.scope=g.weapons.scopeK;

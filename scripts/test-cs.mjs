@@ -7,11 +7,12 @@ import { validRun, stageFits } from '../games/assets/cs/progress.js';
 import { smokeDepth, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { Squad } from '../games/assets/cs/squad.js';
-import { Quaternion, Scene, Vector3 } from 'three';
+import { PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Cases } from '../games/assets/cs/cases.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
 import { ReplayTape } from '../games/assets/cs/replay-tape.js';
+import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
 import { KeyBindings } from '../games/assets/cs/keys.js';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
@@ -619,12 +620,50 @@ test('remapping swaps occupied actions and rejects incomplete or reserved bindin
   assert.deepEqual(new KeyBindings(keys.values).values,keys.values);
 });
 
+test('follow replay respects walls, ramps, overhead cover and the recorded height of barrels', () => {
+  const world=new PhysicsWorld(), map={world,drums:[]};
+  const chase=new ReplayCamera(map), eye=new PerspectiveCamera(20,16/9), hero=new Scene();
+  const a={height:1.8,drums:0}, frame={a,b:a,t:0};
+  const follow=(yaw=0,pitch=-.22)=>chase.follow(eye,hero,frame,{yaw,pitch});
+  const unchanged=eye.position.clone();
+  const lastContact={...world.contact};
+  world.addBox(-10,-.2,-10,10,0,10);
+  assert.equal(follow(),chase.view);
+  assert.equal(chase.view.aspect,16/9);
+  assert.equal(chase.view.position.z,3.6);
+  world.addBox(-1,0,2.253,1,2,2.254);
+  const near=follow().position.z;
+  assert.ok(near>2.10 && near<2.114);
+  world.addBox(-.75,0,-1,-.74,2,1);
+  assert.equal(follow(-Math.PI/2),eye);
+  world.addRamp(-1,-4,1,-.5,0,0,2,1,-1);
+  const ramp=-follow(Math.PI).position.z;
+  assert.ok(ramp>1.7 && ramp<2.2);
+  world.addBox(.25,2,-1,4,2.12,1);
+  const roof=follow(Math.PI/2,.16);
+  assert.ok(roof.position.y<1.87 && roof.position.y>1.83);
+  a.height=1.15;
+  const barrel={done:true,i:4,x:2,z:0};
+  map.drums.push(barrel);
+  world.addBox(1.7,0,-.3,2.3,.42,.3);
+  const before=follow(Math.PI/2).position.x;
+  assert.ok(before>1.54 && before<1.57);
+  a.drums=1<<4;
+  assert.ok(follow(Math.PI/2).position.x>3.5);
+  a.drums=0;
+  assert.equal(follow(Math.PI/2).position.x,before);
+  assert.deepEqual(eye.position,unchanged);
+  assert.deepEqual({...world.contact},lastContact);
+});
+
 test('replay buffer wraps at twelve seconds, interpolates a pose and cuts respawns', () => {
   const tape=new ReplayTape(), camera=new Scene(), gear=new Scene(), actor=new Scene(), marker=new Scene();
-  const g={camera,weapons:{root:gear,scopeK:0,vmFlash:{intensity:0}},player:{alive:true,health:100},
+  const hero=new Scene();
+  const g={camera,weapons:{root:gear,scopeK:0,vmFlash:{intensity:0}},
+    player:{alive:true,health:100,body:{height:1.8},avatar:{update:()=>({root:hero})}},
     signal:{allies:[]},enemies:{list:[{group:actor}]},manifest:{group:marker},map:{drums:[]},
     grenades:{clouds:[],list:[]},time:0};
-  const clones=[camera,gear,actor,marker].map(o=>o.clone());
+  const clones=[camera,gear,actor,marker,hero].map(o=>o.clone());
   tape.start(g);
   for(let i=0;i<=480;i++) {
     g.time=i/20;
@@ -637,7 +676,9 @@ test('replay buffer wraps at twelve seconds, interpolates a pose and cuts respaw
   assert.equal(tape.duration,12);
   assert.equal(tape.startTime,12);
   assert.ok(tape.events.length<=252);
-  assert.ok(bytes<45000);
+  assert.ok(bytes<54000);
+  assert.equal(tape.hero,hero);
+  assert.equal(tape.at(0).height,1.8);
   tape.sample(.125,clones);
   assert.ok(Math.abs(clones[2].position.x-12.125)<1e-5);
   assert.ok(Math.abs(new Vector3(0,0,1).applyQuaternion(clones[2].quaternion).x-Math.sin(12.125))<1e-5);

@@ -1,7 +1,48 @@
 import * as T from 'three';
 import { stepLength } from './gait.js';
+import { clipMuzzle } from './weapon-pose.js';
 
-const {clamp,damp}=T.MathUtils;
+const {clamp,damp,smoothstep}=T.MathUtils;
+
+// The tape addresses joints in traversal order. Keep the same children
+// throughout a round, even while switching weapons or throwing from a slot.
+function equipment(rig,kit,rifle) {
+  const gear=rig.gear={ar:{gun:rig.gun,mag:rig.support.magazine,parts:kit.parts(rifle)}};
+  for(const id of ['pistol','sniper','knife','frag','smoke']) {
+    const parts=kit.parts(id), gun=kit.worldMesh(id);
+    const mag=parts.mag ? kit.worldMagazine(id) : null;
+    if(mag) gun.add(mag);
+    gun.position.copy(rig.gun.position);
+    gun.scale.copy(rig.gun.scale);
+    let rest=null;
+    if(id==='pistol') {
+      gun.position.set(.07,-.04,-.276);
+      rest=new T.Vector3(.014,-.11,-.255);
+    } else if(!mag) {
+      const knife=id==='knife';
+      gun.position.set(.075,-.09,knife?-.285:-.23);
+      gun.scale.setScalar(knife?1.08:1.3);
+      if(knife) gun.rotation.x=.45;
+      rest=new T.Vector3(-.19,-.27,-.35);
+    }
+    gun.visible=false;
+    rig.arms.add(gun);
+    gear[id]={gun,mag,parts,rest};
+  }
+  rig.held='ar';
+}
+
+function hold(rig,w) {
+  const id=w.pendingThrow?.type||w.current;
+  const {gun,mag,parts,rest}=rig.gear[id];
+  if(id!==rig.held) {
+    rig.gear[rig.held].gun.visible=false;
+    rig.support.equip(gun,mag,parts,rest);
+    rig.held=id;
+  }
+  gun.visible=id!=='smoke' && id!=='frag' || !!w.pendingThrow ||
+    (w.throwT<0 || w.throwT>.4) && w.count(id)>0;
+}
 
 // A first-person weapon is rendered separately from the world. Give the
 // player a full articulated body for incoming rounds, on the same rig as
@@ -24,12 +65,15 @@ export class PlayerPose {
     const p=this.player, g=p.game, b=p.body, w=g.weapons;
     let rig=this.rigs.get(g.actorName);
     if(!rig) {
-      rig=g.chars.rig(g.actorName,g.faction==='ct'?'m4':'ak');
+      const rifle=g.faction==='ct'?'m4':'ak';
+      rig=g.chars.rig(g.actorName,rifle);
+      equipment(rig,g.kit,rifle);
       rig.gait.body=b;
       rig.gait.lowStance=true;
       this.rigs.set(g.actorName,rig);
     }
     this.rig=rig;
+    hold(rig,w);
     const speed=p.alive && b.onGround ? p.speed : 0;
     const yaw=p.yaw+p.recY;
     const ahead=-Math.sin(yaw)*b.vel.x-Math.cos(yaw)*b.vel.z;
@@ -45,25 +89,47 @@ export class PlayerPose {
     m.run=clamp((speed-3.4)/2.4,0,1);
     m.lean=clamp((speed-2.4)/2.6,0,1);
     m.aim=p.sprinting ? .15 : 1;
-    m.pitch=clamp(p.pitch+p.recP,-.9,.9);
-    m.kneel=+p.crouching;
+    m.dead=p.alive ? 0 : smoothstep(p.deathT,0,.55);
+    m.pitch=clamp(p.pitch+p.recP,-.9,.9)*(1-m.dead);
+    m.kneel=p.crouching ? 1-m.dead : 0;
     m.kick=clamp(w.kickZ*22,0,1);
     m.flinch=clamp(1-8*p.sinceHit,0,1);
     m.toss=w.throwT>=0 ? Math.sin(w.throwT*2*Math.PI) : 0;
-    m.dead=0;
+    m.reload=p.alive ? w.reloadProgress : 0;
     m.idle=g.reduceMotion.matches ? 0 : g.time;
     m.speed=speed;
     rig.root.position.copy(b.pos);
-    rig.root.rotation.y=yaw;
+    rig.root.position.y+=.13*m.dead;
+    rig.root.rotation.set(1.5*m.dead,yaw,0);
     this.pose(rig,m);
+    if(p.alive) {
+      const lower=1-smoothstep(w.drawK,0,1);
+      const tuck=w.wall*(1-lower)*(1-w.ads);
+      rig.arms.rotation.x-=.56*lower+.18*tuck;
+      rig.arms.rotation.y+=.55*tuck;
+      if(w.slashT>=0) {
+        const k=w.slashT/.36, swing=smoothstep(k,.16,.46), back=1-smoothstep(k,.62,1);
+        rig.arms.rotation.y+=(-.48*smoothstep(k,0,.2)+1.36*swing)*back;
+        rig.arms.rotation.z+=.65*swing*back;
+      }
+    }
     if(m.kneel) {
       // The player can use a 1.15 m opening. A standard guard kneel is too
       // tall. Sit back over both heels and keep the sights level.
-      rig.hips.position.z=.115;
-      rig.spine.rotation.x-=.32;
-      rig.arms.rotation.x+=.32;
+      rig.hips.position.z=.115*m.kneel;
+      rig.spine.rotation.x-=.32*m.kneel;
+      rig.arms.rotation.x+=.32*m.kneel;
     } else rig.hips.position.z=0;
     return rig;
+  }
+
+  muzzle() {
+    // First-person hands have their own projection. Store the world barrel
+    // at the instant of firing so the follow view can use the same impact.
+    const g=this.player.game, eye=g.camera.position;
+    const {gun,parts}=this.update(0).gear[g.weapons.current];
+    const point=gun.localToWorld(new T.Vector3(...parts.muzzle));
+    return clipMuzzle(g.world,eye.x,eye.y,eye.z,point);
   }
 
   trace(ox,oy,oz,dx,dy,dz,limit) {

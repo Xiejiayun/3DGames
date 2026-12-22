@@ -44,12 +44,44 @@ export async function checkRoundReplay(page) {
     seek(scoped);
     const world=replay.world;
     const scope=world.camera.fov<30 && +$('replay-lens').style.opacity>.95 && $('replay-aim').hidden;
+    const point=replay.offset, eye=world.camera.position.clone(), angle=world.camera.quaternion.clone();
+    const pressV=()=>document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyV'}));
+    pressV();
+    replay.update(1,'low');
+    // A spawn can have cover right behind it. Turn towards an open side.
+    for(let i=1;i<8 && !world.following;i++) {
+      replay.orbit.yaw=i*Math.PI/4;
+      seek(scoped);
+    }
+    const hero=world.hero;
+    const sniper=world.targets[tape.nodes.indexOf(p.avatar.rig.gear.sniper.gun)];
+    const follow=world.following && hero!==tape.hero && hero.visible && sniper.visible &&
+      $('replay-view').getAttribute('aria-pressed')==='true' && world.view!==world.camera &&
+      world.view.position.distanceTo(world.chase.anchor)>=.99 &&
+      Number($('replay-lens').style.opacity)===0 && $('replay-aim').hidden &&
+      world.camera.position.equals(eye) && world.camera.quaternion.equals(angle) &&
+      point===replay.offset && !replay.playing;
+    $('replay-view').click(); replay.update(2,'low');
+    const firstPerson=!hero.visible && world.view===world.camera && replay.offset===point &&
+      +$('replay-lens').style.opacity>.95 && $('replay-view').getAttribute('aria-pressed')==='false';
     seek(hurt);
     const damage=$('replay-event').textContent;
     const direction=!$('replay-dir').hidden;
+    const bearing=$('replay-dir').style.transform;
+    pressV(); replay.orbit.yaw=Math.PI*.5;
+    seek(hurt);
+    const relative=!world.following || bearing!==$('replay-dir').style.transform;
+    pressV();
     const shot=tape.events.find(e=>e.kind==='line');
     seek(shot.time+.001);
     const tracer=world.lines.some(m=>m.visible);
+    pressV();
+    for(let i=0;i<8;i++) {
+      replay.orbit.yaw=i*Math.PI/4; seek(shot.time+.001);
+      if(world.following) break;
+    }
+    const muzzle=world.following && world.blasts.some(m=>m.visible && m.position.distanceTo(shot.barrel)<.001);
+    pressV();
     const copied=world.actors[0]!==foe.group && world.targets.length===tape.nodes.length &&
       world.camera!==g.camera && world.gear!==g.vmScene;
     $('replay-rate').click();
@@ -70,18 +102,23 @@ export async function checkRoundReplay(page) {
     const secondHit=replay.offset;
     $('replay-prev').click();
     const jumps=firstHit>0 && secondHit>firstHit && replay.offset===firstHit && !replay.playing;
+    pressV();
     seek(tape.end);
+    const fallen=world.hero.rotation.x>1.4;
     const final=$('replay-vitals').textContent;
     const unchanged=before===invariant();
     const marks=$('replay-marks').children.length;
     document.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape'}));
     const returned=g.state===death && !replay.world && map.parent===g.scene && $('replay').hidden &&
       !g.ui.el.end.classList.contains('hidden') && document.activeElement===$('btn-review') && before===invariant();
-    $('btn-review').click(); $('replay-back').click();
+    $('btn-review').click();
+    const resetView=!replay.orbit.enabled && replay.orbit.yaw===0 && !replay.drag && !$('replay').classList.contains('following');
+    $('replay-back').click();
     const repeated=g.state===death && before===invariant();
     g.toMenu(); g.setMode(prev);
     const reset=!tape.count && !tape.events.length && !tape.roots.length && !tape.frames.length;
-    return {entered,death,scope,damage,direction,tracer,copied,half,suspended,step,jumps,final,unchanged,marks,returned,repeated,reset,feed};
+    return {entered,death,scope,follow,firstPerson,relative,fallen,resetView,damage,direction,tracer,muzzle,copied,
+      half,suspended,step,jumps,final,unchanged,marks,returned,repeated,reset,feed};
   });
   assert.equal(result.death,'dead');
   assert.ok(result.feed.includes('AX-50'));
@@ -91,7 +128,8 @@ export async function checkRoundReplay(page) {
   assert.equal(result.step,1.05);
   assert.ok(result.jumps);
   assert.ok(result.marks>=3);
-  for(const key of ['entered','scope','direction','tracer','copied','suspended','unchanged','returned','repeated','reset'])
+  for(const key of ['entered','scope','follow','firstPerson','relative','fallen','resetView','direction',
+      'tracer','muzzle','copied','suspended','unchanged','returned','repeated','reset'])
     assert.ok(result[key],key+': '+JSON.stringify(result));
   return result;
 }

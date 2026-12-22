@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { lengthFrom, route } from './rescue.js';
 import { atBeacon, SIGNAL, SIGNAL_ROUTES, SignalRound } from './signal-rules.js';
-import { SignalField, TINT, letter, plotSignal } from './signal-field.js';
+import { SignalField, TINT, letter, plotSignal, signalClock, signalControl } from './signal-field.js';
 import { Squad, signalSpawn } from './squad.js';
 import { SignalBoard } from './signal-board.js';
 
@@ -129,7 +129,7 @@ export class SignalMatch {
   cues() {
     const r=this.round;
     if(r.winner) return;
-    const seconds=Math.ceil(r.left-1e-8);
+    const seconds=r.seconds;
     if(seconds>0 && seconds<=3 && seconds!==this.counted) {
       this.counted=seconds;
       this.game.sound.beacon('count');
@@ -212,9 +212,9 @@ export class SignalMatch {
     ui.style('signalColor',ui.$('objective'),'--signal-color',TINT[r.owner]);
     ui.text('sHome',ui.$('signal-home'),String(r.home).padStart(2,'0'));
     ui.text('sAway',ui.$('signal-away'),String(r.away).padStart(2,'0'));
-    ui.text('sTimer',ui.$('signal-time'),r.overtime?'OT '+Math.ceil(r.left):tag+' · '+Math.ceil(r.left)+'s');
+    ui.text('sTimer',ui.$('signal-time'),signalClock(r,tr));
     ui.cls('sWarn',ui.$('signal-time'),'urgent',r.left<=6 || r.overtime);
-    ui.text('task',ui.$('obj-task'),tr('signal.'+r.owner));
+    ui.text('task',ui.$('obj-task'),signalControl(r,tr));
     ui.text('objc',ui.el.objCount,onPoint ? '◎ '+tag : height+Math.ceil(length||point.distanceTo(pos))+' m');
     const portion=r.overtime ? r.streak/SIGNAL.decider : r.left/SIGNAL.interval;
     ui.style('objf',ui.el.objFill,'transform','scaleX('+portion.toFixed(3)+')');

@@ -2,6 +2,7 @@ import { ReplayTape, nearestShooter } from './replay-tape.js';
 import { ReplayWorld } from './replay-world.js';
 import { ReplayAudio } from './replay-audio.js';
 import { DamageCues } from './damage-cues.js';
+import { TINT, signalClock, signalControl } from './signal-field.js';
 
 const $=id=>document.getElementById(id);
 const label=t=>t.toFixed(1)+'s';
@@ -15,6 +16,7 @@ export class RoundReplay {
     this.panel=$('replay');
     this.scrub=$('replay-scrub');
     this.lens=$('replay-lens');
+    this.score=$('replay-score');
     this.incoming=new DamageCues($('replay-dir'));
     this.setupView();
     $('replay-end').addEventListener('click',()=>this.switchTrack(false));
@@ -109,6 +111,7 @@ export class RoundReplay {
     g.state='replay';
     g.ui.hide('end');
     this.panel.hidden=false;
+    this.score.hidden=!g.signalMode;
     this.scrub.setAttribute('aria-label',tr('review.seek'));
     this.prev.setAttribute('aria-label',this.prev.title=tr('review.prev'));
     this.next.setAttribute('aria-label',this.next.title=tr('review.next'));
@@ -172,6 +175,7 @@ export class RoundReplay {
     this.track=this.audio.tape=this.tape;
     this.view(false);
     this.panel.hidden=true;
+    this.score.hidden=true;
     this.lens.width=this.lens.height=1;
     this.play(false);
     g.state=this.state;
@@ -280,12 +284,27 @@ export class RoundReplay {
     g.dirty=false;
   }
 
+  showScore(score) {
+    const {ui,translate:tr}=this.game;
+    const time=signalClock(score,tr),control=signalControl(score,tr,true);
+    ui.text('reviewHome',$('replay-home'),String(score.home).padStart(2,'0'));
+    ui.text('reviewAway',$('replay-away'),String(score.away).padStart(2,'0'));
+    ui.text('reviewClock',$('replay-clock'),time);
+    ui.text('reviewOwner',$('replay-owner'),control);
+    ui.style('reviewTint',this.score,'--control',TINT[score.owner]);
+    ui.cls('reviewUrgent',this.score,'urgent',score.seconds<=6 || score.overtime);
+    const label=tr('signal.us')+' '+score.home+', '+tr('signal.them')+' '+score.away+', '+time+', '+control;
+    if(this.score.getAttribute('aria-label')!==label) this.score.setAttribute('aria-label',label);
+  }
+
   readout(frame) {
     const {a,time}=frame;
     const g=this.game, tr=g.translate;
     const follow=this.world.following, scope=follow ? 0 : a.scope;
     const site=$('replay-site');
-    let hint=this.orbit.enabled ? tr(follow?'review.orbit':'review.tight') : g.levelTitle;
+    if(a.score) this.showScore(a.score);
+    let hint=this.orbit.enabled ? tr(follow?'review.orbit':'review.tight') :
+      a.score ? g.zone(g.signal.beacons[a.score.leg]) : g.levelTitle;
     if(this.rival) hint=follow ? [this.rival.name,this.rival.weapon].filter(Boolean).join(' · ') : tr('review.self');
     if(site.textContent!==hint) site.textContent=hint;
     if(scope>0 && (this.lens.width!==g.ui.el.scope.width || this.lens.height!==g.ui.el.scope.height)) g.ui.drawScope(this.lens);

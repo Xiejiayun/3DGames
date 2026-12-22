@@ -50,6 +50,17 @@ export class SignalRound {
   get away() { return Math.floor(this.held.away+EPS); }
   get rewards() { return Math.floor((this.personal+EPS)/SIGNAL.rewardEvery); }
   get rewardIn() { return Math.ceil((this.rewards+1)*SIGNAL.rewardEvery-this.personal-EPS); }
+  get seconds() { return Math.max(0,Math.ceil(this.left-EPS)); }
+  // Never display a winning hold before the last tenth is complete.
+  get tenths() { return Math.floor((this.streak+EPS)*10); }
+
+  snapshot(out={}) {
+    out.home=this.home;out.away=this.away;
+    out.leg=this.leg;out.seconds=this.seconds;
+    out.overtime=this.overtime;out.tenths=this.tenths;
+    out.owner=this.owner;
+    return out;
+  }
 
   // Emit an event at each boundary. The caller must sample occupancy at the
   // new location before advancing the rest of the frame.

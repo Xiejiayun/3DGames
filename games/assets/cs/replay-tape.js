@@ -300,7 +300,12 @@ export class ReplayTape extends ReplayTrack {
     frame.reload=g.weapons.reloadCue??-1;
     frame.gap=g.ui?.reticle?.gap??8;
     frame.flash=g.weapons.vmFlash.intensity;
-    if(g.signalMode) frame.color=g.signal.field.glow.color.getHex();
+    // A pinned highlight may be on a different beacon. Never read
+    // ownership or scores from the finished match while seeking.
+    if(g.signalMode) {
+      frame.color=g.signal.field.glow.color.getHex();
+      frame.score=g.signal.round.snapshot(frame.score);
+    } else frame.score=undefined;
     frame.drums=0;
     for(const d of g.map.drums) if(d.done) frame.drums|=1<<d.i;
     frame.clouds=g.grenades.clouds.length

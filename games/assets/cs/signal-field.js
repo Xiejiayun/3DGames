@@ -5,6 +5,19 @@ import { SIGNAL, atBeacon } from './signal-rules.js';
 export const TINT = {neutral:'#ffd063',home:'#64e5ff',away:'#ff715c',contested:'#ffe9ac'};
 export const letter = leg => 'ABC'[leg];
 
+export function signalClock(round,tr) {
+  return (round.overtime?tr('signal.extra'):letter(round.leg))+' · '+round.seconds+'s';
+}
+
+export function signalControl(round,tr,replay=false) {
+  if(round.overtime && (round.owner==='home'||round.owner==='away')) {
+    const side=tr(round.owner==='home'?'signal.us':'signal.them');
+    return side+' '+(round.tenths/10).toFixed(1)+'/'+SIGNAL.decider+'s';
+  }
+  if(replay && round.owner==='neutral') return tr('review.neutral');
+  return tr('signal.'+round.owner);
+}
+
 function label(tf,text,tint) {
   const canvas=tf.canvas(128,128), c=canvas.getContext('2d');
   c.fillStyle='#061523'; c.strokeStyle=tint; c.lineWidth=6; c.lineJoin='round';

@@ -293,6 +293,72 @@ export async function checkBlastReplay(page) {
   return data;
 }
 
+export async function checkSignalReplay(page) {
+  const result=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,m=g.signal,r=g.replay,t=r.tape,{mode}=g;
+    const $=id=>document.getElementById(id),tr=g.translate;
+    const check=(ok,message)=>{if(!ok) throw Error('Beacon replay · '+message);};
+    try {
+      g.setMode('signal');g.beginLevel(1,'new');g.state='playing';
+      g.ui.hide('start');g.ui.show('hud');
+      const round=m.round,enemy=g.enemies.list[0],live={};
+      // Tie regulation, interrupt a 1.95s hold and give rivals the next
+      // two seconds. Save an exchange spanning the A-to-B changeover.
+      t.record(g);
+      for(let n=1;n<=2480;n++) {
+        const leg=round.leg,home=n<=200 || (n>2400 && n<=2440);
+        const away=(n>800 && n<=1000) || n>=2440;
+        round.advance(.05,home,away,home);
+        g.time=n/20;
+        if(leg!==round.leg) m.field.place(m.point,round.leg);
+        m.field.update(m);
+        if(n===782 || n===831) t.event(g.time,'kill',{name:'TEST',value:80});
+        if(n===2420) t.event(g.time,'hurt',{name:enemy.name,value:16,hp:75,weapon:'AX-50',shooter:0});
+        t.record(g);
+        if([799,800,820,2399,2400,2439,2440,2479,2480].includes(n)) {
+          m.showHud(g.ui);
+          live[n]=[$('signal-home').textContent,$('signal-time').textContent,$('signal-away').textContent,
+            round.owner==='neutral'?tr('review.neutral'):$('obj-task').textContent];
+        }
+      }
+      const final=JSON.stringify(round);
+      g.finish();r.open();r.play(false);
+      check(t.highlight && t.highlight.startTime<40 && t.highlight.end>40,'missing rotation');
+      const sign=r.world.targets[t.nodes.indexOf(m.field.sign)];
+      const seek=n=>{
+        r.switchTrack(n<1000);
+        r.seek(n/20-r.track.startTime);
+        r.update(performance.now(),'low');
+        const actual=['replay-home','replay-clock','replay-away','replay-owner'].map(id=>$(id).textContent);
+        check(!$('replay-score').hidden && JSON.stringify(actual)===JSON.stringify(live[n]),n+' '+actual);
+        const leg=n<800?0:n<1000?1:2;
+        check(sign.position.distanceTo(m.beacons[leg])<.001,'ring on wrong beacon');
+        if(!r.orbit.enabled) check($('replay-site').textContent===g.zone(m.beacons[leg]),'zone');
+      };
+      for(const i of [2399,2400,2439,2440,2479,2480,799,800,820,799,2479]) seek(i);
+      r.toggleRival();seek(2479);
+      check(r.rival && $('replay-site').textContent.includes('AX-50'),'attacker caption');
+      r.view(true);seek(2440);
+      check(final===JSON.stringify(round),'mutated result');
+      r.close();
+      check($('replay-score').hidden,'stale score');
+      return live;
+    } finally {
+      r.close();g.pause();g.toMenu();g.setMode(mode);
+    }
+  });
+  assert.deepEqual(result[799].slice(0,3),['10','A · 1s','00']);
+  assert.deepEqual(result[800].slice(0,3),['10','B · 40s','00']);
+  assert.equal(result[820][2],'01');
+  assert.equal(result[2399][1],'C · 1s');
+  assert.match(result[2439][3],/1\.9\/2s/);
+  assert.doesNotMatch(result[2440][3],/1\.9/);
+  assert.equal(result[2479][2],'10');
+  assert.equal(result[2480][2],'11');
+  assert.match(result[2480][3],/2\.0\/2s/);
+  return result;
+}
+
 export async function checkReplayHighlights(page) {
   const result=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT,r=g.replay,t=r.tape,$=id=>document.getElementById(id);
@@ -327,6 +393,7 @@ export async function checkReplayHighlights(page) {
       const world=r.world, clip=t.highlight;
       if(!clip) throw Error('missing earlier engagement');
       checks.rivalOption=$('replay-rival').hidden===quiet && !r.rival;
+      checks.noScore=$('replay-score').hidden;
       const select=flag=>$(flag?'replay-highlight':'replay-end').click();
       if(!quiet) {
         checks.recent=r.track===t && r.points.length===1 && !$('replay-clips').hidden &&

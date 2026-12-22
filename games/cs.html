@@ -909,7 +909,14 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
   <div id="replay-aim" class="reticle" aria-hidden="true"></div>
   <div id="replay-dir" aria-hidden="true" hidden></div>
   <div class="replay-head">
-    <div><b id="replay-title" data-i18n="review.title">Combat replay</b><span id="replay-site"></span></div>
+    <div>
+      <b id="replay-title" data-i18n="review.title">Combat replay</b>
+      <div id="replay-score" role="group" hidden>
+        <b id="replay-home"></b><time id="replay-clock"></time><b id="replay-away"></b>
+        <span id="replay-owner"></span>
+      </div>
+      <span id="replay-site"></span>
+    </div>
     <aside id="replay-tools" hidden>
       <section id="replay-clips" role="group" hidden>
         <button type="button" id="replay-end" data-i18n="review.end" aria-pressed="true">Last 12 s</button>
@@ -2061,6 +2068,7 @@ const I18N = {
     'mode.classic': 'Classic',
     'mode.signal': 'Signal Rush',
     'signal.us': 'Us', 'signal.them': 'Rivals',
+    'signal.extra': 'OT', 'review.neutral': 'Unclaimed',
     'signal.meta': '3 v 3 · 2 min',
     'signal.brief': 'Lead two allies against a rival squad. Hold the ring to earn a point per second. First to 60 or ahead after three beacons wins.',
     'signal.pc': '{bindE} alternates between regroup and attack. Respawn in 3s.',
@@ -2377,6 +2385,7 @@ const I18N = {
     'mode.classic': '经典清场',
     'mode.signal': '信标争夺',
     'signal.us': '我方', 'signal.them': '对方',
+    'signal.extra': '加时', 'review.neutral': '无人占领',
     'signal.meta': '3 对 3 · 2 分钟',
     'signal.brief': '与两名队友争夺信标。独占光圈每秒得 1 分，先到 60 分或三轮信标结束时领先的一队获胜。',
     'signal.pc': '按 {bindE} 切换集结与抢点，倒下后 3 秒返场。',

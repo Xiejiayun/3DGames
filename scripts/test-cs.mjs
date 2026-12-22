@@ -1326,6 +1326,34 @@ test('the signal rotates at the exact boundary and stops scoring at victory', ()
   assert.equal(timed.elapsed,120);
 });
 
+test('signal snapshots keep the recorded leg, whole countdown and completed tenths',()=>{
+  const round=new SignalRound();
+  round.advance(39.00000000001,false,false,false);
+  const first=round.snapshot();
+  assert.equal(first.seconds,1);
+  round.advance(1,false,false,false);
+  const later=round.snapshot();
+  assert.equal(later.seconds,40);
+  assert.equal(later.leg,1);
+  round.advance(40,false,false,false);
+  round.advance(40,false,false,false);
+  round.advance(1.999,true,false,true);
+  assert.equal(round.snapshot(later),later);
+  assert.equal(later.overtime,true);
+  assert.equal(later.tenths,19);
+  assert.equal(later.owner,'home');
+  round.advance(.05,true,true,true);
+  assert.equal(round.tenths,0);
+  assert.equal(later.tenths,19);
+  round.advance(2,false,true,false);
+  const last=round.snapshot();
+  assert.equal(last.tenths,20);
+  assert.equal(last.away,1);
+  assert.equal(first.leg,0);
+  assert.equal(first.away,0);
+  assert.equal(first.overtime,false);
+});
+
 test('signal overtime needs uninterrupted control, with a bounded draw', () => {
   for (const fps of [20,30,60,144]) {
     const round = new SignalRound();
@@ -2017,7 +2045,7 @@ test('replay supply intervals distinguish overlapping drops and ignore inactive 
 test('the strongest exchange survives repeated wraps without pinning the whole match',()=>{
   const tape=new ReplayTape(), hero=new Scene(), camera=new Scene();
   const g={camera,weapons:{root:new Scene(),vmFlash:{intensity:0},scopeK:0},
-    signalMode:true,signal:{deaths:0,allies:[],field:{glow: {color:{getHex:()=>0}},root:new Scene()}},
+    signalMode:true,signal:{round:new SignalRound(),deaths:0,allies:[],field:{glow: {color:{getHex:()=>0}},root:new Scene()}},
     player:{alive:true,body:{height:1.8},avatar:{update:()=>({root:hero})},health:100},
     enemies:{list:[]},manifest:{group:new Scene()},map:{drums:[]},grenades:{clouds:[],list:[]}};
   g.manifest.group.visible=false;

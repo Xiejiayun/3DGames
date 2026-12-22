@@ -6,6 +6,7 @@ import { atBeacon, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.j
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
 import { SmokeVolumes, smokeDepth, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
+import { CombatReport, reviewContacts } from '../games/assets/cs/combat-report.js';
 import { Squad } from '../games/assets/cs/squad.js';
 import { HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
 import { route } from '../games/assets/cs/rescue.js';
@@ -1062,6 +1063,47 @@ test('campaign restore rejects malformed inventories, impossible totals and stal
   assert.equal(fits(stage,'t'),false);
   for (const change of [{cleared:[5]},{taken:[]},{evacuated:[0]},{spawn:{x:3,y:0,z:4}},
     {spawn:{x:6,y:1,z:4}},{spawn:{x:10,y:1,z:4}}]) assert.equal(fits({...stage,...change}),false);
+});
+
+test('damage logs restore independent totals, retaining progress when old rows are missing or invalid',()=>{
+  const report=new CombatReport(3);
+  report.give(0,71.7,false);report.give(0,28.3,true);
+  report.take(1,17.25,false);report.take(-1,2.5,false);
+  const stage={report:report.snapshot(),cleared:[0],stats:{damageTaken:19.75}};
+  report.take(1,80.25,true);
+  const resumed=new CombatReport(3,stage);
+  assert.equal(resumed.partial,false);
+  assert.equal(resumed.row(0).dealt,100);
+  assert.equal(resumed.row(0).hits,2);
+  assert.ok(resumed.row(0).down);
+  assert.equal(resumed.row(1).taken,17.25);
+  assert.ok(!resumed.row(1).lethal);
+  resumed.give(1,10,false);
+  assert.equal(stage.report.rows[1].dealt,0);
+  const original=stage.report.rows[0];
+  const withRow=row=>({partial:false,rows:[row,...stage.report.rows.slice(1)]});
+  for(const data of [null,{},undefined,{partial:false,rows:[]},withRow(null),
+    ...[{hits:-1},{slot:4},{slot:1},{slot:null},{hits:0},{down:'true'},{dealt:Infinity},
+      {slot:2},{taken:.2,wounds:1}].map(bad=>withRow({...original,...bad}))]) {
+    const legacy=new CombatReport(3,{...stage,report:data});
+    assert.ok(legacy.partial && !legacy.rows.size);
+    legacy.give(1,10,false);
+    assert.equal(legacy.row(1).dealt,10);
+  }
+});
+
+test('damage log links prefer the latest retained event and exclude contacts outside both clips',()=>{
+  const tape={startTime:20,end:32,duration:12,recording:false,events:[
+    {time:19.99,opponent:1},{time:26,opponent:-1},{time:27},{time:32,opponent:2},{time:33,opponent:3}],
+    highlight:{startTime:2,end:6,events:[{time:2,opponent:0},{time:3,opponent:2},{time:5,opponent:0}]}};
+  const links=reviewContacts(tape);
+  assert.equal(links.size,3);
+  assert.equal(links.get(0).track,tape.highlight);
+  assert.equal(links.get(0).event.time,5);
+  assert.equal(links.get(2).track,tape);
+  assert.equal(links.get(-1).event.time,26);
+  assert.equal(reviewContacts({...tape,recording:true}).size,0);
+  assert.equal(reviewContacts({...tape,duration:.2}).size,0);
 });
 
 test('signal capture is floor-aware and only one team can score', () => {

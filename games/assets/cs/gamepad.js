@@ -204,7 +204,8 @@ export class GamepadInput {
 
   review({pressed,held,look},now,dt) {
     const g=this.game,r=g.replay;
-    if(pressed&B.crouch) {r.close(); this.release();return;}
+    // Clear the replay buttons before close restores the result selection.
+    if(pressed&B.crouch) {this.release(); r.close();return;}
     if(pressed&(B.jump|B.menu)) r.toggle();
     if(pressed&B.use) r.toggleFollow();
     if(pressed&B.knife) r.toggleRival();

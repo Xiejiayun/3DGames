@@ -96,10 +96,11 @@ export class RoundReplay {
     this.game.dirty=true;
   }
 
-  open() {
+  open(target=null) {
     const g=this.game, tape=this.tape, tr=g.translate;
     if(!['dead','won'].includes(g.state) || g.contextLost || tape.duration<.5 || tape.recording) return;
     this.state=g.state;
+    this.selected=target?.event;
     this.world=new ReplayWorld(g,tape);
     g.state='replay';
     g.ui.hide('end');
@@ -114,8 +115,9 @@ export class RoundReplay {
     $('replay-clips').setAttribute('aria-label',tr('review.clips'));
     this.positions=[0,0];
     const quiet=tape.highlight && !tape.events.some(e=>e.time>=tape.startTime && isContact(e));
-    this.selectTrack(quiet ? tape.highlight : tape);
-    this.play(!g.reduceMotion.matches);
+    this.selectTrack(target?.track || (quiet ? tape.highlight : tape));
+    if(target) this.seek(target.event.time-this.track.startTime);
+    this.play(!target && !g.reduceMotion.matches);
     $('replay-play').focus({preventScroll:true});
   }
 
@@ -171,7 +173,18 @@ export class RoundReplay {
     g.state=this.state;
     g.last=-1; g.dirty=true;
     g.ui.showEnd(g.state==='won');
-    $('btn-review').focus({preventScroll:true});
+    let button=$('btn-review');
+    if(this.selected) {
+      g.ui.showBoard(true);
+      const slot=this.selected.opponent;
+      this.selected=null;
+      button=$('end-board').querySelector('[data-opponent="'+slot+'"]') || $('btn-board');
+    }
+    if(g.input.pad.active) g.input.pad.menu.enter('result',button);
+    else {
+      button.focus({preventScroll:true});
+      button.scrollIntoView({block:'nearest'});
+    }
   }
 
   syncControls() {
@@ -285,7 +298,7 @@ export class RoundReplay {
       if(e.time>time+1e-7) continue;
       if(time-e.time>1.15) break;
       if(e.kind==='hurt' && e.time>a.time && hp===null) hp=e.hp;
-      if(!recent && isContact(e)) recent=e;
+      if((!recent && isContact(e)) || (e===this.selected && time-e.time<1e-6)) recent=e;
     }
     const note=$('replay-event');
     $('replay-vitals').textContent=(this.rival && follow ? tr('you')+' · ' : '')+(hp??a.hp)+' HP';

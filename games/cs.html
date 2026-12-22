@@ -1107,6 +1107,7 @@ import { GamepadInput, PAD_LABELS, PAD_LEGEND, PAD_TEXT } from './assets/cs/game
 import { SignalMatch } from './assets/cs/signal.js';
 import { SIGNAL } from './assets/cs/signal-rules.js';
 import { CampaignProgress, stageFits } from './assets/cs/progress.js';
+import { CombatReport } from './assets/cs/combat-report.js';
 import { ThrowGuide } from './assets/cs/throw-guide.js';
 import { THROW, attachDigits, bindDigits, poseThrow, resetThrow } from './assets/cs/throw-pose.js';
 import { poseReload, resetReload } from './assets/cs/reload-pose.js';
@@ -2078,6 +2079,11 @@ const I18N = {
     'signal.win': 'Beacon secured', 'signal.loss': 'Signal lost', 'signal.draw': 'Stalemate',
     'signal.result': 'Your squad {home} – {away} Rivals',
     'signal.board': 'Team stats', 'signal.personal': 'My stats',
+    'combat.title': 'Damage log', 'combat.opponent': 'Opponent', 'combat.dealt': 'Dealt', 'combat.taken': 'Taken',
+    'combat.watch': 'Replay', 'combat.other': 'Other', 'combat.total': 'Total',
+    'combat.lethal': 'Fatal hit', 'combat.down': 'Eliminated',
+    'combat.legend': 'HP lost after armor · × hits', 'combat.partial': 'HP × hits · Earlier records unavailable',
+    'combat.jump': 'Review the latest recorded hit · {name}',
     'board.squad': 'Player', 'board.kills': 'Kills', 'board.assists': 'Ast', 'board.deaths': 'Deaths', 'board.held': 'Held',
     'board.home': 'Your squad', 'board.away': 'Rivals',
     'board.rule': 'Assist with 20 damage in the 6s before a teammate scores a kill.',
@@ -2389,6 +2395,11 @@ const I18N = {
     'signal.win': '争夺胜利', 'signal.loss': '信标失守', 'signal.draw': '平局',
     'signal.result': '我方 {home} – {away} 对方',
     'signal.board': '队伍战绩', 'signal.personal': '个人战绩',
+    'combat.title': '交战明细', 'combat.opponent': '对手', 'combat.dealt': '造成', 'combat.taken': '承受',
+    'combat.watch': '回看', 'combat.other': '其他', 'combat.total': '合计',
+    'combat.lethal': '致命一击', 'combat.down': '已击倒',
+    'combat.legend': '护甲减伤后实际扣除的 HP · × 次数', 'combat.partial': 'HP × 次数 · 缺少早期记录',
+    'combat.jump': '回看最近有记录的交手 · {name}',
     'board.squad': '队员', 'board.kills': '击倒', 'board.assists': '助攻', 'board.deaths': '阵亡', 'board.held': '守点',
     'board.home': '我方', 'board.away': '对方',
     'board.rule': '队友击倒对手前 6 秒内，累计造成至少 20 点伤害记一次助攻。',
@@ -5964,8 +5975,10 @@ class Player {
     const k = type === 'bullet' ? P.armorAbsorb : type === 'explosion' ? 0.4 : 0;
     if (this.armor > 0 && k > 0) { const absorbed = Math.min(this.armor, dmg * k); this.armor -= absorbed; dmg -= absorbed; plated = true; }
     const lost = Math.min(this.health, dmg);
+    const opponent=shooter ? g.enemies.list.indexOf(shooter) : -1;
     g.stats.damageTaken += lost;
     if (g.signalMode) g.signal.board.hit(this,by,lost,g.signal.round.elapsed);
+    else g.combat?.take(opponent,lost,lost>=this.health);
     this.health -= dmg; this.sinceHit = 0; this.regen = false;
     this.shake = Math.max(this.shake, type === 'bullet' ? 0.3 : 0.5);
     if (plated) g.sound.armorHit(); else g.sound.hurt();
@@ -5976,7 +5989,7 @@ class Player {
     g.ui.damage(lost,bearing,level);
     g.replay.tape.event(g.time,'hurt',{bearing,level,value:Math.round(lost),
       hp:displayedHealth(this.health),range:src ? Math.round(range) : null,
-      shooter:type==='bullet' && shooter ? g.enemies.list.indexOf(shooter) : -1,weapon:cause,
+      opponent,shooter:type==='bullet' ? opponent : -1,weapon:cause,
       name:by || cause || tr(type==='fall'?'feed.fall':'feed.frag')});
     if (this.health <= 0) {
       this.health = 0; this.alive = false;
@@ -6789,7 +6802,7 @@ class GrenadeSystem {
       P.body.vel.x += dx * il * push; P.body.vel.z += dz * il * push; P.body.vel.y += 5.5 * k * exposure;
       if (P.body.vel.y > 0.5) P.body.onGround = false;
       if (k * exposure > 0.25) g.sound.ring(clamp((k * exposure - 0.25) / 0.5, 0.2, 1));
-      P.takeDamage(o.dp * Math.pow(k, 1.25) * exposure, 'explosion', _v2.set(x, y, z), o.foe ? o.foe.name : '', o.label);
+      P.takeDamage(o.dp * Math.pow(k, 1.25) * exposure, 'explosion', _v2.set(x, y, z), o.foe ? o.foe.name : '', o.label,o.foe);
     }
     const RE = o.re;
     for (const e of g.enemies.list) {
@@ -7473,10 +7486,14 @@ class Enemy {
     if (!this.alive || this.shield>0 || amount <= 0) return false;
     const g = this.game, P = g.player, A = this.ai; info = info || {};
     const unaware = !this.alerted, mine = !info.by && !info.self;
-    if (mine) g.replay.tape.event(g.time,amount>=this.hp?'kill':'hit',{
-      name:this.name,value:Math.round(Math.min(this.hp,amount)),through:!!info.through,
-    });
-    if (g.signalMode) g.signal.board.hit(this,info.by,Math.min(this.hp,amount),g.signal.round.elapsed,info.self);
+    const lost=Math.min(this.hp,amount);
+    if (mine) {
+      g.combat?.give(this.idx,lost,amount>=this.hp);
+      g.replay.tape.event(g.time,amount>=this.hp?'kill':'hit',{
+        name:this.name,opponent:this.idx,value:Math.round(lost),through:!!info.through,
+      });
+    }
+    if (g.signalMode) g.signal.board.hit(this,info.by,lost,g.signal.round.elapsed,info.self);
     this.hp -= amount; this.sinceHit = 0; this.regen=false; this.flinch = Math.min(1, this.flinch + 0.55);
     if (mine) this.hpShow = 3.2;
     if (g.signalMode) {
@@ -8188,6 +8205,7 @@ class UIManager {
   transient(parent, el, life, fadeAt) { parent.appendChild(el); this.timed.push({ el, t: 0, life, fadeAt: fadeAt || life }); }
   clearTransient() {
     this.steps.reset();
+    this.$('end-board').replaceChildren();
     for (const it of this.timed) if (it.el.parentNode) it.el.parentNode.removeChild(it.el);
     this.timed.length = 0; this.el.msg.classList.remove('on'); this.el.banner.classList.remove('show'); this.el.tip.classList.remove('on');
     this.reticle.gap=8;
@@ -8647,17 +8665,21 @@ class UIManager {
 
   showBoard(open) {
     const button=this.$('btn-board'), board=this.$('end-board');
-    button.hidden=!this.game.signalMode;
+    const g=this.game;
+    button.hidden=!g.signalMode && !g.combat?.rows.size;
+    if(button.hidden) open=false;
     button.setAttribute('aria-expanded',String(open));
-    button.textContent=tr(open?'signal.personal':'signal.board');
+    button.textContent=tr(open?'signal.personal':g.signalMode?'signal.board':'combat.title');
     board.hidden=!open;
     this.el.end.classList.toggle('show-board',open);
-    if (open) this.game.signal.board.render(board,tr);
+    if(!open) board.replaceChildren();
+    else if(g.signalMode) g.signal.board.render(board,tr);
+    else g.combat.render(board,g,tr);
     this.el.end.querySelector('.end-body').scrollTop=0;
   }
 
-  showEnd(win) {
-    this.showBoard(false);
+  showEnd(win,refresh=false) {
+    if(!refresh) this.showBoard(false);
     this.$('btn-review').hidden = this.game.replay.tape.duration < .5 || this.game.replay.tape.recording;
     this.$('btn-next').disabled = false;
     const g = this.game, s = g.stats, total = g.enemies.list.length, alive = g.enemies.aliveCount;
@@ -9292,6 +9314,7 @@ class Game {
       cash: p.cash, armor: p.armor, weapons: this.weapons.snapshot(),
       cleared: this.enemies.list.filter(e=>!e.alive).map(e=>e.idx),
       supplies: this.loot.snapshot(),
+      report: this.combat.snapshot(),
     };
     const saved = this.progress.save();
     this.ui.toast(tr(saved ? 'run.saved' : 'run.session'), 'cash');
@@ -9354,6 +9377,7 @@ class Game {
     this.stats = stage ? { ...stage.stats } : { shots: 0, hits: 0, headshots: 0, kills: 0, damageTaken: 0 };
     this.fx.reset(); this.grenades.reset(); this.map.resetProps(); this.loot.reset(stage);
     this.manifest.reset(this.signalMode ? 0 : n); this.enemies.reset(n,true);
+    this.combat=this.signalMode ? null : new CombatReport(this.enemies.list.length,stage);
     if (stage) for (const idx of stage.cleared) {
       const e = this.enemies.list[idx];
       e.alive = false; e.state = 'dead'; e.deadT = 11; e.group.visible = false;
@@ -9381,7 +9405,7 @@ class Game {
     if (this.maps[index]) return;
     const result = this.rescue.result;
     const refresh = () => {
-      if (this.state === 'won' && result === this.rescue.result) this.ui.showEnd(true);
+      if (this.state === 'won' && result === this.rescue.result) this.ui.showEnd(true,true);
     };
     this.loadMap(index).then(refresh, refresh);
   }
@@ -9390,7 +9414,7 @@ class Game {
     if (this.signalMode) { this.launch(1,'new'); return; }
     if (!this.maps[this.siteFor(this.level+1)]) {
       if (this.loading.has(this.siteFor(this.level+1))) return;
-      this.prepareNext(); this.ui.showEnd(true); return;
+      this.prepareNext(); this.ui.showEnd(true,true); return;
     }
     if (this.rescueMode && this.level === SITES.length) this.launch(1, 'new');
     else this.launch(this.level + 1, 'next');
@@ -9403,6 +9427,7 @@ class Game {
   toMenu() {
     if (this.state !== 'paused' && this.state !== 'won' && this.state !== 'dead') return;
     this.replay.tape.clear(true);
+    this.combat=null;
     this.state = 'menu'; this.pendingPlay = false; this.input.release();
     this.sound.setShelter(false);
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();

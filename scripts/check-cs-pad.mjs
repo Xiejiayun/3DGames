@@ -192,6 +192,16 @@ export async function checkGamepad(browser, origin) {
       g.player.takeDamage(2,'bullet',attacker.body.pos,attacker.name,'AK-47',attacker);
       g.finish();tick();
       check(g.state==='dead' && !$('btn-review').hidden,'result');
+      tap(2);
+      check(!$('end-board').hidden && $('end-board').querySelector('[data-opponent="0"]'),'contact log');
+      tap(13);
+      const slot=document.activeElement.dataset.opponent;
+      check(slot!=null,'focus replay in log');
+      tap(0);
+      check(g.state==='replay' && !g.replay.playing && g.replay.selected?.opponent===Number(slot),'jump to contact');
+      tap(1);
+      check(g.state==='dead' && document.activeElement.dataset.opponent===slot,'return to contact');
+      tap(2);check($('end-board').hidden,'close log');
       tap(3);
       check(g.state==='replay' && !$('replay-pad').hidden && !g.replay.playing,'reduced motion replay');
       tap(13);check(g.replay.orbit.shooter===0 && g.replay.orbit.enabled,'attacker view');

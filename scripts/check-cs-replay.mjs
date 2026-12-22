@@ -262,8 +262,20 @@ export async function checkReplayHighlights(page) {
       r.close();
       checks.stable=r.audio.tape===t && r.track===t && !r.world && g.map.scene.parent===g.scene &&
         !r.audio.channel && t.end===end && JSON.stringify(g.stats)===stats && p.body.pos.equals(position) && saved===inventory();
+      $('btn-board').click();
+      const row=g.combat.rows.get(target.idx);
+      checks.report=row.dealt===target.maxHp && row.hits===2 && row.down && !$('end-board').hidden;
+      const button=()=>$('end-board').querySelector('[data-opponent="'+target.idx+'"]');
+      button().click();
+      r.update(performance.now(),'low');
+      checks.contact=r.track===clip && !r.playing && r.selected.kind==='kill' &&
+        Math.abs(r.selected.time-r.track.startTime-r.offset)<1e-5 &&
+        $('replay-event').textContent.includes(target.name);
+      r.close();
+      checks.focus=document.activeElement===button() && !$('end-board').hidden && saved===inventory();
       g.toMenu();
-      checks.clean=!t.highlight && !t.count && !t.frames.length && !t.drops.length;
+      checks.clean=!t.highlight && !t.count && !t.frames.length && !t.drops.length &&
+        !r.selected && !g.combat && !$('end-board').children.length;
       return {...checks,clipSeconds:clip.duration};
     };
     g.enemies.update=()=>{};

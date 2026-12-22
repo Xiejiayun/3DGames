@@ -21,6 +21,7 @@ export async function checkProgress(page) {
     g.input.fallback=true; g.start();
     g.player.cash=1725; g.player.armor=53.25; g.weapons.inv.ar.mag=11;
     g.stats.kills=1; g.stats.damageTaken=16.75; g.enemies.list[0].alive=false;
+    g.combat.give(0,100,true);g.combat.take(1,16.75,false);
     const spawn=g.player.body.pos;
     g.loot.drop(spawn.x,spawn.y,spawn.z);
     g.loot.items[0].type='cash';
@@ -43,6 +44,7 @@ export async function checkProgress(page) {
   assert.equal(first.run.stage.elapsed,27.25);
   assert.equal(first.run.stage.supplies.length,1);
   assert.equal(first.run.stage.supplies[0].cash,275);
+  assert.equal(first.run.stage.report.rows.length,2);
   assert.ok(!('pose' in first.run.stage.supplies[0]));
 
   await reload();
@@ -72,6 +74,7 @@ export async function checkProgress(page) {
       g.manifest.found,g.manifest.group.visible,g.rescue.people[1].pin.visible];
   });
   assert.deepEqual(restored,['souk',1,1725,53.25,11,27.25,1,16.75,false,true,true,false,false]);
+  assert.deepEqual(await page.evaluate(()=>MIDNIGHT_PORT.combat.snapshot()),first.run.stage.report);
 
   const supplies=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT, rows=[];
@@ -87,11 +90,16 @@ export async function checkProgress(page) {
   });
   const snapshot=[1725,first.run.stage.supplies,1,0];
   assert.deepEqual(supplies,[snapshot,[2000,[],0,0],snapshot]);
+  assert.deepEqual(await page.evaluate(()=>MIDNIGHT_PORT.combat.snapshot()),first.run.stage.report);
 
   // A fresh page has only the starting district. A cancelled or failed download
   // must preserve the payout and must never pull the player into the wrong mode.
   const payout=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT; g.resume(); g.endWin=true; g.finish(); g.finish();
+    document.getElementById('btn-board').click();
+    const board=document.getElementById('end-board');
+    if(board.hidden || board.querySelectorAll('tbody tr').length!==2 || board.querySelector('button'))
+      throw Error('Restored stats must not link to a previous session');
     return {cash:g.player.cash,bonus:g.lastBonus,run:g.progress.read()};
   });
   assert.equal(payout.cash,1725+payout.bonus);
@@ -119,11 +127,11 @@ export async function checkProgress(page) {
   await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');
   assert.deepEqual(await page.evaluate(()=>{
     const g=MIDNIGHT_PORT;
-    const before=[g.level,g.map.key,g.rescue.locked,g.player.cash,g.weapons.inv.ar.mag,g.medals.slice(),g.completed,g.loot.items.length];
+    const before=[g.level,g.map.key,g.rescue.locked,g.player.cash,g.weapons.inv.ar.mag,g.medals.slice(),g.completed,g.loot.items.length,g.combat.rows.size];
     g.player.body.pos.copy(g.rescue.relay.position); g.rescue.guide(); g.rescue.interact();
     g.pause(); g.toMenu();
     return before;
-  }),[2,'summit',true,payout.cash,30,[3],2,0]);
+  }),[2,'summit',true,payout.cash,30,[3],2,0,0]);
   await reload();
   await page.locator('#btn-continue').click();
   await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');

@@ -154,6 +154,51 @@ export async function checkCoverShots(page) {
   });
 }
 
+export async function checkAttribution(page) {
+  return page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,{mode,player,ui}=g,ready=g.sound.ready;
+    const check=(ok,name)=>{if(!ok) throw Error('Credit · '+name);};
+    const result=[];
+    try {
+      g.sound.ready=false;
+      for(const mode of ['rescue','classic']) {
+        g.setMode(mode);g.beginLevel(1,'new');g.state='playing';
+        const initial=player.cash,total=g.best.kills;
+        const [first,second,last]=g.enemies.list;
+        const site=g.map.nav.nodes.find(n=>n.y===0 && g.world.bodyFree(n.x,0,n.z,.45,10));
+        const drop=actor=>{
+          // Isolate the landing from the regular sight and patrol updates.
+          actor.sense=actor.think=()=>{};
+          const b=actor.body;
+          b.pos.set(site.x,6,site.z);b.vel.set(0,0,0);b.onGround=false;b.landed=0;
+          for(let i=0;i<100 && !b.landed;i++) {g.time+=.02;actor.update(.02);}
+          check(b.landed>0,'landing');
+        };
+        drop(first);
+        check(first.alive && first.hp<first.maxHp && first.hpShow<=0 && !first.alerted && !first.hasLast,'no false alert');
+        second.hp=1;
+        drop(second);
+        const feed=ui.el.feed.lastElementChild;
+        check(!second.alive && feed.querySelector('.foe')?.textContent===second.name &&
+          feed.querySelector('.wp')?.textContent===g.translate('feed.fall') && !feed.querySelector('.who'),'self fall');
+        first.damage(999,{by:last.name,weapon:g.translate('feed.frag'),blast:true});
+        check(ui.el.feed.lastElementChild.querySelectorAll('.foe').length===2,'same team');
+        for(const e of g.enemies.list) if(e!==last) e.alive=false;
+        last.hp=1;drop(last);
+        check(!g.enemies.aliveCount && g.loot.items.length===3 && !!g.endWin===(mode==='classic'),'progression');
+        check(player.cash===initial && !g.stats.kills && g.best.kills===total &&
+          !g.replay.tape.events.some(e=>e.kind==='hit' || e.kind==='kill'),'unearned kill');
+        result.push(mode);
+        g.state='paused';g.toMenu();
+      }
+      return result;
+    } finally {
+      if(g.state!=='menu'){g.state='paused';g.toMenu();}
+      g.setMode(mode);g.sound.ready=ready;
+    }
+  });
+}
+
 export async function checkCombat(page) {
   return page.evaluate(() => {
     const g = MIDNIGHT_PORT, w = g.weapons, i = g.input, p = g.player;

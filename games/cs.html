@@ -7472,8 +7472,8 @@ class Enemy {
   damage(amount, info) {
     if (!this.alive || this.shield>0 || amount <= 0) return false;
     const g = this.game, P = g.player, A = this.ai; info = info || {};
-    const unaware = !this.alerted, mine = !info.by;
-    if (mine && !info.self) g.replay.tape.event(g.time,amount>=this.hp?'kill':'hit',{
+    const unaware = !this.alerted, mine = !info.by && !info.self;
+    if (mine) g.replay.tape.event(g.time,amount>=this.hp?'kill':'hit',{
       name:this.name,value:Math.round(Math.min(this.hp,amount)),through:!!info.through,
     });
     if (g.signalMode) g.signal.board.hit(this,info.by,Math.min(this.hp,amount),g.signal.round.elapsed,info.self);
@@ -7486,13 +7486,15 @@ class Enemy {
     if (this.hp <= 0) {
       this.die(info);
       if (!info.blast) {
-        if (info.silent && unaware) A.witness(this); else A.raiseAlarm(this);
+        if (info.self || (info.silent && unaware)) A.witness(this); else A.raiseAlarm(this);
       }
       return true;
     }
+    // A hard landing alone is not evidence of an attacker.
+    if(info.self) return false;
     // All survivors hear the blast after damage is resolved. Sharing
     // the thrower's current location here would disclose a silent flank.
-    if (mine && !info.self && !info.blast) { this.last.copy(P.body.pos); this.hasLast = true; }
+    if (mine && !info.blast) { this.last.copy(P.body.pos); this.hasLast = true; }
     this.alerted = true; this.hearT = 0; this.waitT = 0;
     if (this.state === 'patrol' || this.state === 'search' || this.state === 'guard' || this.state === 'investigate') {
       this.enterCombat(); this.react = Math.min(this.react, 0.3);
@@ -8202,10 +8204,13 @@ class UIManager {
     this.el.hit.classList.toggle('precise', precise);
     this.el.hit.classList.toggle('through', through);
   }
-  killFeed(killer, victim, weapon, tag, byPlayer) {
+  killFeed(killer, victim, weapon, tag, friendly, friendlyVictim=!friendly) {
     const row = document.createElement('div'); row.className = 'kf';
     const add = (cls, txt) => { const s = document.createElement('span'); s.className = cls; s.textContent = txt; row.appendChild(s); };
-    add(byPlayer ? 'who' : 'foe', killer); add('wp', weapon); add(byPlayer ? 'foe' : 'who', victim); if (tag) add('tag', tag);
+    if(killer) add(friendly ? 'who' : 'foe',killer);
+    if(weapon) add('wp',weapon);
+    add(friendlyVictim ? 'who' : 'foe',victim);
+    if(tag) add('tag',tag);
     while (this.el.feed.children.length >= 5) this.el.feed.removeChild(this.el.feed.firstChild);
     this.transient(this.el.feed, row, 6, 5.2);
   }
@@ -9500,7 +9505,7 @@ class Game {
   onEnemyKilled(e, info) {
     if (this.signalMode) { this.signal.down(e,info); return; }
     const head = info.zone === 'head', left = this.enemies.aliveCount;
-    if (info.by) this.ui.killFeed(info.by, e.name, info.weapon || '', '', false);
+    if (info.by || info.self) this.ui.killFeed(info.self || info.by===e.name ? '' : info.by,e.name,info.weapon,'',false,false);
     else {
       this.stats.kills++;
       if (!this.rescueMode) {
@@ -9526,10 +9531,10 @@ class Game {
     this.deathType = type || 'bullet'; this.deathBy = by || (fall ? tr('feed.fall') : cause || tr('feed.frag'));
     const weapon = fall ? tr('feed.fall') : cause || (boom ? tr('feed.frag') : RIFLES[this.enemies.rifle].short);
     if (this.signalMode) {
-      this.signal.heroDown(this.deathBy, fall ? '' : weapon);
+      this.signal.heroDown(by,weapon);
       return;
     }
-    this.ui.killFeed(this.deathBy, tr('you'), weapon, '', false);
+    this.ui.killFeed(by, tr('you'), weapon, '', false);
     this.endT = 2.0; this.endWin = false;
   }
 

@@ -115,7 +115,7 @@ export class SignalMatch {
       g.stats.kills++;
       g.player.addCash(300);
     }
-    g.ui.killFeed(mine?g.translate('you'):info.by||e.name,e.name,info.weapon||'',
+    g.ui.killFeed(mine?g.translate('you'):killer?.name,e.name,info.weapon||'',
       info.zone==='head'?g.translate('feed.headshot'):'',e.team==='away');
   }
 

@@ -826,6 +826,7 @@ import { CampaignProgress, stageFits } from './assets/cs/progress.js';
 import { ThrowGuide } from './assets/cs/throw-guide.js';
 import { Gait, stepLength } from './assets/cs/gait.js';
 import { PlayerPose } from './assets/cs/player-pose.js';
+import { movePlayer, Recoil } from './assets/cs/handling.js';
 import { ClassicSearch } from './assets/cs/search.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
 import { ActorShadows } from './assets/cs/actor-shadows.js';
@@ -5257,6 +5258,7 @@ class Player {
     };
     this.eye = new THREE.Vector3();
     this.avatar = new PlayerPose(this,poseRig);
+    this.recoil = new Recoil();
     this.reset();
   }
 
@@ -5269,7 +5271,7 @@ class Player {
     if (!keepGear) { this.armor = 0; this.cash = P.startCash; }
     this.crouching = false; this.sprinting = false; this.moving = false;
     this.eyeH = P.eyeStand; this.stepOff = 0; this.landDip = 0; this.tilt = 0;
-    this.recP = 0; this.recY = 0; this.recTP = 0; this.recTY = 0; this.recHold = 0;
+    this.recoil.reset();
     this.shake = 0; this.bob = 0; this.bobAmp = 0; this.coyote = 0; this.sinceHit = 99; this.stepDist = 0;
     this.deathT = 0; this.lookDX = 0; this.lookDY = 0; this.speed = 0;
     this.regen = false; this.stagger = 0; this.tiltKick = 0; this.beatT = 0; this.loud = 0; this.loudAt = -9;
@@ -5292,7 +5294,9 @@ class Player {
     if (!this.game.world.bodyFree(b.pos.x, b.pos.y, b.pos.z, b.radius, P.standH)) return false;
     this.crouching = false; b.height = P.standH; return true;
   }
-  addRecoil(v, h) { this.recTP += v * DEG; this.recTY += h * DEG; this.recHold = 0.13; }
+  get recP() { return this.recoil.pitch; }
+  get recY() { return this.recoil.yaw; }
+  addRecoil(v, h, time) { this.recoil.kick(time, v * DEG, h * DEG); }
   addCash(n) { this.cash += n; this.game.ui.cashBump(); }
   surface() { const c = this.body.groundCol; return c ? c.mat : 'concrete'; }
   noise(radius, kind) {
@@ -5343,8 +5347,6 @@ class Player {
     if (this.stagger > 0) speed *= 1 - 0.55 * clamp(this.stagger / 0.45, 0, 1);
 
     const acc = b.onGround ? (this.moving ? 58 : 46) : (this.moving ? 13 : 1.2);
-    const tvx = wx * speed, tvz = wz * speed, dvx = tvx - b.vel.x, dvz = tvz - b.vel.z, dl = Math.hypot(dvx, dvz), md = acc * dt;
-    if (dl <= md) { b.vel.x = tvx; b.vel.z = tvz; } else { b.vel.x += (dvx / dl) * md; b.vel.z += (dvz / dl) * md; }
 
     this.coyote = b.onGround ? 0.11 : Math.max(0, this.coyote - dt);
     inp.jumpBuf = Math.max(0, inp.jumpBuf - dt);
@@ -5355,7 +5357,8 @@ class Player {
       }
     }
 
-    g.world.moveBody(b, dt);
+    const fromX=b.pos.x, fromZ=b.pos.z;
+    movePlayer(g.world,b,wx*speed,wz*speed,acc,dt);
     if (b.lift !== 0) this.stepOff = clamp(this.stepOff - b.lift, -0.7, 0.7);
     this.stepOff = damp(this.stepOff, 0, 13, dt);
     if (b.landed > 3) {
@@ -5381,8 +5384,9 @@ class Player {
     const targetAmp = b.onGround ? clamp(this.speed / P.sprint, 0, 1) : 0;
     this.bobAmp = damp(this.bobAmp, targetAmp, 9, dt);
     if (b.onGround && this.speed > 0.6) {
-      this.bob += this.speed * dt * (this.sprinting ? 1.5 : 1.75);
-      this.stepDist += this.speed * dt;
+      const travel=Math.hypot(b.pos.x-fromX,b.pos.z-fromZ);
+      this.bob += travel * (this.sprinting ? 1.5 : 1.75);
+      this.stepDist += travel;
       const stride = this.sprinting ? 2.5 : this.crouching ? 1.5 : 2.05;
       if (this.stepDist > stride) {
         this.stepDist -= stride; const mat = this.surface(), N = CFG.noise, k = mat === 'metal' ? N.metal : 1;
@@ -5393,9 +5397,7 @@ class Player {
 
     this.eyeH = damp(this.eyeH, this.crouching ? P.eyeCrouch : P.eyeStand, 12, dt);
     this.tilt = damp(this.tilt, this.tiltKick * 0.35, 10, dt);
-    this.recHold -= dt;
-    if (this.recHold <= 0) { this.recTP = damp(this.recTP, 0, 5.5, dt); this.recTY = damp(this.recTY, 0, 5.5, dt); }
-    this.recP = damp(this.recP, this.recTP, 26, dt); this.recY = damp(this.recY, this.recTY, 26, dt);
+    this.recoil.sample(g.time);
     this.shake = Math.max(0, this.shake - dt * 1.9);
     this.sinceHit += dt;
     this.regen = this.sinceHit > Difficulty.def.regen && this.health < P.maxHp;
@@ -5766,9 +5768,9 @@ class WeaponSystem {
     return clipMuzzle(g.world,eye.x,eye.y,eye.z,out);
   }
 
-  fireGun(d, st) {
+  fireGun(d, st, time = this.game.time) {
     const g = this.game, P = g.player, cam = g.camera, W = g.world;
-    st.mag--; this.cool = 60 / d.rpm; this.sinceShot = 0; g.stats.shots++;
+    st.mag--; this.cool = 60 / d.rpm; this.sinceShot = g.time - time; g.stats.shots++;
     const F = cam.getWorldDirection(_v1), R = _v2.setFromMatrixColumn(cam.matrixWorld, 0), U = _v3.setFromMatrixColumn(cam.matrixWorld, 1);
     const sp = this.currentSpread(d) * DEG, a = Math.random() * TAU, r = sp * Math.sqrt(Math.random());
     const dx0 = F.x + R.x * Math.cos(a) * r + U.x * Math.sin(a) * r, dy0 = F.y + R.y * Math.cos(a) * r + U.y * Math.sin(a) * r, dz0 = F.z + R.z * Math.cos(a) * r + U.z * Math.sin(a) * r;
@@ -5812,9 +5814,12 @@ class WeaponSystem {
     const mz = this.muzzleWorld(_v4);
     g.fx.tracer(mz.x, mz.y, mz.z, ox + dx * endT, oy + dy * endT, oz + dz * endT, d.tracer, d.scoped ? 0.045 : 0.028, P.avatar.muzzle());
     const adsK = lerp(1, 0.72, this.ads), climb = 1 + Math.min(this.burst, 9) * 0.045;
-    P.addRecoil(d.recV * climb * adsK * (P.crouching ? 0.85 : 1), (Math.random() * 2 - 1) * d.recH * adsK + (d.auto ? Math.sin(this.burst * 0.9) * 0.12 : 0));
+    P.addRecoil(d.recV * climb * adsK * (P.crouching ? 0.85 : 1), (Math.random() * 2 - 1) * d.recH * adsK + (d.auto ? Math.sin(this.burst * 0.9) * 0.12 : 0), time);
     this.burst++; this.bloom = Math.min(d.bloomMax, this.bloom + d.bloom);
-    this.kickZ += d.kick; this.kickR += d.kick * 1.35; P.shake = Math.max(P.shake, d.scoped ? 0.5 : 0.16);
+    // The shot's kick starts at the trigger instant, not one step earlier.
+    this.kickZ += d.kick * Math.exp(-15*this.sinceShot);
+    this.kickR += d.kick * 1.35 * Math.exp(-13*this.sinceShot);
+    P.shake = Math.max(P.shake, d.scoped ? 0.5 : 0.16);
 
     this.flashT = 0.05;
     const mdl = this.models[this.current];
@@ -5903,6 +5908,8 @@ class WeaponSystem {
     this.cool = this.cool - dt > 1e-7 ? this.cool - dt : 0;
     this.throwCool = Math.max(0, this.throwCool - dt);
     this.fireBuf = Math.max(0, this.fireBuf - dt); this.sinceShot += dt;
+    this.kickZ = damp(this.kickZ, 0, 15, dt); this.kickR = damp(this.kickR, 0, 13, dt);
+    const startBloom=this.bloom;
     this.bloom = Math.max(0, this.bloom - dt * 5.5);
     if (this.sinceShot > 0.22) this.burst = 0;
     if (this.autoSelect && !this.pending) { const id = this.autoSelect; this.autoSelect = null; this.select(id); }
@@ -5938,7 +5945,20 @@ class WeaponSystem {
         if (trigger && !busy && !this.reloading && !this.pendingThrow && this.cool <= 0 && this.sprintBlend < 0.3) {
           this.fireBuf = 0;
           if (st.mag > 0) {
-            this.fireGun(d, st);
+            // A continuous burst can become due between simulation ticks.
+            // Aim at the scheduled instant, then draw the remaining recoil.
+            const at=g.time+(d.auto ? carry : 0);
+            if(at<g.time) {
+              this.bloom=Math.max(0,startBloom-(dt+carry)*5.5);
+              P.recoil.sample(at);
+              P.applyCamera();
+            }
+            this.fireGun(d, st, at);
+            if(at<g.time) {
+              this.bloom=Math.max(0,this.bloom+carry*5.5);
+              P.recoil.sample(g.time);
+              P.applyCamera();
+            }
             this.emptyShot=!st.mag && !st.reserve;
             if (d.auto) this.cool += carry;
           }
@@ -5982,7 +6002,8 @@ class WeaponSystem {
     if (this.slashT >= 0) { this.slashT += dt; if (!this.slashHit && this.slashT >= 0.1) { this.slashHit = true; this.knifeStrike(); } if (this.slashT >= 0.36) this.slashT = -1; }
     if (this.throwT >= 0) { this.throwT += dt; if (this.pendingThrow && this.throwT >= this.pendingThrow.at) this.releaseNade(); if (this.throwT >= 0.5) this.throwT = -1; }
     if (this.flashT > 0) {
-      this.flashT -= dt; const k = Math.max(0, this.flashT / 0.05);
+      this.flashT = Math.max(0, this.flashT - Math.min(dt,this.sinceShot));
+      const k = this.flashT / 0.05;
       this.vmFlash.intensity = 3.2 * k; this.worldFlash.intensity = this.flashPeak * k * k;
       for (const id of ['pistol', 'ar', 'sniper']) { const f = this.models[id].flash; f.material.opacity = k; if (k <= 0) f.visible = false; }
       if (k <= 0) this.worldFlash.intensity = 0;
@@ -5999,7 +6020,6 @@ class WeaponSystem {
     const motion = g.reduceMotion.matches ? 0 : 1;
     this.swayX = damp(this.swayX, clamp(-P.lookDX * 0.0011, -0.035, 0.035) * motion, 10, dt);
     this.swayY = damp(this.swayY, clamp(P.lookDY * 0.0011, -0.035, 0.035) * motion, 10, dt);
-    this.kickZ = damp(this.kickZ, 0, 15, dt); this.kickR = damp(this.kickR, 0, 13, dt);
     const hip = d.hip, tgt = d.ads || hip, bob = P.bob * motion, amp = P.bobAmp * (1 - a * 0.92) * motion;
     let px = lerp(hip[0], tgt[0], a), py = lerp(hip[1], tgt[1], a), pz = lerp(hip[2], tgt[2], a), rx = 0, ry = lerp(0.05, 0, a), rz = 0;
     this.idleT += dt * motion; px += Math.sin(this.idleT * 0.9) * 0.0012 * (1 - a); py += Math.sin(this.idleT * 1.7) * 0.0018 * (1 - a * 0.8);

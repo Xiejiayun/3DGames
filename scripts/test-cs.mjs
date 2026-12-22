@@ -13,6 +13,7 @@ import { Cases } from '../games/assets/cs/cases.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
 import { ReplayTape } from '../games/assets/cs/replay-tape.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
+import { movePlayer, Recoil } from '../games/assets/cs/handling.js';
 import { KeyBindings } from '../games/assets/cs/keys.js';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
@@ -480,6 +481,80 @@ test('navigation rejects unsupported gaps, walls, and low headroom', () => {
   world.addBox(0, -1, -3, 2, 0, 3, { ground: true });
   world.addBox(1, 1.5, -3, 2, 3, 3);
   assert.equal(world.walkableLink({ x: -1, y: 0, z: 0 }, { x: 4, y: 0, z: 0 }), false);
+});
+
+test('player acceleration, braking and reversing integrate to the same distance at each frame rate', () => {
+  const world=new PhysicsWorld();
+  world.addBox(-20,-1,-20,20,0,20,{ground:true});
+  const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,a+' vs '+b);
+  const speed=6.2, acc=58;
+  for(const pattern of [[.04],[1/30],[1/60],[1/144],[1/240],[.031,.012,.039,.016]]) {
+    const b={pos:new Vector3(),vel:new Vector3(),radius:.36,height:1.8,onGround:true,step:.55,airStep:.34,snap:.42};
+    const advance=(duration,target,a)=>{
+      for(let i=0;duration>1e-10;i++) {
+        const dt=Math.min(duration,pattern[i%pattern.length]);
+        movePlayer(world,b,target,0,a,dt);
+        duration-=dt;
+      }
+    };
+    advance(.12,speed,acc);
+    close(b.pos.x,speed*(.12-speed/(2*acc)));
+    close(b.vel.x,speed);
+    const started=b.pos.x;
+    advance(.24,-speed,acc);
+    close(b.pos.x,started-speed*(.24-2*speed/acc));
+    close(b.vel.x,-speed);
+    const stopping=b.pos.x;
+    advance(.17,0,46);
+    close(b.pos.x,stopping-speed*speed/92);
+    close(b.vel.x,0);
+    assert.ok(b.onGround);
+  }
+});
+
+test('wall sliding cancels only the blocked axis and preserves jump height',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-10,-1,-10,10,0,10,{ground:true});
+  world.addBox(1,0,-10,1.1,5,10);
+  for(const fps of [25,30,60,120,240]) {
+    const b={pos:new Vector3(),vel:new Vector3(4,8.4,4),radius:.36,height:1.8,onGround:false,step:.55,airStep:.34,snap:.42};
+    let apex=0;
+    for(let i=0;i<fps;i++) {
+      movePlayer(world,b,4,4,13,1/fps);
+      apex=Math.max(apex,b.pos.y);
+      assert.ok(b.pos.x<=.64);
+    }
+    assert.ok(b.onGround && b.vel.x===0 && b.vel.z===4);
+    assert.ok(Math.abs(b.pos.z-4)<1e-6);
+    assert.ok(Math.abs(apex-8.4**2/(2*world.gravity))<.005);
+    movePlayer(world,b,-4,4,58,1/fps);
+    assert.ok(b.vel.x<0 && b.pos.x<.64);
+  }
+});
+
+test('recoil holds briefly and settles smoothly even when a step crosses the release',()=>{
+  const recoil=new Recoil();
+  recoil.kick(0,.8,-.4);
+  recoil.sample(.13);
+  const held=.8*(1-Math.exp(-26*.13));
+  assert.ok(Math.abs(recoil.pitch-held)<1e-10);
+  const until=.307, dt=.00001;
+  let reference=held;
+  for(let i=0;i<17700;i++) {
+    const goal=.8*Math.exp(-5.5*(i+.5)*dt);
+    reference+=(goal-reference)*(1-Math.exp(-26*dt));
+  }
+  recoil.sample(until);
+  assert.ok(Math.abs(recoil.pitch-reference)<1e-8);
+  assert.ok(Math.abs(recoil.yaw+reference/2)<1e-8);
+  recoil.kick(until,.2,.15);
+  assert.ok(Math.abs(recoil.pitch-reference)<1e-8);
+  recoil.sample(until+.04);
+  assert.ok(recoil.pitch>reference);
+  recoil.reset();
+  recoil.sample(0);
+  assert.equal(recoil.pitch,0);
+  assert.equal(recoil.yaw,0);
 });
 
 test('step clearance does not allow walking through a taller wall', () => {

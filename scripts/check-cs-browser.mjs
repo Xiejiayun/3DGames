@@ -18,6 +18,7 @@ import { checkActorDetail } from './check-cs-detail.mjs';
 import { checkActorShadows } from './check-cs-shadows.mjs';
 import { checkRoundReplay } from './check-cs-replay.mjs';
 import { checkFullscreen } from './check-cs-screen.mjs';
+import { checkMotion } from './check-cs-motion.mjs';
 import { checkKeys } from './check-cs-keys.mjs';
 import { checkPlayerPose } from './check-cs-player.mjs';
 import { checkAim } from './check-cs-aim.mjs';
@@ -65,6 +66,7 @@ try {
   report.gait = await checkGait(page);
   report.search = await checkSearch(page);
   report.combat = await checkCombat(page);
+  report.motion = await checkMotion(page);
   report.backup = await checkBackup(page);
   report.signal = await checkSignal(page);
   report.touch = await checkTouch(page);

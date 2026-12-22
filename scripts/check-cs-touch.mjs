@@ -151,6 +151,14 @@ export async function checkTouch(page) {
     await tap('[data-pad="aim"]');
     await page.waitForFunction(()=>MIDNIGHT_PORT.grenades.guide.mesh.visible);
     assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.weapons.smokes),1);
+    await tap('[data-pad="reload"]');
+    await page.waitForFunction(()=>{
+      const g=MIDNIGHT_PORT;
+      return g.weapons.softThrow && g.input.touch.reloadButton.textContent===g.translate('throw.long');
+    });
+    assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.grenades.guide.mesh.visible && MIDNIGHT_PORT.input.ads),true);
+    await tap('[data-pad="reload"]');
+    await page.waitForFunction(()=>!MIDNIGHT_PORT.weapons.softThrow);
     await tap('[data-pad="aim"]');
     await page.waitForFunction(()=>!MIDNIGHT_PORT.grenades.guide.mesh.visible);
     const cash = await page.evaluate(()=>MIDNIGHT_PORT.player.cash);

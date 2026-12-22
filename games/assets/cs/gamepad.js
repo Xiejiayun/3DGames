@@ -16,7 +16,7 @@ export const PAD_TEXT={
   en:{
     'boot.ready':'D-pad to choose · A confirm · X controls',
     'k.help':'Map & controls', 'pad.cycle':'Cycle weapons', 'pad.knife':'Equip knife',
-    'hint.arc':'Hold LT with a grenade equipped to preview the throw and bounces.',
+    'hint.arc':'LT previews the arc. X switches throw strength. A red ! warns of blast damage here.',
     'banner.tip':'↑ Shop · View map and controls',
     'rescue.tip':'Hold Y to interact · View opens the route map',
     'hud.hint':'<b>View</b> Map · <b>↑</b> Shop · <b>Menu</b> Pause',
@@ -34,7 +34,7 @@ export const PAD_TEXT={
   zh:{
     'boot.ready':'十字键选择 · A 确认 · X 按键',
     'k.help':'地图与按键', 'pad.cycle':'切换武器', 'pad.knife':'切换匕首',
-    'hint.arc':'手持投掷物时用 LT 预览飞行与反弹轨迹。',
+    'hint.arc':'用 LT 预览轨迹，X 切换远投或轻抛。红色感叹号表示留在原地可能受伤。',
     'banner.tip':'↑ 购买补给 · View 地图与按键',
     'rescue.tip':'按住 Y 交互 · View 查看路线',
     'hud.hint':'<b>View</b> 地图 · <b>↑</b> 补给 · <b>Menu</b> 暂停',

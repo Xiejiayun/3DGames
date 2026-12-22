@@ -2,7 +2,11 @@ import * as T from 'three';
 
 // Both the world launch and the hand use the same eye-relative offset.
 // The vertical drop is world space, even when the player looks up.
-export const THROW={reach:.55,side:.2,drop:.1,scale:1.3,switchAt:.034,release:.14,returnAt:.28,ready:.36};
+export const THROW={
+  reach:.55,side:.2,scale:1.3,switchAt:.034,release:.14,returnAt:.28,ready:.36,
+  drop:.1,speed:19,lift:3.4,
+  soft:{drop:.22,speed:11,lift:2},
+};
 
 const smooth=T.MathUtils.smoothstep;
 const target=new T.Vector3(), grip=new T.Vector3();
@@ -44,11 +48,11 @@ export function resetThrow(m) {
   m.group.scale.setScalar(1);
 }
 
-export function poseThrow(g,m,time,quick,held) {
+export function poseThrow(g,m,time,quick,held,soft=false) {
   const {release,returnAt}=THROW, hand=m.group;
   const still=g.reduceMotion.matches;
   const lift=quick ? 1-smooth(time,0,.075) : 0;
-  const wind=still ? 0 : Math.sin(Math.PI*Math.min(1,time/release));
+  const wind=still ? 0 : (soft ? .62 : 1)*Math.sin(Math.PI*Math.min(1,time/release));
   const reach=smooth(time,.04,release);
   const lower=smooth(time,release+.024,returnAt);
   const open=smooth(time,release-.018,release+.044);
@@ -56,7 +60,7 @@ export function poseThrow(g,m,time,quick,held) {
   const ratio=g.camera.projectionMatrix.elements[5]/g.vmCamera.projectionMatrix.elements[5];
   // The launch vector offsets the horizontal components of camera
   // right only. Remove its vertical component when the view rolls.
-  const drop=THROW.drop+THROW.side*cam[1];
+  const drop=(soft?THROW.soft.drop:THROW.drop)+THROW.side*cam[1];
   const depth=THROW.reach+drop*cam[9];
   const z=T.MathUtils.clamp(depth/(THROW.scale*ratio),.36,.54);
   const k=ratio*z/depth;
@@ -64,9 +68,9 @@ export function poseThrow(g,m,time,quick,held) {
   // viewmodel cameras. Start drawing the projectile on the release frame.
   target.set(k*(THROW.side-drop*cam[1]),-k*drop*cam[5],-z);
   hand.scale.setScalar(T.MathUtils.lerp(1,T.MathUtils.clamp(k*THROW.scale,.78,1.16),reach));
-  hand.rotation.set(-.12*wind+.33*reach-.7*lower,.05-.24*reach,.21*wind-.36*reach);
+  hand.rotation.set(-.12*wind+(soft ? -.14 : .33)*reach-.7*lower,.05-.24*reach,.21*wind-(soft ? .12 : .36)*reach);
   grip.copy(m.center).multiply(hand.scale).applyQuaternion(hand.quaternion);
-  hand.position.set(.19+.036*wind,-.14-.024*wind,-.4+.05*wind)
+  hand.position.set(.19+.036*wind,-.14-(soft ? .095 : .024)*wind,-.4+.05*wind)
     .lerp(target,reach).sub(grip);
   hand.position.y-=.29*lift+.4*lower;
   hand.position.x+=.07*lift+.14*lower;

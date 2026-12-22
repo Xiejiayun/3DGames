@@ -124,7 +124,11 @@ export async function checkGamepad(browser, origin) {
       tap(11);weapon(60);check(w.current==='ar','quick switch');
       tap(4);weapon(60);check(w.current==='pistol','previous weapon');
       tap(5);weapon(60);check(w.current==='ar','next weapon');
-      tap(14);check(w.pendingThrow?.type==='frag','quick frag');
+      w.select('frag');weapon(60);tick([6]);tick([2,6]);tick([2,6]);
+      check(w.softThrow && i.ads && !w.reloading,'X changes arc once under LT');
+      tick();tap(2);check(!w.softThrow,'X restores regular throw');
+      w.select('ar');weapon(60);
+      tap(14);check(w.pendingThrow?.type==='frag' && !w.tossSoft,'quick frag');
       w.reset();tap(15);check(w.pendingThrow?.type==='smoke','quick smoke');
       w.reset();
 

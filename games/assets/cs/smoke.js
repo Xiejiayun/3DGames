@@ -1,5 +1,8 @@
 import * as T from 'three';
 
+// A moving canister carries the source with it while the cloud grows.
+export const SMOKE=Object.freeze({timeout:5,grow:2.4,life:18,radius:5.8});
+
 // The density tapers quadratically to zero on the ellipsoid. The renderer
 // samples it in view-aligned layers; visibility uses the exact line integral.
 const vertical=1.6, extinction=1.32;

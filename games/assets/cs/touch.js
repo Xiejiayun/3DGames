@@ -21,6 +21,7 @@ export class TouchPad {
     this.stick = document.getElementById('touch-stick');
     this.knob = this.stick.firstElementChild;
     this.aim = document.querySelector('[data-pad="aim"]');
+    this.reloadButton = document.querySelector('[data-pad="reload"]');
     this.duck = document.querySelector('[data-pad="duck"]');
     this.slots = document.getElementById('slots');
     this.enabled = matchMedia('(pointer:coarse)').matches;

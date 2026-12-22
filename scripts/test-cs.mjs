@@ -6,7 +6,8 @@ import { atBeacon, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.j
 import { RANGE, rangeSpawn, RangeRound } from '../games/assets/cs/range-rules.js';
 import { shotGroup } from '../games/assets/cs/range-report.js';
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
-import { SmokeVolumes, smokeDepth, smokeBlocks } from '../games/assets/cs/smoke.js';
+import { SMOKE, SmokeVolumes, smokeDepth, smokeBlocks } from '../games/assets/cs/smoke.js';
+import { ThrowGuide } from '../games/assets/cs/throw-guide.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { CombatReport, reviewContacts } from '../games/assets/cs/combat-report.js';
 import { Squad } from '../games/assets/cs/squad.js';
@@ -460,8 +461,10 @@ test('A trigger has one rising edge and cannot cross a weapon or menu handover',
 });
 
 const Grenades=vm.runInNewContext(
+  html.match(/const clamp = .+/)[0]+'\n'+
+  html.match(/const smooth = .+/)[0]+'\n'+
   html.slice(html.indexOf('class GrenadeSystem {'),html.indexOf('class Enemy {'))+'\nGrenadeSystem',
-  {CFG:{waterY:-2.6}},
+  {SMOKE,_v4:new Vector3(),Quality:{resolve:()=>'low'},CFG:{waterY:-2.6}},
 );
 
 function signalRange() {
@@ -1354,6 +1357,74 @@ test('throws rebound on the near side of thin rails even at sprint speed', () =>
     grenades.game={world};
     const preview=grenades.simulate(0,1.5,0,24.4,1.5,0,.25);
     assert.ok(preview.landed && preview.vx<0 && preview.x<x-grenades.R);
+  }
+});
+
+function throwFixture(path,type) {
+  const scene=new Scene(), world=new PhysicsWorld();
+  world.addBox(-100,-1,-100,100,0,100,{ground:true});
+  const guide=new ThrowGuide(scene),contacts=[],grenades=Object.create(Grenades.prototype);
+  const game={state:'playing',world,scene,grenades,input:{ads:true},player:{alive:true,eye:new Vector3(),
+    chest:v=>v.set(0,1,0),body:{pos:new Vector3(),radius:.34,height:1.8}},
+    weapons:{current:type,throwT:-1,count:()=>1,throwPath:()=>path},camera:{position:new Vector3().copy(path)},
+    sound:{smokeHiss(){},bounce(p){contacts.push(p.clone());}},reduceMotion:{matches:false}};
+  const gr={...path,type,age:0,sx:0,sz:0,owner:{},mesh:new Object3D()};
+  Object.assign(grenades,{game,guide,R:.085,list:[gr],clouds:[],smoke:{update(){}}});
+  return {world,grenades,game,gr,guide,contacts};
+}
+
+test('long throws keep a continuous dotted arc and mark each hard contact',()=>{
+  const path={x:0,y:9.3,z:0,vx:19.55,vy:14.13,vz:0};
+  const {game,guide,grenades,gr,contacts}=throwFixture(path,'frag');
+  guide.update(game);
+  const mesh=guide.mesh,big=[];
+  let last=new Vector3().copy(path);
+  for(let i=0;i<mesh.count;i++) {
+    const offset=i*16,m=mesh.instanceMatrix.array;
+    const pos=new Vector3().fromArray(m,offset+12);
+    assert.ok(last.distanceTo(pos)<.8);
+    const radius=Math.min(.086,.008+.0035*pos.distanceTo(game.camera.position));
+    if(m[offset]>1.4*radius) big.push(pos);
+    last=pos;
+  }
+  assert.ok(mesh.visible && mesh.material.depthTest && mesh.count>88 && mesh.count<mesh.instanceMatrix.count);
+  grenades.advance(gr,3);
+  assert.ok(contacts.length>=2 && last.distanceTo(gr)<1e-5);
+  for(const contact of contacts) assert.ok(big.some(p=>p.distanceTo(contact)<.15));
+});
+
+test('a rolling canister reaches the preview point when smoke finishes expanding',()=>{
+  const path={x:0,y:8,z:0,vx:18,vy:16,vz:0};
+  for(const intervals of [[1/25],[1/60],[1/144],[1/240],[.037,.01,.028,.016]]) {
+    const {game,guide,grenades,gr}=throwFixture(path,'smoke');
+    guide.update(game);
+    const old=grenades.simulate(path.x,path.y,path.z,path.vx,path.vy,path.vz,3);
+    assert.ok(guide.end.distanceTo(old)>.15);
+    gr.firstStep=.002;
+    let open;
+    for(let i=0;i<2000;i++) {
+      const left=(open??SMOKE.timeout)+SMOKE.grow-gr.age;
+      if(left<1e-8) break;
+      grenades.update(Math.min(left,intervals[i%intervals.length]));
+      if(gr.cloud) open??=gr.age-gr.cloud.age;
+    }
+    assert.ok(Math.abs(open-guide.opens)<1e-7);
+    assert.ok(Math.abs(gr.cloud.r-SMOKE.radius)<1e-7);
+    assert.equal(grenades.clouds.length,1);
+    assert.ok(guide.end.distanceTo(gr)<1e-6);
+  }
+});
+
+test('a resting grenade falls again when its supporting drum collapses',()=>{
+  for(const type of ['frag','smoke']) {
+    const {world,grenades,gr}=throwFixture({x:0,y:1.01,z:0,vx:0,vy:0,vz:0},type);
+    const drum=world.addBox(-.33,0,-.33,.33,.9,.33);
+    grenades.advance(gr,.6);
+    assert.ok(gr.rest && Math.abs(gr.y-.985)<1e-6);
+    drum.maxY=.42;
+    grenades.advance(gr,1.25);
+    assert.ok(gr.rest && Math.abs(gr.y-.505)<1e-6);
+    assert.equal(grenades.clouds.length,type==='smoke'?1:0);
   }
 });
 

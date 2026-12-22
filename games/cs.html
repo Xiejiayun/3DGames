@@ -146,6 +146,8 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 .slot.dry:not(.active){border-color:#ff995784;color:#ffac70}
 #weapon-name.dry{color:#ffbd72;letter-spacing:.08em;font-weight:700}
 #weapon-name.loading{letter-spacing:.04em;color:#ffd078;font-weight:700;font-variant-numeric:tabular-nums}
+#weapon-name.throw{letter-spacing:.04em;color:#ffe1a2;font-weight:700}
+#weapon-name.throw.soft{color:#8deaff}
 
 .reticle{
   position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;
@@ -170,6 +172,8 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 }
 .reticle.aiming .d{box-shadow:0 0 0 1px #061322,0 0 4px currentColor}
 #crosshair{transition:opacity .09s linear}
+#crosshair.throw-risk::before{content:"!";position:absolute;left:32px;top:-11px;width:20px;height:20px;
+  color:#fff;background:#9e2b16;border:2px solid #ffad87;border-radius:50%;font:900 15px/16px var(--mono);text-align:center;box-shadow:0 1px 3px #000a}
 #set-pattern{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 #set-pattern button{position:relative;overflow:hidden;padding:0 0 5px;line-height:1.25}
 .reticle-field{display:block;position:relative;height:58px;isolation:isolate;
@@ -1158,7 +1162,7 @@ import { ActorShadows } from './assets/cs/actor-shadows.js';
 import { RoundReplay } from './assets/cs/replay.js';
 import { FullscreenControls } from './assets/cs/fullscreen.js';
 import { KeyBindings, KeyEditor } from './assets/cs/keys.js';
-import { SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
+import { SMOKE, SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
 import { inView, clearView, teammateBlocks } from './assets/cs/perception.js';
 import { spaceTeam } from './assets/cs/spacing.js';
 import { displayedHealth, recover, recoverActor } from './assets/cs/vitals.js';
@@ -2290,7 +2294,8 @@ const I18N = {
     'touch.jump': 'Jump',
     'touch.aim': 'Aim',
     'touch.arc': 'Arc',
-    'hint.arc': 'Right-click with a throwable equipped to preview its path and bounces.',
+    'hint.arc': 'Right-click to preview. {bindR} switches throw strength. A red ! warns of blast damage here.',
+    'throw.soft': 'Short', 'throw.long': 'Long', 'throw.frag': 'Frag', 'throw.smoke': 'Smoke',
     'touch.next': 'Swap',
     'touch.reload': 'Reload',
     'touch.action': 'Fire',
@@ -2319,7 +2324,7 @@ const I18N = {
     'boot.graphics': 'WebGL 2 is unavailable. Enable hardware acceleration or try a supported browser.',
     'boot.network': 'Could not load the 3D models. Check your connection and retry.',
     'k.move': 'Move', 'k.aim': 'Look / aim', 'k.fire': 'Fire / slash / throw', 'k.ads': 'Aim · scope · preview throw',
-    'k.sprint': 'Sprint (loud)', 'k.jump': 'Jump / climb', 'k.crouch': 'Crouch · silent', 'k.reload': 'Reload',
+    'k.sprint': 'Sprint (loud)', 'k.jump': 'Jump / climb', 'k.crouch': 'Crouch · silent', 'k.reload': 'Reload / throw strength',
     'k.slots': 'Knife · pistol · rifle · sniper · frag · smoke', 'k.quick': 'Quick-switch last weapon', 'k.frag': 'Throw frag grenade', 'k.smoke': 'Throw smoke grenade',
     'k.buy': 'Open the buy menu', 'k.help': 'Hold for map & controls', 'k.sens': 'Mouse sensitivity − / +', 'k.mute': 'Mute sound', 'k.pause': 'Pause / menu',
     'key.mouse': 'Mouse', 'key.lmb': 'LMB', 'key.rmb': 'RMB', 'key.space': 'Space',
@@ -2638,7 +2643,8 @@ const I18N = {
     'touch.jump': '跳跃',
     'touch.aim': '瞄准',
     'touch.arc': '轨迹',
-    'hint.arc': '手持投掷物时用右键预览飞行与反弹轨迹。',
+    'hint.arc': '用右键预览轨迹，按 {bindR} 切换远投或轻抛。红色感叹号表示留在原地可能受伤。',
+    'throw.soft': '轻抛', 'throw.long': '远投', 'throw.frag': '破片手雷', 'throw.smoke': '烟雾弹',
     'touch.next': '切换',
     'touch.reload': '换弹',
     'touch.action': '开火',
@@ -2667,7 +2673,7 @@ const I18N = {
     'boot.graphics': '无法启动 WebGL 2。请启用浏览器硬件加速，或换用支持 WebGL 2 的浏览器。',
     'boot.network': '未能载入 3D 模型。请检查网络后重试。',
     'k.move': '移动', 'k.aim': '转动视角 / 瞄准', 'k.fire': '开火 / 挥刀 / 投掷', 'k.ads': '瞄准 · 开镜 · 预览投掷轨迹',
-    'k.sprint': '冲刺（脚步声大）', 'k.jump': '跳跃 / 攀爬', 'k.crouch': '下蹲 · 无声移动', 'k.reload': '换弹',
+    'k.sprint': '冲刺（脚步声大）', 'k.jump': '跳跃 / 攀爬', 'k.crouch': '下蹲 · 无声移动', 'k.reload': '换弹 / 切换投法',
     'k.slots': '匕首 · 手枪 · 步枪 · 狙击 · 手雷 · 烟雾', 'k.quick': '快速切换上把武器', 'k.frag': '投掷手雷', 'k.smoke': '投掷烟雾弹',
     'k.buy': '打开购买菜单', 'k.help': '按住查看地图与按键', 'k.sens': '鼠标灵敏度 − / +', 'k.mute': '静音', 'k.pause': '暂停 / 菜单',
     'key.mouse': '鼠标', 'key.lmb': '左键', 'key.rmb': '右键', 'key.space': '空格',
@@ -6260,6 +6266,7 @@ class WeaponSystem {
     if (!this.available(this.current)) this.current = this.inv.ar.owned ? 'ar' : 'pistol';
     this.pending = null; this.switchT = 0; this.swapped = false; this.drawK = 1;
     this.cool = 0; this.throwCool = 0; this.peakBloom = 0; this.burst = 0; this.sinceShot = 9;
+    this.softThrow = this.tossSoft = false;
     this.triggerTime = 0; this.nextFire = {}; this.emptyShot = false;
     this.reloading = false; this.reloadT = 0; this.reloadStage = 0;
     this.ads = 0; this.isScoped = false; this.scopeK = 0;
@@ -6473,6 +6480,12 @@ class WeaponSystem {
   get reloadCue() { return this.reloading && !this.tossing && this.game.player.alive ? this.reloadProgress : -1; }
   reload() {
     const g = this.game, d = WEAPONS[this.current];
+    if (d.kind==='nade') {
+      if (!g.player.alive || this.pending || this.throwT>=0 || !this.count(this.current)) return;
+      this.softThrow=!this.softThrow;
+      g.sound.ui(this.softThrow?0:1);
+      return;
+    }
     if (d.kind !== 'gun' || this.reloading || this.pending || this.pendingThrow || !g.player.alive) return;
     const st = this.inv[this.current];
     if (st.mag >= d.mag) return;
@@ -6489,6 +6502,9 @@ class WeaponSystem {
     if (type==='smoke') g.grenades.prepareSmoke();
     this.fireBuf = 0;
     this.slashT=-1; this.throwType=type; this.quickThrow=type!==this.current;
+    // Lock in the strength at the start of the gesture. A quick throw
+    // from another weapon keeps the normal arc.
+    this.tossSoft=!this.quickThrow && this.softThrow;
     if(!this.quickThrow) {
       const m=this.models[type];
       (m.restPosition??=new THREE.Vector3()).copy(m.group.position);
@@ -6630,15 +6646,15 @@ class WeaponSystem {
     if (tw >= 0) { const h = g.world.hit; g.fx.impact(o.x + F.x * tw, o.y + F.y * tw, o.z + F.z * tw, h.nx, h.ny, h.nz, h.col); g.sound.knifeHit(h.col && h.col.mat === 'metal'); }
   }
 
-  throwPath() {
+  throwPath(soft=this.softThrow) {
     const g=this.game, cam=g.camera, v=g.player.body.vel, path=this.launchState;
     const F = cam.getWorldDirection(_v1), R = _v2.setFromMatrixColumn(cam.matrixWorld, 0);
-    const {reach,side,drop}=THROW;
+    const {reach,side}=THROW, {drop,speed,lift}=soft?THROW.soft:THROW;
     let ox=cam.position.x+F.x*reach+R.x*side, oy=cam.position.y+F.y*reach-drop, oz=cam.position.z+F.z*reach+R.z*side;
     if (!g.world.lineClear(cam.position.x, cam.position.y, cam.position.z, ox, oy, oz) ||
         g.world.sphereContact(ox,oy,oz,g.grenades.R)) { ox = cam.position.x; oy = cam.position.y - drop; oz = cam.position.z; }
     path.x=ox; path.y=oy; path.z=oz;
-    path.vx=F.x*19+v.x*.6; path.vy=F.y*19+3.4; path.vz=F.z*19+v.z*.6;
+    path.vx=F.x*speed+v.x*.6; path.vy=F.y*speed+lift; path.vz=F.z*speed+v.z*.6;
     return path;
   }
 
@@ -6648,7 +6664,7 @@ class WeaponSystem {
     // Commit inventory and projectile together. A swap during the wind-up
     // takes effect once the projectile has actually left the hand.
     if (type === 'frag') this.frags--; else this.smokes--;
-    const path=this.throwPath();
+    const path=this.throwPath(this.tossSoft);
     const projectile=g.grenades.spawn(type,path.x,path.y,path.z,path.vx,path.vy,path.vz);
     // Grenades update later in this step. Only the part after the
     // release counts towards the trajectory, spin and fuse.
@@ -6680,11 +6696,12 @@ class WeaponSystem {
         this.nextFire[this.current]=this.triggerTime+this.cool;
         this.prevWeapon = this.current;
         this.current = this.pending; this.swapped = true;
+        this.softThrow=false;
         this.cool=Math.max(0,(this.nextFire[this.current]||0)-this.triggerTime);
         this.burst=this.peakBloom=0;
         this.resetBolt();
         if (WEAPONS[this.current].kind === 'gun') this.lastGun = this.current;
-        if (WEAPONS[this.current].kind === 'nade' && !inp.touch.enabled) g.hint('arc');
+        if (WEAPONS[this.current].kind==='nade' && !inp.touch.enabled) g.hint('arc');
         this.showModel(this.current);
       }
       this.drawK = this.swapped ? clamp((this.switchT-HOLSTER_TIME)/DRAW_TIME,0,1) : 1-clamp(this.switchT/HOLSTER_TIME,0,1);
@@ -6844,7 +6861,7 @@ class WeaponSystem {
       const model=this.models[this.throwType];
       if(this.showingThrow) {
         this.showModel(this.throwType);
-        poseThrow(g,model,this.throwT,this.quickThrow,!!this.pendingThrow);
+        poseThrow(g,model,this.throwT,this.quickThrow,!!this.pendingThrow,this.tossSoft);
         return;
       }
       if(this.tossing) {
@@ -6899,18 +6916,25 @@ class GrenadeSystem {
   // frame rates. Keep each substep shorter than the radius so the centre
   // cannot cross a thin railing before the contact normal is measured.
   advance(gr, seconds, sample) {
+    // A drum can collapse under a stationary canister or a live grenade.
+    if(gr.rest && gr.support && gr.support.maxY!==gr.supportHeight) {
+      gr.rest=false;gr.support=null;
+    }
     const tick=1/120;
     let remaining=(gr.remainder||0)+seconds;
     while (remaining>=tick-1e-9 && !gr.rest && !gr.dead) {
       remaining-=tick;
       const speed=Math.hypot(gr.vx,gr.vy,gr.vz)+20*tick;
       const count=Math.max(1,Math.ceil(speed*tick/this.R));
-      for (let i=0;i<count && !gr.rest && !gr.dead;i++) this.step(gr,tick/count);
-      if (sample) sample(gr);
+      for (let i=0;i<count && !gr.rest && !gr.dead;i++) this.step(gr,tick/count,sample);
+      // Both live and predicted smoke begin on the same 120 Hz tick.
+      // Only time after contact contributes to growth on the first frame.
+      if (gr.type==='smoke' && gr.landed && !gr.popped) this.pop(gr,Math.max(0,remaining));
+      if (sample && sample(gr,false,seconds-remaining)===false) {remaining=0;break;}
     }
     gr.remainder=gr.rest || gr.dead ? 0 : Math.max(0,remaining);
   }
-  step(gr, dt) {
+  step(gr, dt, sample) {
     const g = this.game, W = g.world, R = this.R;
     if (gr.rest) return;
     gr.x += gr.vx * dt; gr.y += (gr.vy-10*dt)*dt; gr.z += gr.vz * dt; gr.vy -= 20 * dt;
@@ -6923,16 +6947,20 @@ class GrenadeSystem {
       const tx = gr.vx - vn * c.nx, ty = gr.vy - vn * c.ny, tz = gr.vz - vn * c.nz;
       gr.vx = tx * fr - vn * e * c.nx; gr.vy = ty * fr - vn * e * c.ny; gr.vz = tz * fr - vn * e * c.nz;
       if (gr.ghost) {
-        if (hard) gr.landed=true;
+        if (hard) {
+          gr.landed=true;
+          // Report the actual point of contact, before the next substep
+          // carries the centre away from the wall or railing.
+          if (sample) sample(gr,true);
+        }
         if (!hard && c.ny > 0.6 && Math.hypot(gr.vx, gr.vz) < 0.35) { gr.vx = gr.vy = gr.vz = 0; gr.rest = true; }
       } else if (hard) {
         g.sound.bounce(_v4.set(gr.x, gr.y, gr.z), -vn / 9, c.col && c.col.mat === 'metal');
         gr.sx *= 0.6; gr.sz *= 0.6;
         if (!gr.landed) { gr.landed = true; if (!gr.owner) g.enemies.hearNoise(_v4, CFG.noise.clink, 'clink'); }
-        if (gr.type === 'smoke' && !gr.popped) this.pop(gr);
       } else if (c.ny > 0.6 && Math.hypot(gr.vx, gr.vz) < 0.35) {
         gr.vx = gr.vy = gr.vz = 0; gr.rest = true; gr.sx = gr.sz = 0; gr.landed = true;
-        if (gr.type === 'smoke' && !gr.popped) this.pop(gr);
+        gr.support=c.col; gr.supportHeight=c.col.maxY;
       }
     }
   }
@@ -6943,9 +6971,9 @@ class GrenadeSystem {
     this.advance(gr,secs,sample);
     return gr;
   }
-  pop(gr) {
-    gr.popped = true; gr.life = 18;
-    const cloud = { x: gr.x, y: gr.y, z: gr.z, cy: gr.y, age: 0, life: gr.life, r: 0, src: gr };
+  pop(gr, firstStep) {
+    gr.popped = true; gr.life = SMOKE.life;
+    const cloud = { x: gr.x, y: gr.y, z: gr.z, cy: gr.y, age: 0, life: gr.life, r: 0, src: gr, firstStep };
     gr.cloud = cloud; this.clouds.push(cloud); this.game.sound.smokeHiss(_v4.set(gr.x, gr.y, gr.z));
   }
   blocks(ax, ay, az, bx, by, bz) {
@@ -7014,17 +7042,17 @@ class GrenadeSystem {
         }
         if (gr.fuse <= 1e-9) { this.explode(gr); remove = true; }
       } else if (!remove) {
-        if (!gr.popped && gr.age > 5) this.pop(gr);
-        if (gr.popped) { gr.life -= step; if (gr.life <= 0) remove = true; }
+        if (!gr.popped && gr.age>=SMOKE.timeout) this.pop(gr,gr.age-SMOKE.timeout);
+        if (gr.popped) { gr.life -= gr.cloud.firstStep ?? step; if (gr.life <= 0) remove = true; }
       }
       if (remove) { gr.done = true; g.scene.remove(gr.mesh); this.list.splice(i, 1); }
     }
     if (!this.clouds.length) return;
     for (let i = this.clouds.length - 1; i >= 0; i--) {
-      const c = this.clouds[i]; c.age += dt;
+      const c = this.clouds[i]; c.age += c.firstStep ?? dt; c.firstStep=null;
       if (c.src && !c.src.dead) { c.x = c.src.x; c.y = c.src.y; c.z = c.src.z; }
-      const grow = smooth(c.age / 2.4), fade = c.age > c.life - 4 ? Math.max(0, (c.life - c.age) / 4) : 1;
-      c.r = 5.8 * grow * fade; c.cy = c.y + Math.min(2.3, c.r * 0.5);
+      const grow = smooth(c.age / SMOKE.grow), fade = c.age > c.life - 4 ? Math.max(0, (c.life - c.age) / 4) : 1;
+      c.r = SMOKE.radius * grow * fade; c.cy = c.y + Math.min(2.3, c.r * 0.5);
       if (c.age >= c.life) this.clouds.splice(i, 1);
     }
     this.smoke.update(this.clouds,Quality.resolve(),g.reduceMotion.matches);
@@ -9163,6 +9191,10 @@ class UIManager {
     const dry=W.dry(W.current) && !W.pending;
     const loading=P.alive && W.reloading;
     let title=dry ? this.restockHint() : weaponName(W.current);
+    const grenade=d.kind==='nade';
+    if(grenade) title=tr('throw.'+W.current)+' · '+tr(W.softThrow?'throw.soft':'throw.long');
+    this.cls('throwName',E.weapon,'throw',grenade);
+    this.cls('softThrow',E.weapon,'soft',grenade && W.softThrow);
     if (loading) {
       const left=Math.max(1,Math.ceil((d.reload-W.reloadT)*10-1e-6));
       title=W.tossing ? tr('hud.reloadPaused') : tr('hud.reloading',{s:(left/10).toFixed(1)});
@@ -9173,7 +9205,9 @@ class UIManager {
     this.reticle.reload(E.cross,W.reloadCue);
     if (g.input.touch.enabled) {
       g.input.touch.showMovement(P);
-      this.text('touchAim',g.input.touch.aim,tr(d.kind==='nade'?'touch.arc':'touch.aim'));
+      this.text('touchAim',g.input.touch.aim,tr(grenade?'touch.arc':'touch.aim'));
+      const action=grenade ? (W.softThrow?'throw.long':'throw.soft') : 'touch.reload';
+      this.text('touchReload',g.input.touch.reloadButton,tr(action));
     }
     this.cls('loading', E.ammo, 'loading', loading);
     if (loading) this.style('loadingPct', E.ammo, '--reload', Math.min(99.9,100*W.reloadT/d.reload).toFixed(1)+'%');
@@ -10001,6 +10035,7 @@ class Game {
     // Coalesce changes between frames, including rapid lobby selections.
     if (this.needsWarmUp) this.warmUp();
     this.grenades.guide.update(this);
+    this.ui.cls('throwRisk',this.ui.el.cross,'throw-risk',this.grenades.guide.danger);
     this.loot.models.faceCamera(this,this.loot.items);
     for (const actor of this.enemies.list) actor.lightCone();
     r.clear();

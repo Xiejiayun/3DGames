@@ -97,7 +97,7 @@ export class PlayerPose {
     m.kneel=kneel;
     m.kick=clamp(w.kickZ*22,0,1);
     m.flinch=clamp(1-8*p.sinceHit,0,1);
-    m.toss=w.tossing ? Math.sin(Math.PI*w.throwT/THROW.returnAt) : 0;
+    m.toss=w.tossing ? (w.tossSoft ? .26 : 1)*Math.sin(Math.PI*w.throwT/THROW.returnAt) : 0;
     m.reload=p.alive ? w.reloadProgress : 0;
     m.idle=g.reduceMotion.matches ? 0 : g.time;
     m.speed=speed;

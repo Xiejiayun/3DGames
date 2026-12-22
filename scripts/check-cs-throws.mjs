@@ -24,11 +24,11 @@ export async function checkThrows(page) {
             g.camera.fov=fov;
             g.vmCamera.fov=2*Math.atan(Math.tan(29*Math.PI/180)*Math.max(1,4/3/aspect))*180/Math.PI;
             g.camera.updateProjectionMatrix(); g.vmCamera.updateProjectionMatrix();
-            for(const pitch of [-1.2,0,.75]) {
+            for(const pitch of [-1.2,0,.75]) for(const soft of [false,true]) {
               p.pitch=pitch; p.tilt=.14; p.applyCamera();
-              poseThrow(g,m,THROW.release,true,true);
+              poseThrow(g,m,THROW.release,!soft,true,soft);
               const center=m.group.localToWorld(m.center.clone()).project(g.vmCamera);
-              const path=w.throwPath();
+              const path=w.throwPath(soft);
               const real=point.copy(path).project(g.camera);
               maxProjection=Math.max(maxProjection,Math.hypot(center.x-real.x,center.y-real.y));
             }
@@ -74,6 +74,53 @@ export async function checkThrows(page) {
       check(w.reloadT===.02 && w.inv.ar.mag===7,'Reload advanced during throw');
       for(let n=0;n<300;n++)w.update(.01);
       check(!w.reloading && w.inv.ar.mag===30 && w.inv.ar.reserve===37,'Reload did not resume once');
+
+      // Keep the camera fixed through release. A remapped reload action
+      // may change strength only before the throw, not during its wind-up.
+      const grenades=g.grenades,guide=grenades.guide;
+      const select=type=>{
+        i.release();w.reset();p.reset(false);grenades.reset();
+        p.body.pos.set(0,0,0);p.yaw=0;p.pitch=0;p.applyCamera();
+        w.current=type;w.resetTransient();i.ads=true;
+        guide.update(g);
+      };
+      const toggle=()=>{
+        for(const kind of ['keydown','keyup']) document.dispatchEvent(new KeyboardEvent(kind,{code:'KeyR'}));
+      };
+      const ground=()=>{
+        g.world=new saved.world.constructor();
+        g.world.addBox(-100,-1,-100,100,0,100,{ground:true});
+      };
+      ground();
+      for(const type of ['frag','smoke']) {
+        select(type);
+        const far=guide.end.clone();
+        toggle();guide.update(g);
+        const near=guide.end.clone();
+        check(w.softThrow && i.ads && !w.reloading && -near.z>9 && -near.z<12 && -far.z>19,'throw strength');
+        w.throwNade(type);toggle();w.select('ar');
+        check(w.tossSoft && w.softThrow && w.count(type)===1 && !grenades.list.length,'early debit or changed strength');
+        for(let n=0;n<24;n++) w.update(.025);
+        const gr=grenades.list[0];
+        check(w.current==='ar' && !w.softThrow && !w.count(type) && grenades.list.length===1,'post-throw swap');
+        grenades.advance(gr,3);
+        check(near.distanceTo(gr)<.001,'short throw release');
+      }
+      select('frag');toggle();
+      p.pitch=-.45;p.applyCamera();g.render();
+      check(guide.danger && g.ui.el.cross.classList.contains('throw-risk'),'missing blast warning');
+      i.ads=false;g.render();
+      check(!guide.danger && !g.ui.el.cross.classList.contains('throw-risk'),'stale blast warning');
+      for(const [wall,degrees,risk] of [[4,-25,false],[7,15,true]]) {
+        ground();g.world.addBox(-5,0,-2.4,5,.4,-2.05);
+        g.world.addBox(-8,0,-wall-.25,8,16,-wall);
+        i.ads=true;p.pitch=degrees*Math.PI/180;p.applyCamera();
+        guide.update(g);
+        check(guide.end.z< -2.4 && guide.end.z> -9 && guide.danger===risk,'cover warning '+wall);
+      }
+      select('smoke');toggle();
+      p.pitch=-.45;p.applyCamera();guide.update(g);
+      check(!guide.danger,'smoke should not warn of damage');
     } finally {
       i.release();g.world=saved.world;
       g.state='paused';g.toMenu();

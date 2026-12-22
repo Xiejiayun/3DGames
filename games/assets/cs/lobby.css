@@ -205,13 +205,31 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(3,1fr)}
   #btn-continue span{font-size:11px}
 }
 .portrait{position:relative;flex:1;min-width:0;display:flex;align-items:end;justify-content:center;overflow:hidden}
-#start[aria-busy=true] .portrait{background:linear-gradient(#07152666,#050e1bdd),url(./pier.webp) center/cover}
-#start[aria-busy=true] .signature,#start[aria-busy=true] #portrait-zoom{visibility:hidden}
+#start[data-boot] .portrait{background:linear-gradient(#07152655,#050e1bc9),var(--poster,url(./pier.webp)) center/cover}
+#start[data-boot] :is(.signature,#portrait-zoom,.screen-tools,.lang,#btn-deploy),
+#start[data-boot] .start-content>:not(.start-top,.mast){display:none}
+#start[data-boot] .start-panel{justify-content:center}
+#start[data-boot] .start-content{flex:0 1 auto;padding-bottom:12px}
+#start[data-boot] .mast{margin-top:clamp(14px,4vh,48px)}
+#start[data-boot] .start-foot{flex-wrap:wrap;gap:8px 16px}
+#start[data-boot] #boot-status{color:#dbe8f2;font-size:14px}
+#start[data-boot] #boot-status.err{color:#ffc3a8;flex:1 1 190px}
+#boot-transfer{font:12px var(--mono);color:var(--ice);font-variant-numeric:tabular-nums}
 #start[aria-busy=true] .start-foot{position:relative}
 #start[aria-busy=true] .start-foot::before{
   content:"";position:absolute;inset:0 0 auto;height:2px;
   background:linear-gradient(90deg,transparent,var(--amber),transparent);background-size:50% 100%;
   animation:site-loading 1.35s linear infinite;
+}
+#start[aria-busy=true] .start-foot[data-total]::before{
+  background:linear-gradient(90deg,var(--amber) var(--download),#eac47c33 var(--download));
+  animation:none
+}
+#start[aria-busy=true] .start-foot:has(#btn-reload:not([hidden])) #boot-transfer{display:none}
+@media(max-height:380px){
+  #start[data-boot] .mast h1{font-size:28px}
+  #start[data-boot] .start-content{padding-block:5px}
+  #start[data-boot] .mast{margin:8px 0}
 }
 @media(prefers-reduced-motion:reduce){#start[aria-busy=true] .start-foot::before{animation:none}}
 #actor-stage{position:absolute;bottom:0;width:100%;height:min(93vh,98vw);cursor:grab;touch-action:none}

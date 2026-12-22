@@ -2,7 +2,7 @@ import * as T from 'three';
 import { Gait } from './gait.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { SITES, modelBytes } from './model-files.js';
+import { SITES, modelBytes, rawModelBytes } from './model-files.js';
 
 export { SITES };
 export const SUITS = { ct: ['Osprey', 'Rime'], t: ['Ember', 'Dune'] };
@@ -70,12 +70,18 @@ export function detailSurfaces(cast, tf) {
 
 async function loadRoot(key) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const url = new URL(key + '.glb', import.meta.url);
-  const bytes=await modelBytes(key);
-  const {scene} = bytes ? await loader.parseAsync(bytes,new URL('.',url).href) : await loader.loadAsync(url.href);
-  const root = scene.getObjectByName(key + 'Root');
-  if (!root) throw new Error(key + ' · missing scene root');
-  return root;
+  const parse=async bytes=>{
+    const {scene}=await loader.parseAsync(bytes,new URL('.',import.meta.url).href);
+    const root=scene.getObjectByName(key+'Root');
+    if(!root) throw Error(key+' · missing scene root');
+    return root;
+  };
+  const pack=await modelBytes(key);
+  if(pack) {
+    try {return await parse(pack);}
+    catch { /* A valid gzip/GLB header can still contain the wrong scene. */ }
+  }
+  return parse(await rawModelBytes(key));
 }
 
 export async function loadSite(key) {

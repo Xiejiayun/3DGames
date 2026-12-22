@@ -838,7 +838,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
 </div>
 
 <!-- ───────── Deployment ───────── -->
-<div id="start" class="overlay" aria-busy="true">
+<div id="start" class="overlay" data-boot="loading" aria-busy="true">
   <div class="start-panel">
     <div class="start-content">
       <div class="start-top">
@@ -903,6 +903,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
     </div>
     <div class="start-foot">
       <span id="boot-status" role="status" data-i18n="boot.loading">Loading…</span>
+      <span id="boot-transfer" hidden aria-hidden="true"></span>
       <button type="button" id="btn-continue" hidden>
         <strong id="continue-label"></strong><span id="continue-site"></span>
       </button>
@@ -924,18 +925,71 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
   </section>
 </div>
 <script>
-// Keep the retry action usable even when a local module cannot load.
-document.getElementById('btn-reload').onclick = () => location.reload();
-setTimeout(() => {
-  if (window.MIDNIGHT_PORT) return;
-  document.getElementById('boot-status').textContent = 'Still loading… / 加载中…';
-  document.getElementById('btn-reload').hidden = false;
-}, 25000);
+// This shell has to work before any module has loaded, including when
+// a dependency is unreachable and the main module never executes.
+function preferredLanguage() {
+  try { const q = new URLSearchParams(window.location.search).get('lang'); if (q === 'zh' || q === 'en') return q; } catch (err) { /* no location */ }
+  try { const s = window.localStorage.getItem('midnight-port.lang'); if (s === 'zh' || s === 'en') return s; } catch (err) { /* storage blocked */ }
+  try {
+    const list = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'en'];
+    for (const l of list) if (/^zh\b/i.test(String(l))) return 'zh';
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    if (/^Asia\/(Shanghai|Chongqing|Harbin|Urumqi|Hong_Kong|Macau|Taipei)$/.test(tz)) return 'zh';
+  } catch (err) { /* keep English */ }
+  return 'en';
+}
+const bootUI=(()=>{
+  const root=document.getElementById('start'), status=document.getElementById('boot-status');
+  const retry=document.getElementById('btn-reload'), meter=document.getElementById('boot-transfer');
+  const lang=preferredLanguage(), zh=lang==='zh';
+  document.documentElement.lang=zh?'zh-CN':'en';
+  // Only use a local thumbnail already listed in the lobby, never a URL
+  // from storage. A slow script request should still show the saved district.
+  try {
+    const site=JSON.parse(localStorage.getItem('midnight-port.deployment'))?.site;
+    const tile=[...root.querySelectorAll('[data-site]')].find(el=>el.dataset.site===site);
+    if(tile) root.style.setProperty('--poster','url("'+tile.querySelector('img').src+'")');
+  } catch { /* first visit or storage unavailable */ }
+  if(zh) {
+    root.querySelector('.mast .eyebrow').textContent='夜巡行动 · 远征';
+    root.querySelector('.mast h1').innerHTML='午夜<span>港口</span>';
+  }
+  status.textContent=zh?'正在启动游戏…':'Starting game…';
+  retry.textContent=zh?'重新载入':'Reload';
+  retry.onclick=()=>location.reload();
+  const slow=setTimeout(()=>{retry.hidden=false;},15000);
+  function finish(error) {
+    clearTimeout(slow);
+    document.removeEventListener('error',moduleFailed,true);
+    root.removeAttribute('aria-busy');
+    meter.hidden=true;
+    meter.parentElement.removeAttribute('data-total');
+    meter.parentElement.style.removeProperty('--download');
+    retry.hidden=!error;
+    status.removeAttribute('data-i18n');
+    if(error) {
+      root.dataset.boot='failed';
+      status.classList.add('err');
+      status.textContent=error;
+    } else {
+      delete root.dataset.boot;
+      root.style.removeProperty('--poster');
+    }
+  }
+  function moduleFailed(e) {
+    if(e.target?.id!=='cs-runtime') return;
+    const message=zh?'游戏脚本未能载入。请检查网络后重试。':'Game scripts could not load. Check your connection and retry.';
+    window.MIDNIGHT_PORT={error:new Error(message)};
+    finish(message);
+  }
+  document.addEventListener('error',moduleFailed,true);
+  return {finish,lang,meter};
+})();
 </script>
 <script type="module" id="cs-runtime">
 /* Midnight Port · Three.js, Blender scenes, custom AABB physics and Web Audio */
 import * as THREE from 'three';
-import { deployment } from './assets/cs/model-files.js';
+import { deployment, downloadStats } from './assets/cs/model-files.js';
 import { SITES, SUITS, blink, FittingRoom, loadScenes, loadSite, detailSurfaces, districtQuality, buildDistrict, placeStructures, populate, animateLocation } from './assets/cs/scenes.js';
 import { Rescue, missionFor } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
@@ -2061,6 +2115,8 @@ const I18N = {
     'boot.loading': 'Loading local assets…',
     'boot.ready': '{bindMove} to move · Mouse to look',
     'boot.fail': 'Could not load the game. Check your connection and WebGL settings.',
+    'boot.graphics': 'WebGL 2 is unavailable. Enable hardware acceleration or try a supported browser.',
+    'boot.network': 'Could not load the 3D models. Check your connection and retry.',
     'k.move': 'Move', 'k.aim': 'Look / aim', 'k.fire': 'Fire / slash / throw', 'k.ads': 'Aim · scope · preview throw',
     'k.sprint': 'Sprint (loud)', 'k.jump': 'Jump / climb', 'k.crouch': 'Crouch · silent', 'k.reload': 'Reload',
     'k.slots': 'Knife · pistol · rifle · sniper · frag · smoke', 'k.quick': 'Quick-switch last weapon', 'k.frag': 'Throw frag grenade', 'k.smoke': 'Throw smoke grenade',
@@ -2358,6 +2414,8 @@ const I18N = {
     'boot.loading': '载入场景中…',
     'boot.ready': '{bindMove} 移动 · 鼠标转向',
     'boot.fail': '未能载入游戏，请检查网络和 WebGL 设置。',
+    'boot.graphics': '无法启动 WebGL 2。请启用浏览器硬件加速，或换用支持 WebGL 2 的浏览器。',
+    'boot.network': '未能载入 3D 模型。请检查网络后重试。',
     'k.move': '移动', 'k.aim': '转动视角 / 瞄准', 'k.fire': '开火 / 挥刀 / 投掷', 'k.ads': '瞄准 · 开镜 · 预览投掷轨迹',
     'k.sprint': '冲刺（脚步声大）', 'k.jump': '跳跃 / 攀爬', 'k.crouch': '下蹲 · 无声移动', 'k.reload': '换弹',
     'k.slots': '匕首 · 手枪 · 步枪 · 狙击 · 手雷 · 烟雾', 'k.quick': '快速切换上把武器', 'k.frag': '投掷手雷', 'k.smoke': '投掷烟雾弹',
@@ -2479,17 +2537,7 @@ const KEY_LEGEND = [
 
 const Lang = {
   current: 'en',
-  detect() {
-    try { const q = new URLSearchParams(window.location.search).get('lang'); if (q === 'zh' || q === 'en') return q; } catch (err) { /* no location */ }
-    try { const s = window.localStorage.getItem('midnight-port.lang'); if (s === 'zh' || s === 'en') return s; } catch (err) { /* storage blocked */ }
-    try {
-      const list = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'en'];
-      for (const l of list) if (/^zh\b/i.test(String(l))) return 'zh';
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-      if (/^Asia\/(Shanghai|Chongqing|Harbin|Urumqi|Hong_Kong|Macau|Taipei)$/.test(tz)) return 'zh';
-    } catch (err) { /* keep English */ }
-    return 'en';
-  },
+  detect() { return bootUI.lang; },
   set(lang, remember) {
     this.current = lang === 'zh' ? 'zh' : 'en';
     if (remember) {
@@ -9334,29 +9382,41 @@ class Game {
 /* ─────────────────────────────────── boot ─────────────────────────────────── */
 (async function boot() {
   const status = document.getElementById('boot-status');
+  let timer, phase='boot.network';
   try {
     Lang.set(Lang.detect(), false);
     applyI18n();
     const pref = deployment();
+    const site=SITES.includes(pref.site)?pref.site:SITES[0];
+    status.textContent=tr('boot.site',{site:tr('site.'+site)});
+    const update=()=>{
+      const {loaded,total}=downloadStats(), meter=bootUI.meter;
+      meter.hidden=loaded===0;
+      const mb=n=>(n/1e6).toFixed(2);
+      meter.textContent=mb(loaded)+(total?' / '+mb(total):'')+' MB';
+      const foot=meter.parentElement;
+      foot.toggleAttribute('data-total',!!total);
+      if(total) foot.style.setProperty('--download',100*loaded/total+'%');
+    };
+    update();timer=setInterval(update,160);
     const assets = await loadScenes(pref.site, (n, total) => {
-      status.textContent = tr('boot.models', { n, total });
+      if(!window.MIDNIGHT_PORT) status.textContent = tr('boot.models', { n, total });
     });
+    clearInterval(timer);update();
+    phase='boot.fail';
     status.textContent = tr('boot.prepare');
     // Give the loading text a paint before creating the renderer.
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const game = new Game(assets,pref);
     window.MIDNIGHT_PORT = game;
-    document.getElementById('btn-reload').hidden = true;
-    status.removeAttribute('data-i18n');
+    bootUI.finish();
     game.ui.siteStatus();
   } catch (err) {
     window.MIDNIGHT_PORT = { error: err };
-    status.className = 'err'; status.removeAttribute('data-i18n');
-    status.textContent = tr('boot.fail');
-    document.getElementById('btn-reload').hidden = false;
+    bootUI.finish(tr(/WebGL context/i.test(err?.message) ? 'boot.graphics' : phase));
     if (window.console) console.error(err);
   } finally {
-    document.getElementById('start').removeAttribute('aria-busy');
+    clearInterval(timer);
   }
 })();
 </script>

@@ -9,6 +9,7 @@ import { checkCombat, checkCoverShots } from './check-cs-combat.mjs';
 import { checkThrows } from './check-cs-throws.mjs';
 import { checkTouch } from './check-cs-touch.mjs';
 import { checkStreaming } from './check-cs-streaming.mjs';
+import { checkBoot } from './check-cs-boot.mjs';
 import { checkSignal } from './check-cs-signal.mjs';
 import { checkProgress } from './check-cs-progress.mjs';
 import { checkGait } from './check-cs-gait.mjs';
@@ -355,6 +356,7 @@ try {
   report.camera = await checkCameraSettings(page);
   report.reticle = await checkReticle(page);
   report.gamepad = await checkGamepad(browser,assetServer.origin);
+  report.recovery = await checkBoot(browser,assetServer.origin);
   assert.deepEqual(errors, []);
   report.errors = errors; report.passed = true;
   await writeFile(join(output, 'report.json'), JSON.stringify(report, null, 2));

@@ -46,7 +46,7 @@ export async function checkKeys(page) {
     g.setMode('signal'); i.fallback=true; g.start(); ui.update(.02);
     const order=ui.$('squad-order').textContent;
     down('KeyW'); const unbound=!i.down('KeyW'); up('KeyW');
-    down('ArrowUp'); const active=i.down('KeyW'); up('ArrowUp');
+    down('ArrowUp'); const active=i.down('KeyW') && !i.down('ArrowUp'); up('ArrowUp');
     const released=!i.down('KeyW');
     tap('KeyE'); const old=!g.signal.follow;
     tap('KeyF'); const command=g.signal.follow;
@@ -60,7 +60,8 @@ export async function checkKeys(page) {
     up('Tab');
     const relay=g.rescue.relay.userData.label;
     g.pause();
-    return {order,unbound,active,released,old,command,noShop,shop,back,ignored,cache,relay,
+    const arrows=ui.$('look-help').textContent.includes('←↓→');
+    return {order,unbound,active,released,old,command,noShop,shop,back,ignored,cache,relay,arrows,
       persisted:saved.action('KeyF')==='KeyE' && saved.action('KeyX')==='KeyB'};
   });
   assert.ok(result.order.startsWith('F'),JSON.stringify(result));
@@ -71,7 +72,8 @@ export async function checkKeys(page) {
   await page.locator('#key-apply').click();
   const restored=await page.evaluate(({mode,fallback})=>{
     const g=MIDNIGHT_PORT;
-    const ok=g.state==='paused' && !g.input.keys.size && g.rescue.relay.userData.label==='E';
+    const ok=g.state==='paused' && !g.input.keys.size && g.rescue.relay.userData.label==='E' &&
+      g.ui.$('look-help').textContent.includes('←↑↓→');
     g.toMenu(); g.setMode(mode); g.input.fallback=fallback;
     document.querySelector('.start-keys').open=false;
     return ok;

@@ -48,3 +48,86 @@ export async function checkFullscreen(page) {
   assert.ok(blocked);
   return {supported:true,blocked,paused:true};
 }
+
+export async function checkFreeLook(page) {
+  const results=await page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT, i=g.input, p=g.player, c=g.canvas, ui=g.ui;
+    const original={fallback:i.fallback,adsToggle:i.adsToggle,invertY:i.invertY};
+    const mouse=(type,opts)=>document.dispatchEvent(new MouseEvent(type,{cancelable:true,...opts}));
+    const key=(type,code)=>document.dispatchEvent(new KeyboardEvent(type,{code,cancelable:true}));
+    const error=()=>document.dispatchEvent(new Event('pointerlockerror'));
+    const result={};
+    try {
+      i.fallback=false;
+      c.requestPointerLock=()=>Promise.reject(new DOMException('Blocked','NotAllowedError'));
+      g.start();
+      await Promise.resolve();
+      error(); // Chromium can also send the event after rejecting the promise.
+      result.fallback=i.freeLook && g.state==='playing' && !g.pendingPlay &&
+        document.querySelectorAll('.toast.look').length===1;
+      mouse('mousemove',{movementX:48});
+      const noScroll=!mouse('mousedown',{button:1,buttons:4});
+      mouse('mousemove',{movementX:-48,buttons:4});
+      result.recenter=noScroll && i.mdx===48 && !i.fire && !i.ads;
+      mouse('mousemove',{movementX:4});
+      result.released=i.mdx===52;
+      i.release();
+      const yaw=p.yaw;
+      i.invertY=true;
+      key('keydown','ArrowLeft'); key('keydown','ArrowDown');
+      const pitch=p.pitch;
+      p.update(.025);
+      result.turn=p.yaw>yaw && p.pitch>pitch;
+      key('keyup','ArrowLeft'); key('keyup','ArrowDown');
+      const after=[p.yaw,p.pitch];
+      p.update(.025);
+      result.stop=after[0]===p.yaw && after[1]===p.pitch;
+      i.adsToggle=false;
+      mouse('mousedown',{button:0}); mouse('mousedown',{button:2});
+      const held=i.fire && i.ads;
+      mouse('mouseleave');
+      result.leave=held && !i.fire && !i.ads;
+      i.adsToggle=true;
+      mouse('mousedown',{button:2});
+      mouse('mousemove',{buttons:0});
+      result.toggle=i.ads;
+      key('keydown','Escape');
+      const retry=ui.$('btn-capture');
+      result.pause=g.state==='paused' && !i.ads && !ui.$('free-look').hidden && !retry.hidden;
+      retry.click();
+      await Promise.resolve();
+      error();
+      result.denied=g.state==='paused' && !g.pendingPlay && i.freeLook;
+      ui.$('btn-resume').click();
+      result.resume=g.state==='playing' && i.freeLook && !i.fire;
+      g.pause();
+      // Test event-based implementations without depending on the test
+      // runner allowing real mouse capture in a background window.
+      c.requestPointerLock=()=>{
+        Object.defineProperty(document,'pointerLockElement',{value:c,configurable:true});
+        document.dispatchEvent(new Event('pointerlockchange'));
+      };
+      retry.click();
+      key('keydown','ArrowRight');
+      result.retry=i.locked && !i.freeLook && !i.down('ArrowRight') &&
+        g.state==='playing' && !document.querySelector('.toast.look');
+      key('keyup','ArrowRight');
+      delete document.pointerLockElement;
+      document.dispatchEvent(new Event('pointerlockchange'));
+      result.unlock=g.state==='paused' && ui.$('free-look').hidden;
+      c.requestPointerLock=undefined;
+      g.resume();
+      result.unavailable=g.state==='playing' && i.freeLook;
+      g.pause();
+      result.noRetry=retry.hidden && !ui.$('free-look').hidden;
+    } finally {
+      delete c.requestPointerLock;
+      delete document.pointerLockElement;
+      g.pause(); g.toMenu();
+      Object.assign(i,original);
+    }
+    return result;
+  });
+  for(const [key,value] of Object.entries(results)) assert.ok(value,'free look '+key);
+  return results;
+}

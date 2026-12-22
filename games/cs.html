@@ -243,6 +243,8 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 .toast.ammo{border-left-color:var(--c-accent);color:var(--c-accent)}
 .toast.armor{border-left-color:var(--c-ap);color:var(--c-ap)}
 .toast.warn{border-left-color:var(--c-danger);color:var(--c-danger)}
+.toast.look{border-left-color:var(--c-cool);max-width:min(420px,86vw);font-weight:600;letter-spacing:.02em;
+  white-space:normal;text-align:center;text-transform:none;line-height:1.4;animation-duration:4.5s}
 @keyframes toast{0%{opacity:0;transform:translateY(14px) scale(.96)}8%{opacity:1;transform:none}
   78%{opacity:1}100%{opacity:0;transform:translateY(-10px)}}
 #center-msg{position:absolute;left:50%;top:56%;transform:translateX(-50%);font-size:12px;font-weight:600;
@@ -399,6 +401,10 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
 .settings input{width:100%;pointer-events:auto;accent-color:var(--c-accent)}
 .settings .val{font-variant-numeric:tabular-nums;color:var(--c-fg);min-width:46px;text-align:right}
 .settings .txt{color:var(--c-fg)}
+#free-look:not([hidden]){display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 12px;
+  padding:9px 12px;margin:0 auto 14px;border-left:2px solid var(--c-cool);background:#112639}
+#free-look span{flex:1 1 200px;font-size:12px;line-height:1.5;text-align:left;color:#dae9f5}
+#btn-capture{padding:8px 12px;min-height:36px;font-size:12px;letter-spacing:.03em}
 #set-fov-val{padding:6px 8px;border:1px solid var(--c-line);border-radius:3px;background:#102337a6;cursor:pointer;font:600 12px var(--font)}
 #set-fov-val:hover{border-color:var(--c-cool)}
 html.reduce-motion #banner{display:none}
@@ -661,6 +667,10 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
     <div id="pause-options">
       <div id="pause-identity"></div>
       <p id="pause-note"></p>
+      <div id="free-look" hidden>
+        <span id="look-help"></span>
+        <button type="button" class="btn ghost" id="btn-capture" data-i18n="btn.capture">Retry mouse capture</button>
+      </div>
       <div class="btn-row">
         <button type="button" class="btn ghost" id="btn-retry" data-i18n="btn.retry">Restart mission</button>
         <button type="button" class="btn ghost" id="btn-restart" hidden data-i18n="btn.retry">Restart mission</button>
@@ -2081,9 +2091,11 @@ const I18N = {
     'msg.left': '{n} hostiles left', 'msg.lastOne': 'One hostile left',
     'msg.sens': 'Mouse sensitivity {v}×', 'msg.muted': 'Sound off', 'msg.unmuted': 'Sound on',
     'screen.enter': 'Enter fullscreen', 'screen.exit': 'Exit fullscreen', 'screen.denied': 'The browser blocked the fullscreen change.',
-    'msg.freelook': 'Mouse capture unavailable — free-look mode',
-    'msg.ownTab': 'Open this file in its own browser tab for full mouse capture',
-    'msg.lockBlocked': 'Mouse capture was blocked — click Resume again',
+    'msg.freelook': 'Free look {keys} · Esc for controls',
+    'msg.recenter': 'Hold the middle mouse button to recenter the cursor without turning.',
+    'msg.arrows': 'Use {keys} to look around.',
+    'msg.lockBlocked': 'Mouse capture is still blocked. Resume to keep using free look.',
+    'btn.capture': 'Retry mouse capture',
     'msg.released': 'Mouse released',
     'msg.graphicsLost': 'Graphics interrupted — waiting for WebGL to recover',
     'loot.cash': '+{v} cash', 'loot.ammo': 'Reserve ammo {v}', 'loot.ammoSold': 'Ammo full — sold for {v}', 'loot.armor': 'Armor plates +{v} AP',
@@ -2374,9 +2386,11 @@ const I18N = {
     'msg.left': '还剩 {n} 名敌人', 'msg.lastOne': '只剩最后 1 名敌人',
     'msg.sens': '鼠标灵敏度 {v}×', 'msg.muted': '已静音', 'msg.unmuted': '声音已开启',
     'screen.enter': '进入全屏', 'screen.exit': '退出全屏', 'screen.denied': '浏览器阻止了全屏切换',
-    'msg.freelook': '无法锁定鼠标 —— 已切换为自由视角模式',
-    'msg.ownTab': '请在独立的浏览器标签页中打开本文件，以便锁定鼠标',
-    'msg.lockBlocked': '鼠标锁定被阻止 —— 请再次点击“继续游戏”',
+    'msg.freelook': '自由视角 {keys} · Esc 查看操作',
+    'msg.recenter': '按住鼠标中键移回光标，可以保持当前视角。',
+    'msg.arrows': '按 {keys} 转动视角。',
+    'msg.lockBlocked': '浏览器仍未锁定鼠标。点击继续可使用自由视角。',
+    'btn.capture': '重试锁定鼠标',
     'msg.released': '鼠标已释放',
     'msg.graphicsLost': '图形渲染已中断 —— 等待 WebGL 恢复',
     'loot.cash': '资金 +{v}', 'loot.ammo': '备用弹药 {v}', 'loot.ammoSold': '弹药已满 —— 折现 {v}', 'loot.armor': '护甲板 +{v}',
@@ -5286,7 +5300,7 @@ class Input {
       const aim = Number(window.localStorage.getItem('midnight-port.aimScale'));
       if (aim >= .25 && aim <= 2) this.aimScale = aim;
     } catch (err) { /* storage blocked */ }
-    this.jumpBuf = 0; this.locked = false; this.wheelAt = -1; this.fallback = false; this.everLocked = false;
+    this.jumpBuf = 0; this.locked = false; this.wheelAt = -1; this.fallback = false;
     this.touch = new TouchPad(this, CFG.sens);
     this.pad = new GamepadInput(this);
     const d = document;
@@ -5295,6 +5309,9 @@ class Input {
     d.addEventListener('mousemove', (e) => this.mouseMove(e));
     d.addEventListener('mousedown', (e) => this.mouseDown(e));
     d.addEventListener('mouseup', (e) => this.mouseUp(e));
+    d.addEventListener('mouseleave', () => {
+      if (this.freeLook) this.releaseMouse();
+    });
     d.addEventListener('contextmenu', (e) => e.preventDefault());
     d.addEventListener('wheel', (e) => this.wheel(e), { passive: true });
     d.addEventListener('pointerlockchange', () => this.lockChange());
@@ -5313,6 +5330,13 @@ class Input {
     });
   }
 
+  get freeLook() { return this.fallback && !this.locked && !this.touch.enabled && !this.pad.active; }
+  action(raw) {
+    return binds.action(raw) || (this.freeLook && raw.startsWith('Arrow') ? raw : '');
+  }
+  get lookKeys() {
+    return ['Left','Up','Down','Right'].map((dir,i)=>binds.action('Arrow'+dir) ? '' : '←↑↓→'[i]).join('');
+  }
   get fire() { return this._fire || this.pad.fire; }
   set fire(value) { this._fire = value; }
   get ads() { return this._ads || this.pad.aim; }
@@ -5335,7 +5359,7 @@ class Input {
   }
 
   keyUp(e) {
-    if (!this.game.editor.dialog.open) this.releaseAction(binds.action(codeOf(e)));
+    if (!this.game.editor.dialog.open) this.releaseAction(this.action(codeOf(e)));
   }
 
   releaseAction(code) {
@@ -5346,7 +5370,7 @@ class Input {
   keyDown(e) {
     const g = this.game, raw = codeOf(e);
     if (g.editor.dialog.open) return g.editor.key(e,raw);
-    const code = g.state==='playing' || g.state==='shop' ? binds.action(raw) : raw;
+    const code = g.state==='playing' || g.state==='shop' ? this.action(raw) : raw;
     if (g.state==='replay') return g.replay.key(e,code);
     const typing = e.target && e.target.tagName === 'INPUT';
     const inGame = g.state === 'playing' || g.state === 'resuming';
@@ -5409,7 +5433,13 @@ class Input {
   }
 
   mouseMove(e) {
-    if (this.game.state !== 'playing' || this.down('Tab') || !(this.locked || this.fallback)) return;
+    if (this.game.state !== 'playing' || this.down('Tab') || !(this.locked || this.freeLook)) return;
+    if (this.freeLook) {
+      // The browser can miss mouseup outside the viewport. Trust the current
+      // button mask and keep toggle aim independent of the physical button.
+      this.releaseMouse(e.buttons);
+      if (e.buttons & 4) return;
+    }
     const mx = e.movementX || 0, my = e.movementY || 0;
     if (Math.abs(mx) > 600 || Math.abs(my) > 600) return;
     this.mdx += mx; this.mdy += my;
@@ -5421,6 +5451,7 @@ class Input {
     if (g.state === 'resuming') { g.enterPlay(); return; }
     if (g.state !== 'playing' || this.down('Tab')) return;
     if (!this.locked && !this.fallback) { g.lock(); return; }
+    if (this.freeLook && e.button===1) { e.preventDefault(); return; }
     if (e.button === 0) { this.fire = true; this.firePressed = true; }
     else if (e.button === 2) { this.ads = this.adsToggle ? !this.ads : true; }
     g.sound.resume();
@@ -5432,7 +5463,13 @@ class Input {
     else if (e.button === 2 && !this.adsToggle) this.ads = false;
   }
 
+  releaseMouse(buttons=0) {
+    if (!(buttons & 1)) this.fire=false;
+    if (!(buttons & 2) && !this.adsToggle) this.ads=false;
+  }
+
   wheel(e) {
+    if (this.freeLook && (e.buttons & 4)) return;
     const g = this.game;
     if (this.down('Tab')) {
       const panel = g.ui.helpPanel;
@@ -5444,7 +5481,7 @@ class Input {
   }
   lockChange() {
     this.locked = document.pointerLockElement === this.game.canvas;
-    if (this.locked) { this.everLocked = true; this.fallback = false; this.game.onLocked(); }
+    if (this.locked) { this.fallback = false; this.game.onLocked(); }
     else { this.release(); this.game.onUnlocked(); }
   }
   lockError() { if (!this.locked) this.game.onLockFailed(); }
@@ -5528,8 +5565,10 @@ class Player {
       this.applyCamera(dt); return;
     }
     const zoom = g.camera.fov / g.viewSettings.fov;
-    this.lookDX = inp.mdx + inp.pad.turn * dt / CFG.sens;
-    const dy = inp.mdy + inp.pad.pitch * dt / CFG.sens;
+    const turn=inp.freeLook ? Number(inp.down('ArrowRight'))-Number(inp.down('ArrowLeft')) : 0;
+    const tilt=inp.freeLook ? Number(inp.down('ArrowDown'))-Number(inp.down('ArrowUp')) : 0;
+    this.lookDX = inp.mdx + (inp.pad.turn+2.5*turn) * dt / CFG.sens;
+    const dy = inp.mdy + (inp.pad.pitch+1.6*tilt) * dt / CFG.sens;
     this.lookDY = inp.invertY ? -dy : dy;
     // Follow the sight animation through the transition. The extra factor
     // is exactly one outside ADS, including grenade previews and sprints.
@@ -7674,6 +7713,11 @@ class UIManager {
     $('btn-deploy').addEventListener('click', () => game.start());
     $('btn-continue').addEventListener('click', () => game.continueRun());
     $('btn-resume').addEventListener('click', () => game.resume());
+    $('btn-capture').addEventListener('click', () => {
+      if (game.state!=='paused' || !game.input.freeLook || game.pendingPlay || game.contextLost) return;
+      game.pendingPlay=true;
+      game.lock();
+    });
     $('btn-retry').addEventListener('click', () => game.retryLevel());
     $('btn-restart').addEventListener('click', () => game.retryLevel(true));
     $('btn-end-restart').addEventListener('click', () => game.retryLevel(true));
@@ -7798,7 +7842,7 @@ class UIManager {
   toast(text, kind) {
     const node = document.createElement('div'); node.className = 'toast ' + (kind || ''); node.textContent = text;
     while (this.el.toasts.children.length >= 3) this.el.toasts.removeChild(this.el.toasts.firstChild);
-    this.transient(this.el.toasts, node, 2.6);
+    this.transient(this.el.toasts, node, kind==='look' ? 4.5 : 2.6);
   }
   message(text, dur = 1.9) { this.el.msg.textContent = text; this.el.msg.classList.add('on'); this.msgT = dur; }
   damage(amount, ang) {
@@ -7847,6 +7891,13 @@ class UIManager {
   pauseNote(text) {
     const {stage} = this.game;
     this.$('pause-note').textContent = stage ? text + ' · ' + this.stageInfo('info') : text;
+    const g=this.game, free=g.input.freeLook;
+    this.$('free-look').hidden=!free;
+    this.$('btn-capture').hidden=!free || !g.canvas.requestPointerLock;
+    if (free) {
+      const keys=g.input.lookKeys;
+      this.$('look-help').textContent=tr('msg.recenter')+(keys ? ' '+tr('msg.arrows',{keys}) : '');
+    }
     this.$('btn-retry').textContent = tr(stage ? 'stage.retry' : 'btn.retry');
     this.$('btn-restart').hidden = !stage;
   }
@@ -8936,13 +8987,23 @@ class Game {
     try { const p = c.requestPointerLock(); if (p && typeof p.catch === 'function') p.catch(() => { if (!this.input.locked) this.onLockFailed(); }); } catch (err) { this.onLockFailed(); }
   }
   onLocked() {
+    this.ui.el.toasts.querySelector('.look')?.remove();
     if (this.pendingPlay && !this.contextLost && !document.hidden) this.beginPlay();
     else if (this.state !== 'playing' && document.exitPointerLock) document.exitPointerLock();
   }
   onUnlocked() { if (this.state === 'playing') this.pause(); }
   onLockFailed() {
-    if (!this.input.everLocked) { this.input.fallback = true; if (this.pendingPlay) { this.beginPlay(); this.ui.toast(tr('msg.freelook'), 'warn'); this.ui.message(tr('msg.ownTab'), 5); } }
-    else if (this.pendingPlay) { this.pendingPlay = false; if (this.state !== 'menu' && this.state !== 'dead' && this.state !== 'won') { this.state = 'playing'; this.pause(tr('msg.lockBlocked')); } }
+    if (this.input.locked || (!this.pendingPlay && this.state!=='playing')) return;
+    // The API can both reject its promise and fire pointerlockerror.
+    // A failed manual retry leaves the player safely in the pause menu.
+    if (this.input.fallback) {
+      this.pendingPlay=false;
+      if (this.state==='paused') this.ui.pauseNote(tr('msg.lockBlocked'));
+      return;
+    }
+    this.input.fallback=true;
+    if (this.pendingPlay) this.beginPlay();
+    if (this.input.freeLook) this.ui.toast(tr('msg.freelook',{keys:this.input.lookKeys}),'look');
   }
   pause(note) {
     if (this.state !== 'playing' && this.state !== 'resuming') return;

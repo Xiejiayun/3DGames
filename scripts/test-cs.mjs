@@ -20,6 +20,7 @@ import { clipMuzzle, flashGain } from '../games/assets/cs/weapon-pose.js';
 import { Object3D, PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
 import { Gait, stepLength } from '../games/assets/cs/gait.js';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
+import { Footprints } from '../games/assets/cs/footprints.js';
 import { Cases } from '../games/assets/cs/cases.js';
 import { movePuff, moveSpark, placePuff, riseFrom } from '../games/assets/cs/particles.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
@@ -1512,7 +1513,7 @@ test('replay marks retain the start of a wrapped clip and use independent draw b
   copy.mesh.material.addEventListener('dispose',()=>released++);
   copy.dispose();assert.equal(released,2);
   tape.clear(true);
-  assert.deepEqual(tape.surfaces,{decals:[],scorches:[]});
+  assert.deepEqual(tape.surfaces,{decals:[],scorches:[],prints:[]});
 });
 
 test('blast marks follow ramp normals and skip round props and unsupported air bursts', () => {
@@ -1534,6 +1535,90 @@ test('blast marks follow ramp normals and skip round props and unsupported air b
       assert.ok(Math.abs(q.y-w.hAt(c,q.x,q.z))<1e-5);
     }
   }
+});
+
+function footprintFixture(key) {
+  const world=new PhysicsWorld(), bounds={minX:-50,minZ:-50,maxX:50,maxZ:50};
+  const groundCol=world.addBox(-60,-5,-60,60,0,60,{ground:true});
+  const body={pos:new Vector3(),vel:new Vector3(0,0,-5),groundCol,onGround:true,landed:0};
+  const game={map:{world,bounds,key},time:0,player:{body}};
+  const legs=[-.095,.095].map(x=>{
+    const boot=new Object3D();
+    boot.position.set(x,.15,0);
+    return {boot,stance:.6};
+  });
+  const layer=new Footprints(new Scene(),{matches:false});
+  const follow=(time,turns=0)=>{
+    game.time=time;
+    layer.follow(game,rig,turns*Math.PI);
+  };
+  const rig={body,legs};
+  return {layer,body,legs,follow,world};
+}
+
+test('footprints take one contact per stride, including reverse acceleration and hard landings',()=>{
+  const {layer,legs,body,follow}=footprintFixture('pier');
+  assert.equal(layer.mesh,undefined);
+  legs[0].stance=1;
+  follow(.01,-.01);
+  legs[0].stance=.6;
+  follow(.14,-.46);
+  follow(.41,-1.45);
+  assert.equal(layer.marks.length,2);
+  const [right,left]=layer.marks;
+  assert.ok(right.weight<0 && left.weight>0 && left.ripple>0);
+  assert.ok(Math.abs(right.z+.044)<1e-6 && Math.abs(right.x-.095)<1e-6);
+  body.onGround=false;
+  follow(.8,-2.52);
+  assert.equal(layer.marks.length,2);
+  body.onGround=true;body.landed=7;
+  follow(1,-2.52);follow(1,-2.52);follow(1.03,-2.52);
+  assert.equal(layer.marks.length,4);
+  layer.draw(1.03);
+  assert.equal(layer.mesh.count,4);
+  const version=layer.mesh.instanceMatrix.version;
+  layer.motion.matches=true;
+  layer.draw(1.65);
+  assert.equal(layer.mesh.material.uniforms.still.value,true);
+  assert.equal(layer.mesh.instanceMatrix.version,version);
+  layer.draw(3.3);
+  assert.equal(layer.mesh.visible,false);
+  assert.equal(layer.mesh.count,0);
+  layer.dispose();
+});
+
+test('tracks stay on exposed pavement and can seek back before the live buffer wraps',()=>{
+  const {layer,legs,body,world,follow}=footprintFixture('summit');
+  const history=[], copy=layer.copyTo(new Scene());
+  layer.onMark=poly=>history.push({time:poly.time,poly});
+  const roof=world.addBox(-1,3,-1,1,3.1,1);
+  follow(.2,1);
+  assert.equal(history.length,0);
+  roof.noRay=true;
+  legs[0].boot.position.y+=.05;
+  follow(.4,2);
+  assert.equal(history.length,0);
+  legs[0].boot.position.y-=.05;
+  body.groundCol=roof;
+  follow(.6,3);
+  assert.equal(history.length,0);
+  body.groundCol=world.cols[0];
+  for(let j=4;j<220;j++) follow(.2*j,j);
+  layer.draw(44);
+  const live=layer.marks.slice();
+  copy.seek(history,.79);
+  assert.equal(copy.marks.length,0);
+  copy.seek(history,32);
+  assert.ok(copy.marks.length>20 && copy.marks.every(m=>m.time<=32 && m.time+m.life>32));
+  copy.seek(history,1.01);
+  assert.equal(copy.marks.length,2);
+  assert.equal(copy.marks[0],history[0].poly);
+  assert.equal(copy.marks[0].ripple,0);
+  assert.notEqual(copy.mesh.geometry,layer.mesh.geometry);
+  assert.deepEqual(layer.marks,live);
+  copy.reset();
+  assert.ok(!copy.mesh.visible && !copy.marks.length);
+  layer.dispose();copy.dispose();
 });
 
 test('weather reaches the first exposed surface above an underpass or slope', () => {

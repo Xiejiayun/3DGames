@@ -1173,6 +1173,7 @@ import { displayedHealth, recover, recoverActor } from './assets/cs/vitals.js';
 import { SupportArm, clipMuzzle, flashGain, STILL_FLASH, alignSight, makeReticle } from './assets/cs/weapon-pose.js';
 import { PierRain } from './assets/cs/weather.js';
 import { SurfaceMarks } from './assets/cs/surface-marks.js';
+import { Footprints } from './assets/cs/footprints.js';
 import { movePuff, moveSpark, placePuff, riseFrom } from './assets/cs/particles.js';
 import { Cases } from './assets/cs/cases.js';
 import { Acoustics } from './assets/cs/acoustics.js';
@@ -5526,7 +5527,8 @@ class Effects {
     this.puffI = 0;
     this.decals=new SurfaceMarks(scene,tf.bulletHole(),64);
     this.scorches=new SurfaceMarks(scene,tf.scorch(),6,.85);
-    for(const kind of ['decals','scorches']) {
+    this.prints=new Footprints(scene,game.reduceMotion);
+    for(const kind of ['decals','scorches','prints']) {
       const layer=this[kind];
       layer.onMark=poly=>game.replay.tape.surface(game.time,kind,poly,layer.capacity);
     }
@@ -5553,6 +5555,7 @@ class Effects {
     this.decals.reset();
     this.flames.length = 0;
     this.scorches.reset();
+    this.prints.reset();
     this.bursts.length = 0;
     for (const r of this.rings) { r.t = 0; r.mesh.visible = false; }
     for (const l of this.lights) { l.t = 0; l.light.intensity = 0; }
@@ -9995,6 +9998,7 @@ class Game {
     const p=this.player;
     if(p.alive && Math.abs(p.crouchBlend-p.avatar.motion.kneel)>.001)
       p.avatar.update(0,p.crouchBlend);
+    this.fx.prints.update(this);
     this.replay.tape.record(this);
     if (this.endT > 0) { this.endT -= dt; if (this.endT <= 0) this.finish(); }
   }
@@ -10069,6 +10073,7 @@ class Game {
       this.sceneQuality();
       this.fx.updateRain(0);
       this.fx.update(0);
+      this.fx.prints.draw(this.time);
       this.weapons.cases.update(0,this.map,this.sound,this.still);
       this.dirty=true;
     }

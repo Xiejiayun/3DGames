@@ -32,7 +32,7 @@ import { checkSmoke } from './check-cs-smoke.mjs';
 import { checkHandling } from './check-cs-handling.mjs';
 import { checkPerception } from './check-cs-perception.mjs';
 import { checkBackup, checkFieldSupplies, checkSidearmShop, checkSupplyModels } from './check-cs-backup.mjs';
-import { checkWeather } from './check-cs-weather.mjs';
+import { checkWeather, checkFootprints } from './check-cs-weather.mjs';
 import { checkMarks } from './check-cs-marks.mjs';
 import { checkRange } from './check-cs-range.mjs';
 
@@ -63,6 +63,7 @@ try {
   assert.equal(await page.evaluate(() => MIDNIGHT_PORT.error?.message), undefined);
   report.streaming = await checkStreaming(page);
   report.weather = await checkWeather(page);
+  report.prints = await checkFootprints(page);
   report.marks = await checkMarks(page);
   report.detail = await checkActorDetail(page);
   report.shadows = await checkActorShadows(page);

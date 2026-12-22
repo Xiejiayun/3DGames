@@ -119,7 +119,7 @@ class ReplayTrack {
     this.head=this.count=0;
     this.events=[];
     this.sounds=[];
-    this.surfaces={decals:[],scorches:[]};
+    this.surfaces={decals:[],scorches:[],prints:[]};
   }
 
   index(i) { return (this.head-this.count+i+capacity)%capacity; }
@@ -190,7 +190,7 @@ export class ReplayTape extends ReplayTrack {
     this.candidate=null;
     this.events=[];
     this.sounds=[];
-    this.surfaces={decals:[],scorches:[]};
+    this.surfaces={decals:[],scorches:[],prints:[]};
     this.roots=[];
     this.fades=[];
     this.poses=null;

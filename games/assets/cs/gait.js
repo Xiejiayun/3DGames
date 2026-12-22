@@ -30,6 +30,7 @@ class Leg {
     const span=(.35+.055*run)*(1-.42*Math.min(.6,Math.abs(grade)))*(.27+.73*room);
     const stance=Math.min(1.06,2*span/travel);
     const u=((phase/Math.PI+(left?0:1))%2+2)%2;
+    this.stance=stance;
     const progress=Math.max(0,(u-stance)/(2-stance));
     const arc=Math.sin(progress*Math.PI);
     const step=u<=stance ? span-travel*u : -span*Math.cos(progress*Math.PI);

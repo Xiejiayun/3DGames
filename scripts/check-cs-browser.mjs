@@ -10,7 +10,7 @@ import { checkThrows } from './check-cs-throws.mjs';
 import { checkTouch } from './check-cs-touch.mjs';
 import { checkStreaming } from './check-cs-streaming.mjs';
 import { checkBoot } from './check-cs-boot.mjs';
-import { checkSignal } from './check-cs-signal.mjs';
+import { checkSignal, checkSignalHazards } from './check-cs-signal.mjs';
 import { checkProgress } from './check-cs-progress.mjs';
 import { checkGait } from './check-cs-gait.mjs';
 import { checkFalls } from './check-cs-fall.mjs';
@@ -85,6 +85,7 @@ try {
   report.throws = await checkThrows(page);
   report.motion = await checkMotion(page);
   report.backup = await checkBackup(page);
+  report.signalHazards = await checkSignalHazards(page);
   report.signal = await checkSignal(page);
   report.touch = await checkTouch(page);
   await page.locator('[data-mode="classic"]').click();

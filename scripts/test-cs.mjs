@@ -7,6 +7,7 @@ import { validRun, stageFits } from '../games/assets/cs/progress.js';
 import { SmokeVolumes, smokeDepth, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { Squad } from '../games/assets/cs/squad.js';
+import { HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
 import { PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Cases } from '../games/assets/cs/cases.js';
@@ -176,6 +177,77 @@ function signalRange() {
   squad.home=[guard,mate]; squad.away=[rival]; squad.actors=[guard,mate,rival];
   return {game,match,squad,guard,mate,rival};
 }
+
+function signalHazard() {
+  const {game,match,guard}=signalRange(), watch=new HazardWatch();
+  const frag={type:'frag',x:0,y:.11,z:-4,fuse:1.8};
+  game.map={drums:[]};
+  game.grenades.list=[frag];
+  game.grenades.predict=h=>Object.assign(h,{px:h.x,py:h.y,pz:h.z});
+  Object.assign(guard,{path:[match.point],stuckT:0,burst:2,dodge:null});
+  const scan=(dt=.1)=>{
+    game.time+=dt;
+    watch.update(game,[guard],match.point);
+    return guard.dodge;
+  };
+  return {game,frag,scan,guard};
+}
+
+test('defenders need a visible throw or nearby landing and time to react, then return to their orders',()=>{
+  const {game,frag,scan,guard}=signalHazard();
+  frag.z=4;
+  assert.equal(scan(),null);
+  frag.z=-4;
+  game.grenades.blocks=()=>true;
+  assert.equal(scan(),null);
+  frag.landed=true;
+  assert.equal(scan().source,frag);
+  assert.equal(scan(.2).goal,undefined);
+  assert.equal(guard.burst,2);
+  const {goal}=scan(.2);
+  assert.ok(goal.z>5 && goal.distanceTo(guard.body.pos)<RETREAT_SPEED*frag.fuse);
+  assert.equal(guard.burst,0);
+  assert.equal(guard.path.length,0);
+  frag.done=true;
+  assert.equal(scan(.01),null);
+  assert.equal(guard.repathT,0);
+  assert.equal(guard.goal.length(),0);
+});
+
+test('defenders stay behind solid floors, duck at low cover and ignore smoke grenades or spent fuses',()=>{
+  const {game,frag,scan}=signalHazard();
+  frag.landed=true;
+  const wall=game.world.addBox(-4,0,-1.05,4,3,-.8);
+  assert.equal(scan(),null);
+  wall.noRay=true;
+  const slab=game.world.addBox(-4,2,-6,4,2.4,3);
+  frag.y=2.51;
+  assert.equal(scan(),null);
+  slab.noRay=true;
+  frag.y=.11;frag.type='smoke';
+  assert.equal(scan(),null);
+  frag.type='frag';frag.fuse=0;
+  assert.equal(scan(),null);
+  wall.noRay=false;wall.maxY=.95;frag.fuse=1.6;
+  scan();
+  const action=scan(.41);
+  assert.equal(action.goal.length(),0);
+  assert.equal(action.duck,true);
+});
+
+test('a burning drum has its own collision shape and an expired shield no longer protects defenders',()=>{
+  const {game,frag,scan,guard}=signalHazard();
+  frag.dead=true;
+  const drum={drum:true,x:0,y:.45,z:-4,fuse:1.8,col:game.world.addBox(-.3,0,-4.3,.3,.9,-3.7)};
+  game.map.drums.push(drum);
+  guard.shield=2;
+  assert.equal(scan(),null);
+  guard.shield=0;
+  assert.equal(scan().source,drum);
+  assert.ok(scan(.41).goal.z>4);
+  drum.done=true;
+  assert.equal(scan(),null);
+});
 
 test('signal hearing turns a guard toward a past sound without granting sight', () => {
   const {game,squad,guard,rival}=signalRange();

@@ -4971,7 +4971,7 @@ class MapBuilder {
     const g = this.game; d.done = true; d.fuse = 0; d.col.maxY = 0.42; this.paintDrums();
     const y=BLAST.drum.height;
     g.fx.explosion(d.x, y, d.z, d.col); g.sound.explosion(this.tmp.set(d.x, y, d.z), true);
-    g.grenades.blast(d.x, y, d.z, { rp: BLAST.drum.radius, dp: 95, re: 8.5, de: 190, foe: d.foe, label: tr('feed.drum') });
+    g.grenades.blast(d.x, y, d.z, { rp: BLAST.drum.radius, dp: 95, re: BLAST.drum.actorRadius, de: 190, foe: d.foe, label: tr('feed.drum') });
   }
   tick(dt) {
     const fx = this.game.fx;
@@ -6554,7 +6554,7 @@ class GrenadeSystem {
   }
   explode(gr) {
     const g = this.game; gr.done = true; g.fx.explosion(gr.x, gr.y, gr.z); g.sound.explosion(_v4.set(gr.x, gr.y, gr.z));
-    this.blast(gr.x, gr.y, gr.z, { rp: BLAST.frag.radius, dp: 125, re: 10.5, de: 230, foe: gr.owner, label: tr('feed.frag') });
+    this.blast(gr.x, gr.y, gr.z, { rp: BLAST.frag.radius, dp: 125, re: BLAST.frag.actorRadius, de: 230, foe: gr.owner, label: tr('feed.frag') });
   }
   blast(x, y, z, o) {
     const g = this.game, W = g.world, P = g.player;

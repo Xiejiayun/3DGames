@@ -2,6 +2,7 @@ import * as T from 'three';
 import { route } from './rescue.js';
 import { atBeacon, SIGNAL_ROUTES, SIGNAL } from './signal-rules.js';
 import { inView, clearView } from './perception.js';
+import { HazardWatch, RETREAT_SPEED } from './blast-escape.js';
 
 const angle = (x,z) => Math.atan2(-x,-z);
 const delta = (a,b) => Math.atan2(Math.sin(a-b),Math.cos(a-b));
@@ -78,6 +79,7 @@ export class Squad {
     }
     this.home=[g.player,...m.allies];
     this.away=g.enemies.list;
+    this.hazards=new HazardWatch();
     this.changePoint();
     for (const e of this.actors) this.respawn(e);
   }
@@ -101,6 +103,7 @@ export class Squad {
       yaw:s.yaw,faceYaw:s.yaw,aimPitch:0,look:0,aimK:0,hipYaw:0,burst:0,kick:0,
       mag:e.magMax,reloadT:0,shotT:0,speedNow:0,path:[],repathT:0,stuckT:0,
       listenUntil:0,listenYaw:s.yaw,listenStrength:0,shiftAt:0,passAt:0,pass:null,wing:null,
+      dodge:null,
     });
     b.pos.set(s.x,s.y,s.z); b.vel.set(0,0,0); b.onGround=true; b.groundCol=null;
     e.group.rotation.set(0,s.yaw,0);
@@ -292,10 +295,11 @@ export class Squad {
 
   move(e,dt) {
     const m=this.match, g=this.game, b=e.body, p=b.pos, hero=g.player;
+    const dodge=e.dodge?.goal ? e.dodge : null;
     const follow=e.team==='home' && m.follow && hero.alive;
     const range=follow?p.distanceTo(hero.body.pos):0;
     e.repathT-=dt;
-    if (e.repathT<=0 && b.onGround && (!follow || hero.body.onGround)) {
+    if (!dodge && e.repathT<=0 && b.onGround && (!follow || hero.body.onGround)) {
       const close=follow && range<7;
       const spot=close ? this.regroup(e) : null;
       e.repathT=close && hero.speed>.5 ? .14 : (follow?.38:1.2)+Math.random()*.16;
@@ -312,15 +316,16 @@ export class Squad {
     }
     while (e.path.length && p.distanceTo(e.path[0])<(e.wing && e.path.length>1 ? .095 : .32)) e.path.shift();
     const onPoint=atBeacon(p,m.point);
-    const near=follow ? (e.wing ? p.distanceTo(e.wing)<.38 : range<2.2 && clearShot(g,e,hero))
+    const near=dodge ? p.distanceTo(dodge.goal)<.09
+      : follow ? (e.wing ? p.distanceTo(e.wing)<.38 : range<2.2 && clearShot(g,e,hero))
       : onPoint && (p.distanceTo(e.goal)<.53 ||
         (e.team==='home' && hero.alive && hero.body.pos.distanceTo(e.goal)<1.2 && p.distanceTo(e.goal)<1.7));
     if(e.team==='home' && !follow && !near && e.path.length) this.passPlayer(e);
-    const wp=e.path[0];
+    const wp=dodge ? dodge.goal : e.path[0];
     let vx=0, vz=0;
     if (wp && !near) {
       const dx=wp.x-p.x, dz=wp.z-p.z, gap=Math.hypot(dx,dz);
-      let pace=e.sees ? 3.65 : 5.75;
+      let pace=dodge ? RETREAT_SPEED : e.sees ? 3.65 : 5.75;
       if(follow && range>8) pace=8;
       else if(follow && !e.sees) pace=Math.max(pace,Math.min(9,(hero.speed||0)+.55));
       const speed=Math.min(pace,gap/Math.max(.001,dt));
@@ -335,11 +340,11 @@ export class Squad {
         // Allow passage through a narrow choke with no supported detour.
         let force=(limit-d)*4;
         if(other===hero && wp && !near) force=Math.min(2.6,force);
-        else if(e.wing && other!==hero && dt>0) {
+        else if((e.wing || dodge || other.dodge?.goal) && other!==hero && dt>0) {
           // These two actors are advanced sequentially. Only trim the
           // component heading into the other body; keep tangential motion.
           const radial=(vx*dx+vz*dz)/d;
-          const gap=Math.max(0,d-b.radius-other.body.radius);
+          const gap=Math.max(0,d-b.radius-other.body.radius-.015);
           force=Math.max(force,-gap/dt-radial);
         }
         const push=force/d;
@@ -347,7 +352,12 @@ export class Squad {
       }
     }
     const x=p.x,z=p.z;
-    b.vel.x=vx; b.vel.z=vz;
+    // Do not cancel a blast impulse on the first airborne frame.
+    if (b.onGround) { b.vel.x=vx; b.vel.z=vz; }
+    else {
+      const control=Math.min(1,2*dt/Math.max(.001,Math.hypot(vx-b.vel.x,vz-b.vel.z)));
+      b.vel.x+=(vx-b.vel.x)*control; b.vel.z+=(vz-b.vel.z)*control;
+    }
     g.world.moveBody(b,dt);
     e.speedNow=Math.hypot(p.x-x,p.z-z)/Math.max(dt,.0001);
     if (!near && e.speedNow<.25) {
@@ -363,7 +373,7 @@ export class Squad {
         e.faceYaw=angle(spawn.x-p.x,spawn.z-p.z)+Math.sin(g.time+e.idx)*.52;
       }
     }
-    e.kneel=!!(onPoint && near && e.slot===2 && e.sees);
+    e.kneel=dodge ? near && dodge.duck : !!(onPoint && near && e.slot===2 && e.sees);
     e.group.visible=e.team==='away' || p.distanceTo(hero.body.pos)>.68;
   }
 
@@ -432,9 +442,9 @@ export class Squad {
       const p=e.body.pos, q=e.target.body.pos;
       e.faceYaw=angle(q.x-p.x,q.z-p.z);
       e.aimPitch=Math.atan2(q.y+targetEye(e.target)-p.y-1.45,Math.max(.2,Math.hypot(q.x-p.x,q.z-p.z)));
-      if (e.react<=0 && e.shotT<=0 && e.reloadT<=0 && e.mag>0 &&
+      if ((!e.dodge?.goal || e.speedNow<.5) && e.react<=0 && e.shotT<=0 && e.reloadT<=0 && e.mag>0 &&
           Math.abs(delta(e.faceYaw,e.yaw))<.23 && clearShot(this.game,e,e.target)) {
-        if (this.blocked(e,e.target)) this.reposition(e);
+        if (this.blocked(e,e.target)) { if(!e.dodge?.goal) this.reposition(e); }
         else {
           e.shield=0;
           if (!e.burst) e.burst=3+Math.floor(Math.random()*2);
@@ -447,6 +457,8 @@ export class Squad {
   }
 
   update(dt) {
+    // Friendly explosives cannot hurt squadmates in Signal Rush.
+    this.hazards.update(this.game,this.away,this.match.point);
     for (const actor of this.actors) this.tick(actor,dt);
     this.game.enemies.aware=this.away.some(e=>e.alive && e.target===this.game.player) ? 2 : 0;
   }

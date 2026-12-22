@@ -1,5 +1,77 @@
 import assert from 'node:assert/strict';
 
+export async function checkSignalHazards(page) {
+  const rows=await page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT,m=g.signal,p=g.player,w=g.weapons,dt=1/30;
+    const {atBeacon}=await import('./assets/cs/signal-rules.js');
+    const {mode,faction,difficulty}=g,site=g.map.key,{init,ready}=g.sound;
+    const data=[];
+    g.sound.init=()=>{};g.sound.ready=false;
+    try {
+      g.setMode('signal');g.setDifficulty('normal');
+      for(const map of g.maps) {
+        await g.setSite(map.key);
+        for(const side of ['ct','t']) {
+          g.setFaction(side);
+          for(let leg=0;leg<3;leg++) for(const smoke of [false,true]) {
+            g.beginLevel(1,'new');g.state='playing';
+            m.round.leg=leg;
+            const q=m.squad,c=m.point;
+            q.changePoint();
+            // Keep the real actor movement, ballistic simulation and
+            // damage. Suspend gunfights so no defender dies from a rifle.
+            for(const e of q.actors) {
+              e.shield=0;e.senseT=100;e.sees=false;
+              if(e.team==='away') e.body.pos.copy(e.goal);
+            }
+            const close=map.key==='souk' && leg===0,range=close ? 5 : 11;
+            const diagonal=map.key==='pier' && leg===1;
+            p.yaw=Math.PI*(diagonal ? (side==='ct' ? -.75 : 1) : (side==='ct' ? -.5 : .5));
+            p.pitch=close ? -1.245 : -.585;
+            p.body.pos.set(c.x+Math.sin(p.yaw)*range,c.y,c.z+Math.cos(p.yaw)*range);
+            p.applyCamera();
+            if(smoke) g.grenades.clouds.push({age:3,life:18,r:5.8,cy:c.y+2.3,x:c.x,y:c.y,z:c.z});
+            w.throwNade('frag');
+            let react=0,move=0,spacing=Infinity,landed=0,miss=Infinity;
+            for(let i=0;i<96;i++) {
+              g.time+=dt;w.update(dt);g.grenades.update(dt);q.update(dt);
+              const gr=g.grenades.list[0];
+              if(!gr) continue;
+              miss=c.distanceTo(gr);
+              if(gr.landed && !landed) landed=g.time;
+              for(const e of q.away) {
+                const b=e.body,pos=b.pos;
+                if(!react && e.dodge) react=g.time;
+                if(!move && pos.distanceTo(e.goal)>.1) move=g.time;
+                if(!b.onGround || !g.world.bodyFree(pos.x,pos.y+.05,pos.z,b.radius-.02,b.height-.08))
+                  throw Error('Unsafe escape on '+map.key+' / '+leg);
+                for(const f of q.away) if(e!==f) spacing=Math.min(spacing,pos.distanceTo(f.body.pos));
+              }
+            }
+            const survivors=q.away.filter(e=>e.alive && !e.dodge);
+            for(let i=0;i<85;i++) {g.time+=dt;q.update(dt);}
+            const returned=survivors.filter(e=>atBeacon(e.body.pos,c)).length;
+            data.push({site:map.key,side,leg,smoke,landed,react,move,miss,spacing,returned});
+            g.state='paused';g.toMenu();
+          }
+        }
+      }
+    } finally {
+      if(g.state!=='menu') {g.state='paused';g.toMenu();}
+      g.setMode(mode);g.setDifficulty(difficulty);g.setFaction(faction);await g.setSite(site);
+      g.sound.init=init;g.sound.ready=ready;
+    }
+    return data;
+  });
+  assert.equal(rows.length,36);
+  for(const r of rows) {
+    assert.ok(r.miss<.5 && r.landed>0 && r.react>0 && r.move-r.react>.28,JSON.stringify(r));
+    assert.ok(!r.smoke || r.react>=r.landed,JSON.stringify(r));
+    assert.ok(r.returned===3 && r.spacing>=.68,JSON.stringify(r));
+  }
+  return rows;
+}
+
 export async function checkSignal(page) {
   const result = await page.evaluate(async () => {
     const g = MIDNIGHT_PORT, m = g.signal, i = g.input, p = g.player;

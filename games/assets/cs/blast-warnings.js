@@ -1,6 +1,6 @@
 export const BLAST={
-  frag:{fuse:3,radius:9.5,warning:13},
-  drum:{fuse:2.3,radius:8,warning:10,height:.5},
+  frag:{fuse:3,radius:9.5,actorRadius:10.5,warning:13},
+  drum:{fuse:2.3,radius:8,actorRadius:8.5,warning:10,height:.5},
 };
 
 // Sample from the actual blast origin, including when it rests against

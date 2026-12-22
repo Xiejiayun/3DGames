@@ -39,6 +39,39 @@
 .return-home:hover{color:white}
 #start .lang button{padding:4px 10px; border-radius:2px}
 #start .lang button.on{background:#a7dff81a; border-color:#a7dff877; color:#d5f4ff}
+.screen-tools{display:flex;align-items:stretch;gap:6px}
+.screen-button{
+  display:grid;place-items:center;min-height:32px;width:36px;padding:0;border-radius:3px;
+  background:#102337a6;color:#d2efff;border:1px solid #95c4dd52;cursor:pointer
+}
+.screen-button[hidden]{display:none}
+.screen-button::before{
+  content:"";width:16px;height:16px;--edge:linear-gradient(currentColor 0 0);
+  background:var(--edge) left top,var(--edge) right top,var(--edge) left bottom,var(--edge) right bottom,
+             var(--edge) left top,var(--edge) right top,var(--edge) left bottom,var(--edge) right bottom;
+  background-size:6px 2px,6px 2px,6px 2px,6px 2px,2px 6px,2px 6px,2px 6px,2px 6px;
+  background-repeat:no-repeat
+}
+.screen-button[aria-pressed=true]::before{
+  background-position:left 0 top 4px,right 0 top 4px,left 0 bottom 4px,right 0 bottom 4px,
+    left 4px top 0,right 4px top 0,left 4px bottom 0,right 4px bottom 0
+}
+.screen-button:hover,.screen-button[aria-pressed=true]{color:#92e5ff;border-color:currentColor}
+.pause-panel{position:relative}
+.pause-panel .screen-button{position:absolute;top:14px;right:14px}
+#screen-status{
+  position:fixed;z-index:55;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+  padding:9px 14px;background:#121923;color:#ffd490;border:1px solid #ffcf7f80;border-radius:4px;
+  font-size:13px;text-align:center;pointer-events:none;width:max-content;max-width:92vw
+}
+@media(pointer:coarse){
+  .screen-tools button,.pause-panel .screen-button,#start .lang button{min-width:42px;min-height:42px}
+}
+@media(max-width:390px){
+  .start-top{gap:5px}
+  #start .lang button{padding-inline:6px}
+  #start-audio{font-size:0;padding:0;gap:0;min-width:36px}
+}
 .mast{margin:clamp(14px,2.8vh,34px) 0 clamp(14px,2.4vh,28px)}
 .mast .eyebrow{font:600 11px var(--mono);letter-spacing:.25em;color:var(--ice);display:flex;align-items:center;gap:9px}
 .mast .eyebrow::before{

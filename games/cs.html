@@ -607,9 +607,11 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
 </div>
 
 <!-- ───────── Pause ───────── -->
+<div role="status" id="screen-status" hidden></div>
 <div id="pause" class="overlay hidden" role="dialog" aria-labelledby="pause-title">
   <div class="glass pause-panel">
     <h2 id="pause-title" data-i18n="pause.title">Paused</h2>
+    <button type="button" class="screen-button" hidden></button>
     <div id="pause-identity"></div>
     <p id="pause-note"></p>
     <div class="btn-row">
@@ -723,7 +725,10 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
     <div class="start-content">
       <div class="start-top">
         <a class="return-home" href="../index.html" aria-label="3DGames">← 3DGames</a>
-        <button type="button" class="audio-toggle" id="start-audio" data-i18n="msg.unmuted">Sound on</button>
+        <div class="screen-tools">
+          <button type="button" class="audio-toggle" id="start-audio" data-i18n="msg.unmuted">Sound on</button>
+          <button type="button" class="screen-button" hidden></button>
+        </div>
         <div class="lang" id="lang-start"><button type="button" data-lang="zh">中文</button><button type="button" data-lang="en">English</button></div>
       </div>
       <header class="mast">
@@ -825,6 +830,7 @@ import { ClassicSearch } from './assets/cs/search.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
 import { ActorShadows } from './assets/cs/actor-shadows.js';
 import { RoundReplay } from './assets/cs/replay.js';
+import { FullscreenControls } from './assets/cs/fullscreen.js';
 import { KeyBindings, KeyEditor } from './assets/cs/keys.js';
 import { SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
 import { SupportArm, clipMuzzle } from './assets/cs/weapon-pose.js';
@@ -1926,6 +1932,7 @@ const I18N = {
     'msg.killed': '{name} eliminated  +{cash}',
     'msg.left': '{n} hostiles left', 'msg.lastOne': 'One hostile left',
     'msg.sens': 'Mouse sensitivity {v}×', 'msg.muted': 'Sound off', 'msg.unmuted': 'Sound on',
+    'screen.enter': 'Enter fullscreen', 'screen.exit': 'Exit fullscreen', 'screen.denied': 'The browser blocked the fullscreen change.',
     'msg.freelook': 'Mouse capture unavailable — free-look mode',
     'msg.ownTab': 'Open this file in its own browser tab for full mouse capture',
     'msg.lockBlocked': 'Mouse capture was blocked — click Resume again',
@@ -2211,6 +2218,7 @@ const I18N = {
     'msg.killed': '已击毙 {name}  +{cash}',
     'msg.left': '还剩 {n} 名敌人', 'msg.lastOne': '只剩最后 1 名敌人',
     'msg.sens': '鼠标灵敏度 {v}×', 'msg.muted': '已静音', 'msg.unmuted': '声音已开启',
+    'screen.enter': '进入全屏', 'screen.exit': '退出全屏', 'screen.denied': '浏览器阻止了全屏切换',
     'msg.freelook': '无法锁定鼠标 —— 已切换为自由视角模式',
     'msg.ownTab': '请在独立的浏览器标签页中打开本文件，以便锁定鼠标',
     'msg.lockBlocked': '鼠标锁定被阻止 —— 请再次点击“继续游戏”',
@@ -7423,6 +7431,7 @@ class UIManager {
     document.querySelectorAll('.lang button').forEach((b) => b.addEventListener('click', () => { this.setLang(b.dataset.lang, true); game.sound.ui(1); }));
     this.sens = $('set-sens'); this.vol = $('set-vol');
     for (const button of document.querySelectorAll('.audio-toggle')) button.addEventListener('click',()=>this.toggleAudio());
+    this.screen=new FullscreenControls(game);
     this.sens.addEventListener('input', () => game.setSensitivity(parseFloat(this.sens.value), true));
     this.zoom = $('set-zoom');
     this.zoom.addEventListener('input', () => {
@@ -7575,6 +7584,7 @@ class UIManager {
 
   setLang(lang, remember) {
     const g = this.game; Lang.set(lang, remember); applyI18n();
+    this.screen.sync();
     for (const id of ['start-keys', 'help-keys', 'pause-keys']) this.legend(this.$(id));
     this.markChoice('lang', Lang.current);
     this.cache = {}; this.helpKey = ''; this.refreshStart();

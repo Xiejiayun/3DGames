@@ -117,6 +117,34 @@ export async function checkTouch(page) {
       const i=MIDNIGHT_PORT.input;
       return [i.touch.aimToggle,i.adsToggle,localStorage.getItem('midnight-port.touchAimToggle')];
     }),[false,false,'0']);
+    await tap('#set-hand [data-hand="left"]');
+    assert.deepEqual(await page.evaluate(()=>{
+      const i=MIDNIGHT_PORT.input;
+      return [i.touch.hand,localStorage.getItem('midnight-port.touchFire'),
+        document.querySelector('#set-hand [aria-pressed=true]').dataset.hand];
+    }),['left','left','left']);
+    await tap('#btn-resume');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');
+    const mirrored=await center('#touch-stick'), leftFire=await center('[data-pad="action"]',2);
+    assert.ok(mirrored.x>500 && leftFire.x<100,'left fire button should mirror the thumb positions');
+    const push={...mirrored,y:mirrored.y-38};
+    await send('touchStart',push);
+    await send('touchStart',push,leftFire);
+    await page.waitForFunction(()=>MIDNIGHT_PORT.input.touch.forward>.8 && MIDNIGHT_PORT.input.fire);
+    await page.setViewportSize({width:320,height:480});
+    await page.waitForFunction(()=>{
+      const i=MIDNIGHT_PORT.input;
+      return !i.fire && !i.touch.contacts.size && !i.touch.forward && !i.firePressed;
+    });
+    await send('touchCancel');
+    await send('touchStart',await center('[data-pad="next"]'));
+    await page.locator('#slots.picking').waitFor({state:'visible'});
+    await send('touchMove',await center('[data-slot="pistol"]'));
+    await send('touchEnd');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.weapons.current==='pistol');
+    await tap('[data-pad="pause"]');
+    await tap('#set-hand [data-hand="right"]');
+    await page.setViewportSize({width:667,height:375});
     await tap('#btn-resume');
     await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');
     const aim=await center('[data-pad="aim"]');
@@ -157,7 +185,7 @@ export async function checkTouch(page) {
     await tap('[data-pad="pause"]');
     await tap('#btn-menu');
     await page.locator('#start').waitFor({state:'visible'});
-    return {walk,multitouch:true,map:true,destinations:true,orders:true,throwGuide:true,dragAim:true,roster:true};
+    return {walk,multitouch:true,map:true,destinations:true,orders:true,throwGuide:true,dragAim:true,roster:true,mirrored:true,rotation:true};
   } finally {
     await enable(false);
     await cdp.detach();

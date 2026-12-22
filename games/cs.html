@@ -631,6 +631,11 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
       <span data-i18n="set.lang">Language</span><div class="lang" id="lang-pause"><button type="button" data-lang="zh">中文</button><button type="button" data-lang="en">English</button></div><span></span>
       <span data-i18n="set.bars">Enemy health bars</span><div class="seg" id="set-bars"><button type="button" data-bars="1" data-i18n="set.on">On</button><button type="button" data-bars="0" data-i18n="set.off">Off</button></div><span></span>
       <span data-i18n="set.crouch">Crouch</span><div class="seg" id="set-crouch"><button type="button" data-crouch="0" data-i18n="set.toggle">Toggle</button><button type="button" data-crouch="1" data-i18n="set.hold">Hold</button></div><span></span>
+      <span class="touch-setting" id="fire-side" data-i18n="set.fireSide">Fire button</span>
+      <div class="seg touch-setting" id="set-hand" role="group" aria-labelledby="fire-side">
+        <button type="button" data-hand="left" data-i18n="set.left">Left</button>
+        <button type="button" data-hand="right" data-i18n="set.right">Right</button>
+      </div><span class="touch-setting"></span>
       <span id="aim-mode" data-i18n="set.ads">Aim mode</span><div class="seg" id="set-ads" role="group" aria-labelledby="aim-mode"><button type="button" data-ads="0" data-i18n="set.hold">Hold</button><button type="button" data-ads="1" data-i18n="set.toggle">Toggle</button></div><span></span>
       <span id="vertical-look" data-i18n="set.vertical">Vertical look</span><div class="seg" id="set-invert" role="group" aria-labelledby="vertical-look"><button type="button" data-invert="0" data-i18n="set.standard">Normal</button><button type="button" data-invert="1" data-i18n="set.inverted">Inverted</button></div><span></span>
       <span data-i18n="set.cross">Crosshair</span><div class="seg" id="set-cross"><button type="button" data-cross="#eef3f8" data-i18n="col.white">White</button><button type="button" data-cross="#72f0a4" data-i18n="col.green">Green</button><button type="button" data-cross="#6fd6ff" data-i18n="col.cyan">Cyan</button><button type="button" data-cross="#ffb23e" data-i18n="col.amber">Amber</button></div><span></span>
@@ -1840,7 +1845,8 @@ const I18N = {
     'touch.next': 'Swap',
     'touch.reload': 'Reload',
     'touch.action': 'Fire',
-    'touch.ready': 'Left stick to move · Swipe to look',
+    'touch.ready': 'Stick to move · Swipe to look',
+    'set.fireSide': 'Fire button', 'set.left': 'Left', 'set.right': 'Right',
     'touch.play': 'Push the stick gently to walk or fully forward to sprint. Drag Fire to aim while shooting. Hold Swap, slide to a weapon and release. Hold the prompt to interact. Tap Map to pause and plan.',
     'touch.call': 'Hold here to escort',
     'touch.link': 'Hold here to restore the relay',
@@ -2117,7 +2123,8 @@ const I18N = {
     'touch.next': '切换',
     'touch.reload': '换弹',
     'touch.action': '开火',
-    'touch.ready': '左侧摇杆移动 · 滑动转向',
+    'touch.ready': '摇杆移动 · 滑动转向',
+    'set.fireSide': '开火键位置', 'set.left': '左侧', 'set.right': '右侧',
     'touch.play': '轻推摇杆慢走，向前推满冲刺。滑动场景转向，也可以拖动开火键跟枪。长按「切换」滑到武器上松手。长按提示交互，点地图暂停查看路线。',
     'touch.call': '长按这里接应人质',
     'touch.link': '长按这里恢复中继',
@@ -7316,6 +7323,10 @@ class UIManager {
       try { window.localStorage.setItem('midnight-port.crouchHold', game.input.crouchHold ? '1' : '0'); } catch (err) { /* storage blocked */ }
       this.syncSettings(); game.sound.ui(0);
     }));
+    document.querySelectorAll('#set-hand button').forEach(b=>b.addEventListener('click',()=>{
+      game.input.touch.setHand(b.dataset.hand);
+      this.syncSettings(); game.sound.ui(0);
+    }));
     document.querySelectorAll('#set-ads button').forEach((b) => b.addEventListener('click', () => {
       const input=game.input, toggle=b.dataset.ads==='1', touch=input.touch.enabled;
       if (touch) input.touch.aimToggle=toggle;
@@ -7631,6 +7642,7 @@ class UIManager {
     this.markChoice('steps',this.steps.mode);
     if (g.input) {
       this.markChoice('crouch', Number(g.input.crouchHold));
+      this.markChoice('hand', g.input.touch.hand);
       this.zoom.value=String(g.input.aimScale);
       this.$('set-zoom-val').textContent=g.input.aimScale.toFixed(2)+'×';
       this.markChoice('ads', Number(g.input.touch.enabled ? g.input.touch.aimToggle : g.input.adsToggle));
@@ -8813,6 +8825,7 @@ class Game {
 
   resize() {
     const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+    if (this.input.touch.contacts.size) this.input.release();
     this.resetPerformance();
     this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.vmCamera.aspect = w / h; this.vmCamera.fov = viewmodelFov(w / h); this.vmCamera.updateProjectionMatrix(); this.ui.drawScope(); this.dirty = true;

@@ -11,6 +11,9 @@ export class TouchPad {
     this.slots = document.getElementById('slots');
     this.enabled = matchMedia('(pointer:coarse)').matches;
     this.aimToggle = true;
+    this.hand = 'right';
+    try { if (localStorage.getItem('midnight-port.touchFire') === 'left') this.hand = 'left'; } catch {}
+    document.documentElement.classList.toggle('left-fire',this.hand==='left');
     try { this.aimToggle = localStorage.getItem('midnight-port.touchAimToggle') !== '0'; } catch {}
     this.reset();
     document.documentElement.classList.toggle('touch-mode', this.enabled);
@@ -46,6 +49,14 @@ export class TouchPad {
     this.knob.style.transform = '';
     this.stick.classList.remove('sprint');
     this.aim.classList.remove('pressed');
+  }
+
+  setHand(hand) {
+    if (hand!=='left' && hand!=='right') return;
+    this.input.release();
+    this.hand=hand;
+    document.documentElement.classList.toggle('left-fire',hand==='left');
+    try { localStorage.setItem('midnight-port.touchFire',hand); } catch {}
   }
 
   setAim(active) {

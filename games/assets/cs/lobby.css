@@ -353,7 +353,7 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(3,1fr)}
 .touch-mode #touch-controls [data-pad="action"]{border-color:#ffc467e6;background-color:#9d571cb8}
 .touch-mode #touch-controls [data-pad="action"].pressed{background-color:#df8325e0}
 .touch-mode #touch-stick{
-  width:calc(var(--size)*2.36);aspect-ratio:1;position:absolute;left:max(5vw,14px);
+  width:calc(var(--size)*2.36);aspect-ratio:1;position:absolute;left:max(5vw,14px,env(safe-area-inset-left));
   bottom:var(--low);border-radius:50%;display:grid;place-items:center;
 }
 #touch-stick i{width:40%;height:40%;border-radius:50%;background:#dcf2ff7d;border:1px solid #e1f9ffad}
@@ -364,7 +364,7 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(3,1fr)}
 .touch-tools button{min-width:44px;min-height:40px;border-radius:5px}
 .touch-actions{
   display:grid;grid-template-columns:repeat(3,var(--size));gap:6px;position:absolute;
-  right:max(3vw,10px);bottom:var(--low);
+  right:max(3vw,10px,env(safe-area-inset-right));bottom:var(--low);
 }
 .touch-actions button{height:var(--size);padding:0;border-radius:50%;line-height:1}
 .touch-mode #touch-controls [data-pad="reload"]{font-size:11px}
@@ -425,8 +425,8 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(3,1fr)}
 @media(max-height:500px){
   .touch-mode #interaction{top:61%}
   .touch-mode{--size:44px;--low:56px}
-  .touch-mode #touch-stick{left:14px}
-  .touch-mode .touch-actions{right:12px}
+  .touch-mode #touch-stick{left:max(14px,env(safe-area-inset-left))}
+  .touch-mode .touch-actions{right:max(12px,env(safe-area-inset-right))}
   .touch-mode #subs,.touch-mode #toasts{display:none}
 }
 
@@ -498,7 +498,7 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(3,1fr)}
   #signal-score span{display:none}
 }
 @media(max-height:360px){
-  .touch-mode .signaling #squad-order{top:calc(var(--edge) + var(--radar-size) + 19px);min-height:34px}
+  .touch-mode .signaling #squad-order{top:calc(var(--edge) + var(--radar-size) + 19px)}
   #end.show-board #end-eyebrow{display:none}
   #end.show-board .end-panel{padding-block:8px}
   #end.show-board .match-board{margin-bottom:4px}
@@ -516,4 +516,33 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(3,1fr)}
   .end-panel .btn{padding:10px 14px;min-height:40px;font-size:12px}
   #medals{margin:0 0 6px;font-size:11px;line-height:1.25}
   #end-stars{font-size:20px}
+}
+
+/* Keep the controls legible when the firing thumb is on the left. */
+html:not(.touch-mode) .touch-setting{display:none}
+.touch-mode.left-fire #touch-stick{left:auto;right:max(5vw,14px,env(safe-area-inset-right))}
+.touch-mode.left-fire .touch-actions{right:auto;left:max(3vw,10px,env(safe-area-inset-left));direction:rtl}
+.touch-mode.left-fire .touch-actions button{direction:ltr}
+.touch-mode.left-fire #slots.picking{right:auto;left:max(3vw,12px,env(safe-area-inset-left))}
+@media(max-height:500px) {
+  .touch-mode.left-fire #touch-stick{right:max(14px,env(safe-area-inset-right))}
+  .touch-mode.left-fire .touch-actions{left:max(12px,env(safe-area-inset-left))}
+  .touch-mode.left-fire #slots.picking{left:max(130px,env(safe-area-inset-left));bottom:max(45vh,156px)}
+}
+@media(max-width:640px) and (max-height:540px) {
+  .touch-mode .touch-tools{top:111px}
+  .touch-mode #topright{top:156px}
+}
+@media(orientation:portrait) and (max-height:740px) {
+  .touch-mode #interaction{top:55%}
+  .touch-mode #hud:has(#interaction:not(.hidden)) #slots.picking{bottom:calc(45vh + 6px)}
+}
+@media(max-width:730px) and (orientation:landscape), (max-height:380px) and (orientation:landscape) {
+  .touch-mode #interaction{max-width:calc(100% - 328px);padding:6px 8px;line-height:1.2}
+  .touch-mode #hud #slots.picking{left:50%;right:auto;transform:translateX(-50%);bottom:auto;
+    top:max(111px,calc(54vh - 90px));max-width:max(156px,calc(100vw - 332px))}
+  .touch-mode #slots.picking .slot{min-height:40px;padding-inline:1px;font-size:11px}
+}
+@media(max-height:360px) and (orientation:landscape) {
+  .touch-mode #interaction{top:max(61%,206px)}
 }

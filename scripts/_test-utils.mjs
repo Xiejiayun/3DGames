@@ -20,6 +20,11 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
 };
 
+// Windows can assign an ephemeral port such as 6667 that Chromium blocks.
+// Exclude the non-system ports from the Fetch standard's bad port table.
+const blockedPorts = new Set([1719,1720,1723,2049,3659,4045,4190,5060,5061,6000,6566,
+  6665,6666,6667,6668,6669,6679,6697,10080]);
+
 export function mimeFor(filePath) {
   return MIME[extname(filePath)] || 'application/octet-stream';
 }
@@ -65,7 +70,13 @@ export async function startAssetServer(overrides = {}) {
       res.writeHead(404).end();
     }
   });
-  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  for (let attempt = 0; ; attempt++) {
+    await new Promise(done => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address();
+    if (port >= 1024 && !blockedPorts.has(port)) break;
+    await new Promise(done => server.close(done));
+    if (attempt >= 15) throw new Error('Could not allocate a browser-compatible loopback port');
+  }
   return {
     server,
     origin: `http://127.0.0.1:${server.address().port}`,

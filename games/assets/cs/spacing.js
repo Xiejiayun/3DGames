@@ -24,14 +24,18 @@ export function leaveRoom(body,other,dt,world,brake=false) {
 
 // A second teammate can push an actor back towards the first. When
 // they leave no room to slide, brake without redirecting either axis.
-export function spaceTeam(b,team,dt,world,player=null,oppose=false) {
+export function spaceTeam(b,team,dt,world,player=null,rivals=null) {
   if(!b.onGround || (!b.vel.x && !b.vel.z)) return;
   for(let pass=0;pass<4;pass++) {
     let changed=false;
-    for(const other of team) {
-      // Spawn protection allows opponents to pass. Members of the
-      // same squad still need their own lanes leaving the spawn.
-      if(other.body===b || !other.alive || (oppose && other.shield>0)) continue;
+    if(team) for(const other of team) {
+      if(other.body===b || !other.alive) continue;
+      if(leaveRoom(b,other.body,dt,world,pass===3)) changed=true;
+    }
+    // Alternate constraints across both squads. A deflection off a
+    // rival must not push this runner back into a teammate.
+    if(rivals) for(const other of rivals) {
+      if(!other.alive || other.shield>0) continue;
       if(leaveRoom(b,other.body,dt,world,pass===3)) changed=true;
     }
     if(player?.alive && !(player.shield>0) && leaveRoom(b,player.body,dt,world,pass===3)) changed=true;

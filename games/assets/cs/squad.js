@@ -12,7 +12,10 @@ const delta = (a,b) => Math.atan2(Math.sin(a-b),Math.cos(a-b));
 const clamp = T.MathUtils.clamp;
 const jitter = () => Math.random()+Math.random()+Math.random()-1.5;
 const turnTowards = (a,b,step) => a+clamp(delta(b,a),-step,step);
-const targetEye = actor => actor.crouching ? .86 : 1.24-(actor.kneelK||0)*.34;
+// Keep the normal centre unchanged. When it is obscured, move the aim
+// onto a visible part of the torso, respecting a crouched player's height.
+const bands=[0,.18,-.25];
+const targetHeight=(actor,shift=0)=>actor.crouching ? .86+Math.min(.12,shift) : 1.24-(actor.kneelK||0)*.34+shift;
 // Lateral distance and distance behind the leader in metres.
 const offsets=[[1.72,1.1],[1.65,.15],[1.19,1.38],[.85,1.56],[1.6,-.67],[.95,-1.4],[0,1.8]];
 const skill = {
@@ -36,9 +39,9 @@ function clearsPlayer(a,b,h) {
   return (h.x-a.x-u*x)**2+(h.z-a.z-u*z)**2>=.88**2;
 }
 
-function clearShot(g,from,to,a=from.body.pos) {
+function clearShot(g,from,to,a=from.body.pos,shift=0) {
   const b=to.body.pos;
-  const eye=a.y+1.45-from.kneelK*.34, y=b.y+targetEye(to);
+  const eye=a.y+1.45-from.kneelK*.34, y=b.y+targetHeight(to,shift);
   return clearView(g,a.x,eye,a.z,b.x,y,b.z);
 }
 
@@ -103,6 +106,7 @@ export class Squad {
       hp:e.maxHp,alive:true,deadT:0,respawn:0,shield:SIGNAL.grace,
       state:'patrol',sinceHit:99,hpShow:0,lastFire:-99,flinch:0,seen:false,regen:false,
       target:null,sees:false,senseT:0,react:0,alerted:false,kneel:false,kneelK:0,
+      sightGoal:0,sightShift:0,
       yaw:s.yaw,faceYaw:s.yaw,aimPitch:0,look:0,aimK:0,hipYaw:0,burst:0,kick:0,
       mag:e.magMax,reloadT:0,shotT:0,speedNow:0,path:[],repathT:0,stuckT:0,
       listenUntil:0,listenYaw:s.yaw,listenStrength:0,shiftAt:0,passAt:0,pass:null,wing:null,
@@ -138,9 +142,9 @@ export class Squad {
     }
   }
 
-  blocked(e,target,origin=e.body.pos) {
+  blocked(e,target,origin=e.body.pos,shift=target===e.target ? e.sightShift : 0) {
     const t=target.body.pos,eye=origin.y+1.45-e.kneelK*.34;
-    return teammateBlocks(e.team==='home'?this.home:this.away,e,origin,eye,t,t.y+targetEye(target));
+    return teammateBlocks(e.team==='home'?this.home:this.away,e,origin,eye,t,t.y+targetHeight(target,shift));
   }
 
   // Defenders can change firing lanes without abandoning the objective.
@@ -157,7 +161,7 @@ export class Squad {
       const spot=p.clone();
       spot.x+=Math.cos(a)*side; spot.z-=Math.sin(a)*side;
       if (!atBeacon(spot,m.point) || team.some(f=>f!==e && f.alive && f.body.pos.distanceTo(spot)<1) ||
-          this.blocked(e,e.target,spot) || !clearShot(g,e,e.target,spot) ||
+          this.blocked(e,e.target,spot) || !clearShot(g,e,e.target,spot,e.sightShift) ||
           !g.world.walkableLink(p,spot,e.body.radius,e.body.height)) continue;
       e.goal=spot; e.path=[spot]; e.repathT=1;
       break;
@@ -166,21 +170,26 @@ export class Squad {
 
   acquire(e) {
     const m=this.match;
-    let best=null, score=Infinity;
+    let best=null, score=Infinity, goal=0;
     const team=e.team==='home' ? this.away : this.home;
     for (const t of team) {
       if (!t.alive || t.shield>0) continue;
       const p=e.body.pos,q=t.body.pos, d=q.distanceTo(p);
       if (d>=46 || !inView(e,q,d,.42,e.target===t)) continue;
-      const next=d-(e.target===t?5:0)-(atBeacon(q,m.point)?7:0)+(this.blocked(e,t)?14:0);
-      if (next<score && clearShot(this.game,e,t)) {
-        best=t; score=next;
+      const base=d-(e.target===t?5:0)-(atBeacon(q,m.point)?7:0);
+      if(base>=score) continue;
+      for(const shift of bands) {
+        if(!clearShot(this.game,e,t,p,shift)) continue;
+        const next=base+(this.blocked(e,t,p,shift)?14:0);
+        if(next<score) { best=t; score=next; goal=shift; }
+        break;
       }
     }
     if (e.target!==best) {
-      e.target=best; e.burst=0;
+      e.target=best; e.burst=0; e.sightShift=0;
       e.react=e.rating.reaction*(.8+Math.random()*.5);
     }
+    e.sightGoal=goal;
     e.sees=!!best;
     if (best) e.listenUntil=0;
     e.state=best?'combat':'patrol';
@@ -327,6 +336,7 @@ export class Squad {
     }
     // Let the player pass, including on the narrow alpine bridge.
     const team=e.team==='home'?this.home:this.away;
+    const rivals=e.shield>0 ? null : e.team==='home' ? this.away : m.allies;
     for (const other of team) {
       if (other===e || !other.alive) continue;
       const q=other.body.pos, dx=p.x-q.x, dz=p.z-q.z, d=Math.hypot(dx,dz);
@@ -344,10 +354,26 @@ export class Squad {
         vx+=dx*push; vz+=dz*push;
       }
     }
+    if(rivals && wp && !near && !e.wing && !dodge && e.stuckT>.06 && b.onGround) {
+      // Both runners take their own right in a head-on meeting. Keep
+      // shoulder contact when a ledge or wall prevents a safe sidestep.
+      for(const foe of rivals) {
+        if(!foe.alive || foe.shield>0) continue;
+        const q=foe.body.pos, dx=p.x-q.x, dz=p.z-q.z, d=Math.hypot(dx,dz);
+        if(d<.001 || d>1 || Math.abs(p.y-q.y)>1.2 || vx*dx+vz*dz>=0) continue;
+        const spot=p.clone();
+        spot.x+=dz*b.radius/d; spot.z-=dx*b.radius/d;
+        spot.y=g.world.groundAt(spot.x,spot.z,b.radius,p.y+b.step);
+        if(Math.abs(spot.y-p.y)<=b.step && g.world.walkableLink(p,spot,b.radius,b.height)) {
+          vx+=dz*2/d; vz-=dx*2/d;
+          break;
+        }
+      }
+    }
     if(b.onGround) {
       b.vel.x=vx; b.vel.z=vz;
-      if(e.team==='home') spaceTeam(b,m.allies,dt,g.world);
-      else spaceTeam(b,team,dt,g.world,e.shield>0 ? null : hero);
+      const opponent=e.team==='away' && !e.shield ? hero : null;
+      spaceTeam(b,e.team==='home'?m.allies:team,dt,g.world,opponent,rivals);
     } else {
       // Do not cancel a blast impulse on the first airborne frame.
       const control=Math.min(1,2*dt/Math.max(.001,Math.hypot(vx-b.vel.x,vz-b.vel.z)));
@@ -377,7 +403,7 @@ export class Squad {
     const g=this.game, hero=g.player, p=e.body.pos, t=e.target;
     const {origin,direction}=this.ray;
     origin.copy(p); origin.y+=1.45-e.kneelK*.34;
-    direction.subVectors(t.body.pos,origin); direction.y+=targetEye(t);
+    direction.subVectors(t.body.pos,origin); direction.y+=targetHeight(t,e.sightShift);
     // Acquisition resets react. Both squads settle into a burst only after
     // tracking the same opponent, retaining movement and flinch penalties.
     const focus=clamp(-e.react/1.15,0,1);
@@ -435,7 +461,7 @@ export class Squad {
     recoverActor(e,dt,6,10);
     e.flinch=Math.max(0,e.flinch-dt*1.35);
     e.senseT-=dt;
-    if (e.senseT<=0 || (e.target && !e.target.alive)) {
+    if (e.senseT<=0 || (e.target && (!e.target.alive || e.target.shield>0))) {
       this.acquire(e);
       e.senseT=.105+Math.random()*.056;
     }
@@ -445,9 +471,14 @@ export class Squad {
     if (e.sees) {
       const p=e.body.pos, q=e.target.body.pos;
       e.faceYaw=angle(q.x-p.x,q.z-p.z);
-      e.aimPitch=Math.atan2(q.y+targetEye(e.target)-p.y-1.45,Math.max(.2,Math.hypot(q.x-p.x,q.z-p.z)));
+      // Acquisition runs at a lower rate than tracking. A rising sight
+      // must clear the obstacle before the next round can leave the gun.
+      const shift=e.sightShift??0;
+      e.sightShift=shift+clamp((e.sightGoal??0)-shift,-1.5*dt,1.5*dt);
+      const dy=q.y+targetHeight(e.target,e.sightShift)-(p.y+1.45-e.kneelK*.34);
+      e.aimPitch=Math.atan2(dy,Math.max(.2,Math.hypot(q.x-p.x,q.z-p.z)));
       if ((!e.dodge?.goal || e.speedNow<.5) && e.react<=0 && e.shotT<=0 && e.reloadT<=0 && e.mag>0 &&
-          Math.abs(delta(e.faceYaw,e.yaw))<.23 && clearShot(this.game,e,e.target)) {
+          Math.abs(delta(e.faceYaw,e.yaw))<.23 && clearShot(this.game,e,e.target,p,e.sightShift)) {
         if (this.blocked(e,e.target)) { if(!e.dodge?.goal) this.reposition(e); }
         else {
           e.shield=0;

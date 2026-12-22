@@ -754,6 +754,44 @@ test('a patrol tracks exposed torso height and waits if only the eyes are clear'
   assert.equal(aim(),0);
 });
 
+test('squad fire waits for the sight to clear cover and stops immediately on protection',()=>{
+  for(const hz of [25,60,144]) for(const kneeling of [0,1]) {
+    const {game,match,squad,guard,mate,rival}=signalRange();
+    game.player=mate;
+    mate.body.pos.x=4;
+    match.follow=true;
+    const wall=game.world.addBox(-2,0,-9.3,2,1.33,-8.7);
+    Object.assign(guard,{hp:100,maxHp:100,sinceHit:0,hpShow:0,flinch:0,senseT:1,shotT:0,
+      kneelK:kneeling,react:0,mag:30,burst:2,reloadT:0,sees:true,target:rival,animate(){},reloadTick(){}});
+    squad.move=()=>{};
+    let shots=0;
+    squad.shoot=e=>{
+      const y=1.45-kneeling*.34;
+      const atRival=y+Math.tan(e.aimPitch)*10;
+      assert.ok(game.world.lineClear(0,y,0,0,atRival,-10));
+      shots++;
+    };
+    const step=()=>squad.tick(guard,1/hz);
+    squad.acquire(guard);
+    step();
+    assert.equal(shots,0);
+    for(let i=0;i<hz*.25;i++) step();
+    assert.ok(shots>0 && guard.sightShift>0);
+    shots=0;
+    wall.minY=1.16;wall.maxY=3;
+    squad.acquire(guard);
+    step();
+    assert.equal(shots,0);
+    for(let i=0;i<hz*.45;i++) step();
+    assert.ok(shots>0 && guard.sightShift<0);
+    shots=0;
+    rival.shield=.5;guard.senseT=1;
+    step();
+    assert.equal(guard.target,null);
+    assert.equal(shots,0);
+  }
+});
+
 test('a teammate entering the line of fire interrupts a burst before consuming ammunition', () => {
   const {game,match,squad,guard,mate,rival}=signalRange();
   game.player=mate;
@@ -910,6 +948,35 @@ test('two opposing signal routes can pass in a narrow aisle without crossing thr
       assert.ok(guard.body.pos.distanceTo(mate.body.pos)>=.68);
     }
     assert.ok(guard.body.pos.z>1.4 && mate.body.pos.z< -1.4,'stalled at '+hz+' Hz in '+width+' m');
+  }
+});
+
+test('opposing squads sidestep without interpenetrating, except during spawn protection',()=>{
+  for(const hz of [25,30,60,120,240]) for(const width of [1.4,1.6,2,4]) for(const safe of [false,true]) {
+    const {game,match,squad,guard,mate,rival}=signalRange(), w=game.world;
+    w.addBox(-5,0,-6,-width/2,2,6);
+    w.addBox(width/2,0,-6,5,2,6);
+    game.player=mate;
+    mate.body.pos.set(0,0,8);
+    game.map={key:'pier',world:w,nav:{nodes:[]}};
+    match.round={leg:0};match.allies=[guard];
+    for(const [e,s] of [[guard,-1],[rival,1]]) {
+      Object.assign(e,{group:{},faction:s<0?'ct':'t',idx:s,stuckT:0,repathT:0,sees:true});
+      Object.assign(e.body,{vel:new Vector3(),step:.55,airStep:.2,snap:.45});
+      e.body.pos.set(0,0,2*s);
+      e.goal.set(0,0,-2*s);
+    }
+    guard.shield=safe?1:0;
+    let min=Infinity;
+    for(let i=0;i<2*hz;i++) {
+      game.time+=1/hz;
+      for(const actor of [guard,rival]) {
+        squad.move(actor,1/hz);
+        min=Math.min(min,guard.body.pos.distanceTo(rival.body.pos));
+      }
+    }
+    assert.equal(min<.68,safe);
+    assert.ok(guard.body.pos.z>1.4 && rival.body.pos.z< -1.4,'stalled at '+hz+' Hz in '+width+' m');
   }
 });
 
@@ -2060,7 +2127,7 @@ test('a protected actor lets a rival through while teammates still queue',()=>{
   spaceTeam(b,[lead],1/30,w);
   assert.ok(b.vel.z>-.5);
   b.vel.z=-5;
-  spaceTeam(b,[lead],1/30,w,null,true);
+  spaceTeam(b,null,1/30,w,null,[lead]);
   assert.equal(b.vel.z,-5);
 });
 

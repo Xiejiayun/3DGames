@@ -16,6 +16,16 @@ export function movePlayer(world,b,x,z,accel,dt) {
   if(!b.hitZ || endZ*meanZ<0) v.z=endZ;
 }
 
+// Sample from the last actual shot, including shots between simulation
+// steps. At full speed a rifle retains just over half the previous kick.
+// Waiting 220 ms restores first-shot accuracy on every weapon.
+export function recoverSpread(peak,age,rpm) {
+  if(!peak) return 0;
+  const duration=Math.min(.22,2.2*60/rpm);
+  const u=Math.max(0,Math.min(1,1-age/duration));
+  return peak*u*u*(3-2*u);
+}
+
 // The camera follows the recoil target at 26/s. The target holds for
 // 130 ms after a shot, then decays at 5.5/s. Evaluate both exponentials
 // from the last trigger time, including a partial step across the hold.

@@ -14,7 +14,7 @@ import { Acoustics } from '../games/assets/cs/acoustics.js';
 import { ReplayTape } from '../games/assets/cs/replay-tape.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
-import { movePlayer, Recoil } from '../games/assets/cs/handling.js';
+import { movePlayer, Recoil, recoverSpread } from '../games/assets/cs/handling.js';
 import { slideBody } from '../games/assets/cs/fall.js';
 import { KeyBindings } from '../games/assets/cs/keys.js';
 import { PAD, PadState, standardDevice } from '../games/assets/cs/pad-state.js';
@@ -666,6 +666,27 @@ test('wall sliding cancels only the blocked axis and preserves jump height',()=>
     assert.ok(Math.abs(apex-8.4**2/(2*world.gravity))<.005);
     movePlayer(world,b,-4,4,58,1/fps);
     assert.ok(b.vel.x<0 && b.pos.x<.64);
+  }
+});
+
+test('consecutive shots retain spread only while the weapon is settling',()=>{
+  assert.equal(recoverSpread(0,0),0); // no gun equipped
+  for(const [rpm,kick] of [[740,.28],[600,.36],[400,.45],[48,0]]) {
+    const interval=60/rpm;
+    assert.equal(recoverSpread(kick,-.001,rpm),kick);
+    assert.equal(recoverSpread(kick,0,rpm),kick);
+    let last=kick;
+    for(let ms=1;ms<=220;ms++) {
+      const next=recoverSpread(kick,ms/1000,rpm);
+      assert.ok(next>=0 && next<=last);
+      last=next;
+    }
+    assert.equal(last,0);
+    assert.equal(recoverSpread(kick,.3,rpm),0);
+    const next=recoverSpread(kick,interval,rpm);
+    if(rpm>400) assert.ok(next>kick/2 && next<kick*.6);
+    else if(kick) assert.ok(next>0 && next<kick/4);
+    else assert.equal(next,0);
   }
 });
 

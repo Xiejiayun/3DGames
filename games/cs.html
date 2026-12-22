@@ -920,7 +920,7 @@ import { Gait, stepLength } from './assets/cs/gait.js';
 import { FallPose, slideBody } from './assets/cs/fall.js';
 import { CoverPose } from './assets/cs/cover-pose.js';
 import { PlayerPose } from './assets/cs/player-pose.js';
-import { movePlayer, Recoil } from './assets/cs/handling.js';
+import { movePlayer, Recoil, recoverSpread } from './assets/cs/handling.js';
 import { CameraSettings } from './assets/cs/camera-settings.js';
 import { Reticle } from './assets/cs/reticle.js';
 import { ClassicSearch } from './assets/cs/search.js';
@@ -5727,7 +5727,7 @@ class WeaponSystem {
   resetTransient() {
     if (!this.available(this.current)) this.current = this.inv.ar.owned ? 'ar' : 'pistol';
     this.pending = null; this.switchT = 0; this.swapped = false; this.drawK = 1;
-    this.cool = 0; this.throwCool = 0; this.bloom = 0; this.burst = 0; this.sinceShot = 9;
+    this.cool = 0; this.throwCool = 0; this.peakBloom = 0; this.burst = 0; this.sinceShot = 9;
     this.triggerTime = 0; this.nextFire = {}; this.emptyShot = false;
     this.reloading = false; this.reloadT = 0; this.reloadStage = 0;
     this.ads = 0; this.isScoped = false; this.scopeK = 0;
@@ -5938,14 +5938,17 @@ class WeaponSystem {
     this.fireBuf = 0;
     this.throwCool = 0.8; this.throwT = 0; this.pendingThrow = { type, at: 0.14 }; g.sound.pin();
   }
-  currentSpread(d) {
+  get bloom() {
+    return recoverSpread(this.peakBloom,this.sinceShot,WEAPONS[this.current].rpm);
+  }
+  currentSpread(d, bloom = this.bloom) {
     const P = this.game.player;
-    let s = d.spread + this.bloom;
+    let s = d.spread + bloom;
     if (P.speed > 0.5) s += d.moveSpread * clamp(P.speed / CFG.player.walk, 0, 1.5);
     if (!P.body.onGround) s += d.airSpread;
     if (P.crouching) s *= 0.7;
     const a = smooth(this.ads);
-    return lerp(s, d.adsSpread + this.bloom * 0.3 + (P.body.onGround ? 0 : d.airSpread * 0.5) + (P.speed > 0.5 ? 0.12 : 0), a);
+    return lerp(s, d.adsSpread + bloom * 0.3 + (P.body.onGround ? 0 : d.airSpread * 0.5) + (P.speed > 0.5 ? 0.12 : 0), a);
   }
   muzzleWorld(out) {
     return this.attachmentWorld(this.models[this.current].muzzle,out);
@@ -5964,9 +5967,10 @@ class WeaponSystem {
 
   fireGun(d, st, time = this.game.time) {
     const g = this.game, P = g.player, cam = g.camera, W = g.world;
+    const bloom = this.bloom;
     st.mag--; this.cool = 60 / d.rpm; this.sinceShot = g.time - time; g.stats.shots++;
     const F = cam.getWorldDirection(_v1), R = _v2.setFromMatrixColumn(cam.matrixWorld, 0), U = _v3.setFromMatrixColumn(cam.matrixWorld, 1);
-    const sp = this.currentSpread(d) * DEG, a = Math.random() * TAU, r = sp * Math.sqrt(Math.random());
+    const sp = this.currentSpread(d, bloom) * DEG, a = Math.random() * TAU, r = sp * Math.sqrt(Math.random());
     const dx0 = F.x + R.x * Math.cos(a) * r + U.x * Math.sin(a) * r, dy0 = F.y + R.y * Math.cos(a) * r + U.y * Math.sin(a) * r, dz0 = F.z + R.z * Math.cos(a) * r + U.z * Math.sin(a) * r;
     const il = 1 / Math.hypot(dx0, dy0, dz0), dx = dx0 * il, dy = dy0 * il, dz = dz0 * il;
     const ox = cam.position.x, oy = cam.position.y, oz = cam.position.z, maxD = 420;
@@ -6009,7 +6013,7 @@ class WeaponSystem {
     g.fx.tracer(mz.x, mz.y, mz.z, ox + dx * endT, oy + dy * endT, oz + dz * endT, d.tracer, d.scoped ? 0.045 : 0.028, P.avatar.muzzle());
     const adsK = lerp(1, 0.72, this.ads), climb = 1 + Math.min(this.burst, 9) * 0.045;
     P.addRecoil(d.recV * climb * adsK * (P.crouching ? 0.85 : 1), (Math.random() * 2 - 1) * d.recH * adsK + (d.auto ? Math.sin(this.burst * 0.9) * 0.12 : 0), time);
-    this.burst++; this.bloom = Math.min(d.bloomMax, this.bloom + d.bloom);
+    this.burst++; this.peakBloom = Math.min(d.bloomMax, bloom + d.bloom);
     // The shot's kick starts at the trigger instant, not one step earlier.
     this.kickZ += d.kick * Math.exp(-15*this.sinceShot);
     this.kickR += d.kick * 1.35 * Math.exp(-13*this.sinceShot);
@@ -6104,8 +6108,6 @@ class WeaponSystem {
     this.throwCool = Math.max(0, this.throwCool - dt);
     this.fireBuf = Math.max(0, this.fireBuf - dt); this.sinceShot += dt;
     this.kickZ = damp(this.kickZ, 0, 15, dt); this.kickR = damp(this.kickR, 0, 13, dt);
-    const startBloom=this.bloom;
-    this.bloom = Math.max(0, this.bloom - dt * 5.5);
     if (this.sinceShot > 0.22) this.burst = 0;
     if (this.autoSelect && !this.pending) { const id = this.autoSelect; this.autoSelect = null; this.select(id); }
 
@@ -6116,7 +6118,7 @@ class WeaponSystem {
         this.prevWeapon = this.current;
         this.current = this.pending; this.swapped = true;
         this.cool=Math.max(0,(this.nextFire[this.current]||0)-this.triggerTime);
-        this.burst=this.bloom=0;
+        this.burst=this.peakBloom=0;
         this.resetBolt();
         if (WEAPONS[this.current].kind === 'gun') this.lastGun = this.current;
         if (WEAPONS[this.current].kind === 'nade' && !inp.touch.enabled) g.hint('arc');
@@ -6145,13 +6147,12 @@ class WeaponSystem {
             // Aim at the scheduled instant, then draw the remaining recoil.
             const at=g.time+(d.auto ? carry : 0);
             if(at<g.time) {
-              this.bloom=Math.max(0,startBloom-(dt+carry)*5.5);
+              this.sinceShot+=carry;
               P.recoil.sample(at);
               P.applyCamera();
             }
             this.fireGun(d, st, at);
             if(at<g.time) {
-              this.bloom=Math.max(0,this.bloom+carry*5.5);
               P.recoil.sample(g.time);
               P.applyCamera();
             }

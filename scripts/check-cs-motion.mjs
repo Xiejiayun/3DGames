@@ -35,7 +35,18 @@ export async function checkMotion(page) {
           const flash=w.vmFlash.intensity, kick=w.kickZ;
           until(3.55); i.fire=false;
           until(p.recoil.at+.82);
-          rows.push({run,stop,shots:g.stats.shots,flash,kick,settled:p.recP,series});
+          const row={run,stop,shots:g.stats.shots,flash,kick,settled:p.recP,series};
+          rows.push(row);
+          w.fireGun=fire;
+          w.reset();
+          const tap=()=>{ i.firePressed=i.fire=true; g.advancePlay(steps[0]); i.fire=false; };
+          tap();
+          until(p.recoil.at+.22);
+          row.recovered=w.spreadNow;
+          tap();
+          w.select('pistol');
+          until(p.recoil.at+.16);
+          row.switched=w.current==='pistol' && w.spreadNow===.65 && !w.bloom;
           g.pause(); g.toMenu();
         }
         results.push(rows);
@@ -54,6 +65,11 @@ export async function checkMotion(page) {
       assert.equal(r.shots,30);
       assert.equal(r.series.length,60);
       assert.ok(r.flash>=3 && r.kick>.035);
+      const spread=r.series.filter((_,n)=>n%2===1);
+      assert.equal(r.recovered,spread[0]);
+      assert.ok(r.switched,'A fresh sidearm inherited rifle spread');
+      assert.ok(spread[1]>spread[0] && spread[2]>spread[1]);
+      assert.ok(spread.at(-1)>spread[0]*1.4 && spread.at(-1)<spread[0]*1.5);
       for(const key of ['run','stop','settled','flash','kick']) maximum=Math.max(maximum,Math.abs(r[key]-rows[0][key]));
       for(let i=0;i<r.series.length;i++) maximum=Math.max(maximum,Math.abs(r.series[i]-rows[0].series[i]));
     }

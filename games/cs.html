@@ -768,6 +768,7 @@ import { ActorDetail } from './assets/cs/actor-detail.js';
 import { SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
 import { SupportArm, clipMuzzle } from './assets/cs/weapon-pose.js';
 import { PierRain } from './assets/cs/weather.js';
+import { SurfaceMarks } from './assets/cs/surface-marks.js';
 
 /* ───────────────────────────── helpers & tuning ───────────────────────────── */
 const TAU = Math.PI * 2;
@@ -3629,7 +3630,7 @@ class PhysicsWorld {
     let height=0;
     for(let i=0;i<cols.length;i++) {
       const c=cols[i];
-      if(c.noRay || c.maxY<=height || c.drum?.dead || x<c.minX || z<c.minZ || x>c.maxX || z>c.maxZ) continue;
+      if(c.noRay || c.maxY<=height || x<c.minX || z<c.minZ || x>c.maxX || z>c.maxZ) continue;
       height=Math.max(height,this.hAt(c,x,z));
     }
     return height;
@@ -4319,6 +4320,7 @@ class MapBuilder {
   }
   barrel(x, z, hot) {
     const col = this.world.addBox(x - 0.3, 0, z - 0.3, x + 0.3, 0.9, z + 0.3, { mat: 'metal' });
+    col.round = true;
     const d = { i: this.barrels.length, x, y: 0.45, z, c: this.rng(), hot: !!hot, col, hp: 60, fuse: 0, fxT: 0, done: false, dead: false, foe: null, drum: true, landed: true, px: x, py: 0.45, pz: z };
     if (hot) { col.drum = d; this.drums.push(d); }
     this.barrels.push(d);
@@ -4582,7 +4584,7 @@ class MapBuilder {
   }
   explodeDrum(d) {
     const g = this.game; d.done = true; d.fuse = 0; d.col.maxY = 0.42; this.paintDrums();
-    g.fx.explosion(d.x, 0.5, d.z); g.sound.explosion(this.tmp.set(d.x, 0.5, d.z), true);
+    g.fx.explosion(d.x, 0.5, d.z, d.col); g.sound.explosion(this.tmp.set(d.x, 0.5, d.z), true);
     g.grenades.blast(d.x, 0.5, d.z, { rp: 8, dp: 95, re: 8.5, de: 190, foe: d.foe, label: tr('feed.drum') });
   }
   tick(dt) {
@@ -4814,14 +4816,8 @@ class Effects {
       this.puffs.push({ sprite, on: false, vx: 0, vy: 0, vz: 0, life: 0, max: 1, s0: 1, s1: 1, a: 1, fin: 0.1, fout: 0.5, spin: 0, drag: 0, rise: 0 });
     }
     this.puffI = 0;
-    const holeMat = new THREE.MeshBasicMaterial({ map: tf.bulletHole(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-    const plane = (this.planeGeo = new THREE.PlaneGeometry(1, 1)); this.decals = [];
-    for (let i = 0; i < 64; i++) { const m = new THREE.Mesh(plane, holeMat); m.visible = false; scene.add(m); this.decals.push(m); }
-    this.decalI = 0;
-    const scorchMat = new THREE.MeshBasicMaterial({ map: tf.scorch(), transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-    this.scorches = [];
-    for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(plane, scorchMat); m.rotation.x = -Math.PI / 2; m.visible = false; scene.add(m); this.scorches.push(m); }
-    this.scorchI = 0;
+    this.decals=new SurfaceMarks(scene,tf.bulletHole(),64);
+    this.scorches=new SurfaceMarks(scene,tf.scorch(),6,.85);
     this.ringGeo = new THREE.RingGeometry(0.82, 1, 40); this.rings = [];
     for (let i = 0; i < 4; i++) {
       const m = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: 0xffe6c0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
@@ -4841,8 +4837,8 @@ class Effects {
     for (const t of this.tracers) { t.on = false; t.mesh.visible = false; }
     this.rain.reset();
     for (const p of this.puffs) { p.on = false; p.sprite.visible = false; }
-    for (const d of this.decals) d.visible = false;
-    for (const s of this.scorches) s.visible = false;
+    this.decals.reset();
+    this.scorches.reset();
     for (const r of this.rings) { r.t = 0; r.mesh.visible = false; }
     for (const l of this.lights) { l.t = 0; l.light.intensity = 0; }
     this.sLife.fill(0); this.sPos.fill(-999); this.sparkGeo.attributes.position.needsUpdate = true;
@@ -4880,20 +4876,15 @@ class Effects {
     p.spin = o.spin || 0; p.drag = o.drag || 0; p.rise = o.rise || 0;
     return p;
   }
-  decal(x, y, z, nx, ny, nz) {
-    const m = this.decals[this.decalI]; this.decalI = (this.decalI + 1) % this.decals.length;
-    m.position.set(x + nx * 0.012, y + ny * 0.012, z + nz * 0.012);
-    m.quaternion.setFromUnitVectors(_Z, _v1.set(nx, ny, nz)); m.rotateZ(Math.random() * TAU);
-    const s = rand(0.13, 0.2); m.scale.set(s, s, 1); m.visible = true;
-  }
   flash(x, y, z, color, intensity, dur, dist) {
     let L = this.lights[0];
     for (const l of this.lights) { if (l.t <= 0) { L = l; break; } if (l.t < L.t) L = l; }
     L.light.color.setHex(color); L.light.position.set(x, y, z); L.light.distance = dist; L.light.intensity = intensity;
     L.peak = intensity; L.t = dur; L.dur = dur;
   }
-  impact(x, y, z, nx, ny, nz, mat) {
-    this.decal(x, y, z, nx, ny, nz);
+  impact(x, y, z, nx, ny, nz, col) {
+    const mat=col?.mat || 'concrete';
+    this.decals.add(this.game.world,col,x,y,z,nx,ny,nz,rand(.13,.2),Math.random()*TAU);
     const metal = mat === 'metal', n = metal ? 9 : 5;
     for (let i = 0; i < n; i++) {
       const sp = rand(1.5, metal ? 8 : 4), vx = nx * sp + rand(-1, 1) * 2.6, vy = ny * sp + rand(-0.4, 1) * 2.6, vz = nz * sp + rand(-1, 1) * 2.6;
@@ -4914,8 +4905,7 @@ class Effects {
     this.puff({ x, y: y + 0.3, z, vy: 1.6, life: 0.8, s0: 0.4, s1: 2.2, a: 0.35, color: 0xa9bccb, drag: 1.5 });
     this.game.sound.splash(_v4.set(x, y, z));
   }
-  explosion(x, y, z) {
-    const onGround = y < 0.6;
+  explosion(x, y, z, skip) {
     this.flash(x, y + 0.6, z, 0xffb060, 5200, 0.42, 46);
     this.puff({ x, y: y + 0.5, z, life: 0.22, s0: 2, s1: 15, a: 1, add: true, glow: true, color: 0xfff0cc, fin: 0.02, fout: 0.3 });
     for (let i = 0; i < 9; i++) {
@@ -4934,10 +4924,7 @@ class Effects {
     }
     const ring = this.rings[this.ringI]; this.ringI = (this.ringI + 1) % this.rings.length;
     ring.t = 0.0001; ring.dur = 0.5; ring.max = 13; ring.mesh.position.set(x, y + 0.08, z); ring.mesh.visible = true;
-    if (onGround || this.game.world.groundAt(x, z, 0.1, y + 0.3) > y - 0.7) {
-      const s = this.scorches[this.scorchI]; this.scorchI = (this.scorchI + 1) % this.scorches.length;
-      s.position.set(x, this.game.world.groundAt(x, z, 0.1, y + 0.3) + 0.02, z); s.rotation.z = Math.random() * TAU; s.scale.set(6.5, 6.5, 1); s.visible = true;
-    }
+    this.scorches.scorch(this.game.world,x,y,z,skip);
   }
   update(dt) {
     for (const t of this.tracers) { if (!t.on) continue; t.head += t.speed * dt; if (t.head - t.seg >= t.len) { t.on = false; t.mesh.visible = false; continue; } this._placeTracer(t); }
@@ -5664,7 +5651,7 @@ class WeaponSystem {
     let endT = tW >= 0 ? tW : 160, penMult = 1;
 
     if (!eh && tW >= 0) {
-      g.fx.impact(ox + dx * tW, oy + dy * tW, oz + dz * tW, wnx, wny, wnz, wcol ? wcol.mat : 'concrete');
+      g.fx.impact(ox + dx * tW, oy + dy * tW, oz + dz * tW, wnx, wny, wnz, wcol);
       if (wcol && wcol.drum) g.map.hitDrum(wcol.drum, d.dmg);
       // Only a single crate or sheet can be crossed. Many entire buildings
       // in the station share the sheet metal material.
@@ -5752,7 +5739,7 @@ class WeaponSystem {
       g.player.shake = Math.max(g.player.shake, 0.2); return;
     }
     const tw = g.world.raycast(o.x, o.y, o.z, F.x, F.y, F.z, 1.9);
-    if (tw >= 0) { const h = g.world.hit; g.fx.impact(o.x + F.x * tw, o.y + F.y * tw, o.z + F.z * tw, h.nx, h.ny, h.nz, h.col ? h.col.mat : 'metal'); g.sound.knifeHit(h.col && h.col.mat === 'metal'); }
+    if (tw >= 0) { const h = g.world.hit; g.fx.impact(o.x + F.x * tw, o.y + F.y * tw, o.z + F.z * tw, h.nx, h.ny, h.nz, h.col); g.sound.knifeHit(h.col && h.col.mat === 'metal'); }
   }
 
   throwPath() {
@@ -6672,7 +6659,7 @@ class Enemy {
       const dmg = this.lv.dmg * (this.role === 'sniper' ? 1.85 : 1) * rand(0.85, 1.15) * fall;
       P.takeDamage(dmg, 'bullet', b.pos, this.name);
     } else {
-      if (tW >= 0 && tW < 150) { g.fx.impact(ox + dx * tW, oy + dy * tW, oz + dz * tW, wnx, wny, wnz, wcol ? wcol.mat : 'concrete'); if (wcol && wcol.drum) g.map.hitDrum(wcol.drum, 30, this); }
+      if (tW >= 0 && tW < 150) { g.fx.impact(ox + dx * tW, oy + dy * tW, oz + dz * tW, wnx, wny, wnz, wcol); if (wcol && wcol.drum) g.map.hitDrum(wcol.drum, 30, this); }
       const miss = distPointSeg(P.eye.x, P.eye.y, P.eye.z, ox, oy, oz, ox + dx * end, oy + dy * end, oz + dz * end);
       if (miss < 1.4) g.sound.whiz((ox - P.eye.x) * Math.cos(P.yaw) - (oz - P.eye.z) * Math.sin(P.yaw) > 0 ? 0.6 : -0.6);
     }

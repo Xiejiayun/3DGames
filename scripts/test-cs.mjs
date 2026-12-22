@@ -7,7 +7,8 @@ import { validRun, stageFits } from '../games/assets/cs/progress.js';
 import { smokeDepth, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { Squad } from '../games/assets/cs/squad.js';
-import { Vector3 } from 'three';
+import { Scene, Vector3 } from 'three';
+import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
 const physics = html.slice(html.indexOf('class PhysicsWorld {'), html.indexOf('const CONT_DEFS ='));
@@ -169,6 +170,57 @@ test('smoke integrates only the visible line segment and combines overlapping cl
   }
 });
 
+test('impact cuts preserve texture scale, winding and the edge of every box face', () => {
+  const w=new PhysicsWorld(), c=w.addBox(-1,-1,-1,1,1,1);
+  const batch=new SurfaceMarks(new Scene(),null,4);
+  let samples=0;
+  for (const axis of [0,1,2]) for (const sign of [-1,1]) {
+    const normal=new Vector3().setComponent(axis,sign);
+    const center=new Vector3(.97,.99,-.98).setComponent(axis,sign);
+    for (let i=0;i<48;i++) {
+      batch.add(w,c,...center,...normal,.2,Math.PI*i/24);
+      const poly=batch.marks.at(-1);
+      const coords=poly.map(p=>new Vector3(p.x,p.y,p.z).addScaledVector(normal,-.002));
+      for (let j=0;j<poly.length;j++) {
+        const a=coords[j],p=poly[j];
+        assert.ok(a.toArray().every(x=>Math.abs(x)<1.000002));
+        assert.ok(Math.abs(a.distanceTo(center)-.2*Math.hypot(p.u-.5,p.v-.5))<1e-6);
+        assert.ok(Math.abs(a.dot(normal)-1)<1e-6);
+        samples++;
+      }
+      const v=coords[1].clone().sub(coords[0]).cross(coords[2].clone().sub(coords[0]));
+      assert.ok(v.dot(normal)>=-1e-8);
+    }
+  }
+  assert.ok(samples>1000);
+  assert.equal(batch.marks.length,4);
+  assert.ok(batch.mesh.geometry.drawRange.count<=4*27);
+  batch.reset();
+  assert.equal(batch.mesh.geometry.drawRange.count,0);
+  assert.equal(batch.mesh.visible,false);
+});
+
+test('blast marks follow ramp normals and skip round props and unsupported air bursts', () => {
+  for (const axis of [0,2]) for (const sign of [-1,1]) {
+    const w=new PhysicsWorld(), c=w.addRamp(-2,-2,2,2,0,0,2,axis,sign);
+    const batch=new SurfaceMarks(new Scene(),null,6);
+    batch.scorch(w,0,3,0);
+    assert.equal(batch.marks.length,0);
+    const drum=w.addBox(-.3,1,-.3,.3,1.42,.3);
+    drum.round=true;
+    batch.scorch(w,0,1.5,0);
+    assert.equal(batch.marks.length,0);
+    batch.scorch(w,0,1.5,0,drum);
+    assert.equal(batch.marks.length,1);
+    const normal=new Vector3(0,1,0).setComponent(axis,-.5*sign).normalize();
+    for (const p of batch.marks[0]) {
+      const q=new Vector3(p.x,p.y,p.z).addScaledVector(normal,-.002);
+      assert.ok(Math.abs(q.x)<2.000002 && Math.abs(q.z)<2.000002);
+      assert.ok(Math.abs(q.y-w.hAt(c,q.x,q.z))<1e-5);
+    }
+  }
+});
+
 test('weather reaches the first exposed surface above an underpass or slope', () => {
   const w=new PhysicsWorld();
   w.addBox(-20,-1,-20,20,0,20,{ground:true});
@@ -180,10 +232,10 @@ test('weather reaches the first exposed surface above an underpass or slope', ()
   assert.equal(w.skySurface(6,-4),0);
   assert.equal(w.skySurface(8,1),2.15);
   const drum=w.addBox(6,0,-5,7,1,-4);
-  drum.drum={dead:false};
+  drum.drum={done:false};
   assert.equal(w.skySurface(6.5,-4.5),1);
-  drum.drum.dead=true;
-  assert.equal(w.skySurface(6.5,-4.5),0);
+  drum.drum.done=true; drum.maxY=.42;
+  assert.equal(w.skySurface(6.5,-4.5),.42);
 });
 
 test('throws rebound on the near side of thin rails even at sprint speed', () => {

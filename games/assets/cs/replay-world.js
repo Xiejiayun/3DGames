@@ -1,8 +1,10 @@
 import * as T from 'three';
-import { SmokeVolumes } from './smoke.js';
+import { SmokeVolumes, smokeBlocks } from './smoke.js';
 import { ReplayCamera } from './replay-camera.js';
 
 const axis=new T.Vector3(0,0,1), delta=new T.Vector3();
+const lens=new T.Vector3(), observer=new T.Vector3(), forward=new T.Vector3();
+const reflectionLimit=Math.cos(Math.PI/15);
 
 // Transforms are applied only to display copies. Geometry and textures are
 // shared. The map's static group is returned to its scene on close.
@@ -20,6 +22,7 @@ export class ReplayWorld {
     this.trails=[];
     this.disposables=[];
     this.flashes=[];
+    this.optics=[];
     this.colors=[];
     this.lines=[];
     this.blasts=[];
@@ -42,6 +45,11 @@ export class ReplayWorld {
         this.targets.push(node);
         if(game.rescueMode && game.rescue.people.some(who=>who.actor.root===original)) this.actors.push(node);
         if(node.isInstancedMesh) this.disposables.push(node);
+        if(node.isSprite) {
+          const foe=game.enemies.list[i-2];
+          if(foe && (original===foe.glint || original===foe.glare))
+            this.optics.push({node,scope:original===foe.glint});
+        }
         if(original===game.rescue.trail.mesh || original===field?.trail.mesh) this.trails.push(node);
         const flash=i===1 && node.isSprite;
         const colored=field && node.material?.color===field.glow.color;
@@ -155,20 +163,48 @@ export class ReplayWorld {
     for(;b<this.blasts.length;b++) this.blasts[b].visible=false;
   }
 
+  adjustOptics(clouds) {
+    // The recorded flare faces the player. A shoulder camera can be
+    // metres behind the same lens, or just to one side of its reflection.
+    const eye=this.view.position;
+    for(const {node,scope} of this.optics) {
+      if(!node.visible) continue;
+      node.getWorldPosition(lens);
+      observer.subVectors(eye,lens);
+      forward.setFromMatrixColumn(node.parent.matrixWorld,2).negate();
+      if(observer.dot(forward)<=0) { node.visible=false;continue; }
+      if(!scope) continue;
+      delta.subVectors(this.camera.position,lens);
+      const range=observer.length(),original=delta.length();
+      node.visible=original>.01 && observer.dot(delta)>reflectionLimit*range*original &&
+        this.game.world.lineClear(lens.x,lens.y,lens.z,eye.x,eye.y,eye.z) &&
+        !(clouds && smokeBlocks(clouds,lens.x,lens.y,lens.z,eye.x,eye.y,eye.z));
+      if(node.visible) {
+        const scale=range/original*this.camera.projectionMatrix.elements[5]/this.view.projectionMatrix.elements[5];
+        node.scale.x*=scale;node.scale.y*=scale;
+      }
+    }
+  }
+
   render(offset,quality,orbit) {
     const g=this.game, r=g.renderer, camera=this.camera;
     const frame=this.tape.sample(offset,this.targets), {a,b,t,time}=frame;
     camera.aspect=g.camera.aspect;
     camera.fov=T.MathUtils.lerp(a.fov,b.fov,t);
     camera.updateProjectionMatrix();
-    this.view=orbit?.enabled ? this.chase.follow(camera,this.hero,frame,orbit) : camera;
+    const foe=orbit?.enabled && orbit.shooter>=0 ? this.actors[orbit.shooter] : null;
+    if(foe) this.view=this.chase.shoulder(camera,foe,frame,orbit);
+    else this.view=orbit?.enabled ? this.chase.follow(camera,this.hero,frame,orbit) : camera;
     this.following=this.view!==camera;
     this.hero.visible=this.following;
+    // All actor transforms (including visibility) are restored on each sample.
+    if(foe && this.following && this.chase.atEye) foe.visible=false;
     this.flash.intensity=a.flash;
     for(const node of this.flashes) node.material.opacity=Math.min(1,a.flash/3.2);
     for(const trail of this.trails) trail.visible=false;
     for(const color of this.colors) color.setHex(a.color);
     if(a.drums!==this.drums) g.map.paintDrums(this.drums=a.drums);
+    if(this.following) this.adjustOptics(a.clouds);
     this.effects(frame);
     this.smoke.update(a.clouds||[],quality,g.reduceMotion.matches);
     r.clear();

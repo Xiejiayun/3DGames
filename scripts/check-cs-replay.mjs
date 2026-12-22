@@ -26,11 +26,11 @@ export async function checkRoundReplay(page) {
       g.input.ads=true; steps(24);
       scoped=g.time;
       const source=p.body.pos.clone(); source.x+=5;
-      p.takeDamage(20,'bullet',source,'RAVEN','AX-50');
+      p.takeDamage(20,'bullet',source,'RAVEN','AX-50',foe);
       steps(4); hurt=g.time;
       g.input.ads=false;
       g.input.mdx=50; steps(8);
-      p.takeDamage(200,'bullet',source,'RAVEN','AX-50');
+      p.takeDamage(200,'bullet',source,'RAVEN','AX-50',ai.list[1]);
       steps(90);
     } finally { ai.update=original; }
     const before=invariant(), map=g.map.scene;
@@ -86,6 +86,23 @@ export async function checkRoundReplay(page) {
     seek(hurt);
     const relative=!world.following || bearing!==$('replay-dir').style.transform;
     pressV();
+    document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyR'}));
+    replay.update(2,'low');
+    const follows=slot=>world.following && replay.orbit.shooter===slot && world.hero.visible &&
+      world.chase.anchor.distanceTo(world.actors[slot].position)<1.51 &&
+      !world.chase.blocked(world.view.position,.13,0);
+    const opponent=follows(0) && $('replay-dir').hidden && $('replay-site').textContent.includes('AX-50') &&
+      $('replay-rival').getAttribute('aria-pressed')==='true' && $('replay-view').getAttribute('aria-pressed')==='false';
+    const tracked=world.view.position.clone();
+    seek(hurt+.35);
+    const pinned=follows(0);
+    seek(hurt);replay.jump(1);replay.update(3,'low');
+    const switched=follows(1);
+    replay.jump(-1);replay.update(4,'low');
+    const rewind=follows(0) && world.view.position.distanceTo(tracked)<.001;
+    $('replay-rival').click();seek(hurt);
+    if(!opponent || !pinned || !switched || !rewind || replay.orbit.enabled || $('replay-dir').hidden)
+      throw Error('Attacker replay '+JSON.stringify({opponent,pinned,switched,rewind}));
     const shot=tape.events.find(e=>e.kind==='line');
     const cue=tape.sounds.find(e=>e.kind==='shot' && e.local);
     const synced=cue?.time===shot.time && tape.sounds.some(e=>e.kind==='hurt');
@@ -190,6 +207,7 @@ export async function checkReplayHighlights(page) {
       r.play(false);
       const world=r.world, clip=t.highlight;
       if(!clip) throw Error('missing earlier engagement');
+      checks.noShooter=$('replay-rival').hidden && !r.rival;
       const select=flag=>$(flag?'replay-highlight':'replay-end').click();
       if(!quiet) {
         checks.recent=r.track===t && r.points.length===1 && !$('replay-clips').hidden &&

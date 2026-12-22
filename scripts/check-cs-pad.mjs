@@ -180,10 +180,16 @@ export async function checkGamepad(browser, origin) {
       $('pause-note').dispatchEvent(new PointerEvent('pointerdown',{pointerType:'touch',bubbles:true}));
       check(!pad.active && i.touch.enabled && document.documentElement.classList.contains('touch-mode'),'touch restored');
       tap(1);
-      frames(45);g.finish();tick();
+      frames(45);
+      const attacker=g.enemies.list[0];
+      g.player.takeDamage(2,'bullet',attacker.body.pos,attacker.name,'AK-47',attacker);
+      g.finish();tick();
       check(g.state==='dead' && !$('btn-review').hidden,'result');
       tap(3);
       check(g.state==='replay' && !$('replay-pad').hidden && !g.replay.playing,'reduced motion replay');
+      tap(13);check(g.replay.orbit.shooter===0 && g.replay.orbit.enabled,'attacker view');
+      tap(11);check(g.replay.orbit.shooter===0,'reset attacker view');
+      tap(13);check(!g.replay.orbit.enabled,'return to own view');
       tap(0);check(g.replay.playing,'play');tap(0);
       tap(15);tap(2);tap(3);tick([],[0,0,1,-1]);
       check(g.replay.orbit.enabled && !!g.replay.orbit.yaw && g.replay.speed===.5 && g.replay.offset===.5,'follow and seek');

@@ -15,7 +15,7 @@ import { Cases } from '../games/assets/cs/cases.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
 import { blastWarnings, blastExposure, blastFlash } from '../games/assets/cs/blast-warnings.js';
 import { recentDamage } from '../games/assets/cs/damage-cues.js';
-import { ReplayTape } from '../games/assets/cs/replay-tape.js';
+import { ReplayTape, nearestShooter } from '../games/assets/cs/replay-tape.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
 import { movePlayer, Recoil, recoverSpread } from '../games/assets/cs/handling.js';
@@ -1301,6 +1301,48 @@ test('loss of footing integrates the same slide across refresh rates and stops a
     assert.ok(pos.distanceTo(new Vector3(7*distance,0,2*distance))<1e-8);
     assert.ok(Math.abs(blocked.x-.3599)<1e-8 && Math.abs(pos.z-blocked.z)<1e-8);
   }
+});
+
+test('attacker selection uses a bullet source inside the selected clip and ignores duplicate names',()=>{
+  const hit=(time,shooter)=>({kind:'hurt',name:'FALCON',time,shooter});
+  const track={startTime:3,end:15,events:[hit(2.999,0),hit(5,-1),hit(6,null),hit(7),hit(16,1)]};
+  assert.equal(nearestShooter(track,3),null);
+  track.events.splice(-1,0,hit(8,4),hit(10,0),hit(11,2),{kind:'kill',shooter:3,time:12});
+  assert.equal(nearestShooter(track,3).shooter,4);
+  assert.equal(nearestShooter(track,9).shooter,0);
+  assert.equal(nearestShooter(track,15).shooter,2);
+});
+
+test('attacker camera follows recorded aim, moves to eye level at a wall and skips missing actors',()=>{
+  const world=new PhysicsWorld(), chase=new ReplayCamera({world,drums:[]});
+  const camera=new PerspectiveCamera(82,16/9),foe=new Scene();
+  const a={sights:[0,0,1.5,.2],drums:0},b={sights:[0,0,1.1,-.2]};
+  const orbit={shooter:1,yaw:0,pitch:0},frame={a,b,t:.5};
+  const follow=()=>chase.shoulder(camera,foe,frame,orbit);
+  const view=follow();
+  assert.equal(view,chase.view);
+  assert.equal(chase.anchor.y,1.3);
+  assert.ok(view.position.x>.4 && view.position.z>2 && view.position.y>1.3);
+  const aim=new Vector3(0,1.3,-8).project(view);
+  assert.ok(Math.hypot(aim.x,aim.y)<1e-6);
+  const pos=view.position.clone();
+  camera.aspect=.45;
+  assert.ok(follow().position.x<pos.x);
+  camera.aspect=16/9;
+  assert.ok(follow().position.equals(pos));
+  world.addBox(-2,0,.7,2,3,.71);
+  assert.ok(follow().position.equals(chase.anchor) && chase.atEye);
+  b.sights[2]=0;
+  assert.equal(follow().position.y,1.5);
+  a.sights[2]=0;
+  assert.equal(follow(),camera);
+  a.sights[2]=1.5;
+  foe.visible=false;
+  assert.equal(follow(),camera);
+  foe.visible=true;
+  world.addBox(-1,0,-1,1,2,.2);
+  assert.equal(follow(),camera);
+  assert.deepEqual(camera.position.toArray(),[0,0,0]);
 });
 
 test('a sloped landing keeps the follow camera on the same side of the actor',()=>{

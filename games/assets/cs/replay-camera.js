@@ -10,6 +10,7 @@ export class ReplayCamera {
     this.view.rotation.order='YXZ';
     this.anchor=new T.Vector3();
     this.arm=new T.Vector3();
+    this.focus=new T.Vector3();
     this.test=new T.Vector3();
     this.contact={};
   }
@@ -23,11 +24,60 @@ export class ReplayCamera {
     return false;
   }
 
-  follow(camera,hero,frame,orbit) {
-    const {a,b,t}=frame, {anchor,arm,test,view}=this;
+  sweep(camera,drums,steps) {
+    const {anchor,arm,test,view}=this;
     view.aspect=camera.aspect;
     view.updateProjectionMatrix();
     const radius=Math.max(.14,view.near*Math.hypot(view.aspect,1)*Math.tan(view.fov*Math.PI/360)+.06);
+    if(this.blocked(anchor,radius,drums)) return -1;
+    let distance=0;
+    for(let i=1;i<=steps;i++) {
+      const d=i*.1;
+      test.copy(anchor).addScaledVector(arm,d);
+      if(this.blocked(test,radius,drums)) {
+        // Refine the last step so gliding along cover won't move in 10 cm jumps.
+        for(let step=.05;step>.002;step*=.5) {
+          test.copy(anchor).addScaledVector(arm,distance+step);
+          if(!this.blocked(test,radius,drums)) distance+=step;
+        }
+        break;
+      }
+      distance=d;
+    }
+    return distance;
+  }
+
+  shoulder(camera,foe,{a,b,t},orbit) {
+    const i=orbit.shooter*2;
+    this.atEye=false;
+    if(!foe?.visible || !(a.sights[i]>0)) return camera;
+    const {anchor,arm,view,focus}=this;
+    if(!b.sights[i]) t=0;
+    anchor.copy(foe.position);
+    anchor.y+=T.MathUtils.lerp(a.sights[i],b.sights[i],t);
+    // Use the recorded aim, including misses and time spent looking away.
+    // Keeping the offset smaller on portrait phones leaves the rifle in frame.
+    const yaw=foe.rotation.y+orbit.yaw;
+    const pitch=T.MathUtils.clamp(orbit.pitch-T.MathUtils.lerp(a.sights[i+1],b.sights[i+1],t),-1,1.18);
+    const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
+    arm.set(sy*cp,sp,cy*cp);
+    focus.copy(anchor).addScaledVector(arm,-8);
+    const side=Math.min(.34,camera.aspect*.31);
+    arm.x+=cy*side-sy*sp*.21;
+    arm.y+=cp*.21;
+    arm.z-=sy*side+cy*sp*.21;
+    arm.normalize();
+    const distance=this.sweep(camera,a.drums,24);
+    if(distance<0) return camera;
+    this.atEye=distance<.95;
+    view.position.copy(anchor).addScaledVector(arm,this.atEye ? 0 : distance);
+    view.lookAt(focus);
+    view.updateMatrixWorld();
+    return view;
+  }
+
+  follow(camera,hero,frame,orbit) {
+    const {a,b,t}=frame, {anchor,arm,view}=this;
     // A body lying on a slope can rotate past vertical. Keep the shot's
     // heading even when the rig's Euler yaw would flip by half a turn.
     const yaw=(a.alive===false ? camera.rotation.y : hero.rotation.y)+orbit.yaw;
@@ -37,21 +87,7 @@ export class ReplayCamera {
     anchor.set(0,height,0).applyQuaternion(hero.quaternion).add(hero.position);
     anchor.y=Math.max(anchor.y,hero.position.y+.31);
     arm.set(Math.sin(yaw)*Math.cos(elevation),Math.sin(elevation),Math.cos(yaw)*Math.cos(elevation));
-    if(this.blocked(anchor,radius,a.drums)) return camera;
-    let distance=0;
-    for(let i=1;i<=36;i++) {
-      const d=i*.1;
-      test.copy(anchor).addScaledVector(arm,d);
-      if(this.blocked(test,radius,a.drums)) {
-        // Refine the last step so gliding along cover won't move in 10 cm jumps.
-        for(let step=.05;step>.002;step*=.5) {
-          test.copy(anchor).addScaledVector(arm,distance+step);
-          if(!this.blocked(test,radius,a.drums)) distance+=step;
-        }
-        break;
-      }
-      distance=d;
-    }
+    const distance=this.sweep(camera,a.drums,36);
     // In a tight corner there may be no room for a camera behind the head.
     if(distance<1) return camera;
     view.position.copy(anchor).addScaledVector(arm,distance);

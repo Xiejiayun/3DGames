@@ -26,7 +26,7 @@ export const PAD_TEXT={
     'shop.how':'D-pad to preview · <b>A</b> buy · <b>B</b> return to the fight',
     'shop.close':'Back to the fight · B',
     'review.orbit':'RS orbit · R3 reset', 'review.tight':'Near cover · RS rotate',
-    'review.follow':'Y Follow', 'review.back':'B Results',
+    'review.follow':'Y Follow', 'review.rival':'↓ Attacker', 'review.back':'B Results',
     'review.play':'A Play', 'review.pause':'A Pause',
     'review.pad':'← → Seek · LT fine · LB / RB hits · X speed · View audio',
   },
@@ -44,7 +44,7 @@ export const PAD_TEXT={
     'shop.how':'十字键预览 · <b>A</b> 购买 · <b>B</b> 返回战斗',
     'shop.close':'返回战斗 · B',
     'review.orbit':'右摇杆旋转 · R3 复位', 'review.tight':'贴近掩体 · 右摇杆换角度',
-    'review.follow':'Y 跟随', 'review.back':'B 结算',
+    'review.follow':'Y 跟随', 'review.rival':'↓ 对手', 'review.back':'B 结算',
     'review.play':'A 播放', 'review.pause':'A 暂停',
     'review.pad':'← → 进度 · LT 微调 · LB / RB 命中 · X 倍速 · View 声音',
   },
@@ -206,11 +206,12 @@ export class GamepadInput {
     const g=this.game,r=g.replay;
     if(pressed&B.crouch) {r.close(); this.release();return;}
     if(pressed&(B.jump|B.menu)) r.toggle();
-    if(pressed&B.use) r.view(!r.orbit.enabled);
+    if(pressed&B.use) r.toggleFollow();
+    if(pressed&B.knife) r.toggleRival();
     if(pressed&B.shop) r.switchTrack();
     if(pressed&B.reload) r.setSpeed(r.speed===1?.5:1);
     if(pressed&B.view) g.ui.toggleAudio();
-    if(pressed&B.quick && r.orbit.enabled) r.view(true);
+    if(pressed&B.quick && r.orbit.enabled) r.view(true,r.rival);
     if(pressed&B.prev) r.jump(-1);
     if(pressed&B.next) r.jump(1);
     const step=B.frag|B.smoke;

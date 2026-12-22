@@ -826,11 +826,14 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
   <div id="replay-dir" aria-hidden="true" hidden></div>
   <div class="replay-head">
     <div><b id="replay-title" data-i18n="review.title">Combat replay</b><span id="replay-site"></span></div>
-    <section id="replay-clips" role="group" hidden>
-      <button type="button" id="replay-end" data-i18n="review.end" aria-pressed="true">Last 12 s</button>
-      <button type="button" id="replay-highlight" data-i18n="review.highlight" aria-pressed="false">Highlight</button>
-      <span id="replay-swap" aria-hidden="true">H</span>
-    </section>
+    <aside id="replay-tools" hidden>
+      <section id="replay-clips" role="group" hidden>
+        <button type="button" id="replay-end" data-i18n="review.end" aria-pressed="true">Last 12 s</button>
+        <button type="button" id="replay-highlight" data-i18n="review.highlight" aria-pressed="false">Highlight</button>
+        <span id="replay-swap" aria-hidden="true">H</span>
+      </section>
+      <button type="button" id="replay-rival" data-i18n="review.rival" aria-pressed="false" aria-keyshortcuts="R" hidden>Attacker</button>
+    </aside>
     <nav>
       <button type="button" id="replay-audio" class="audio-toggle" aria-keyshortcuts="M">
         <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -840,7 +843,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
         </svg>
       </button>
       <button type="button" id="replay-view" data-i18n="review.follow" aria-pressed="false" aria-keyshortcuts="V">Follow</button>
-      <button type="button" id="replay-back" data-i18n="review.back">Back to results</button>
+      <button type="button" id="replay-back" data-i18n="review.back">Results</button>
     </nav>
   </div>
   <div class="replay-console">
@@ -2230,9 +2233,10 @@ const I18N = {
     'end.eyebrow': 'After-action report',
     'end.win': 'Mission Complete', 'end.lose': 'Mission Failed', 'end.campaign': 'Area secured',
     'end.win.sub': 'All {n} hostiles eliminated',
-    'review.title': 'Combat replay', 'review.play': 'Play', 'review.pause': 'Pause', 'review.back': 'Back to results',
+    'review.title': 'Combat replay', 'review.play': 'Play', 'review.pause': 'Pause', 'review.back': 'Results',
     'review.clips': 'Replay segment', 'review.end': 'Last 12 s', 'review.highlight': 'Highlight',
     'review.slow': 'Half speed', 'review.seek': 'Replay position',
+    'review.rival': 'Attacker', 'review.rivalHint': 'Follow the shooter of the nearest hit', 'review.self': 'Your view',
     'review.follow': 'Follow', 'review.orbit': 'Drag to orbit · Double-tap to reset', 'review.tight': 'Close to cover · Drag to rotate',
     'review.prev': 'Previous hit', 'review.next': 'Next hit',
     'review.hit': 'Hit {name} · {value} HP', 'review.kill': 'Eliminated {name}', 'review.hurt': '{name} · −{value} HP',
@@ -2534,6 +2538,7 @@ const I18N = {
     'review.title': '交火回放', 'review.play': '播放', 'review.pause': '暂停', 'review.back': '返回结算',
     'review.clips': '回放片段', 'review.end': '最后 12 秒', 'review.highlight': '关键交火',
     'review.slow': '半速播放', 'review.seek': '回放进度',
+    'review.rival': '对手视角', 'review.rivalHint': '跟随离当前时刻最近一次开枪击中你的对手', 'review.self': '你的视角',
     'review.follow': '跟随视角', 'review.orbit': '拖动旋转 · 双击复位', 'review.tight': '贴近掩体 · 拖动换角度',
     'review.prev': '上一次交火', 'review.next': '下一次交火',
     'review.hit': '命中 {name} · {value} HP', 'review.kill': '击倒 {name}', 'review.hurt': '{name} · −{value} HP',
@@ -5799,7 +5804,7 @@ class Player {
     cam.updateMatrixWorld(true); this.eye.copy(cam.position);
   }
 
-  takeDamage(amount, type, src, by, cause) {
+  takeDamage(amount, type, src, by, cause, shooter) {
     const g = this.game, P = CFG.player;
     if (!this.alive || this.shield>0 || g.state !== 'playing' || amount <= 0) return;
     let dmg = amount, plated = false;
@@ -5818,6 +5823,7 @@ class Player {
     g.ui.damage(lost,bearing,level);
     g.replay.tape.event(g.time,'hurt',{bearing,level,value:Math.round(lost),
       hp:Math.ceil(Math.max(0,this.health)),range:src ? Math.round(range) : null,
+      shooter:type==='bullet' && shooter ? g.enemies.list.indexOf(shooter) : -1,weapon:cause,
       name:by || cause || tr(type==='fall'?'feed.fall':'feed.frag')});
     if (this.health <= 0) {
       this.health = 0; this.alive = false;
@@ -7291,7 +7297,7 @@ class Enemy {
       end = tP;
       const fall = clamp(1 - (tP - 25) / 95, 0.6, 1);
       const dmg = this.lv.dmg * (this.role === 'sniper' ? 1.85 : 1) * rand(0.85, 1.15) * fall;
-      P.takeDamage(dmg, 'bullet', {x:ox,y:oy,z:oz}, this.name, this.role==='sniper' ? WEAPONS.sniper.short : RIFLES[this.ai.rifle].short);
+      P.takeDamage(dmg, 'bullet', {x:ox,y:oy,z:oz}, this.name, this.role==='sniper' ? WEAPONS.sniper.short : RIFLES[this.ai.rifle].short, this);
     } else {
       if (tW >= 0 && tW < 150) { g.fx.impact(ox + dx * tW, oy + dy * tW, oz + dz * tW, wnx, wny, wnz, wcol); if (wcol && wcol.drum) g.map.hitDrum(wcol.drum, 30, this); }
       if (P.alive) g.sound.flyby(ox,oy,oz,dx,dy,dz,end);

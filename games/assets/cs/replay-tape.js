@@ -5,6 +5,19 @@ const lead=2, burst=4, tail=1.75;
 const width=11; // Position, quaternion, scale and visibility.
 const from=new Quaternion(), to=new Quaternion();
 
+// Names can repeat. Only an actual incoming round identifies an actor
+// slot, and clip boundaries may exclude events held in the circular buffer.
+export function nearestShooter(track,time) {
+  const start=track.startTime,end=track.end;
+  let selected=null,distance=Infinity;
+  for(const e of track.events) {
+    if(e.time<start || e.time>end || e.kind!=='hurt' || !Number.isInteger(e.shooter) || e.shooter<0) continue;
+    const d=Math.abs(e.time-time);
+    if(d<=distance) { selected=e;distance=d; }
+  }
+  return selected;
+}
+
 function storePose(node,data,i) {
   node.position.toArray(data,i);
   node.quaternion.toArray(data,i+3);
@@ -180,6 +193,15 @@ export class ReplayTape extends ReplayTrack {
     const n=this.nodes.length*width;
     if(!frame.data || frame.data.length<n) frame.data=new Float32Array(n);
     for(let i=0;i<this.nodes.length;i++) storePose(this.nodes[i],frame.data,i*width);
+    // The actor root supplies heading and position. Capture the aim pitch
+    // separately from the swaying weapon. A zero eye height marks a fallen actor.
+    const foes=g.enemies.list;
+    if(!frame.sights || frame.sights.length!==2*foes.length) frame.sights=new Float32Array(2*foes.length);
+    for(let i=0;i<foes.length;i++) {
+      const e=foes[i];
+      frame.sights[2*i]=e.alive ? (g.signalMode ? 1.45-e.kneelK*.34 : 1.5-e.kneelK*.4) : 0;
+      frame.sights[2*i+1]=e.alive ? e.aimPitch : 0;
+    }
     frame.time=time;
     frame.fov=g.camera.fov;
     frame.alive=g.player.alive;

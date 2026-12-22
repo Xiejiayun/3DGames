@@ -13,7 +13,7 @@ export async function checkScopeGlint(page) {
       const sight=(n,h)=>world.lineClear(n.x,n.y+h,n.z,pos.x,pos.y+1.5,pos.z);
       const open=nodes.find(n=>pos.distanceTo(n)>25 && pos.distanceTo(n)<65 && sight(n,1.62) && sight(n,1));
       check(open,'no test position');
-      p.body.pos.copy(open);p.eye.copy(open);p.eye.y+=1.62;
+      p.body.pos.copy(open);p.eye.copy(open);p.eye.y+=1.62;g.camera.position.copy(p.eye);
       e.yaw=e.faceYaw=Math.atan2(pos.x-open.x,pos.z-open.z);
       p.chest(e.aim);e.alerted=e.sees=true;
       e.aimK=1;e.planT=8;e.seeT=2;e.pauseT=.8;
@@ -50,6 +50,9 @@ export async function checkScopeGlint(page) {
       const copy=replay.world.targets[replay.tape.nodes.indexOf(e.glint)];
       const seek=time=>{replay.seek(time-replay.track.startTime);replay.update(performance.now(),'low');};
       seek(peak);check(copy.visible && Math.abs(copy.scale.x-peakScale)<.0001,'review');
+      replay.view(true,{shooter:g.enemies.list.indexOf(e),name:e.name});
+      seek(peak);check(replay.world.following && !copy.visible,'flare behind lens');
+      replay.view(false);
       seek(after);check(!copy.visible,'review shot');
       seek(first);check(copy.visible && Math.abs(copy.scale.x-scale)<.0001,'rewind');
       check(!e.glint.visible,'changed original');

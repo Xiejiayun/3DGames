@@ -1,4 +1,4 @@
-import { ReplayTape } from './replay-tape.js';
+import { ReplayTape, nearestShooter } from './replay-tape.js';
 import { ReplayWorld } from './replay-world.js';
 import { ReplayAudio } from './replay-audio.js';
 import { DamageCues } from './damage-cues.js';
@@ -33,8 +33,10 @@ export class RoundReplay {
 
   setupView() {
     const panel=this.panel;
-    this.orbit={yaw:0,pitch:0,enabled:false};
-    $('replay-view').addEventListener('click',()=>this.view(!this.orbit.enabled));
+    this.orbit={yaw:0,pitch:0,enabled:false,shooter:-1};
+    this.rivalButton=$('replay-rival');
+    this.rivalButton.addEventListener('click',()=>this.toggleRival());
+    $('replay-view').addEventListener('click',()=>this.toggleFollow());
     panel.addEventListener('pointerdown',e=>{
       if(!this.orbit.enabled || e.target!==panel || e.button!==0 || this.drag) return;
       panel.setPointerCapture(e.pointerId);
@@ -56,7 +58,7 @@ export class RoundReplay {
       if(e.pointerId!==drag?.id) return;
       this.drag=this.tap=null;
       if(drag.moved>8 || e.timeStamp-drag.at>350) return;
-      if(tap && e.timeStamp-tap.at<360 && Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<32) this.view(true);
+      if(tap && e.timeStamp-tap.at<360 && Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<32) this.view(true,this.rival);
       else this.tap={x:e.clientX,y:e.clientY,at:e.timeStamp};
     });
     panel.addEventListener('lostpointercapture',e=>{
@@ -74,11 +76,22 @@ export class RoundReplay {
     this.play(false);
   }
 
-  view(enabled) {
+  toggleFollow() { this.view(!!this.rival || !this.orbit.enabled); }
+
+  toggleRival() {
+    if(this.rival) return this.view(false);
+    const hit=nearestShooter(this.track,this.track.startTime+this.offset);
+    if(!hit) return;
+    this.view(true,hit);
+  }
+
+  view(enabled,rival=null) {
     this.audio.cut();
     this.release();
-    Object.assign(this.orbit,{enabled,yaw:0,pitch:0});
-    $('replay-view').setAttribute('aria-pressed',String(enabled));
+    this.rival=rival;
+    Object.assign(this.orbit,{enabled,yaw:0,pitch:0,shooter:rival?.shooter??-1});
+    $('replay-view').setAttribute('aria-pressed',String(enabled && !rival));
+    this.rivalButton.setAttribute('aria-pressed',String(!!rival));
     this.panel.classList.toggle('following',enabled);
     this.game.dirty=true;
   }
@@ -138,6 +151,10 @@ export class RoundReplay {
       marks.appendChild(mark);
     }
     this.seek(this.positions[Number(highlight)]);
+    const hit=nearestShooter(tape,tape.startTime+this.offset);
+    this.rivalButton.hidden=!hit;
+    $('replay-tools').hidden=!hit && !this.tape.highlight;
+    if(this.rival) this.view(!!hit,hit);
   }
 
   close() {
@@ -160,6 +177,7 @@ export class RoundReplay {
   syncControls() {
     const g=this.game, tr=g.translate, pad=g.input.pad.active;
     $('replay-view').title=tr('review.follow')+(pad?'':' (V)');
+    this.rivalButton.title=tr('review.rivalHint')+(pad?'':' (R)');
     $('replay-play').textContent=tr(this.playing?'review.pause':'review.play');
     $('replay-swap').textContent=pad?'↑':'H';
     $('replay-pad').hidden=!pad;
@@ -202,7 +220,15 @@ export class RoundReplay {
   jump(sign) {
     const i=sign>0 ? this.points.find(t=>t>this.offset+.001)
       : this.points.findLast(t=>t<this.offset-.001);
-    if(i!=null) this.seek(i);
+    if(i==null) return;
+    this.seek(i);
+    // Free scrubbing stays with the same person. Only an explicit jump
+    // to a different shooter's hit can move the camera to that shooter.
+    if(this.rival) {
+      const hit=nearestShooter(this.track,this.track.startTime+i);
+      if(hit && Math.abs(hit.time-this.track.startTime-i)<.001 && hit.shooter!==this.rival.shooter)
+        this.view(true,hit);
+    }
   }
 
   key(e,code) {
@@ -210,7 +236,8 @@ export class RoundReplay {
     if(code==='Escape') this.close();
     else if(code==='KeyH') { if(!e.repeat) this.switchTrack(); }
     else if(code==='KeyM') { if(!e.repeat) this.game.ui.toggleAudio(); }
-    else if(code==='KeyV') { if(!e.repeat) this.view(!this.orbit.enabled); }
+    else if(code==='KeyV') { if(!e.repeat) this.toggleFollow(); }
+    else if(code==='KeyR') { if(!e.repeat) this.toggleRival(); }
     else if(code==='ArrowUp' || code==='ArrowDown') this.jump(code==='ArrowUp'?-1:1);
     else if(code==='ArrowLeft' || code==='ArrowRight') this.seek(this.offset+(code==='ArrowLeft'?-1:1)*(e.shiftKey ? .05 : .5));
     else if(code==='Home') this.seek(0);
@@ -241,7 +268,8 @@ export class RoundReplay {
     const g=this.game, tr=g.translate;
     const follow=this.world.following, scope=follow ? 0 : a.scope;
     const site=$('replay-site');
-    const hint=this.orbit.enabled ? tr(follow?'review.orbit':'review.tight') : g.levelTitle;
+    let hint=this.orbit.enabled ? tr(follow?'review.orbit':'review.tight') : g.levelTitle;
+    if(this.rival) hint=follow ? [this.rival.name,this.rival.weapon].filter(Boolean).join(' · ') : tr('review.self');
     if(site.textContent!==hint) site.textContent=hint;
     if(scope>0 && (this.lens.width!==g.ui.el.scope.width || this.lens.height!==g.ui.el.scope.height)) g.ui.drawScope(this.lens);
     this.lens.style.opacity=String(scope);
@@ -260,8 +288,10 @@ export class RoundReplay {
       if(!recent && isContact(e)) recent=e;
     }
     const note=$('replay-event');
-    $('replay-vitals').textContent=(hp??a.hp)+' HP';
-    this.incoming.draw(time,this.world.view.rotation.y,this.track.events);
+    $('replay-vitals').textContent=(this.rival && follow ? tr('you')+' · ' : '')+(hp??a.hp)+' HP';
+    if(this.rival && follow) {
+      if(!this.incoming.root.hidden) this.incoming.reset();
+    } else this.incoming.draw(time,this.world.view.rotation.y,this.track.events);
     note.dataset.incoming=String(recent?.kind==='hurt');
     note.textContent=recent ? tr('review.'+recent.kind,recent)+(recent.range!=null?' · '+recent.range+' m':'')+
       (recent.through?' · '+tr('review.through'):'') : '';

@@ -471,6 +471,11 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
   <div id="zone"></div>
 
   <div id="objective">
+    <div id="signal-score">
+      <span data-i18n="signal.us">Us</span><b id="signal-home">00</b>
+      <time id="signal-time">A · 40s</time>
+      <b id="signal-away">00</b><span data-i18n="signal.them">Them</span>
+    </div>
     <div class="obj-top"><span id="obj-side" class="side-tag ct">CT</span><span id="obj-level">Mission 1</span><time id="obj-time">0:00</time></div>
     <div class="obj-main"><span id="obj-task">Eliminate all hostiles</span><b id="obj-count">0 / 8</b></div>
     <div class="obj-bar"><div id="obj-fill"></div></div>
@@ -478,6 +483,8 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
     <div id="manifest"><span id="manifest-label"></span><b id="manifest-range"></b></div>
   </div>
 
+  <button type="button" id="squad-order" data-pad="order"></button>
+  <div id="signal-call" hidden></div>
   <div id="interaction" class="hidden" data-pad="use"><span id="action-label"></span><i></i></div>
   <div id="topright">
     <div id="enemy-count"><span class="lbl" data-i18n="hud.hostiles">Hostiles</span><span id="enemies-left">8</span></div>
@@ -653,6 +660,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
       </header>
       <div class="modes">
         <button type="button" id="campaign-mode" data-mode="rescue" data-i18n="mode.rescue">Hostage rescue</button>
+        <button type="button" data-mode="signal" data-i18n="mode.signal">Signal Rush</button>
         <button type="button" data-mode="classic" data-i18n="mode.classic">Classic</button>
       </div>
       <div class="line-label"><b id="site-label" data-i18n="start.site">Starting location</b><span id="mission-meta"></span></div>
@@ -731,6 +739,7 @@ import * as THREE from 'three';
 import { SITES, SUITS, blink, FittingRoom, loadScenes, loadSite, detailSurfaces, districtQuality, buildDistrict, placeStructures, populate, animateLocation } from './assets/cs/scenes.js';
 import { Rescue, missionFor } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
+import { SignalMatch } from './assets/cs/signal.js';
 
 /* ───────────────────────────── helpers & tuning ───────────────────────────── */
 const TAU = Math.PI * 2;
@@ -1536,6 +1545,29 @@ const I18N = {
     'start.details': 'Close-up', 'start.full': 'Full length',
     'mode.rescue': 'Hostage rescue',
     'mode.classic': 'Classic',
+    'mode.signal': 'Signal Rush',
+    'signal.us': 'Us', 'signal.them': 'Rivals',
+    'signal.meta': '3 v 3 · 2 min',
+    'signal.brief': 'Lead two allies against a rival squad. Hold the ring to earn a point per second. First to 60 or ahead after three beacons wins.',
+    'signal.pc': 'E alternates between regroup and attack. Respawn in 3s.',
+    'signal.touch': 'Tap the order under the radar to regroup or attack. Respawn in 3s.',
+    'signal.rules': 'The beacon moves every 40s. Both teams inside pause scoring. Stand at the same height as the ring. Every 5s of personal control pays $150.',
+    'signal.tie': 'Tied at the end? Hold for two uninterrupted seconds in overtime. After 15s it’s a draw.',
+    'signal.best': '{wins} wins · Best hold {seconds}s',
+    'signal.hotkeys': '<b>E</b> Squad order · <b>Tab</b> Map · <b>B</b> Shop · <b>G</b> Frag · <b>V</b> Smoke',
+    'signal.command': 'Regroup / attack beacon',
+    'signal.follow': 'Squad regrouping on you',
+    'signal.push': 'Squad moving to the beacon',
+    'signal.holdOrder': 'Attack', 'signal.joinOrder': 'Regroup',
+    'signal.revive': 'Downed by {by} · Back in {n}s', 'signal.shield': 'Spawn shield · {n}s',
+    'signal.moved': '{tag} online · {site}', 'signal.next': 'Next · {site}',
+    'signal.overtime': 'Overtime · Hold for 2s',
+    'signal.neutral': 'Take the ring', 'signal.contested': 'Contested',
+    'signal.home': 'Holding', 'signal.away': 'Rivals scoring',
+    'signal.win': 'Beacon secured', 'signal.loss': 'Signal lost', 'signal.draw': 'Stalemate',
+    'signal.result': 'Your squad {home} – {away} Rivals',
+    'signal.stats': 'On point {seconds}s · {deaths} deaths · ${cash} earned on point',
+    'signal.replay': 'Play again',
     'site.pier': 'Pier 7',
     'site.souk': 'Amber Souk',
     'site.summit': 'Aurora Station',
@@ -1765,6 +1797,29 @@ const I18N = {
     'start.details': '查看细节', 'start.full': '查看全身',
     'mode.rescue': '人质营救',
     'mode.classic': '经典清场',
+    'mode.signal': '信标争夺',
+    'signal.us': '我方', 'signal.them': '对方',
+    'signal.meta': '3 对 3 · 2 分钟',
+    'signal.brief': '与两名队友争夺信标。独占光圈每秒得 1 分，先到 60 分或三轮信标结束时领先的一队获胜。',
+    'signal.pc': '按 E 切换集结与抢点，倒下后 3 秒返场。',
+    'signal.touch': '点击雷达下方的指令切换集结与抢点，倒下后 3 秒返场。',
+    'signal.rules': '每 40 秒切换信标。双方同时在圈内就暂停计分，必须站在光圈所在楼层。亲自守点每满 5 秒获得 $150。',
+    'signal.tie': '平分时进入加时。连续独占 2 秒获胜，15 秒内未决出胜负则平局。',
+    'signal.best': '累计获胜 {wins} 场 · 最长守点 {seconds} 秒',
+    'signal.hotkeys': '<b>E</b> 小队指令 · <b>Tab</b> 地图 · <b>B</b> 补给 · <b>G</b> 手雷 · <b>V</b> 烟雾',
+    'signal.command': '小队集结 / 抢点',
+    'signal.follow': '队友正在向你集结',
+    'signal.push': '队友正在前往信标',
+    'signal.holdOrder': '前往抢点', 'signal.joinOrder': '向我集结',
+    'signal.revive': '被 {by} 击倒 · {n} 秒后返场', 'signal.shield': '返场保护 · {n} 秒',
+    'signal.moved': '信标 {tag} 已启用 · {site}', 'signal.next': '下个点 · {site}',
+    'signal.overtime': '加时 · 连续独占 2 秒获胜',
+    'signal.neutral': '进入光圈', 'signal.contested': '争夺中 · 暂停计分',
+    'signal.home': '我方占领', 'signal.away': '对方占领',
+    'signal.win': '争夺胜利', 'signal.loss': '信标失守', 'signal.draw': '平局',
+    'signal.result': '我方 {home} – {away} 对方',
+    'signal.stats': '个人守点 {seconds} 秒 · 阵亡 {deaths} 次 · 守点奖励 ${cash}',
+    'signal.replay': '再来一局',
     'site.pier': '七号码头',
     'site.souk': '琥珀市集',
     'site.summit': '极光车站',
@@ -4849,6 +4904,7 @@ class Input {
     this.keys.add(code);
     const W = g.weapons;
     switch (code) {
+      case 'KeyE': if (g.signalMode) g.signal.command(); break;
       case 'Digit1': W.select('knife'); break;
       case 'Digit2': W.select('pistol'); break;
       case 'Digit3': W.select('ar'); break;
@@ -4929,6 +4985,7 @@ class Player {
     const s = this.game.spawn, P = CFG.player, b = this.body;
     b.pos.set(s.x, s.y, s.z); b.vel.set(0, 0, 0); b.height = P.standH; b.onGround = true; b.groundCol = null;
     this.yaw = s.yaw; this.pitch = 0; this.health = P.maxHp; this.alive = true;
+    this.shield = 0;
     if (!keepGear) { this.armor = 0; this.cash = P.startCash; }
     this.crouching = false; this.sprinting = false; this.moving = false;
     this.eyeH = P.eyeStand; this.stepOff = 0; this.landDip = 0; this.tilt = 0;
@@ -4967,7 +5024,10 @@ class Player {
       this.deathT += dt;
       b.vel.x = damp(b.vel.x, 0, 6, dt); b.vel.z = damp(b.vel.z, 0, 6, dt);
       g.world.moveBody(b, dt);
-      this.eyeH = damp(this.eyeH, 0.32, 5, dt); this.tilt = damp(this.tilt, 0.95, 4, dt); this.pitch = damp(this.pitch, 0.35, 3, dt);
+      const still=g.reduceMotion.matches;
+      this.eyeH = damp(this.eyeH, still ? this.eyeH : .32, 5, dt);
+      this.tilt = damp(this.tilt, still ? 0 : g.signalMode ? .36 : .95, 4, dt);
+      this.pitch = damp(this.pitch, still ? this.pitch : .35, 3, dt);
       this.applyCamera(dt); return;
     }
     const zoom = g.camera.fov / CFG.fov;
@@ -5074,7 +5134,7 @@ class Player {
 
   takeDamage(amount, type, src, by, cause) {
     const g = this.game, P = CFG.player;
-    if (!this.alive || g.state !== 'playing' || amount <= 0) return;
+    if (!this.alive || this.shield>0 || g.state !== 'playing' || amount <= 0) return;
     let dmg = amount, plated = false;
     const k = type === 'bullet' ? P.armorAbsorb : type === 'explosion' ? 0.4 : 0;
     if (this.armor > 0 && k > 0) { const absorbed = Math.min(this.armor, dmg * k); this.armor -= absorbed; dmg -= absorbed; plated = true; }
@@ -5440,7 +5500,7 @@ class WeaponSystem {
     const g = this.game, cam = g.camera, d = WEAPONS.knife, F = cam.getWorldDirection(_v1), o = cam.position;
     let best = null, bd = d.range;
     for (const e of g.enemies.list) {
-      if (!e.alive) continue;
+      if (!e.alive || e.shield>0) continue;
       const cx = e.body.pos.x - o.x, cy = e.body.pos.y + 1.1 - o.y, cz = e.body.pos.z - o.z, dist = Math.hypot(cx, cy, cz);
       if (dist > bd || dist < 0.01) continue;
       if ((cx * F.x + cy * F.y + cz * F.z) / dist < 0.62) continue;
@@ -5770,6 +5830,7 @@ const ROOF_PROBE = [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]];
 class Enemy {
   constructor(ai, idx, name, cfg) {
     this.ai = ai; this.game = ai.game; this.idx = idx; this.name = name;
+    this.faction = cfg.faction || ai.faction;
     this.role = cfg.role || 'rifle'; // 'rifle' | 'rusher' | 'heavy' | 'sniper'
     this.guard = !!cfg.guard; this.route = cfg.route || null; this.routeI = cfg.routeI || 0;
     this.body = {
@@ -5808,8 +5869,9 @@ class Enemy {
   }
 
   build() {
-    const A = this.ai, g = this.game, gunId = this.role === 'sniper' ? 'sniper' : A.rifle;
-    const R = (this.rig = g.chars.rig(SUITS[A.faction][this.idx % 2], gunId));
+    const A = this.ai, g = this.game, faction = this.faction || A.faction;
+    const gunId = this.role === 'sniper' ? 'sniper' : faction === 'ct' ? 'm4' : 'ak';
+    const R = (this.rig = g.chars.rig(SUITS[faction][this.idx % 2], gunId));
     const grp = (this.group = R.root);
     if (this.role === 'heavy') grp.scale.set(1.08, 1.04, 1.08);
     this.glare = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -6251,7 +6313,7 @@ class Enemy {
   startReload() {
     this.reloadT = 2.1; this.reloadStage = 0;
     this.game.sound.reloadClick(0, this.body.pos);
-    if (this.state === 'combat' || this.state === 'cover') this.ai.say(this, 'c.reload');
+    if (!this.game.signalMode && (this.state === 'combat' || this.state === 'cover')) this.ai.say(this, 'c.reload');
   }
 
   reloadTick(dt) {
@@ -6324,11 +6386,15 @@ class Enemy {
   }
 
   damage(amount, info) {
-    if (!this.alive || amount <= 0) return false;
+    if (!this.alive || this.shield>0 || amount <= 0) return false;
     const g = this.game, P = g.player, A = this.ai; info = info || {};
     const unaware = !this.alerted, mine = !info.by;
     this.hp -= amount; this.sinceHit = 0; this.flinch = Math.min(1, this.flinch + 0.55);
     if (mine) this.hpShow = 3.2;
+    if (g.signalMode) {
+      if (this.hp<=0) this.die(info);
+      return !this.alive;
+    }
     if (this.hp <= 0) {
       this.die(info);
       if (info.silent && unaware) A.witness(this); else A.raiseAlarm(this);
@@ -6457,7 +6523,7 @@ class EnemyAI {
     this.geo = { beam, blob: new THREE.CircleGeometry(0.46, 18) };
   }
 
-  reset(n) {
+  reset(n, deploy = false) {
     const g = this.game, map = g.map;
     this.nav = map.nav; this.coverPoints = map.coverPoints;
     for (const e of this.list) { g.scene.remove(e.group); e.glare.material.dispose(); }
@@ -6469,6 +6535,11 @@ class EnemyAI {
     this.shotGap = (60 / R0.rpm) * 1.15;
     this.nadeCool = rand(6, 10); this.scanT = 0; this.sayAt = -9; this.warnAt = -9; this.aware = 0; this.campT = 0; this.threats.length = 0;
     this.camp.copy(g.player ? g.player.body.pos : map.spawn);
+    if (g.signalMode) {
+      if (deploy) g.signal.start((slot,spawn,faction) =>
+        new Enemy(this,slot,CALLSIGNS[faction][slot],{...spawn,faction}));
+      return;
+    }
     const rank = g.rescueMode ? SITES.indexOf(map.key)+1 : n || 1;
     const names = CALLSIGNS[this.faction], R = map.patrols.length; let i = 0;
     for (let k = 0; k < L.patrol; k++) {
@@ -6490,13 +6561,13 @@ class EnemyAI {
 
   get aliveCount() { let n = 0; for (const e of this.list) if (e.alive) n++; return n; }
 
-  raycast(ox, oy, oz, dx, dy, dz, maxT) {
+  raycast(ox, oy, oz, dx, dy, dz, maxT, actors = this.list) {
     let best = null, bt = maxT, zone = '';
     const ray = this.bodyRay, hits = this.bodyHits;
     ray.ray.origin.set(ox,oy,oz);
     ray.ray.direction.set(dx,dy,dz);
-    for (const e of this.list) {
-      if (!e.alive) continue;
+    for (const e of actors) {
+      if (!e.alive || e.shield>0) continue;
       const p = e.body.pos;
       if (raySphere(ox, oy, oz, dx, dy, dz, p.x, p.y + 0.9, p.z, 1.2, bt) < 0) continue;
       // Only test meshes after the cheap sphere test. Use the same articulated
@@ -6516,6 +6587,7 @@ class EnemyAI {
   }
 
   hearNoise(pos, radius, kind = 'step') {
+    if (this.game.signalMode) return;
     const W = this.game.world, r0 = radius * this.tune.hear, big = kind === 'shot' || kind === 'blast';
     if (!(r0 > 0)) return;
     for (const e of this.list) {
@@ -7079,7 +7151,7 @@ class UIManager {
     for (const [cap, key] of KEY_LEGEND) {
       const row = document.createElement('div'), k = document.createElement('kbd');
       k.textContent = cap[0] === '@' ? tr(cap.slice(1)) : cap;
-      row.appendChild(k); row.appendChild(document.createTextNode(tr(key))); el.appendChild(row);
+      row.appendChild(k); row.appendChild(document.createTextNode(tr(this.game.signalMode && key==='k.use' ? 'signal.command' : key))); el.appendChild(row);
     }
   }
 
@@ -7121,6 +7193,15 @@ class UIManager {
       }) + '  ·  ' + tr(g.story + '.rating', {time: formatTime(g.rescue.par)}) : goals;
       brief.appendChild(badge);
     } else {
+      if (g.signalMode) {
+        this.$('mission-meta').textContent = tr('signal.meta');
+        brief.textContent = tr('signal.brief');
+        const badge = document.createElement('small'), best=g.signal.best;
+        badge.textContent = tr(touch ? 'signal.touch' : 'signal.pc') +
+          (best.wins || best.seconds ? '  ·  '+tr('signal.best',best) : '');
+        brief.appendChild(badge);
+        return;
+      }
       this.$('mission-meta').textContent = tr('classic.meta');
       brief.innerHTML = tr(touch ? 'touch.classic' : 'classic.brief', {n: levelFoes(1)});
       if (g.best.level) {
@@ -7138,8 +7219,9 @@ class UIManager {
     this.el.objSide.textContent = g.faction === 'ct' ? 'CT' : 'T';
     this.el.objSide.className = 'side-tag ' + g.faction;
     this.el.hud.classList.toggle('escorting', g.rescueMode);
+    this.el.hud.classList.toggle('signaling', g.signalMode);
     this.el.timer.dataset.limit = g.rescueMode ? ' / ' + formatTime(g.rescue.par) : '';
-    this.$('hint').innerHTML = tr(g.rescueMode ? 'rescue.hint' : 'hud.hint');
+    this.$('hint').innerHTML = tr(g.signalMode ? 'signal.hotkeys' : g.rescueMode ? 'rescue.hint' : 'hud.hint');
     this.$('pause-identity').textContent = [tr('site.' + g.map.key), tr('mode.' + (g.rescueMode ? g.story : g.mode)), tr('suit.' + g.actorName)].join(' · ');
     this.$('interaction').classList.add('hidden');
     this.$('obj-guide').hidden = true;
@@ -7164,18 +7246,18 @@ class UIManager {
 
   banner() {
     const g = this.game;
-    this.$('bn-eyebrow').textContent = tr('hud.mission', { n: g.level }) + ' · ' + tr('side.' + g.faction);
+    this.$('bn-eyebrow').textContent = (g.signalMode ? tr('mode.signal') : tr('hud.mission', { n: g.level })) + ' · ' + tr('side.' + g.faction);
     this.$('bn-title').textContent = g.levelTitle;
     this.$('bn-sub').innerHTML = g.stage ? this.stageInfo('resumed')
-      : g.rescueMode ? this.storyText(g.map.key) : tr('banner.sub', { n:g.enemies.list.length });
-    this.$('bn-tip').textContent = tr(g.input.touch.enabled ? 'touch.ready' : g.rescueMode ? 'rescue.tip' : 'banner.tip');
+      : g.signalMode ? tr('signal.brief') : g.rescueMode ? this.storyText(g.map.key) : tr('banner.sub', { n:g.enemies.list.length });
+    this.$('bn-tip').textContent = tr(g.signalMode ? 'signal.pc' : g.input.touch.enabled ? 'touch.ready' : g.rescueMode ? 'rescue.tip' : 'banner.tip');
     this.retrigger(this.el.banner, 'show');
   }
 
   renderHelp(down, total) {
     const g = this.game, row = (lbl, txt, big) => `<div class="mi${big ? ' big' : ''}"><span class="lbl">${lbl}</span>${txt}</div>`;
     const sheet = this.$('route-sheet');
-    sheet.hidden = !g.rescueMode && !g.input.touch.enabled;
+    sheet.hidden = !g.rescueMode && !g.signalMode && !g.input.touch.enabled;
     if (g.rescueMode) g.rescue.guide();
     const toggle = this.$('guide-switch');
     toggle.hidden = !g.rescueMode || g.manifest.found;
@@ -7183,6 +7265,17 @@ class UIManager {
     toggle.setAttribute('aria-pressed',String(g.rescue.cacheRoute));
     if (!sheet.hidden) g.rescue.sheet(sheet);
     const label = tr('suit.' + g.actorName) + ' · ' + tr('diff.' + g.difficulty);
+    if (g.signalMode) {
+      const match=g.signal, round=match.round;
+      const stops=match.beacons.map((pos,i)=>'<li'+(i<round.leg?' class="done"':'')+'>'+('ABC'[i])+' · '+g.zone(pos)+'</li>').join('');
+      this.$('help-mission').innerHTML =
+        row(label,tr('mode.signal')+' · '+tr('signal.result',round),true) +
+        '<ol class="itinerary">'+stops+'</ol>' +
+        row(tr('help.objective'),tr('signal.brief')+' '+tr('signal.rules')) +
+        row(tr('help.win'),tr('signal.tie')) +
+        row(tr('signal.command'),tr(g.input.touch.enabled?'signal.touch':'signal.pc'));
+      return;
+    }
     if (g.rescueMode) {
       const op = g.rescue, route = g.mission;
       const step = (text,done) => '<li' + (done ? ' class="done"' : '') + '>' + text + '</li>';
@@ -7285,7 +7378,16 @@ class UIManager {
     this.$('st-acc').textContent = (s.shots ? Math.round((s.hits / s.shots) * 100) : 0) + '%';
     this.$('st-time').textContent = formatTime(g.elapsed);
     this.$('st-cash').textContent = money(g.player.cash); this.$('st-dmg').textContent = String(Math.round(s.damageTaken));
-    if (g.rescueMode && win) {
+    if (g.signalMode) {
+      const match=g.signal, r=match.round;
+      title.textContent=tr(r.winner==='draw' ? 'signal.draw' : win ? 'signal.win' : 'signal.loss');
+      this.$('end-sub').textContent=tr('signal.result',r);
+      this.$('st-kills').textContent=String(s.kills);
+      this.$('st-time').textContent=formatTime(Math.round(r.elapsed));
+      this.$('end-note').textContent=tr('signal.stats',{seconds:Math.floor(r.personal+1e-7),deaths:match.deaths,cash:match.rewards*150});
+      this.$('end-next').textContent=tr('signal.best',match.best);
+      this.$('btn-next').textContent=tr('signal.replay');
+    } else if (g.rescueMode && win) {
       const op = g.rescue, result = op.result;
       title.textContent = tr(finale ? 'rescue.finale' : g.story + '.complete');
       this.$('end-sub').textContent = tr(g.story + '.score', { n:op.count, site:g.levelTitle, time:formatTime(result.seconds) });
@@ -7419,6 +7521,7 @@ class UIManager {
       ctx.drawImage(g.manifest.icon, c + dx * scale - 17, c + dz * scale - 17, 34, 34);
     }
     if (g.rescueMode) g.rescue.plot(ctx, (x,z) => toR(x,z,{}), c, c, c - 24);
+    if (g.signalMode) g.signal.plot(ctx, (x,z)=>toR(x,z,{}), {c,range:c-24});
     ctx.fillStyle = '#eef3f8'; ctx.beginPath(); ctx.moveTo(c, c - 13); ctx.lineTo(c + 9, c + 9); ctx.lineTo(c, c + 4); ctx.lineTo(c - 9, c + 9); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = '#0b1520'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = 'rgba(238,243,248,0.85)'; ctx.font = '700 20px "Segoe UI", Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -7455,7 +7558,8 @@ class UIManager {
     const aw = g.enemies.aware, nz = P.noiseLevel();
     if (this.cache.aw !== aw) { this.cache.aw = aw; E.aware.textContent = tr('hud.aware.' + aw); E.aware.className = 'aware a' + aw; }
     if (this.cache.nz !== nz) { this.cache.nz = nz; E.noise.className = 'n' + nz; }
-    if (g.rescueMode) this.updateRescue();
+    if (g.signalMode) g.signal.showHud(this);
+    else if (g.rescueMode) this.updateRescue();
     else {
       // A broad search area saves an empty lap of the expanded districts.
       const guide = this.$('obj-guide');
@@ -7557,7 +7661,7 @@ class Game {
     this.pendingSite = null; this.failedSite = assets.failedSite;
     this.loading = new Map();
     this.styles = { ct: SUITS.ct[0], t: SUITS.t[0] };
-    if (pref.mode === 'classic') this.mode = pref.mode;
+    if (['classic','signal'].includes(pref.mode)) this.mode = pref.mode;
     for (const f of ['ct', 't']) if (SUITS[f].includes(pref[f])) this.styles[f] = pref[f];
     if (pref.faction === 't') this.faction = 't';
     WEAPONS.ar = RIFLES[this.faction === 't' ? 'ak' : 'm4'];
@@ -7602,6 +7706,7 @@ class Game {
     this.activateMap(this.startIndex);
     this.manifest = new DockManifest(this);
     this.rescue = new Rescue(this);
+    this.signal = new SignalMatch(this);
     this.fitting = new FittingRoom(assets.cast);
     this.fitting.choose(this.actorName);
     this.fitting.onChange = () => { this.dirty = true; };
@@ -7641,11 +7746,12 @@ class Game {
   get actorName() { return this.styles[this.faction]; }
   get difficulty() { return Difficulty.current; }
   get rescueMode() { return this.mode === 'rescue'; }
+  get signalMode() { return this.mode === 'signal'; }
   get mission() { return this.map.missions[this.faction]; }
   get story() { return this.mission.delivery ? 'delivery' : 'rescue'; }
-  get spawn() { return this.rescueMode ? (this.stage?.spawn || this.mission.spawn) : this.map.spawn; }
+  get spawn() { return this.signalMode ? this.signal.spawn : this.rescueMode ? (this.stage?.spawn || this.mission.spawn) : this.map.spawn; }
   get levelTitle() {
-    if (this.rescueMode) return tr('site.' + this.map.key);
+    if (this.rescueMode || this.signalMode) return tr('site.' + this.map.key);
     return this.map.key === 'pier' || this.level > LEVELS.length
       ? levelName(this.level) : tr('classic.' + this.level);
   }
@@ -7760,8 +7866,9 @@ class Game {
   }
 
   setMode(mode) {
-    if (this.state !== 'menu' || !['classic', 'rescue'].includes(mode)) return;
+    if (this.state !== 'menu' || !['classic', 'rescue', 'signal'].includes(mode)) return;
     this.sound.init(); this.mode = mode;
+    for (const id of ['start-keys','help-keys','pause-keys']) this.ui.legend(this.ui.$(id));
     this.player.reset(false); this.enemies.reset(1);
     this.saveDeployment();
   }
@@ -7812,6 +7919,7 @@ class Game {
 
   beginLevel(n, mode) {
     const P = this.player, W = this.weapons;
+    this.signal.stop();
     if (mode !== 'retry') this.stage = null;
     const stage = this.stage, c = stage || this.checkpoint;
     this.level = n;
@@ -7825,7 +7933,7 @@ class Game {
     this.time = 0; this.elapsed = stage?.elapsed || 0; this.endT = 0; this.endWin = false;
     this.deathBy = ''; this.deathType = ''; this.arrival = this.rescueMode ? 3.75 : 0;
     this.stats = stage ? { ...stage.stats } : { shots: 0, hits: 0, headshots: 0, kills: 0, damageTaken: 0 };
-    this.fx.reset(); this.grenades.reset(); this.loot.reset(); this.manifest.reset(n); this.map.resetProps(); this.enemies.reset(n);
+    this.fx.reset(); this.grenades.reset(); this.loot.reset(); this.manifest.reset(this.signalMode ? 0 : n); this.map.resetProps(); this.enemies.reset(n,true);
     if (stage) for (const idx of stage.cleared) {
       const e = this.enemies.list[idx];
       e.alive = false; e.state = 'dead'; e.deadT = 11; e.group.visible = false;
@@ -7856,6 +7964,7 @@ class Game {
   }
   nextLevel() {
     if (this.state !== 'won') return;
+    if (this.signalMode) { this.launch(1,'new'); return; }
     if (!this.maps[this.siteFor(this.level+1)]) {
       if (this.loading.has(this.siteFor(this.level+1))) return;
       this.prepareNext(); this.ui.showEnd(true); return;
@@ -7864,7 +7973,7 @@ class Game {
     else this.launch(this.level + 1, 'next');
   }
   retryLevel(restart = false) {
-    if (this.state === 'dead' || this.state === 'paused') this.launch(this.level, restart ? 'restart' : 'retry');
+    if (this.state === 'dead' || this.state === 'paused') this.launch(this.level, this.signalMode ? 'new' : restart ? 'restart' : 'retry');
   }
   endPrimary() { if (this.state === 'won') this.nextLevel(); else if (this.state === 'dead') this.retryLevel(); }
 
@@ -7873,6 +7982,7 @@ class Game {
     this.state = 'menu'; this.pendingPlay = false; this.input.release();
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
     this.level = 1; this.checkpoint = null; this.stage = null; this.endT = 0;
+    this.signal.stop();
     this.rescue.reset(false);
     this.map.resetProps();
     this.activateMap(this.startIndex);
@@ -7942,6 +8052,7 @@ class Game {
   }
 
   onEnemyKilled(e, info) {
+    if (this.signalMode) { this.signal.down(e,info); return; }
     const head = info.zone === 'head', left = this.enemies.aliveCount;
     if (info.by) this.ui.killFeed(info.by, e.name, info.weapon || '', '', false);
     else {
@@ -7967,15 +8078,23 @@ class Game {
   onPlayerDeath(by, type, cause) {
     const fall = type === 'fall', boom = type === 'explosion';
     this.deathType = type || 'bullet'; this.deathBy = by || (fall ? tr('feed.fall') : cause || tr('feed.frag'));
+    if (this.signalMode) { this.signal.heroDown(this.deathBy); return; }
     this.ui.killFeed(this.deathBy, tr('you'), fall ? tr('feed.fall') : boom ? cause || tr('feed.frag') : RIFLES[this.enemies.rifle].short, '', false);
     this.endT = 2.0; this.endWin = false;
   }
 
   finish() {
     if (this.state !== 'playing') return;
-    const win = this.endWin && this.player.alive;
+    const win = this.signalMode ? this.signal.round.winner === 'home' : this.endWin && this.player.alive;
     this.state = win ? 'won' : 'dead'; this.input.release();
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+    if (this.signalMode) {
+      this.lastBonus=0;
+      this.signal.finish();
+      this.ui.showEnd(win);
+      if (this.signal.round.winner!=='draw') this.sound.stinger(win);
+      return;
+    }
     this.lastBonus = win ? this.roster(this.level).bonus + (this.manifest.found ? MANIFEST_REWARD : 0) : 0;
     if (win) {
       this.player.cash += this.lastBonus;
@@ -8002,7 +8121,8 @@ class Game {
       this.arrival = Math.min(this.arrival - dt, this.player.moving ? 1.25 : Infinity);
       if (this.input.fire || this.stats.shots !== shots) this.arrival = 0;
     }
-    if (this.arrival <= 0) this.enemies.update(dt);
+    if (this.signalMode) this.signal.tick(dt);
+    else if (this.arrival <= 0) this.enemies.update(dt);
     this.loot.update(dt); this.manifest.update(); this.fx.update(dt);
     if (this.rescueMode) this.rescue.update(dt);
     this.sound.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.player.yaw);

@@ -98,6 +98,7 @@ export class TouchPad {
     if (!action || target.closest('.touch-tools')) return;
     e.preventDefault();
     g.sound.resume();
+    if (action === 'order') { g.signal.command(); return; }
     if (action === 'aim') {
       this.setAim(!i.ads);
       return;

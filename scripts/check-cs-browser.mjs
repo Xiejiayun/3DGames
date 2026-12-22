@@ -8,6 +8,7 @@ import { checkRescue } from './check-cs-rescue.mjs';
 import { checkCombat } from './check-cs-combat.mjs';
 import { checkTouch } from './check-cs-touch.mjs';
 import { checkStreaming } from './check-cs-streaming.mjs';
+import { checkSignal } from './check-cs-signal.mjs';
 
 // Run after building the self-hosted Three.js bundle.
 const pw = process.env.PLAYWRIGHT_MODULE
@@ -35,6 +36,7 @@ try {
   report.streaming = await checkStreaming(page);
   report.rescue = await checkRescue(page);
   report.combat = await checkCombat(page);
+  report.signal = await checkSignal(page);
   report.touch = await checkTouch(page);
   await page.locator('[data-mode="classic"]').click();
   await page.locator('[data-site="pier"]').click();

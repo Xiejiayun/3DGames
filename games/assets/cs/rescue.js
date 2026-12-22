@@ -19,7 +19,7 @@ export function missionFor(map, faction) {
   };
 }
 
-function lengthFrom(start,path) {
+export function lengthFrom(start,path) {
   let length=0;
   for(const v of path) { length+=distance(start,v); start=v; }
   return length;
@@ -83,7 +83,7 @@ function marker(tf, label, color) {
 
 // One draw for the next stretch of the route. Sample the supporting floor as
 // we go: the station has two different walkable surfaces at the same X/Z.
-class Trail {
+export class Trail {
   constructor() {
     const shape = new T.Shape();
     shape.moveTo(0,.38); shape.lineTo(.47,-.06); shape.lineTo(.47,-.29);
@@ -487,7 +487,8 @@ export class Rescue {
       const a=project(target.x,target.z);
       ctx.drawImage(icon,a.x-21,a.y-21,42,42);
     }
-    this.plot(ctx,project,0,0,Infinity);
+    if (this.game.signalMode) this.game.signal.plot(ctx,project);
+    else this.plot(ctx,project,0,0,Infinity);
     const here=project(player.body.pos.x,player.body.pos.z);
     ctx.translate(here.x,here.y);ctx.rotate(-player.yaw);
     ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(0,-14);ctx.lineTo(-10,10);ctx.lineTo(0,5);ctx.lineTo(10,10);ctx.fill();

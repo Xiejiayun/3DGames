@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+
+export async function checkSignal(page) {
+  const result = await page.evaluate(async () => {
+    const g = MIDNIGHT_PORT, m = g.signal, i = g.input, p = g.player;
+    const { signalSpawn } = await import('./assets/cs/squad.js');
+    const { route, lengthFrom } = await import('./assets/cs/rescue.js');
+    const { atBeacon } = await import('./assets/cs/signal-rules.js');
+    const original = {random:Math.random,fallback:i.fallback,audio:g.sound.ready,init:g.sound.init};
+    const check = (ok,msg) => {
+      if (!ok) throw new Error([g.map.key,g.faction,m.round.leg,msg].join(' · '));
+    };
+    const press = code => {
+      for (const event of ['keydown','keyup']) document.dispatchEvent(new KeyboardEvent(event,{code}));
+    };
+    const paths=[], games=[];
+    const oldBest=JSON.stringify(g.best);
+    let seed=305;
+    try {
+      Math.random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+      i.fallback=true; g.sound.ready=false; g.sound.init=()=>{};
+      document.querySelector('[data-mode="signal"]').click();
+      for (const map of g.maps) {
+        await g.setSite(map.key);
+        for (const faction of ['ct','t']) {
+          g.setFaction(faction); g.start(); g.ui.update(.02);
+          check(g.signalMode && !g.rescueMode && m.active,'wrong mode');
+          check(m.allies.length===2 && g.enemies.list.length===3,'3v3 roster');
+          check(!g.manifest.group.visible && !g.rescue.group.visible,'mission props leaked');
+          check(m.allies.every(e=>e.faction===faction && e.rig.damageParts[0].name.startsWith(faction==='ct'?'Rime':'Dune')===(e.slot===1)),'wrong uniforms');
+          check(m.field.root.visible && m.field.trail.mesh.count,'inactive beacon');
+          const lengths=m.beacons.map((target,leg)=>{
+            check(g.world.bodyFree(target.x,target.y,target.z,.36,1.8),'beacon obstructed');
+            const values=[0,1,2].map(slot=>{
+              const start=signalSpawn(map,faction,leg,slot);
+              check(g.world.bodyFree(start.x,start.y,start.z,.38,1.8),'spawn obstructed');
+              const path=route(map,start,target);
+              check(path.length>0,'unreachable beacon');
+              return lengthFrom(start,path);
+            });
+            return values.reduce((a,b)=>a+b,0)/3;
+          });
+          paths.push(lengths);
+          press('KeyE');
+          check(m.follow,'regroup ignored');
+          press('KeyE');
+          check(!m.follow,'attack ignored');
+          i.keyDown({code:'Tab',preventDefault(){}}); g.ui.update(.016);
+          check(!document.querySelector('#route-sheet').hidden && document.querySelectorAll('#help-mission li').length===3,'missing signal itinerary');
+          i.keyUp({code:'Tab'});
+          const hp=p.health;
+          p.takeDamage(200,'bullet',null,'test');
+          check(p.health===hp,'shield missing');
+          p.shield=0; p.takeDamage(200,'bullet',null,'test');
+          check(!p.alive && m.respawn>0 && g.state==='playing','death ended match');
+          for(let n=0;n<125;n++) g.step(1/30);
+          check(p.alive && p.shield>0 && !i.fire && p.health===100 && m.deaths===1,'respawn failed');
+          check(g.weapons.inv.ar.mag===30,'no magazine on return');
+
+          // Complete a seeded live match with all five AI actors running.
+          // Walk along the route and fight visible opponents with the default rifle.
+          const pos=p.body.pos, visited=new Set();
+          for (let frame=0;frame<30*136 && g.state==='playing';frame++) {
+            const via=m.path[0], onPoint=atBeacon(pos,m.point);
+            visited.add(m.round.leg);
+            i.keys.clear(); i.fire=i.ads=false;
+            if (p.alive && !onPoint && via) {
+              p.yaw=-Math.atan2(via.x-pos.x,pos.z-via.z); p.pitch=0;
+              i.keys.add('KeyW'); i.keys.add('ShiftLeft');
+            }
+            let victim=null, range=onPoint ? 37 : 17;
+            for (const e of g.enemies.list) {
+              if (!p.alive || !e.alive || e.shield>0) continue;
+              const q=e.body.pos, d=q.distanceTo(pos);
+              if (d>=range || !g.world.lineClear(pos.x,pos.y+1.6,pos.z,q.x,q.y+1.3,q.z)) continue;
+              victim=q; range=d;
+            }
+            if (victim) {
+              p.yaw=-Math.atan2(victim.x-pos.x,pos.z-victim.z);
+              p.pitch=Math.atan2(victim.y+1.3-p.eye.y,Math.hypot(victim.x-pos.x,victim.z-pos.z));
+              i.keys.clear(); i.fire=i.ads=true;
+            }
+            g.advancePlay(1/30);
+            if (frame%30===0) {
+              g.ui.update(1/30);
+              check(m.squad.actors.every(e=>Number.isFinite(e.body.pos.length()) && e.body.pos.y>-2),'invalid actor position');
+            }
+          }
+          const r=m.round;
+          check(r.winner && ['won','dead'].includes(g.state) && visited.size>=2,'match did not finish');
+          check(document.querySelector('#end-sub').textContent===g.translate('signal.result',r),'result mismatch');
+          check(g.stats.shots>0 && Math.max(r.home,r.away)>0,'inactive match');
+          games.push({key:map.key,faction,score:[r.home,r.away],seconds:Math.round(r.elapsed),returns:m.deaths});
+          g.endPrimary();
+          check(g.state==='playing' && m.active && m.round.elapsed===0 && !m.deaths && m.allies.length===2,'bad rematch');
+          const actors=m.allies.slice();
+          g.pause(); g.toMenu();
+          check(!m.field.root.visible && !m.allies.length && actors.every(e=>!e.group.parent),'squad leaked into lobby');
+        }
+      }
+      check(JSON.stringify(g.best)===oldBest,'overwrote classic record');
+      g.setFaction('ct'); await g.setSite('pier'); g.setMode('classic');
+    } finally {
+      Math.random=original.random;
+      i.fallback=original.fallback; g.sound.ready=original.audio; g.sound.init=original.init;
+    }
+    return {games,paths};
+  });
+  assert.equal(result.games.length,6);
+  for(let i=0;i<result.paths.length;i+=2) {
+    result.paths[i].forEach((length,j)=>{
+      assert.ok(Math.abs(length-result.paths[i+1][j])<3,'unbalanced initial path length');
+    });
+  }
+  return result;
+}

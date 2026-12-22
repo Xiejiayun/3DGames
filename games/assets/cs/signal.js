@@ -1,0 +1,206 @@
+import * as T from 'three';
+import { lengthFrom, route } from './rescue.js';
+import { atBeacon, SIGNAL, SIGNAL_ROUTES, SignalRound } from './signal-rules.js';
+import { SignalField, TINT, letter, plotSignal } from './signal-field.js';
+import { Squad, signalSpawn } from './squad.js';
+
+const storageKey = 'midnight-port.signal.v1';
+
+export class SignalMatch {
+  constructor(game) {
+    this.game=game;
+    this.squad=new Squad(this);
+    this.allies=[];
+    this.records={};
+    try {
+      const v=JSON.parse(localStorage.getItem(storageKey));
+      if (v && typeof v==='object' && !Array.isArray(v)) this.records=v;
+    } catch {}
+    this.stop();
+  }
+
+  get recordKey() {
+    const g=this.game;
+    return [g.map.key,g.faction,g.difficulty].join('/');
+  }
+  get best() {
+    const r=this.records[this.recordKey];
+    return r && [r.wins,r.seconds].every(n=>Number.isSafeInteger(n) && n>=0) ? r : {wins:0,seconds:0};
+  }
+  get spawn() {
+    const g=this.game;
+    return signalSpawn(g.map,g.faction,this.round.leg);
+  }
+  get point() { return this.beacons[this.round.leg]; }
+
+  stop() {
+    this.active=false;
+    if (this.field) this.field.root.visible=false;
+    for (const e of this.allies) {
+      e.group.removeFromParent();
+      e.glare.material.dispose();
+    }
+    this.allies.length=0;
+    this.squad.actors.length=0;
+    this.squad.home=[];
+    this.round=new SignalRound();
+    this.path=[]; this.respawn=0; this.follow=false;
+    this.deaths=0; this.shots=0; this.rewards=0;
+    this.notice=''; this.noticeT=0;
+  }
+
+  start(create) {
+    const g=this.game;
+    this.beacons=SIGNAL_ROUTES[g.map.key].map(([[x,z,y]])=>new T.Vector3(x,y,z));
+    this.field??=new SignalField(g);
+    this.active=this.field.root.visible=true;
+    this.field.place(this.point,0);
+    this.squad.deploy(create);
+    this.protect();
+    this.guide();
+    this.field.update(this);
+  }
+
+  protect() {
+    const g=this.game, hero=g.player, p=hero.body.pos;
+    const via=route(g.map,p,this.point)[0] || this.point;
+    hero.yaw=Math.atan2(p.x-via.x,p.z-via.z);
+    hero.shield=SIGNAL.grace;
+    hero.armor=Math.max(hero.armor,25);
+    hero.applyCamera();
+    this.repath=0;
+  }
+
+  revive() {
+    const g=this.game;
+    g.input.release();
+    g.player.reset(true);
+    g.weapons.resupply();
+    g.weapons.resetTransient();
+    this.protect();
+    g.sound.pickup();
+  }
+
+  command() {
+    const g=this.game;
+    if (!this.active || !g.player.alive || g.state!=='playing') return;
+    this.follow=!this.follow;
+    for (const e of this.allies) e.repathT=0;
+    this.notice=this.follow?'signal.follow':'signal.push';
+    this.noticeT=1.7;
+    g.sound.ui(1);
+  }
+
+  heroDown(by) {
+    const g=this.game;
+    this.respawn=SIGNAL.respawn;
+    this.deaths++;
+    g.input.release();
+    this.noticeT=0;
+    g.ui.killFeed(by,g.translate('you'),g.faction==='ct'?'AK-47':'M4A1','',false);
+    for (const e of this.allies) e.repathT=0;
+  }
+
+  down(e,info) {
+    const g=this.game, mine=!info.by && e.team==='away';
+    e.respawn=SIGNAL.respawn;
+    if (mine) {
+      g.stats.kills++;
+      g.player.addCash(300);
+    }
+    g.ui.killFeed(mine?g.translate('you'):info.by,e.name,info.weapon||'',
+      info.zone==='head'?g.translate('feed.headshot'):'',e.team==='away');
+  }
+
+  guide() {
+    const g=this.game;
+    this.path=route(g.map,g.player.body.pos,this.point);
+    this.field.trail.update(g.world,g.player.body.pos,this.path,0xffce65);
+    this.repath=.3;
+  }
+
+  tick(dt) {
+    const g=this.game, hero=g.player, r=this.round;
+    this.noticeT-=dt;
+    if (!hero.alive) {
+      this.respawn-=dt;
+      if (this.respawn<=0) this.revive();
+    } else {
+      hero.shield=Math.max(0,hero.shield-dt);
+      if (g.stats.shots!==this.shots || g.weapons.throwT>=0 || g.weapons.slashT>=0) hero.shield=0;
+      this.shots=g.stats.shots;
+    }
+    this.squad.update(dt);
+    this.repath-=dt;
+    if (this.repath<=0 && hero.body.onGround && hero.alive) this.guide();
+    const pos=hero.body.pos;
+    while (this.path.length>1 && pos.distanceTo(this.path[0])<.65) this.path.shift();
+
+    const inside=e=>e.alive && e.body.onGround && e.shield<=0 && atBeacon(e.body.pos,this.point);
+    for (let left=dt;left>1e-7 && !r.winner;) {
+      const leg=r.leg, overtime=r.overtime, personal=inside(hero);
+      left-=r.advance(left,personal||this.allies.some(inside),g.enemies.list.some(inside),personal);
+      if (leg!==r.leg || overtime!==r.overtime) {
+        this.field.place(this.point,r.leg);
+        this.squad.changePoint();
+        this.guide();
+        this.notice=r.overtime?'signal.overtime':'signal.moved';
+        this.noticeT=2.35;
+        g.sound.pickup();
+      }
+    }
+    if (r.personal>=(this.rewards+1)*5) {
+      this.rewards++;
+      hero.addCash(150);
+    }
+    this.field.update(this);
+    if (r.winner) g.finish();
+  }
+
+  finish() {
+    const {wins,seconds}=this.best;
+    this.records[this.recordKey]={
+      wins:wins+Number(this.round.winner==='home'),
+      seconds:Math.max(seconds,Math.floor(this.round.personal+1e-7)),
+    };
+    try { localStorage.setItem(storageKey,JSON.stringify(this.records)); } catch {}
+  }
+
+  plot(ctx,project,clip) { plotSignal(this,ctx,project,clip); }
+
+  showHud(ui) {
+    const g=this.game, p=g.player, r=this.round, tr=g.translate;
+    const tag=letter(r.leg), next=this.beacons[r.leg+1];
+    const point=this.point, via=this.path[0] || point, pos=p.body.pos;
+    const gap=point.y-pos.y;
+    const height=gap>1.5?'↑ ':gap< -1.5?'↓ ':'';
+    const turn=Math.atan2(via.x-pos.x,pos.z-via.z)+p.yaw;
+    const onPoint=atBeacon(pos,point);
+    const length=lengthFrom(pos,this.path);
+    ui.style('signalColor',ui.$('objective'),'--signal-color',TINT[r.owner]);
+    ui.text('sHome',ui.$('signal-home'),String(r.home).padStart(2,'0'));
+    ui.text('sAway',ui.$('signal-away'),String(r.away).padStart(2,'0'));
+    ui.text('sTimer',ui.$('signal-time'),r.overtime?'OT '+Math.ceil(r.left):tag+' · '+Math.ceil(r.left)+'s');
+    ui.cls('sWarn',ui.$('signal-time'),'urgent',r.left<=6 || r.overtime);
+    ui.text('task',ui.$('obj-task'),tr('signal.'+r.owner));
+    ui.text('objc',ui.el.objCount,onPoint ? '◎ '+tag : height+Math.ceil(length||point.distanceTo(pos))+' m');
+    const portion=r.overtime ? r.streak/SIGNAL.decider : r.left/SIGNAL.interval;
+    ui.style('objf',ui.el.objFill,'transform','scaleX('+portion.toFixed(3)+')');
+    ui.$('obj-guide').hidden=false;
+    ui.$('guide-turn').hidden=onPoint;
+    ui.style('bearing',ui.$('guide-turn'),'transform','rotate('+turn.toFixed(2)+'rad)');
+    ui.text('target',ui.$('guide-name'),next && r.left<=6 ? tr('signal.next',{site:g.zone(next)}) : g.zone(point));
+    ui.text('party',ui.$('guide-party'),this.allies.filter(e=>e.alive).length+'/2');
+    const button=ui.$('squad-order');
+    ui.text('sOrder',button,(g.input.touch.enabled?'':'E · ')+tr(this.follow?'signal.holdOrder':'signal.joinOrder'));
+    ui.cls('sFollow',button,'following',this.follow);
+    const call=ui.$('signal-call');
+    ui.cls('sDown',call,'down',!p.alive);
+    if (!p.alive) ui.style('sReturn',call,'--return',(100*(1-this.respawn/SIGNAL.respawn)).toFixed(1)+'%');
+    const message=!p.alive ? tr('signal.revive',{n:Math.max(1,Math.ceil(this.respawn)),by:g.deathBy})
+      : this.noticeT>0 ? tr(this.notice,{tag,site:g.zone(point)})
+      : p.shield>0 ? tr('signal.shield',{n:Math.ceil(p.shield)}) : '';
+    call.hidden=!message;
+    ui.text('sCall',call,message);
+  }
+}

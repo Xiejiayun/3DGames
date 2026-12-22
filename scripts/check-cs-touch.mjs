@@ -77,7 +77,18 @@ export async function checkTouch(page) {
     await page.locator('#pause').waitFor({state:'visible'});
     await tap('#btn-menu');
     await page.locator('#start').waitFor({state:'visible'});
-    return {walk,multitouch:true,map:true};
+    await tap('[data-mode="signal"]');
+    await tap('#btn-deploy');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.signal.active && MIDNIGHT_PORT.state==='playing');
+    await tap('#squad-order');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.signal.follow);
+    await page.setViewportSize({width:667,height:375});
+    await tap('#squad-order');
+    await page.waitForFunction(()=>!MIDNIGHT_PORT.signal.follow);
+    await tap('[data-pad="pause"]');
+    await tap('#btn-menu');
+    await page.locator('#start').waitFor({state:'visible'});
+    return {walk,multitouch:true,map:true,orders:true};
   } finally {
     await enable(false);
     await cdp.detach();

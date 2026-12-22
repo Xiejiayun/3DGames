@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { test } from 'node:test';
+import { atBeacon, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
 const physics = html.slice(html.indexOf('class PhysicsWorld {'), html.indexOf('const CONT_DEFS ='));
@@ -12,6 +13,62 @@ const { PhysicsWorld, NavGraph } = vm.runInNewContext(`
   ${physics}
   ({ PhysicsWorld, NavGraph });
 `);
+
+test('signal capture is floor-aware and only one team can score', () => {
+  const relay = {x:0,y:5.2,z:-2};
+  assert.equal(atBeacon({x:1,y:0,z:-2},relay),false);
+  assert.equal(atBeacon({x:2,y:5.2,z:-2},relay),true);
+  const game = new SignalRound();
+  game.advance(.6,true,false,true);
+  game.advance(3,true,true,true);
+  assert.equal(game.owner,'contested');
+  assert.equal(game.home,0);
+  game.advance(2,false,false,false);
+  game.advance(.4,true,false,false);
+  assert.equal(game.home,1);
+  assert.equal(game.personal,.6);
+  game.advance(3,false,true,false);
+  assert.equal(game.away,3);
+});
+
+test('the signal rotates at the exact boundary and stops scoring at victory', () => {
+  const round = new SignalRound();
+  assert.equal(round.advance(48,true,false,true),SIGNAL.interval);
+  assert.equal(round.leg,1);
+  assert.equal(round.owner,'neutral');
+  assert.equal(round.advance(25,true,false,true),SIGNAL.limit-SIGNAL.interval);
+  assert.equal(round.winner,'home');
+  assert.equal(round.advance(20,false,true,false),0);
+  assert.equal(round.home,SIGNAL.limit);
+  assert.equal(round.away,0);
+  assert.equal(round.personal,SIGNAL.limit);
+  const timed = new SignalRound();
+  timed.advance(40,false,true,false);
+  timed.advance(40,true,true,false);
+  timed.advance(40,false,false,false);
+  assert.equal(timed.winner,'away');
+  assert.equal(timed.elapsed,120);
+});
+
+test('signal overtime needs uninterrupted control, with a bounded draw', () => {
+  for (const fps of [20,30,60,144]) {
+    const round = new SignalRound();
+    for (let i=0;i<120*fps;i++) round.advance(1/fps,i<40*fps,i>=40*fps && i<80*fps,false);
+    assert.ok(round.overtime);
+    assert.equal(round.leg,2);
+    round.advance(1.9,true,false,true);
+    round.advance(.1,true,true,true);
+    round.advance(.3,true,false,true);
+    assert.equal(round.winner,null);
+    round.advance(2,false,true,false);
+    assert.equal(round.winner,'away');
+    assert.equal(round.away,round.home+1);
+  }
+  const tie = new SignalRound();
+  while (!tie.winner) tie.advance(1,true,true,false);
+  assert.equal(tie.winner,'draw');
+  assert.equal(tie.elapsed,135);
+});
 
 test('navigation follows supported ramps in both directions', () => {
   const world = new PhysicsWorld();

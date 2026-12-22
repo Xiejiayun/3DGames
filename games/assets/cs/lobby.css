@@ -34,7 +34,8 @@
 .mast h1 span{color:var(--amber)}
 #start button{cursor:pointer}
 #start button:disabled{cursor:progress}
-.modes{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid #c7e3ff35}
+.modes{display:grid;grid-template-columns:1.3fr 1.05fr 1fr;border-bottom:1px solid #c7e3ff35}
+html:lang(zh-CN) .modes{grid-template-columns:repeat(3,1fr)}
 .modes button{
   background:none;border:none;position:relative;font-size:15px;font-weight:700;
   color:var(--muted);padding:10px 4px;text-transform:uppercase;letter-spacing:.1em;
@@ -384,4 +385,58 @@
   .touch-mode #touch-stick{left:14px}
   .touch-mode .touch-actions{right:12px}
   .touch-mode #subs,.touch-mode #toasts{display:none}
+}
+
+/* The signal scoreboard takes the place of the mission and manifest rows. */
+#signal-score,#squad-order,#signal-call,.signaling #objective>.obj-top,
+.signaling #objective>#manifest,.signaling #enemy-count,.signaling #status-row{display:none}
+.signaling #objective{border-top-color:var(--signal-color)}
+.signaling #obj-guide,.signaling #obj-count{color:var(--signal-color)}
+.signaling #obj-fill{background:var(--signal-color);transition:none}
+.signaling #obj-task,.signaling #guide-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.signaling #signal-score{display:grid;grid-template-columns:auto auto 1fr auto auto;align-items:center;
+  gap:7px;font-size:11px;font-weight:700;color:#7de6ff;text-transform:uppercase}
+#signal-score b{font:700 20px/1.05 var(--mono);font-variant-numeric:tabular-nums}
+#signal-score #signal-away,#signal-score span:last-child{color:#ff9180}
+#signal-time{font:700 14px var(--mono);text-align:center;color:#fff}
+#signal-time.urgent{color:#ffcb6a}
+.signaling #squad-order,.signaling #signal-call:not([hidden]){
+  display:block;position:absolute;text-align:center;background:#031423df;color:#bcecff;
+  border:1px solid #74caef91;border-radius:4px;font-size:12px;font-weight:700;padding:8px 10px;
+}
+.signaling #squad-order{left:var(--edge);top:calc(var(--edge) + var(--radar-size) + 28px);min-width:var(--radar-size)}
+.signaling #squad-order.following{background:#165065ed;border-color:#89f6ff;color:white}
+.touch-mode .signaling #squad-order{pointer-events:auto;min-height:40px}
+.signaling #signal-call:not([hidden]){top:64%;left:50%;transform:translateX(-50%);padding:7px 14px;
+  font-size:14px;color:white;max-width:90%;border-color:#f4cd716e;white-space:nowrap}
+.signaling #signal-call.down::after{content:"";height:3px;position:absolute;bottom:0;left:0;
+  background:var(--c-cool);width:var(--return)}
+.signaling .bn-sub{white-space:normal;max-width:min(480px,75vw);margin-inline:auto}
+@media(max-width:850px),(max-height:540px){
+  .signaling #signal-score{gap:5px;font-size:10px}
+  #signal-score b{font-size:17px}
+  #signal-time{font-size:12px}
+  .signaling #signal-call:not([hidden]){font-size:12px}
+  .signaling #squad-order{font-size:11px;padding-inline:6px}
+}
+@media(max-width:360px){
+  .signaling #signal-score{grid-template-columns:1fr 2fr 1fr;justify-items:center}
+  #signal-score span{display:none}
+}
+@media(max-height:360px){
+  .touch-mode .signaling #squad-order{top:calc(var(--edge) + var(--radar-size) + 19px);min-height:34px}
+}
+@media(max-height:520px) and (orientation:landscape){
+  .end-panel{padding:12px 18px}
+  .end-panel h1{margin:3px 0;font-size:clamp(22px,7vh,32px);line-height:1.12}
+  .end-sub{margin:4px 0 8px;font-size:11px;letter-spacing:.09em}
+  .end-panel .stats{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:7px;gap:4px}
+  .end-panel .stat{padding:4px}
+  .end-panel .stat .v{font-size:18px}
+  .end-panel .stat .lbl{font-size:10px}
+  .end-panel .end-note,.end-panel .end-next{margin:3px 0;font-size:11px;line-height:1.35}
+  .end-panel .btn-row{margin-top:8px;gap:6px}
+  .end-panel .btn{padding:10px 14px;min-height:40px;font-size:12px}
+  #medals{margin:0 0 6px;font-size:11px;line-height:1.25}
+  #end-stars{font-size:20px}
 }

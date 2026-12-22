@@ -48,8 +48,18 @@ export class ShootingRange {
     if(!r.remaining) this.game.finish();
   }
 
+  raycast(x,y,z,vx,vy,vz,limit) {
+    const plate=this.round.raycast(x,y,z,vx,vy,vz,limit);
+    return this.field.hardware(x,y,z,vx,vy,vz,plate?.t??limit) || plate;
+  }
+
   shot(hit,{x,y,z},vx,vy,vz,limit) {
     const g=this.game, r=this.round;
+    if(hit?.normal) {
+      const {point:p,normal:n}=hit;
+      g.fx.impact(p.x,p.y,p.z,n.x,n.y,n.z,{mat:'metal'},false);
+      hit=null;
+    }
     const dark=!!hit && hit.lane!==r.active;
     const point=dark ? null : hit || r.project(r.targets[r.active],x,y,z,vx,vy,vz,limit);
     const value=r.shoot(hit);

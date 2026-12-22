@@ -51,6 +51,16 @@ export async function checkRange(page) {
           w.select('pistol');advance(12);i.ads=true;advance(6);
           shoot(round.targets[round.active],.36);
           check(round.points===4 && round.streak===2,'outer ring');
+          // The carriage follows the plate, but its rail stays put.
+          // Neither should turn into a scoring hit or a hole on the wall.
+          for(const q of round.targets) {
+            for(const [offset,y] of [[0,.6],[-q.offset,.19]]) {
+              const vx=q.x+dx*.13-dz*offset-p.eye.x, vz=q.z+dz*.13+dx*offset-p.eye.z, vy=y-p.eye.y;
+              const length=Math.hypot(vx,vy,vz);
+              const hit=range.raycast(p.eye.x,p.eye.y,p.eye.z,vx/length,vy/length,vz/length,length);
+              check(hit?.normal && hit.lane===undefined && hit.t>length-.22,'missing steel frame');
+            }
+          }
           advance(20);
           shoot(round.targets[2]);
           check(round.streak===0 && round.points===4 && round.active===3,'inactive plate');
@@ -98,6 +108,10 @@ export async function checkRange(page) {
           }
           g.endPrimary();advance(1);
           check(range.round!==round && !range.round.started && !range.round.points && !g.stats.shots && !g.elapsed,'retry');
+          w.select('sniper');advance(12);i.ads=true;advance(9);
+          const t=range.round.targets[range.round.active];
+          shoot({x:t.x+dx*.13,y:.6,z:t.z+dz*.13});
+          check(range.round.started && !range.round.points && !g.stats.hits && !range.samples[0].dark,'post scored');
           g.pause();g.toMenu();
           check(!range.field.root.visible && !range.round && !replay.tape.nodes.length,'range leaked');
         }

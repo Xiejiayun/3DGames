@@ -61,6 +61,9 @@ export class RangeField {
     const shade=new T.MeshBasicMaterial({map:game.shared.contact,color:0x05101c,transparent:true,
       opacity:.8,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
     root.add(stands,markings);
+    this.solids=[stands];
+    this.caster=new T.Raycaster();
+    this.contacts=[];
     this.units=Array.from({length:5},()=>{
       const cart=new T.Group(),shadow=new T.Mesh(foot,shade);
       const stem=new T.Mesh(box,steel), back=new T.Mesh(shell,steel);
@@ -69,6 +72,7 @@ export class RangeField {
       back.position.z=-.049;
       guide.position.z=.003;
       cart.add(stem,back,on,off,guide,spot);
+      this.solids.push(stem,back);
       root.add(cart,shadow);
       return {cart,shadow,stem,on,off,guide,spot};
     });
@@ -109,6 +113,22 @@ export class RangeField {
       mesh.computeBoundingSphere();
     }
     this.update(round);
+  }
+
+  // Raycast only the solid frame, not the illuminated markers, shadows or
+  // painted firing line. Use the updated slide even before the next draw.
+  hardware(x,y,z,vx,vy,vz,limit) {
+    const {caster,contacts}=this;
+    caster.ray.origin.set(x,y,z);
+    caster.ray.direction.set(vx,vy,vz);
+    caster.far=limit;
+    contacts.length=0;
+    this.root.updateWorldMatrix(true,true);
+    caster.intersectObjects(this.solids,false,contacts);
+    const first=contacts[0];
+    if(!first || first.distance>=limit) return null;
+    const normal=first.face.normal.clone().transformDirection(first.object.matrixWorld);
+    return {t:first.distance,point:first.point,normal};
   }
 
   strike({lane,side,height},time) {

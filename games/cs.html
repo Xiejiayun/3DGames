@@ -6517,7 +6517,7 @@ class WeaponSystem {
     const il = 1 / Math.hypot(dx0, dy0, dz0), dx = dx0 * il, dy = dy0 * il, dz = dz0 * il;
     const ox = cam.position.x, oy = cam.position.y, oz = cam.position.z, maxD = 420;
 
-    const targets=g.rangeMode ? g.range.round : g.enemies;
+    const targets=g.rangeMode ? g.range : g.enemies;
     const {entry,exit,surface,target:eh,scale:penMult}=playerShot(W,targets,cam.position,dx,dy,dz,d.scoped,maxD);
     let endT=eh?.t ?? surface?.t ?? 160;
     if (entry) {

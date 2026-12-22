@@ -11,6 +11,7 @@ import { Quaternion, Scene, Vector3 } from 'three';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Cases } from '../games/assets/cs/cases.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
+import { ReplayTape } from '../games/assets/cs/replay-tape.js';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
 const physics = html.slice(html.indexOf('class PhysicsWorld {'), html.indexOf('const CONT_DEFS ='));
@@ -584,7 +585,7 @@ test('adaptive pixel ratio respects the frame cap and recovers after sustained h
 });
 
 test('barrel changes invalidate static shadows on destruction and reset', () => {
-  const start = html.indexOf('  paintDrums() {');
+  const start = html.indexOf('  paintDrums(');
   const end = html.indexOf('  hitDrum(', start);
   const method = html.slice(start, end);
   // Exercise the real method with an empty instance list and renderer adapter.
@@ -592,6 +593,47 @@ test('barrel changes invalidate static shadows on destruction and reset', () => 
   const shadowMap = { needsUpdate: false };
   paint.call({ drumMesh: { instanceMatrix: {} }, bandMesh: { instanceMatrix: {} }, barrels: [], drums: [], game: { renderer: { shadowMap } } });
   assert.equal(shadowMap.needsUpdate, true);
+});
+
+test('replay buffer wraps at twelve seconds, interpolates a pose and cuts respawns', () => {
+  const tape=new ReplayTape(), camera=new Scene(), gear=new Scene(), actor=new Scene(), marker=new Scene();
+  const g={camera,weapons:{root:gear,scopeK:0,vmFlash:{intensity:0}},player:{alive:true,health:100},
+    signal:{allies:[]},enemies:{list:[{group:actor}]},manifest:{group:marker},map:{drums:[]},
+    grenades:{clouds:[],list:[]},time:0};
+  const clones=[camera,gear,actor,marker].map(o=>o.clone());
+  tape.start(g);
+  for(let i=0;i<=480;i++) {
+    g.time=i/20;
+    actor.position.x=i/20;
+    actor.rotation.y=i/20;
+    tape.event(g.time,'hit',{name:'Test'});
+    tape.record(g);
+  }
+  const bytes=tape.frames.reduce((sum,frame)=>sum+frame.data.byteLength,0);
+  assert.equal(tape.duration,12);
+  assert.equal(tape.startTime,12);
+  assert.ok(tape.events.length<=252);
+  assert.ok(bytes<45000);
+  tape.sample(.125,clones);
+  assert.ok(Math.abs(clones[2].position.x-12.125)<1e-5);
+  assert.ok(Math.abs(new Vector3(0,0,1).applyQuaternion(clones[2].quaternion).x-Math.sin(12.125))<1e-5);
+  assert.equal(actor.position.x,24);
+  actor.position.x=-40;
+  g.time=24.05; tape.record(g);
+  tape.sample(11.975,clones);
+  assert.equal(clones[2].position.x,24);
+  tape.sample(12,clones);
+  assert.equal(clones[2].position.x,-40);
+  actor.visible=false;
+  tape.record(g,true);
+  tape.sample(12,clones);
+  assert.equal(clones[2].visible,false);
+  g.time=90; tape.record(g);
+  assert.equal(tape.end,24.05);
+  tape.start(g);
+  assert.equal(tape.duration,0);
+  assert.equal(tape.events.length,0);
+  assert.equal(tape.frames.reduce((s,f)=>s+f.data.byteLength,0),bytes);
 });
 
 test('narrow viewmodel FOV preserves horizontal framing', () => {

@@ -465,6 +465,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
 }
 </style>
 <link rel="stylesheet" href="./assets/cs/lobby.css">
+<link rel="stylesheet" href="./assets/cs/replay.css">
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="Midnight Port game viewport"></canvas>
@@ -645,7 +646,10 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
   <div class="glass end-panel">
     <div class="eyebrow" id="end-eyebrow"></div>
     <h1 id="end-title">Mission Failed</h1>
-    <div class="end-sub" id="end-sub"></div>
+    <div class="end-summary">
+      <div class="end-sub" id="end-sub"></div>
+      <button type="button" id="btn-review" aria-controls="replay" data-i18n="review.title" hidden>Combat replay</button>
+    </div>
     <div id="end-board" class="match-board" hidden></div>
     <div id="medals" hidden><b id="end-stars"></b><span id="end-progress"></span></div>
     <div class="stats">
@@ -663,6 +667,30 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
       <button type="button" class="btn ghost" id="btn-board" aria-controls="end-board" aria-expanded="false" hidden></button>
       <button type="button" class="btn ghost" id="btn-end-restart" hidden data-i18n="btn.retry">Restart mission</button>
       <button type="button" class="btn ghost" id="btn-end-menu" data-i18n="btn.menu">Main menu</button>
+    </div>
+  </div>
+</div>
+
+<div id="replay" role="dialog" aria-modal="true" aria-labelledby="replay-title" hidden>
+  <canvas id="replay-lens"></canvas>
+  <div id="replay-aim" aria-hidden="true"></div>
+  <div id="replay-dir" aria-hidden="true" hidden></div>
+  <div class="replay-head">
+    <div><b id="replay-title" data-i18n="review.title">Combat replay</b><span id="replay-site"></span></div>
+    <button type="button" id="replay-back" data-i18n="review.back">Back to results</button>
+  </div>
+  <div class="replay-console">
+    <div class="replay-readout"><b id="replay-vitals"></b><span id="replay-event"></span></div>
+    <div class="replay-transport">
+      <button type="button" id="replay-prev" class="replay-jump"></button>
+      <button type="button" id="replay-play"></button>
+      <button type="button" id="replay-next" class="replay-jump"></button>
+      <div class="replay-track">
+        <div id="replay-marks" aria-hidden="true"></div>
+        <input type="range" id="replay-scrub" min="0" step=".01" value="0">
+      </div>
+      <span id="replay-time"></span>
+      <button type="button" id="replay-rate" aria-pressed="false">1×</button>
     </div>
   </div>
 </div>
@@ -772,6 +800,7 @@ import { Gait, stepLength } from './assets/cs/gait.js';
 import { ClassicSearch } from './assets/cs/search.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
 import { ActorShadows } from './assets/cs/actor-shadows.js';
+import { RoundReplay } from './assets/cs/replay.js';
 import { SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
 import { SupportArm, clipMuzzle } from './assets/cs/weapon-pose.js';
 import { PierRain } from './assets/cs/weather.js';
@@ -1897,6 +1926,10 @@ const I18N = {
     'end.eyebrow': 'After-action report',
     'end.win': 'Mission Complete', 'end.lose': 'Mission Failed', 'end.campaign': 'Area secured',
     'end.win.sub': 'All {n} hostiles eliminated',
+    'review.title': 'Combat replay', 'review.play': 'Play', 'review.pause': 'Pause', 'review.back': 'Back to results',
+    'review.slow': 'Half speed', 'review.seek': 'Replay position',
+    'review.prev': 'Previous hit', 'review.next': 'Next hit',
+    'review.hit': 'Hit {name} · {value} HP', 'review.kill': 'Eliminated {name}', 'review.hurt': '{name} · −{value} HP',
     'end.lose.sub': 'Killed by {by} — {n} of {total} hostiles still standing',
     'end.lose.fall': 'You fell — {n} of {total} hostiles still standing',
     'end.reward': 'Mission bonus <b>+{v}</b> — your cash, weapons and armor carry over.',
@@ -2170,6 +2203,10 @@ const I18N = {
     'end.eyebrow': '战后总结',
     'end.win': '任务完成', 'end.lose': '任务失败', 'end.campaign': '区域已肃清',
     'end.win.sub': '已消灭全部 {n} 名敌人',
+    'review.title': '交火回放', 'review.play': '播放', 'review.pause': '暂停', 'review.back': '返回结算',
+    'review.slow': '半速播放', 'review.seek': '回放进度',
+    'review.prev': '上一次交火', 'review.next': '下一次交火',
+    'review.hit': '命中 {name} · {value} HP', 'review.kill': '击倒 {name}', 'review.hurt': '{name} · −{value} HP',
     'end.lose.sub': '你被 {by} 击杀 —— 仍有 {n} / {total} 名敌人存活',
     'end.lose.fall': '你坠落身亡 —— 仍有 {n} / {total} 名敌人存活',
     'end.reward': '通关奖励 <b>+{v}</b> —— 资金、武器和护甲都会带入下一关。',
@@ -4556,18 +4593,19 @@ class MapBuilder {
     }
   }
 
-  paintDrums() {
+  paintDrums(replayMask) {
     if (!this.drumMesh) return;
+    const done = b => replayMask == null ? b.done : !!(replayMask & (1 << b.i));
     const d = new THREE.Object3D(), col = new THREE.Color(), pal = [0x2f5f9a, 0x3a4047, 0x9a6a1e], im = this.drumMesh, bm = this.bandMesh;
     for (const b of this.barrels) {
-      if (b.done) { d.position.set(b.x, 0.2, b.z); d.rotation.set(0.12, b.c * 6, 0.1); d.scale.set(1.12, 0.46, 1.12); }
+      if (done(b)) { d.position.set(b.x, 0.2, b.z); d.rotation.set(0.12, b.c * 6, 0.1); d.scale.set(1.12, 0.46, 1.12); }
       else { d.position.set(b.x, 0.45, b.z); d.rotation.set(0, b.c * 6, 0); d.scale.set(1, 1, 1); }
       d.updateMatrix(); im.setMatrixAt(b.i, d.matrix);
-      im.setColorAt(b.i, col.setHex(b.done ? 0x121212 : b.hot ? 0xb3231c : pal[Math.floor(b.c * pal.length)]));
+      im.setColorAt(b.i, col.setHex(done(b) ? 0x121212 : b.hot ? 0xb3231c : pal[Math.floor(b.c * pal.length)]));
     }
     this.drums.forEach((b, k) => {
       for (let j = 0; j < 2; j++) {
-        d.position.set(b.x, 0.3 + j * 0.34, b.z); d.rotation.set(0, 0, 0); d.scale.setScalar(b.done ? 0.001 : 1); d.updateMatrix();
+        d.position.set(b.x, 0.3 + j * 0.34, b.z); d.rotation.set(0, 0, 0); d.scale.setScalar(done(b) ? 0.001 : 1); d.updateMatrix();
         bm.setMatrixAt(k * 2 + j, d.matrix); bm.setColorAt(k * 2 + j, col.setHex(0xe6dcc0));
       }
     });
@@ -4849,6 +4887,7 @@ class Effects {
   }
 
   tracer(ax, ay, az, bx, by, bz, color = 0xffe2a8, width = 0.028) {
+    this.game.replay.tape.event(this.game.time,'line',{ax,ay,az,bx,by,bz,color,width});
     const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (len < 1.5) return;
     const t = this.tracers[this.tracerI]; this.tracerI = (this.tracerI + 1) % this.tracers.length;
@@ -4910,6 +4949,7 @@ class Effects {
     this.game.sound.splash(_v4.set(x, y, z));
   }
   explosion(x, y, z, skip) {
+    this.game.replay.tape.event(this.game.time,'blast',{x,y,z});
     this.flash(x, y + 0.6, z, 0xffb060, 5200, 0.42, 46);
     this.puff({ x, y: y + 0.5, z, life: 0.22, s0: 2, s1: 15, a: 1, add: true, glow: true, color: 0xfff0cc, fin: 0.02, fout: 0.3 });
     for (let i = 0; i < 9; i++) {
@@ -5001,6 +5041,7 @@ class Input {
     d.addEventListener('pointerlockchange', () => this.lockChange());
     d.addEventListener('pointerlockerror', () => this.lockError());
     const suspend = () => {
+      if (this.game.state==='replay') this.game.replay.play(false);
       this.release(); this.game.pendingPlay = false; this.game.pause();
       this.game.sound.setBackground(true);
     };
@@ -5030,6 +5071,7 @@ class Input {
 
   keyDown(e) {
     const g = this.game, code = codeOf(e);
+    if (g.state==='replay') return g.replay.key(e,code);
     const typing = e.target && e.target.tagName === 'INPUT';
     const inGame = g.state === 'playing' || g.state === 'resuming';
     if (code==='KeyM' && !typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -5304,8 +5346,9 @@ class Player {
     let dmg = amount, plated = false;
     const k = type === 'bullet' ? P.armorAbsorb : type === 'explosion' ? 0.4 : 0;
     if (this.armor > 0 && k > 0) { const absorbed = Math.min(this.armor, dmg * k); this.armor -= absorbed; dmg -= absorbed; plated = true; }
-    g.stats.damageTaken += Math.min(this.health, dmg);
-    if (g.signalMode) g.signal.board.hit(this,by,Math.min(this.health,dmg),g.signal.round.elapsed);
+    const lost = Math.min(this.health, dmg);
+    g.stats.damageTaken += lost;
+    if (g.signalMode) g.signal.board.hit(this,by,lost,g.signal.round.elapsed);
     this.health -= dmg; this.sinceHit = 0; this.regen = false;
     this.shake = Math.max(this.shake, type === 'bullet' ? 0.3 : 0.5);
     if (plated) g.sound.armorHit(); else g.sound.hurt();
@@ -5315,6 +5358,9 @@ class Player {
       ang = Math.atan2(dx * cs - dz * sn, -dx * sn - dz * cs);
     }
     g.ui.damage(dmg, ang);
+    g.replay.tape.event(g.time,'hurt',{bearing:ang===null ? null : ang-this.yaw,value:Math.round(lost),
+      hp:Math.ceil(Math.max(0,this.health)),range:src ? Math.round(Math.hypot(src.x-this.body.pos.x, src.z-this.body.pos.z)) : null,
+      name:by || cause || tr(type==='fall'?'feed.fall':'feed.frag')});
     if (this.health <= 0) { this.health = 0; this.alive = false; g.onPlayerDeath(by || '', type, cause || ''); }
   }
 }
@@ -6651,7 +6697,7 @@ class Enemy {
       end = tP;
       const fall = clamp(1 - (tP - 25) / 95, 0.6, 1);
       const dmg = this.lv.dmg * (this.role === 'sniper' ? 1.85 : 1) * rand(0.85, 1.15) * fall;
-      P.takeDamage(dmg, 'bullet', b.pos, this.name);
+      P.takeDamage(dmg, 'bullet', b.pos, this.name, this.role==='sniper' ? WEAPONS.sniper.short : RIFLES[this.ai.rifle].short);
     } else {
       if (tW >= 0 && tW < 150) { g.fx.impact(ox + dx * tW, oy + dy * tW, oz + dz * tW, wnx, wny, wnz, wcol); if (wcol && wcol.drum) g.map.hitDrum(wcol.drum, 30, this); }
       const miss = distPointSeg(P.eye.x, P.eye.y, P.eye.z, ox, oy, oz, ox + dx * end, oy + dy * end, oz + dz * end);
@@ -6669,6 +6715,7 @@ class Enemy {
     if (!this.alive || this.shield>0 || amount <= 0) return false;
     const g = this.game, P = g.player, A = this.ai; info = info || {};
     const unaware = !this.alerted, mine = !info.by;
+    if (mine && !info.self) g.replay.tape.event(g.time,amount>=this.hp?'kill':'hit',{name:this.name,value:Math.round(Math.min(this.hp,amount))});
     if (g.signalMode) g.signal.board.hit(this,info.by,Math.min(this.hp,amount),g.signal.round.elapsed,info.self);
     this.hp -= amount; this.sinceHit = 0; this.flinch = Math.min(1, this.flinch + 0.55);
     if (mine) this.hpShow = 3.2;
@@ -7755,6 +7802,7 @@ class UIManager {
 
   showEnd(win) {
     this.showBoard(false);
+    this.$('btn-review').hidden = this.game.replay.tape.duration < .5 || this.game.replay.tape.recording;
     this.$('btn-next').disabled = false;
     const g = this.game, s = g.stats, total = g.enemies.list.length, alive = g.enemies.aliveCount;
     const finale = g.level === (g.rescueMode ? SITES.length : LEVELS.length), next = g.level + 1, title = this.$('end-title');
@@ -7814,8 +7862,8 @@ class UIManager {
     this.hide('hud'); this.hide('help'); this.show('end');
   }
 
-  drawScope() {
-    const c = this.el.scope, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  drawScope(c = this.el.scope) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(2, window.innerWidth), h = Math.max(2, window.innerHeight);
     c.width = Math.floor(w * dpr); c.height = Math.floor(h * dpr);
     const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -8097,6 +8145,7 @@ class Game {
     this.chars = new CharacterKit(this.kit, assets.cast);
     this.actorDetail = new ActorDetail();
     this.actorShadows = new ActorShadows();
+    this.replay = new RoundReplay(this);
     this.maps = Array(SITES.length).fill(null);
     this.buildSite(assets.site);
     this.activateMap(this.startIndex);
@@ -8122,6 +8171,7 @@ class Game {
 
     this.contextLost = false;
     this.canvas.addEventListener('webglcontextlost', (event) => {
+      this.replay.close();
       event.preventDefault(); this.contextLost = true; this.pendingPlay = false;
       this.input.release(); this.pause(tr('msg.graphicsLost'));
       if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
@@ -8410,6 +8460,7 @@ class Game {
       if (via) P.yaw = yawTo(via.x-p.x, via.z-p.z);
     }
     this.ui.clearTransient(); this.input.release();
+    this.replay.tape.start(this);
     this.camera.fov = CFG.fov; this.camera.updateProjectionMatrix();
     this.bannerDue = true; this.ui.refreshMission();
     if (mode==='restart' && this.rescueMode) this.progress.save();
@@ -8446,6 +8497,7 @@ class Game {
 
   toMenu() {
     if (this.state !== 'paused' && this.state !== 'won' && this.state !== 'dead') return;
+    this.replay.tape.clear(true);
     this.state = 'menu'; this.pendingPlay = false; this.input.release();
     this.sound.setShelter(false);
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
@@ -8547,16 +8599,18 @@ class Game {
   onPlayerDeath(by, type, cause) {
     const fall = type === 'fall', boom = type === 'explosion';
     this.deathType = type || 'bullet'; this.deathBy = by || (fall ? tr('feed.fall') : cause || tr('feed.frag'));
+    const weapon = fall ? tr('feed.fall') : cause || (boom ? tr('feed.frag') : RIFLES[this.enemies.rifle].short);
     if (this.signalMode) {
-      this.signal.heroDown(this.deathBy, fall ? '' : boom ? cause || tr('feed.frag') : RIFLES[this.enemies.rifle].short);
+      this.signal.heroDown(this.deathBy, fall ? '' : weapon);
       return;
     }
-    this.ui.killFeed(this.deathBy, tr('you'), fall ? tr('feed.fall') : boom ? cause || tr('feed.frag') : RIFLES[this.enemies.rifle].short, '', false);
+    this.ui.killFeed(this.deathBy, tr('you'), weapon, '', false);
     this.endT = 2.0; this.endWin = false;
   }
 
   finish() {
     if (this.state !== 'playing') return;
+    this.replay.tape.record(this,true);
     const win = this.signalMode ? this.signal.round.winner === 'home' : this.endWin && this.player.alive;
     this.state = win ? 'won' : 'dead'; this.input.release();
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
@@ -8605,6 +8659,7 @@ class Game {
     const eye=this.camera.position;
     this.sound.setShelter(this.world.skySurface(eye.x,eye.z)>eye.y+.1);
     this.sound.update(dt);
+    this.replay.tape.record(this);
     if (this.endT > 0) { this.endT -= dt; if (this.endT <= 0) this.finish(); }
   }
 
@@ -8661,6 +8716,7 @@ class Game {
   frame(now) {
     requestAnimationFrame(this._frame);
     if (this.contextLost) return;
+    if (this.state === 'replay') { this.replay.update(now,Quality.resolve()); return; }
     // Some browsers change matches without firing a change event. Check
     // before the reduced-motion lobby's early return, including on resume.
     if (this.still!==this.reduceMotion.matches) {

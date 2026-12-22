@@ -43,7 +43,7 @@ export class ActorShadows {
     if(this.view.intersectsSphere(this.bounds)) this.visible.push(group);
   }
 
-  begin(g,quality) {
+  begin(g,quality,camera=g.camera,time=g.time,actors=null) {
     const pass=g.renderer.shadowMap;
     if(!pass.enabled) return;
     const ratio=g.pr/g.maxPr;
@@ -51,22 +51,26 @@ export class ActorShadows {
     const list=this.visible, last=this.previous;
     list.length=0;
     if(g.state!=='menu' && ratio>=.75) {
-      const camera=g.camera, range=high ? 44 : 22;
+      const range=high ? 44 : 22;
       camera.updateMatrixWorld();
       this.view.setFromProjectionMatrix(this.matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-      for(const e of g.enemies.list) this.include(e.group,camera.position,range);
-      for(const e of g.signal.allies) this.include(e.group,camera.position,range);
-      if(g.rescue.group.visible) for(const who of g.rescue.people) this.include(who.actor.root,camera.position,range);
+      if(actors) {
+        for(const root of actors) this.include(root,camera.position,range);
+      } else {
+        for(const e of g.enemies.list) this.include(e.group,camera.position,range);
+        for(const e of g.signal.allies) this.include(e.group,camera.position,range);
+        if(g.rescue.group.visible) for(const who of g.rescue.people) this.include(who.actor.root,camera.position,range);
+      }
     }
 
     const changed=list.length!==last.length || list.some((o,i)=>o!==last[i]);
-    const due=list.length && (g.time<this.time || g.time+1e-6>=this.next);
+    const due=list.length && (time<this.time || time+1e-6>=this.next);
     if(!pass.needsUpdate && !changed && !due) return;
     const period=1/(high ? 60 : ratio>=.9 ? 24 : 15);
     // Preserve the fractional remainder on 90/120/144 Hz displays.
-    this.next=due && !changed && g.time>=this.time && g.time-this.next<period
-      ? this.next+period : g.time+period;
-    this.time=g.time;
+    this.next=due && !changed && time>=this.time && time-this.next<period
+      ? this.next+period : time+period;
+    this.time=time;
     this.previous=list;
     this.visible=last;
     this.visible.length=0;

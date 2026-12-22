@@ -1,0 +1,163 @@
+import * as T from 'three';
+import { SmokeVolumes } from './smoke.js';
+
+const axis=new T.Vector3(0,0,1), delta=new T.Vector3();
+
+// Transforms are applied only to display copies. Geometry and textures are
+// shared. The map's static group is returned to its scene on close.
+export class ReplayWorld {
+  constructor(game,tape) {
+    this.game=game;
+    this.tape=tape;
+    const world=this.scene=new T.Scene(), view=this.gear=new T.Scene();
+    world.background=game.scene.background;
+    world.fog=game.scene.fog;
+    world.environment=view.environment=game.scene.environment;
+    this.targets=[];
+    this.actors=[];
+    this.trails=[];
+    this.disposables=[];
+    this.flashes=[];
+    this.colors=[];
+    this.lines=[];
+    this.blasts=[];
+    this.items={frag:[],smoke:[]};
+    this.smoke=new SmokeVolumes(world);
+    const field=game.signalMode ? game.signal.field : null;
+    const actors=game.enemies.list.length+game.signal.allies.length;
+    for(const [i,src] of tape.roots.entries()) {
+      const root=src.clone();
+      if(i===0) this.camera=root;
+      else if(i===1) view.add(root);
+      else world.add(root);
+      if(i>=2 && i<2+actors) this.actors.push(root);
+      root.traverse(node=>{
+        const original=tape.nodes[this.targets.length];
+        this.targets.push(node);
+        if(game.rescueMode && game.rescue.people.some(who=>who.actor.root===original)) this.actors.push(node);
+        if(node.isInstancedMesh) this.disposables.push(node);
+        if(original===game.rescue.trail.mesh || original===field?.trail.mesh) this.trails.push(node);
+        const flash=i===1 && node.isSprite;
+        const colored=field && node.material?.color===field.glow.color;
+        if(flash || colored || field?.shields.includes(original) || field?.letters.includes(original)) {
+          node.material=node.material.clone();
+          this.disposables.push(node.material);
+          if(flash) this.flashes.push(node);
+          else if(colored || field.letters.includes(original)) this.colors.push(node.material.color);
+          else node.material.opacity=.9;
+        }
+      });
+    }
+    for(const light of game.vmScene.children) if(light.isLight) {
+      const clone=light.clone();
+      view.add(clone);
+      if(light===game.weapons.vmFlash) this.flash=clone;
+    }
+    // Preserve the world's lighting variant without replaying live FX lights.
+    for(const light of game.scene.children) if(light.isLight && light.visible) {
+      const clone=light.clone();
+      clone.intensity=0;
+      world.add(clone);
+      if(light===game.weapons.worldFlash) this.muzzle=clone;
+    }
+    this.scene.add(game.map.scene);
+    game.renderer.shadowMap.needsUpdate=true;
+  }
+
+  close() {
+    const g=this.game;
+    g.scene.add(g.map.scene);
+    g.map.paintDrums();
+    g.renderer.shadowMap.needsUpdate=true;
+    for(const resource of this.disposables) resource.dispose();
+    for(const geo of this.smoke.geometries.values()) geo.dispose();
+    for(const mesh of this.smoke.pool) mesh.material.dispose();
+    this.smoke.noise?.dispose();
+  }
+
+  line(i) {
+    if(!this.lines[i]) {
+      const material=new T.MeshBasicMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,fog:false});
+      this.disposables.push(material);
+      const mesh=this.lines[i]=new T.Mesh(this.game.fx.tracerGeo,material);
+      this.scene.add(mesh);
+    }
+    return this.lines[i];
+  }
+
+  blast(i) {
+    if(!this.blasts[i]) {
+      const mat=new T.SpriteMaterial({map:this.game.fx.glowTex,color:0xffb561,transparent:true,depthWrite:false,blending:T.AdditiveBlending});
+      this.disposables.push(mat);
+      this.scene.add(this.blasts[i]=new T.Sprite(mat));
+    }
+    return this.blasts[i];
+  }
+
+  effects(frame) {
+    for(const items of Object.values(this.items)) for(const mesh of items) mesh.visible=false;
+    if(frame.a.items) {
+      const used={frag:0,smoke:0};
+      for(const item of frame.a.items) {
+        const pool=this.items[item.type], i=used[item.type]++;
+        if(!pool[i]) this.scene.add(pool[i]=this.game.kit.worldMesh(item.type));
+        this.tape.item(item,pool[i],frame);
+      }
+    }
+    let n=0,b=0;
+    if(this.muzzle) this.muzzle.intensity=0;
+    for(let i=this.tape.events.length-1;i>=0;i--) {
+      const e=this.tape.events[i], age=frame.time-e.time;
+      if(age<0) continue;
+      if(age>.5) break;
+      if(e.kind==='blast') {
+        const glow=this.blast(b++);
+        glow.visible=true;
+        glow.position.set(e.x,e.y+.5,e.z);
+        glow.scale.setScalar(2+14*Math.sqrt(age));
+        glow.material.opacity=1-age*2;
+      }
+      if(e.kind!=='line') continue;
+      delta.set(e.bx-e.ax,e.by-e.ay,e.bz-e.az);
+      const len=delta.length();
+      // Keep even a close shot on screen for two 30 Hz playback frames.
+      const head=2.5+age*Math.min(340,(len+8.5)/.075), tail=Math.max(0,head-11);
+      if(tail>len || len<.01) continue;
+      const mesh=this.line(n++), tip=Math.min(len,head);
+      mesh.visible=true;
+      delta.normalize();
+      mesh.position.set(e.ax,e.ay,e.az).addScaledVector(delta,(tail+tip)/2);
+      mesh.quaternion.setFromUnitVectors(axis,delta);
+      mesh.scale.set(e.width,e.width,Math.max(.05,tip-tail));
+      mesh.material.color.setHex(e.color);
+      if(this.muzzle && age<.06) {
+        this.muzzle.position.set(e.ax,e.ay,e.az);
+        this.muzzle.intensity=100*(1-age/.06);
+      }
+    }
+    for(;n<this.lines.length;n++) this.lines[n].visible=false;
+    for(;b<this.blasts.length;b++) this.blasts[b].visible=false;
+  }
+
+  render(offset,quality) {
+    const g=this.game, r=g.renderer, camera=this.camera;
+    const frame=this.tape.sample(offset,this.targets), {a,b,t,time}=frame;
+    camera.aspect=g.camera.aspect;
+    camera.fov=T.MathUtils.lerp(a.fov,b.fov,t);
+    camera.updateProjectionMatrix();
+    this.flash.intensity=a.flash;
+    for(const node of this.flashes) node.material.opacity=Math.min(1,a.flash/3.2);
+    for(const trail of this.trails) trail.visible=false;
+    for(const color of this.colors) color.setHex(a.color);
+    if(a.drums!==this.drums) g.map.paintDrums(this.drums=a.drums);
+    this.effects(frame);
+    this.smoke.update(a.clouds||[],quality,g.reduceMotion.matches);
+    r.clear();
+    try {
+      g.actorShadows.begin(g,quality,camera,time,this.actors);
+      r.render(this.scene,camera);
+    } finally { g.actorShadows.end(); }
+    if(a.alive) { r.clearDepth(); r.render(this.gear,g.vmCamera); }
+    return frame;
+  }
+}

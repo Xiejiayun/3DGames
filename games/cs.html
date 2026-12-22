@@ -558,6 +558,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
     <div><h3 data-i18n="help.title">Controls</h3><p class="touch-directions" data-i18n="touch.play"></p><div class="keylist" id="help-keys"></div></div>
     <div class="mission-summary"><h3 data-i18n="help.mission">Mission status</h3>
       <canvas id="route-sheet" width="800" hidden></canvas>
+      <div id="guide-options" role="group" hidden></div>
       <button type="button" id="guide-switch" hidden></button>
       <div id="help-mission"></div>
     </div>
@@ -1623,6 +1624,9 @@ const I18N = {
     'rescue.stored': '{n} secured',
     'rescue.above': 'Upper level', 'rescue.below': 'Lower level',
     'guide.here': 'Current location',
+    'guide.choose': 'Choose a destination',
+    'guide.auto': 'Auto',
+    'guide.evac': 'Exit',
     'guide.search': 'Search {zone}', 'guide.cache': 'Route to manifest', 'guide.story': 'Return to main route',
     'guide.time': 'The time target earns a star. You can finish after it expires.',
     'stage.saved': 'Checkpoint saved', 'stage.retry': 'From checkpoint',
@@ -1882,6 +1886,9 @@ const I18N = {
     'rescue.stored': '已携带 {n} 箱',
     'rescue.above': '上层', 'rescue.below': '下层',
     'guide.here': '当前位置',
+    'guide.choose': '指定目的地',
+    'guide.auto': '自动',
+    'guide.evac': '撤离',
     'guide.search': '搜索{zone}', 'guide.cache': '导航到货单', 'guide.story': '返回主线导航',
     'guide.time': '限时内完成可多得一颗星，超时仍能通关。',
     'stage.saved': '已保存检查点', 'stage.retry': '从检查点继续',
@@ -4917,6 +4924,7 @@ class Input {
     if (g.state !== 'playing') return;
     if (this.down('Tab')) {
       if (code === 'KeyQ' && !e.repeat) g.rescue.toggleCache();
+      if (!e.repeat && /^Digit[0-4]$/.test(code)) g.rescue.selectDestination(Number(code.at(-1)));
       if (code === 'ArrowDown' || code === 'ArrowUp') g.ui.helpPanel.scrollTop += code === 'ArrowDown' ? 64 : -64;
       if (code === 'Escape' && (this.fallback || this.touch.enabled)) g.pause();
       return;
@@ -6980,6 +6988,11 @@ class UIManager {
     $('btn-restart').addEventListener('click', () => game.retryLevel(true));
     $('btn-end-restart').addEventListener('click', () => game.retryLevel(true));
     $('guide-switch').addEventListener('click', () => game.rescue.toggleCache());
+    $('guide-options').addEventListener('click', e => {
+      const button=e.target.closest('[data-destination]');
+      if (button) game.rescue.selectDestination(Number(button.dataset.destination));
+    });
+    $('route-sheet').addEventListener('click', e => game.rescue.pickOnSheet(e.currentTarget,e.clientX,e.clientY));
     $('btn-menu').addEventListener('click', () => game.toMenu());
     $('btn-end-menu').addEventListener('click', () => game.toMenu());
     $('btn-next').addEventListener('click', () => game.endPrimary());
@@ -7293,11 +7306,31 @@ class UIManager {
     this.retrigger(this.el.banner, 'show');
   }
 
+  destinationButtons() {
+    const g=this.game, op=g.rescue, options=this.$('guide-options');
+    const choices=op.destinations;
+    options.replaceChildren();
+    options.hidden=!g.rescueMode || choices.length<2;
+    if (options.hidden) return;
+    options.setAttribute('aria-label',tr('guide.choose'));
+    for (const {id,node} of [{id:0,node:null},...choices]) {
+      const button=document.createElement('button');
+      button.type='button'; button.dataset.destination=id;
+      button.setAttribute('aria-pressed',String(!op.cacheRoute && node===op.preferred));
+      const hotkey=document.createElement('b');
+      hotkey.textContent=String(id);
+      if (id>2) button.classList.add('exit');
+      button.append(hotkey,node ? (id>2 ? tr('guide.evac')+' · ' : '')+g.zone(node.position) : tr('guide.auto'));
+      options.append(button);
+    }
+  }
+
   renderHelp(down, total) {
     const g = this.game, row = (lbl, txt, big) => `<div class="mi${big ? ' big' : ''}"><span class="lbl">${lbl}</span>${txt}</div>`;
     const sheet = this.$('route-sheet');
     sheet.hidden = !g.rescueMode && !g.signalMode && !g.input.touch.enabled;
     if (g.rescueMode) g.rescue.guide();
+    this.destinationButtons();
     const toggle = this.$('guide-switch');
     toggle.hidden = !g.rescueMode || g.manifest.found;
     toggle.textContent = (g.input.touch.enabled ? '' : 'Q  ·  ') + tr(g.rescue.cacheRoute ? 'guide.story' : 'guide.cache');
@@ -7499,7 +7532,7 @@ class UIManager {
     const via = op.path[0] || goal;
     const bearing = Math.atan2(via.x-p.x, p.z-via.z) + g.player.yaw;
     this.style('bearing', this.$('guide-turn'), 'transform', 'rotate(' + bearing.toFixed(2) + 'rad)');
-    this.$('guide-turn').hidden = op.close || moving;
+    this.$('guide-turn').hidden = (op.close && op.focus===op.interaction) || moving;
     const height = arrow ? ' · ' + tr(alt > 0 ? 'rescue.above' : 'rescue.below') : '';
     this.text('target', this.$('guide-name'), g.zone(goal) + height);
     const party = op.delivery ? 'stored' : op.evacuated ? 'safeCount' : 'group';

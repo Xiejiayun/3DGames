@@ -251,10 +251,33 @@ export async function checkRescue(page) {
     g.pause(); g.toMenu();
     click('suit','Osprey'); click('site','souk'); g.start();
     check(g.enemies.list.length===5 && op.exits.length===2, 'market options');
+    const choose = (digit,target) => {
+      const current=g.weapons.current, seconds=g.elapsed;
+      key('Tab',true); g.ui.update(dt);
+      key('Digit'+digit,true); key('Digit'+digit,false); g.ui.update(dt);
+      check(op.preferred===target && (!target || op.focus===target),'numbered destination');
+      check(document.querySelector('#guide-options [aria-pressed="true"]')?.dataset.destination===String(digit),'route selection state');
+      if(target) {
+        key('KeyQ',true); key('KeyQ',false); g.ui.update(dt);
+        check(op.atCache,'manifest detour');
+        key('KeyQ',true); key('KeyQ',false); g.ui.update(dt);
+        check(op.focus===target && op.path.at(-1)===target.position,'return to pinned route');
+      }
+      key('Tab',false); g.ui.update(dt);
+      check(g.weapons.current===current && !g.weapons.pending && seconds===g.elapsed,'map shortcut leaked');
+    };
+    choose(2,op.people[1].pin);
+    // A manually chosen destination does not prevent a nearby interaction.
+    walk(op.people[0].pin.position);
+    check(op.focus===op.people[1].pin && op.close && op.interaction===op.people[0].pin,'pin blocked other objective');
+    choose(0,null);
+    choose(1,op.people[0].pin);
     const best=op.best;
     for(let i=0;i<2;i++) {
       interact(op.people[i].pin.position);
       check(op.exits.every(e=>e.visible),'both courtyards must be available');
+      choose(i+3,op.exits[i]);
+      check(op.phase==='escort','split evacuation directions');
       if(i) g.elapsed=op.par+5;
       walk(op.exits[i].position); stay(18);
       if(!i) {
@@ -272,9 +295,11 @@ export async function checkRescue(page) {
     // up front wouldn't catch a route that keeps turning back after a junction.
     dt=1/30;
     const audio=g.sound.ready, guided=[];
+    let longestWait=0, maxGap=0;
     g.sound.ready=false;
     for(const suit of ['Osprey','Dune']) for(const {key:site} of sites) {
       click('suit',suit); click('site',site); g.start();
+      let wait=0;
       for(const e of g.enemies.list) { e.alive=false; e.deadT=11; e.group.visible=false; }
       for(let frame=0;g.state==='playing' && frame<3000;frame++) {
         g.input.keys.clear();
@@ -286,7 +311,10 @@ export async function checkRescue(page) {
           g.input.keys.add('KeyW'); g.input.keys.add('ShiftLeft');
         }
         g.step(dt);
+        if(op.phase==='wait') wait+=dt;
+        for(const person of op.people) if(person.follow) maxGap=Math.max(maxGap,player.pos.distanceTo(person.pos));
       }
+      longestWait=Math.max(longestWait,wait);
       check(g.state==='won','HUD led to a dead end on the '+g.story+' route');
       guided.push([suit,site,op.result.seconds]);
       g.toMenu();
@@ -295,7 +323,8 @@ export async function checkRescue(page) {
     click('suit','Osprey');
     click('site','pier'); click('mode','classic');
     g.input.fallback = previous;
-    return {sites,suits,results,split:true,guided};
+    check(maxGap<11 && longestWait<1.6,'escort fell behind '+maxGap+' / '+longestWait);
+    return {sites,suits,results,split:true,guided,maxGap,longestWait};
   });
   assert.deepEqual(report.results.map(v=>v.completed),[1,2,2,1,2,2]);
   return report;

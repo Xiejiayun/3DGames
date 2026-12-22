@@ -21,6 +21,8 @@ export async function checkTouch(page) {
     await enable(true);
     await page.setViewportSize({width:844,height:390});
     await tap('[data-mode="rescue"]');
+    await tap('[data-site="souk"]');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.map.key==='souk');
     await tap('#btn-deploy');
     await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing' && MIDNIGHT_PORT.input.touch.enabled);
     const start = await page.evaluate(()=>MIDNIGHT_PORT.player.yaw);
@@ -47,10 +49,21 @@ export async function checkTouch(page) {
     await tap('[data-pad="map"]');
     await page.locator('#help').waitFor({state:'visible'});
     const frozen = await page.evaluate(()=>MIDNIGHT_PORT.time);
+    const pin=await page.locator('#route-sheet').evaluate(canvas=>{
+      const rect=canvas.getBoundingClientRect(), m=MIDNIGHT_PORT.rescue.sheetPins.find(p=>p.id===2);
+      const k=Math.min(rect.width/canvas.width,rect.height/canvas.height);
+      return {x:rect.x+rect.width/2+(m.x-canvas.width/2)*k,y:rect.y+rect.height/2+(m.y-canvas.height/2)*k,id:1};
+    });
+    await send('touchStart',pin); await send('touchEnd');
+    await page.locator('[data-destination="2"][aria-pressed="true"]').waitFor();
+    await tap('[data-destination="1"]');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.rescue.preferred===MIDNIGHT_PORT.rescue.targets[0].pin);
     await tap('#guide-switch');
     await page.waitForFunction(()=>MIDNIGHT_PORT.rescue.atCache);
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.time),frozen);
+    await tap('#guide-switch');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.rescue.focus===MIDNIGHT_PORT.rescue.targets[0].pin);
     await tap('#touch-back');
     await page.waitForFunction(t=>MIDNIGHT_PORT.time>t,frozen);
     const swap = await center('[data-pad="next"]');
@@ -77,6 +90,8 @@ export async function checkTouch(page) {
     await page.locator('#pause').waitFor({state:'visible'});
     await tap('#btn-menu');
     await page.locator('#start').waitFor({state:'visible'});
+    await tap('[data-site="pier"]');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.map.key==='pier');
     await tap('[data-mode="signal"]');
     await tap('#btn-deploy');
     await page.waitForFunction(()=>MIDNIGHT_PORT.signal.active && MIDNIGHT_PORT.state==='playing');
@@ -88,7 +103,7 @@ export async function checkTouch(page) {
     await tap('[data-pad="pause"]');
     await tap('#btn-menu');
     await page.locator('#start').waitFor({state:'visible'});
-    return {walk,multitouch:true,map:true,orders:true};
+    return {walk,multitouch:true,map:true,destinations:true,orders:true};
   } finally {
     await enable(false);
     await cdp.detach();

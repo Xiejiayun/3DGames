@@ -160,27 +160,37 @@ class Guest {
     if (this.follow) {
       this.replan-=dt;
       if(this.replan<=0 && g.player.body.onGround) {
-        this.replan=.34;
+        this.replan=.21;
         const goal=g.rescue.atExit ? g.rescue.exit.position : player;
         const path=route(g.map,here,goal.clone(),this.body.radius);
         if(path.length) this.path=path;
       }
       while(this.path.length && distance(this.path[0],here)<.23) this.path.shift();
       const target=this.path[0], b=this.body;
-      const stop=1.25+rank*.91;
+      const stop=g.rescue.atExit ? .95+rank*.96 : 1.25+rank*1.3;
       b.vel.x=b.vel.z=0;
       if(target && !(this.path.length===1 && near(here,target,stop))) {
         const dx=target.x-here.x, dz=target.z-here.z, gap=Math.hypot(dx,dz);
-        const speed=Math.min(gap/Math.max(dt,.001),distance(here,player)>7?7.55:4.8);
+        // Ease off behind the player, but match a sprint down a long street.
+        // Route length also catches a follower still rounding the other side
+        // of a wall even if it is physically close to the player.
+        const trail=lengthFrom(here,this.path);
+        const pace=Math.min(9.65,3.1+Math.max(0,trail-stop)*1.38);
+        const room=this.path.length===1 && Math.abs(here.y-target.y)<.85 ? Math.max(0,gap-stop) : gap;
+        const speed=Math.min(room/Math.max(dt,.001),pace);
         if(gap>.03){
           b.vel.x=dx*speed/gap; b.vel.z=dz*speed/gap;
-          this.actor.root.rotation.y=Math.atan2(-dx,-dz);
+          const facing=this.actor.root.rotation;
+          const turn=Math.atan2(-dx,-dz)-facing.y;
+          facing.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-16*dt));
         }
       }
       const x=here.x,z=here.z;
       g.world.moveBody(b,dt);
       const moved=Math.hypot(here.x-x,here.z-z);
-      this.travel+=moved*2.45; stride=Math.min(1,moved/Math.max(dt*3.2,.001));
+      const speedNow=moved/Math.max(dt,.001);
+      this.travel+=moved*Math.max(1.55,2.55-.1*speedNow);
+      stride=Math.min(1,speedNow/3.2);
     } else {
       this.actor.root.rotation.y=Math.atan2(here.x-player.x,here.z-player.z);
     }
@@ -257,7 +267,8 @@ export class Rescue {
     this.targets=this.delivery ? this.cases : this.people;
     this.count=mission.targets.length;
     this.taken=new Set(stage?.taken);
-    this.inside=0; this.focus=null; this.cacheRoute=false;
+    this.inside=0; this.focus=null; this.cacheRoute=false; this.preferred=null;
+    this.interaction=null;
     this.locked=!!mission.relay && !stage;
     this.hold=0; this.extraction=0; this.atExit=false;
     this.path=[]; this.nextGuide=0; this.result=null; this.close=false;
@@ -307,7 +318,7 @@ export class Rescue {
       if(this.inside<this.linked) return 'wait';
       return this.linked===this.count ? 'extract' : 'partial';
     }
-    if(this.linked<this.count) return this.delivery ? 'collect' : 'rescue';
+    if(this.linked<this.count && !this.exits.includes(this.focus)) return this.delivery ? 'collect' : 'rescue';
     return this.delivery ? 'deliver' : 'escort';
   }
 
@@ -324,20 +335,44 @@ export class Rescue {
     this.game.ui.helpKey='';
   }
 
-  // Choose by accessible length, with a small dead band between two routes.
-  // Manually approaching either objective or gate always takes precedence.
+  // Stable numbers keep the shortcuts and map labels aligned after a pickup.
+  get destinations() {
+    const choices=[];
+    if(!this.group.visible || this.locked) return choices;
+    for(const item of this.targets) if(item.pin.visible) choices.push({id:item.index+1,node:item.pin});
+    this.exits.forEach((gate,i)=>{ if(gate.visible) choices.push({id:i+3,node:gate}); });
+    return choices;
+  }
+
+  selectDestination(id) {
+    const g=this.game;
+    if(!this.group.visible || !g.input.down('Tab')) return;
+    const target=this.destinations.find(d=>d.id===id);
+    if(id!==0 && !target) return;
+    this.preferred=target?.node && (this.preferred!==target.node || this.cacheRoute) ? target.node : null;
+    this.cacheRoute=false;
+    this.focus=null;
+    this.guide();
+    g.sound.ui(1);
+    g.ui.helpKey='';
+  }
+
+  // Automatic routes favor the current destination by four metres. A pinned
+  // route survives a detour to the manifest, and a gate can always be entered.
   guide() {
     const g=this.game, p=g.player.body.pos, m=g.manifest;
     if(m.found) this.cacheRoute=false;
-    const allowSplit=this.exits.length>1 && this.linked>this.evacuated;
+    const allowSplit=!this.delivery && this.exits.length>1 && this.linked>this.evacuated;
     const ready=this.linked===this.count;
     for(const gate of this.exits) gate.visible=ready || allowSplit;
+    if(!this.preferred?.visible) this.preferred=null;
     const entered=this.exits.find(gate=>gate.visible && near(p,gate.position,4));
     this.atExit=!!entered;
     let choices=this.locked ? [this.relay] : ready ? this.exits
       : this.targets.filter(t=>t.pin.visible).map(t=>t.pin);
     if(entered) choices=[entered];
-    else if(this.cacheRoute && !choices.some(o=>near(p,o.position,2.65))) choices=[m.group];
+    else if(this.cacheRoute) choices=[m.group];
+    else if(this.preferred) choices=[this.preferred];
 
     let next=null, best=Infinity, path=[];
     for(const target of choices) {
@@ -354,7 +389,7 @@ export class Rescue {
     this.nextGuide=.33;
   }
 
-  interact() {
+  interact(pin=this.focus) {
     const g=this.game, tr=g.translate;
     let message;
     if(this.locked) {
@@ -364,7 +399,7 @@ export class Rescue {
       for(const target of this.targets) target.pin.visible=target.active;
       message=tr(this.delivery?'delivery.online':'rescue.online');
     } else {
-      const item=this.targets.find(t=>t.pin===this.focus);
+      const item=this.targets.find(t=>t.pin===pin);
       this.taken.add(item.index);
       item.pin.visible=false;
       if(this.delivery) {
@@ -376,6 +411,8 @@ export class Rescue {
         message=tr('rescue.join',{name,n:this.linked,total:this.count});
       }
     }
+    this.interaction=null;
+    this.hold=0; this.close=false;
     g.ui.toast(message,'cash');
     g.sound.pickup();
     this.guide();
@@ -394,14 +431,24 @@ export class Rescue {
           (distance(player,this.path[0])<.32 || g.world.walkableLink(player,this.path[1],b.radius,b.height))) {
       this.path.shift();
     }
-    if(!this.exits.includes(this.focus) && !this.atCache) {
-      const target=this.focus.position;
-      this.close=b.onGround && near(player,target,2.65) &&
-        g.world.lineClear(player.x,player.y+1.05,player.z,target.x,target.y+(this.delivery && !this.locked ? .38 : 1.26),target.z);
-      if(this.close && g.input.down('KeyE')) this.hold+=dt;
-      else this.hold=0;
-      if(this.hold>=.68) this.interact();
+    // Walking up to the other objective must still work with a route pinned.
+    let pin=null;
+    if(b.onGround && !this.atExit) {
+      if(this.locked) pin=this.relay;
+      else for(const item of this.targets) {
+        if(item.pin.visible && near(player,item.pos,2.65)) { pin=item.pin; break; }
+      }
+      if(pin) {
+        const target=pin.position;
+        if(!near(player,target,2.65) || !g.world.lineClear(player.x,player.y+1.05,player.z,
+            target.x,target.y+(this.delivery && !this.locked ? .38 : 1.26),target.z)) pin=null;
+      }
     }
+    if(pin!==this.interaction) this.hold=0;
+    this.interaction=pin; this.close=!!pin;
+    if(pin && g.input.down('KeyE')) this.hold+=dt;
+    else this.hold=0;
+    if(this.hold>=.68) this.interact(pin);
     let rank=0;
     this.inside=this.delivery ? (this.atExit ? this.linked : 0) : this.evacuated;
     for(const who of this.people) {
@@ -412,7 +459,7 @@ export class Rescue {
         if(this.atExit && near(who.pos,this.exit.position,4)) this.inside++;
       }
     }
-    this.trail.mesh.visible=!this.close && !this.atExit;
+    this.trail.mesh.visible=(!this.close || this.focus!==this.interaction) && !this.atExit;
     if(!this.atExit || !b.onGround || this.inside!==this.linked) {
       this.extraction=0;
       return;
@@ -428,6 +475,7 @@ export class Rescue {
       for(const who of this.people) if(who.follow) {
         who.follow=false; who.safe=true; who.actor.root.visible=false;
       }
+      this.preferred=null;
       this.extraction=0;
       g.sound.pickup();
       g.ui.toast(g.translate('rescue.safe',{n:this.evacuated,total:this.count}),'cash');
@@ -458,20 +506,27 @@ export class Rescue {
     let a=project(p.x,p.z);ctx.moveTo(a.x,a.y);
     for(const node of this.path){a=project(node.x,node.z);ctx.lineTo(a.x,a.y);}
     ctx.stroke(); ctx.setLineDash([]);
-    const dot=(v,label,fill,r)=>{
+    const dot=(v,label,fill,r,selected=false)=>{
       const a=project(v.x,v.z);
       let x=a.x,y=a.y;
       const len=Math.hypot(x-cx,y-cy);
       if(len>radius) { x=cx+(x-cx)*radius/len; y=cy+(y-cy)*radius/len; }
       ctx.fillStyle=fill;ctx.strokeStyle='#0c1b25';ctx.lineWidth=3;
       ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();ctx.stroke();
+      if(selected) {
+        ctx.strokeStyle='#fff';ctx.lineWidth=3;
+        ctx.beginPath();ctx.arc(x,y,r+5,0,Math.PI*2);ctx.stroke();
+      }
       if(label){ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 20px sans-serif';ctx.fillStyle='#081623';ctx.fillText(label,x,y+1);}
     };
     if(this.locked) dot(this.relay.position,'E','#ffcd63',16);
     else {
-      for(const w of this.targets) if(w.pin.visible) dot(w.pos,String(w.index+1),'#ffce66',15);
+      for(const w of this.targets) if(w.pin.visible) dot(w.pos,String(w.index+1),'#ffce66',15,w.pin===this.focus);
       for(const w of this.people) if(w.follow) dot(w.pos,'','#98fff1',8);
-      for(const gate of this.exits) if(gate.visible) dot(gate.position,'✓','#7affb4',gate===this.focus ? 18 : 14);
+      for(const [i,gate] of this.exits.entries()) if(gate.visible) {
+        const number=radius===Infinity && this.exits.length>1;
+        dot(gate.position,number?String(i+3):'✓','#7affb4',16,gate===this.focus);
+      }
     }
     ctx.restore();
   }
@@ -482,6 +537,7 @@ export class Rescue {
     canvas.height=Math.round(map.mapCanvas.height*s);
     ctx.drawImage(map.mapCanvas,0,0,canvas.width,canvas.height);
     const project=(x,z)=>({x:(x-map.mapOrigin.x)*s*map.mapScale,y:(z-map.mapOrigin.z)*s*map.mapScale});
+    this.sheetPins=this.destinations.map(({id,node})=>({id,...project(node.position.x,node.position.z)}));
     const {target,found,icon}=this.game.manifest;
     if (target && !found) {
       const a=project(target.x,target.z);
@@ -492,5 +548,21 @@ export class Rescue {
     const here=project(player.body.pos.x,player.body.pos.z);
     ctx.translate(here.x,here.y);ctx.rotate(-player.yaw);
     ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(0,-14);ctx.lineTo(-10,10);ctx.lineTo(0,5);ctx.lineTo(10,10);ctx.fill();
+  }
+
+  pickOnSheet(canvas,x,y) {
+    if(!this.group.visible || this.game.input.locked || !this.sheetPins?.length) return;
+    // object-fit:contain adds side bars on short landscape screens.
+    const box=canvas.getBoundingClientRect();
+    const scale=Math.min(box.width/canvas.width,box.height/canvas.height);
+    const u=x-box.left-(box.width-canvas.width*scale)/2;
+    const v=y-box.top-(box.height-canvas.height*scale)/2;
+    if(u<0 || v<0 || u>canvas.width*scale || v>canvas.height*scale) return;
+    let found=null, best=22;
+    for(const marker of this.sheetPins) {
+      const d=Math.hypot(marker.x*scale-u,marker.y*scale-v);
+      if(d<best) { best=d; found=marker; }
+    }
+    if(found) this.selectDestination(found.id);
   }
 }

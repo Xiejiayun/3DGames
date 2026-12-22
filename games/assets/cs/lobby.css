@@ -165,6 +165,18 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(3,1fr)}
 }
 #pause-identity{color:var(--c-cool);margin:0 0 6px;font-size:13px;font-weight:600}
 #route-sheet{width:100%;max-height:31vh;object-fit:contain;background:#060d16;margin:0 auto 9px}
+#guide-options:not([hidden]){display:flex;flex-wrap:wrap;gap:5px;margin:0 0 8px}
+#guide-options button{
+  --accent:#ffcf76;display:flex;align-items:center;gap:6px;min-height:37px;padding:5px 8px;
+  border:1px solid #a8c6dc40;background:#0d22329c;color:#dfebf4;font:600 12px var(--font);
+  pointer-events:auto;cursor:pointer;line-height:1.3;text-align:left;
+}
+#guide-options .exit{--accent:#7affb4}
+#guide-options button:first-child{--accent:#b4e2ff}
+#guide-options button:is(:hover,[aria-pressed=true]){color:var(--accent);border-color:currentColor;background:#213548}
+#guide-options b{border-radius:50%;background:var(--accent);color:#102032;font:800 12px/19px var(--mono);min-width:19px;text-align:center}
+.touch-mode #guide-options button{min-height:42px}
+#route-sheet:has(+#guide-options:not([hidden])){pointer-events:auto;cursor:crosshair}
 #guide-switch{
   border:1px solid #6cd7e877;letter-spacing:.03em;background:#13374a80;color:#91ebff;
   width:100%;font-weight:700;font-size:12px;pointer-events:auto;cursor:pointer;padding:9px;margin-bottom:10px;

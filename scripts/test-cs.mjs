@@ -945,6 +945,62 @@ test('replay cues use the recorded position once per pass and cut delayed sounds
   assert.equal(tape.sounds.length,0);
 });
 
+test('the strongest exchange survives repeated wraps without pinning the whole match',()=>{
+  const tape=new ReplayTape(), hero=new Scene(), camera=new Scene();
+  const g={camera,weapons:{root:new Scene(),vmFlash:{intensity:0},scopeK:0},
+    signalMode:true,signal:{deaths:0,allies:[],field:{glow: {color:{getHex:()=>0}},root:new Scene()}},
+    player:{alive:true,body:{height:1.8},avatar:{update:()=>({root:hero})},health:100},
+    enemies:{list:[]},manifest:{group:new Scene()},map:{drums:[]},grenades:{clouds:[],list:[]}};
+  g.manifest.group.visible=false;
+  const run=(seconds,events)=>{
+    g.signal.deaths=0;
+    tape.start(g);
+    for(let i=0;i<=seconds*20;i++) {
+      const time=g.time=i/20;
+      camera.position.x=time;
+      g.grenades.clouds=i===340 ? [{x:17,cy:1,z:-2,r:3,age:1}] : [];
+      for(const [kind,value] of events[time]||[]) {
+        if(kind==='hurt') g.signal.deaths++;
+        tape.event(time,kind,{value,hp:0});
+        tape.sound(time,'shot',camera.position,true,'m4');
+      }
+      tape.record(g,i===seconds*20);
+    }
+  };
+  run(100,{2:[['hit',80]],4:[['hit',60]],15:[['kill',40]],17:[['kill',60]],
+    29:[['hit',120],['kill',5]],30:[['hurt',100]],33:[['kill',90]],89:[['hit',1]]});
+  const clip=tape.highlight;
+  assert.equal(tape.duration,12);
+  assert.equal(clip.kills,2);
+  assert.equal(clip.damage,100);
+  assert.deepEqual(clip.events.map(e=>e.time),[15,17]);
+  assert.deepEqual(clip.sounds.map(e=>e.x),[15,17]);
+  assert.ok(clip.count<160 && clip.duration<=7.75);
+  assert.ok(tape.frames.length<=243);
+  const clone=camera.clone();
+  const {a}=clip.sample(17-clip.startTime,[clone]);
+  assert.equal(a.clouds[0].x,17);
+  assert.equal(clone.position.x,17);
+  assert.equal(camera.position.x,100);
+  assert.equal(tape.events[0].time,89);
+  run(15,{4:[['kill',60]]});
+  assert.equal(tape.highlight,null,'the ending already shows this hit');
+  run(36,{6:[['hit',30]],25:[['kill',80]]});
+  assert.equal(tape.highlight.first,6,'a kill in the ending cannot displace an older exchange');
+  assert.equal(tape.candidate,null);
+  run(38,{6:[['hit',30]],25:[['kill',80]]});
+  assert.equal(tape.highlight.first,25);
+  run(24,{3:[['hurt',50]],8:[['line',0]]});
+  assert.equal(tape.highlight,null,'incoming damage and missed shots are not highlights');
+  run(42,{.25:[['kill',10]],14:[['kill',40]],32:[['hit',10]]});
+  assert.equal(tape.highlight.first,14);
+  assert.equal(tape.highlight.damage,40);
+  tape.clear(true);
+  assert.equal(tape.highlight,null);
+  assert.equal(tape.frames.length,0);
+  assert.equal(tape.exchanges.length,0);
+});
+
 test('replay buffer wraps at twelve seconds, interpolates a pose and cuts respawns', () => {
   const tape=new ReplayTape(), camera=new Scene(), gear=new Scene(), actor=new Scene(), marker=new Scene();
   const hero=new Scene();

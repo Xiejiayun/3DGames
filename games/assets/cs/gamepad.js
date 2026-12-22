@@ -207,6 +207,7 @@ export class GamepadInput {
     if(pressed&B.crouch) {r.close(); this.release();return;}
     if(pressed&(B.jump|B.menu)) r.toggle();
     if(pressed&B.use) r.view(!r.orbit.enabled);
+    if(pressed&B.shop) r.switchTrack();
     if(pressed&B.reload) r.setSpeed(r.speed===1?.5:1);
     if(pressed&B.view) g.ui.toggleAudio();
     if(pressed&B.quick && r.orbit.enabled) r.view(true);

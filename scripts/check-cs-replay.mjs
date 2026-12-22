@@ -150,3 +150,72 @@ export async function checkRoundReplay(page) {
     assert.ok(result[key],key+': '+JSON.stringify(result));
   return result;
 }
+
+export async function checkReplayHighlights(page) {
+  const result=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,r=g.replay,t=r.tape,$=id=>document.getElementById(id);
+    const mode=g.mode, update=g.enemies.update;
+    const step=n=>{for(let i=0;i<n;i++) g.advancePlay(.05);};
+    const play=quiet=>{
+      const checks={};
+      g.setMode('classic'); g.beginLevel(1,'new');g.state='playing';
+      g.ui.hide('start');g.ui.show('hud');
+      const target=g.enemies.list[0],p=g.player;
+      step(50);
+      const earlier=p.yaw;
+      g.input.firePressed=true;step(1);
+      target.damage(30,{zone:'body'});
+      step(12);
+      target.damage(200,{zone:'head'});
+      step(45);
+      p.yaw+=.75;
+      g.input.firePressed=true;step(1);
+      step(325);
+      if(!quiet) p.takeDamage(6,'bullet',target.body.pos,target.name);
+      step(1);g.finish();
+      const end=t.end, stats=JSON.stringify(g.stats), position=p.body.pos.clone();
+      $('btn-review').click();
+      r.play(false);
+      const world=r.world, clip=t.highlight;
+      if(!clip) throw Error('missing earlier engagement');
+      const select=flag=>$(flag?'replay-highlight':'replay-end').click();
+      if(!quiet) {
+        checks.recent=r.track===t && r.points.length===1 && !$('replay-clips').hidden &&
+          $('replay-end').getAttribute('aria-pressed')==='true';
+        select(true);
+      } else checks.quiet=r.track===clip;
+      r.jump(1);r.update(performance.now(),'low');
+      checks.marker=r.points.length===2 && !r.playing && world.tape===clip && r.audio.tape===clip &&
+        +$('replay-scrub').max===clip.duration && $('replay-marks').children.length===2 &&
+        $('replay-event').textContent.includes(target.name) && Math.cos(world.camera.rotation.y-earlier)>.996;
+      checks.window=clip.duration>=4 && clip.duration<=7.75 && clip.end<t.startTime && clip.kills===1 &&
+        clip.sounds.some(e=>e.kind==='shot') && t.sounds.every(e=>e.time>clip.end);
+      const before=r.offset;
+      r.view(true);r.setSpeed(.5);
+      document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyH'}));
+      r.seek(2.75); r.update(performance.now(),'low');
+      checks.end=r.track===t && r.world===world && world.tape===t && r.audio.tape===t &&
+        +$('replay-scrub').max===12 && Math.cos(world.camera.rotation.y-p.yaw)>.999 &&
+        $('replay-marks').children.length===(quiet?0:1);
+      select(true);r.update(performance.now(),'low');
+      checks.resume=r.offset===before && !r.playing && r.orbit.enabled && r.speed===.5 && !r.audio.channel;
+      r.play(true);select(false);
+      checks.keepPlaying=r.playing && r.offset===2.75;
+      r.play(false);
+      for(let i=0;i<10;i++) {r.switchTrack();r.jump(1);}
+      select(true);
+      r.close();
+      checks.stable=r.audio.tape===t && r.track===t && !r.world && g.map.scene.parent===g.scene &&
+        !r.audio.channel && t.end===end && JSON.stringify(g.stats)===stats && p.body.pos.equals(position);
+      g.toMenu();
+      checks.clean=!t.highlight && !t.count && !t.frames.length;
+      return {...checks,clipSeconds:clip.duration};
+    };
+    g.enemies.update=()=>{};
+    try {return [play(true),play(false)];}
+    finally {g.enemies.update=update;g.setMode(mode);}
+  });
+  for(const row of result) for(const [key,value] of Object.entries(row))
+    assert.ok(value,key+' '+JSON.stringify(row));
+  return result;
+}

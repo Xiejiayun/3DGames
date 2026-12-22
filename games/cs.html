@@ -714,6 +714,11 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
   <div id="replay-dir" aria-hidden="true" hidden></div>
   <div class="replay-head">
     <div><b id="replay-title" data-i18n="review.title">Combat replay</b><span id="replay-site"></span></div>
+    <section id="replay-clips" role="group" hidden>
+      <button type="button" id="replay-end" data-i18n="review.end" aria-pressed="true">Last 12 s</button>
+      <button type="button" id="replay-highlight" data-i18n="review.highlight" aria-pressed="false">Highlight</button>
+      <span id="replay-swap" aria-hidden="true">H</span>
+    </section>
     <nav>
       <button type="button" id="replay-audio" class="audio-toggle" aria-keyshortcuts="M">
         <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -2033,6 +2038,7 @@ const I18N = {
     'end.win': 'Mission Complete', 'end.lose': 'Mission Failed', 'end.campaign': 'Area secured',
     'end.win.sub': 'All {n} hostiles eliminated',
     'review.title': 'Combat replay', 'review.play': 'Play', 'review.pause': 'Pause', 'review.back': 'Back to results',
+    'review.clips': 'Replay segment', 'review.end': 'Last 12 s', 'review.highlight': 'Highlight',
     'review.slow': 'Half speed', 'review.seek': 'Replay position',
     'review.follow': 'Follow', 'review.orbit': 'Drag to orbit · Double-tap to reset', 'review.tight': 'Close to cover · Drag to rotate',
     'review.prev': 'Previous hit', 'review.next': 'Next hit',
@@ -2323,6 +2329,7 @@ const I18N = {
     'end.win': '任务完成', 'end.lose': '任务失败', 'end.campaign': '区域已肃清',
     'end.win.sub': '已消灭全部 {n} 名敌人',
     'review.title': '交火回放', 'review.play': '播放', 'review.pause': '暂停', 'review.back': '返回结算',
+    'review.clips': '回放片段', 'review.end': '最后 12 秒', 'review.highlight': '关键交火',
     'review.slow': '半速播放', 'review.seek': '回放进度',
     'review.follow': '跟随视角', 'review.orbit': '拖动旋转 · 双击复位', 'review.tight': '贴近掩体 · 拖动换角度',
     'review.prev': '上一次交火', 'review.next': '下一次交火',

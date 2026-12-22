@@ -1,6 +1,7 @@
 import { Quaternion } from 'three';
 
 const seconds=12, fps=20, capacity=seconds*fps+3;
+const lead=2, burst=4, tail=1.75;
 const width=11; // Position, quaternion, scale and visibility.
 const from=new Quaternion(), to=new Quaternion();
 
@@ -23,17 +24,57 @@ function pose(node,a,b,t,i) {
   s.x=a[i+7]+(b[i+7]-a[i+7])*t; s.y=a[i+8]+(b[i+8]-a[i+8])*t; s.z=a[i+9]+(b[i+9]-a[i+9])*t;
 }
 
-// Keep one bounded, local history. A slot is allocated only when first used
-// and reused on wrap and on retries. No rendered pixels or player input.
-export class ReplayTape {
+// Both timelines sample the same transforms, events and sound cues. Keep
+// slot numbers aligned so recording can reuse everything except pinned poses.
+class ReplayTrack {
   constructor() {
     this.frames=[];
+    this.head=this.count=0;
+    this.events=[];
+    this.sounds=[];
+  }
+
+  index(i) { return (this.head-this.count+i+capacity)%capacity; }
+  at(i) { return this.frames[this.index(i)]; }
+  get end() { return this.count ? this.at(this.count-1).time : 0; }
+  get startTime() { return this.count ? Math.max(this.at(0).time,this.end-seconds) : 0; }
+  get duration() { return this.end-this.startTime; }
+
+  sample(secondsIn,targets) {
+    const time=Math.max(this.startTime,Math.min(this.startTime+secondsIn,this.end));
+    let lo=0,hi=this.count;
+    while(lo+1<hi) {
+      const mid=(lo+hi)>>1;
+      if(this.at(mid).time<=time+1e-7) lo=mid;
+      else hi=mid;
+    }
+    const a=this.at(lo), b=this.at(Math.min(lo+1,this.count-1));
+    const t=a===b || a.life!==b.life || a.alive!==b.alive ? 0 : Math.max(0,(time-a.time)/(b.time-a.time));
+    for(let i=0;i<targets.length;i++) pose(targets[i],a.data,b.data,t,i*width);
+    return {a,b,t,time};
+  }
+
+  item(item,mesh,{b,t}) {
+    const next=b.items?.find(other=>other.id===item.id);
+    pose(mesh,item.data,next?.data||item.data,t,0);
+  }
+}
+
+// Store only the most recent twelve seconds and at most one earlier
+// fight. No rendered pixels, user input, disk storage or network traffic.
+export class ReplayTape extends ReplayTrack {
+  constructor() {
+    super();
     this.clear();
   }
 
   clear(release=false) {
     if(release) this.frames.length=0;
     this.recording=false;
+    this.exchanges=[];
+    this.life=0;
+    this.highlight=null;
+    this.candidate=null;
     this.events=[];
     this.sounds=[];
     this.roots=[];
@@ -55,14 +96,16 @@ export class ReplayTape {
     for(const root of this.roots) root.traverse(node=>this.nodes.push(node));
   }
 
-  at(i) { return this.frames[(this.head-this.count+i+capacity)%capacity]; }
-  get end() { return this.count ? this.at(this.count-1).time : 0; }
-  get startTime() { return this.count ? Math.max(this.at(0).time,this.end-seconds) : 0; }
-  get duration() { return this.end-this.startTime; }
-
   event(time,kind,detail) {
     if(!this.recording) return;
-    this.events.push({time,kind,...detail});
+    const event={time,kind,...detail};
+    this.events.push(event);
+    if((kind==='hit' || kind==='kill') && event.value>0) {
+      event.life=this.life;
+      this.exchanges.push(event);
+      if(this.exchanges.length>1536) this.exchanges.shift();
+    }
+    if(kind==='hurt' && event.hp===0) this.life++;
     if(this.events.length>1536) this.events.shift();
   }
 
@@ -74,13 +117,62 @@ export class ReplayTape {
     if(this.sounds.length>2048) this.sounds.shift();
   }
 
+  // Consider the encounter just before its approach would fall out of
+  // the ring. This gives us the full burst and the aftermath, without
+  // copying a model on every hit. Only the player's own hits qualify.
+  preserveExchange(time) {
+    const queue=this.exchanges;
+    // The newer encounter can replace a different, earlier clip only
+    // once its first hit is no longer visible in the normal ending.
+    if(this.candidate && this.candidate.first<this.startTime-1e-7) {
+      this.highlight=this.candidate;
+      this.candidate=null;
+    }
+    const ready=time-seconds+lead+.25;
+    while(queue.length && queue[0].time<=ready) {
+      const first=queue[0];
+      let kills=0, damage=0, last=first.time;
+      for(const e of queue) {
+        if(e.time-first.time>burst || e.life!==first.life) break;
+        last=e.time;
+        if(e.kind==='kill') kills++;
+        damage+=e.value;
+      }
+      queue.shift();
+      const best=this.candidate || this.highlight;
+      if(best && (kills<best.kills || (kills===best.kills && damage<=best.damage))) continue;
+
+      const clip=new ReplayTrack();
+      const from=first.time-lead, until=last+tail;
+      for(let i=0;i<this.count;i++) {
+        const frame=this.at(i);
+        if(frame.time<from) continue;
+        if(frame.time>until) break;
+        const slot=this.index(i);
+        clip.frames[slot]=frame;
+        clip.head=(slot+1)%capacity;
+        clip.count++;
+      }
+      if(clip.duration<.5 || clip.startTime>first.time || clip.end<last) continue;
+      const inRange=e=>e.time>=clip.startTime && e.time<=clip.end;
+      clip.events=this.events.filter(inRange);
+      clip.sounds=this.sounds.filter(inRange);
+      this.candidate=Object.assign(clip,{kills,damage,first:first.time});
+    }
+  }
+
   record(g,final=false) {
     const time=g.time;
     if(!this.recording || (!final && time+1e-7<this.next)) return;
     if(final) this.recording=false;
     this.next=Math.max(this.next+1/fps,time);
     const slot=this.count && this.end===time ? (this.head+capacity-1)%capacity : this.head;
-    const frame=this.frames[slot]??={};
+    // Replace a protected slot only when the regular recording wraps.
+    // No synchronous deep copy or per-frame allocation on the common path.
+    let frame=this.frames[slot];
+    if(!frame || frame===this.highlight?.frames[slot] || frame===this.candidate?.frames[slot]) {
+      frame=this.frames[slot]={};
+    }
     if(slot===this.head) {
       this.head=(this.head+1)%capacity;
       this.count=Math.min(this.count+1,capacity);
@@ -104,26 +196,12 @@ export class ReplayTape {
     frame.items=g.grenades.list.length
       ? g.grenades.list.map(({mesh,type})=>{const data=new Float32Array(width);storePose(mesh,data,0);return {id:mesh.id,type,data};})
       : null;
+    this.preserveExchange(time);
+    if(final) {
+      this.candidate=null;
+      this.exchanges.length=0;
+    }
     while(this.events.length && this.events[0].time<time-seconds-.5) this.events.shift();
     while(this.sounds.length && this.sounds[0].time<time-seconds-.5) this.sounds.shift();
-  }
-
-  sample(secondsIn,targets) {
-    const time=Math.max(this.startTime,Math.min(this.startTime+secondsIn,this.end));
-    let lo=0,hi=this.count;
-    while(lo+1<hi) {
-      const mid=(lo+hi)>>1;
-      if(this.at(mid).time<=time+1e-7) lo=mid;
-      else hi=mid;
-    }
-    const a=this.at(lo), b=this.at(Math.min(lo+1,this.count-1));
-    const t=a===b || a.life!==b.life || a.alive!==b.alive ? 0 : Math.max(0,(time-a.time)/(b.time-a.time));
-    for(let i=0;i<targets.length;i++) pose(targets[i],a.data,b.data,t,i*width);
-    return {a,b,t,time};
-  }
-
-  item(item,mesh,{b,t}) {
-    const next=b.items?.find(other=>other.id===item.id);
-    pose(mesh,item.data,next?.data||item.data,t,0);
   }
 }

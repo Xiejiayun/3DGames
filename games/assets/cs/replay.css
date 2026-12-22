@@ -39,6 +39,25 @@
 .replay-jump::before{content:"";width:14px;height:14px;background:currentColor;clip-path:polygon(0 0,16% 0,16% 44%,100% 0,100% 100%,16% 56%,16% 100%,0 100%)}
 #replay-next::before{transform:scaleX(-1)}
 #replay .replay-jump:disabled{opacity:.4;cursor:default}
+#replay-clips:not([hidden]){
+  align-self:flex-start;display:flex;align-items:center;gap:3px;padding:3px;
+  background:#061322ea;border:1px solid #a5d6f342;border-radius:7px;pointer-events:auto;
+}
+#replay #replay-clips button{min-height:38px;min-width:0;white-space:nowrap;
+  background:none;border:1px solid transparent;color:#b3c7d7;padding-inline:12px}
+#replay #replay-clips button[aria-pressed=true]{background:#a5eaff;color:#071522}
+#replay #replay-clips button:hover{border-color:#a5eaff}
+#replay-swap{display:grid;place-items:center;margin:0 6px 0 3px;color:#deefff;
+  width:21px;height:21px;font:700 12px var(--mono);border-radius:4px;border:1px solid #b4d6ef70}
+.touch-mode #replay-swap{display:none}
+@media(max-width:860px){
+  .replay-head:has(#replay-clips:not([hidden])){flex-wrap:wrap;row-gap:6px}
+  #replay-clips{order:3;margin-inline:auto}
+  .replay-head:has(#replay-clips:not([hidden])) nav{margin-left:auto}
+}
+@media(max-height:460px) {
+  #replay #replay-clips button{min-height:30px;font-size:12px;padding-inline:8px}
+}
 #replay #replay-play:hover{background:white;color:#071321}
 #replay-time{font:700 13px var(--mono);font-variant-numeric:tabular-nums}
 .replay-track{position:relative;height:44px;min-width:0}

@@ -1,5 +1,61 @@
 import assert from 'node:assert/strict';
 
+export async function checkSidearmShop(page) {
+  const result=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,{player:p,weapons:w,input,ui,mode,sound}=g;
+    const {init,ready}=sound, fallback=input.fallback,choice=ui.shopSel;
+    const checks=[];
+    const check=(ok,name)=>{if(!ok) throw Error('Shop · '+name);checks.push(name);};
+    const item=ui.shopItems.pistol;
+    const key=(code,opts={})=>{for(const type of ['keydown','keyup']) document.dispatchEvent(new KeyboardEvent(type,{code,cancelable:true,bubbles:true,...opts}));};
+    const step=()=>{for(let n=0;n<50;n++) w.update(.01);ui.update(0);};
+    const empty=()=>{w.reset();for(const id of ['ar','pistol']) w.inv[id].mag=w.inv[id].reserve=0;};
+    try {
+      input.fallback=true;sound.init=()=>{};sound.ready=false;
+      g.setMode('classic');g.start();empty();
+      p.cash=149;
+      key('KeyB');const at=g.time;
+      ui.shopItems.armor.focus();key('Tab',{shiftKey:true});
+      check(document.activeElement===ui.$('shop-close') && ui.el.hud.inert,'reverse tab stays in shop');
+      key('Tab');
+      check(document.activeElement===ui.shopItems.armor,'tab wraps');
+      key('Digit6');
+      check(document.activeElement===item,'shortcut moves focus');
+      check(g.state==='shop' && p.cash===149 && w.dry('pistol') && item.classList.contains('poor') && ui.$('shop-note').textContent.includes('1'),'decline');
+      check(!g.buy('kill') && p.cash===149,'only stock');
+      key('Escape');p.cash=150;key('KeyB');
+      check(ui.shopSel==='pistol' && item.classList.contains('sel') && ui.showcase.current==='pistol','affordable fallback');
+      check(ui.$('pv-desc').textContent.includes('75') && ui.$('pv-desc').textContent.includes('15'),'preview');
+      key('Digit6',{ctrlKey:true});key('Digit6',{repeat:true});
+      check(p.cash===150 && w.dry('pistol'),'no purchase on modifier or repeat');
+      key('Digit6');
+      check(p.cash===0 && w.inv.pistol.mag===15 && w.inv.pistol.reserve===75 && item.classList.contains('full'),'number key');
+      p.cash=750;item.click();
+      check(p.cash===750 && !g.buy('pistol') && at===g.time,'no duplicate charge');
+      key('KeyB');step();
+      check(document.activeElement===g.canvas && !ui.el.hud.inert,'return focus');
+      check(g.state==='playing' && w.current==='pistol' && !w.pending && !w.boltHold && w.inv.pistol.mag===15,'draw stocked pistol');
+      w.inv.pistol.mag=2;w.reload();step();
+      check(w.reloading,'started reload');
+      g.openShop();item.focus();ui.$('pv-buy').click();
+      check(!w.reloading && !w.boltK && w.isFull('pistol') && p.cash===600,'buy while reloading');
+      g.closeShop();step();
+      check(w.inv.pistol.mag===15 && w.inv.pistol.reserve===75 && !ui.el.cross.classList.contains('loading'),'no stalled reload');
+      empty();g.openShop();
+      check(ui.shopSel==='ar','can afford rifle');
+      item.click();g.closeShop();w.select('knife');step();
+      check(w.current==='knife' && !w.pending && !w.autoSelect,'manual override');
+      w.reset();p.cash=300;g.openShop();item.click();g.closeShop();step();
+      check(w.current==='ar' && w.isFull('pistol') && p.cash===150,'keep loaded rifle');
+      return checks;
+    } finally {
+      g.state='paused';g.toMenu();ui.hide('shop');ui.shopSel=choice;g.setMode(mode);
+      input.fallback=fallback;sound.init=init;sound.ready=ready;
+    }
+  });
+  return result;
+}
+
 export async function checkBackup(page){
   const result=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT, w=g.weapons, i=g.input, previous=g.mode;

@@ -31,7 +31,7 @@ import { checkAim, checkSights, checkCameraSettings, checkReticle } from './chec
 import { checkSmoke } from './check-cs-smoke.mjs';
 import { checkHandling } from './check-cs-handling.mjs';
 import { checkPerception } from './check-cs-perception.mjs';
-import { checkBackup } from './check-cs-backup.mjs';
+import { checkBackup, checkSidearmShop } from './check-cs-backup.mjs';
 import { checkWeather } from './check-cs-weather.mjs';
 import { checkMarks } from './check-cs-marks.mjs';
 
@@ -90,6 +90,7 @@ try {
   report.throws = await checkThrows(page);
   report.motion = await checkMotion(page);
   report.backup = await checkBackup(page);
+  report.sidearmShop = await checkSidearmShop(page);
   report.signalHazards = await checkSignalHazards(page);
   report.signal = await checkSignal(page);
   report.touch = await checkTouch(page);
@@ -276,9 +277,25 @@ try {
       for (const lang of ['en', 'zh']) {
         u.setLang(lang, false);
         for (const name of ['start', 'shop', 'pause', 'end']) {
+          if (name === 'shop') u.refreshShop();
           if (name === 'end') u.showEnd(true); else u.show(name);
           const panel = $(name === 'start' ? '.start-content' : '.' + name + '-panel');
           if (panel.scrollWidth > panel.clientWidth + 1) issues.push([lang, name, 'horizontal scroll']);
+          if (name === 'shop') {
+            const body=$('.shop-body'), close=$('#shop-close');
+            const view=body.getBoundingClientRect(), before=close.getBoundingClientRect();
+            body.scrollTop=0;
+            for (const btn of Object.values(u.shopItems)) {
+              const b=btn.getBoundingClientRect();
+              if (b.height<44 || b.top<view.top-1 || b.bottom>view.bottom+1)
+                issues.push([lang,name,btn.dataset.item,'offscreen or too small']);
+            }
+            body.scrollTop=body.scrollHeight;
+            if (body.scrollWidth>body.clientWidth+1 || before.height<44 ||
+                close.getBoundingClientRect().top!==before.top || before.bottom>innerHeight)
+              issues.push([lang,name,'scroll or return button']);
+            body.scrollTop=0;
+          }
           if (name === 'pause') {
             const options=$('#pause-options'), resume=$('#btn-resume');
             if(options.scrollWidth>options.clientWidth+1) issues.push([lang,name,'settings overflow']);

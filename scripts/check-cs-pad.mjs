@@ -141,7 +141,14 @@ export async function checkGamepad(browser, origin) {
       tap(12);check(g.state==='shop' && $('shop-close').textContent.includes('B'),'open shop');
       nextRow('[data-item=sniper]');tap(0);
       check(w.inv.sniper.owned && p.cash<9000,'shop purchase');
-      tap(1);check(g.state==='playing' && !controller.locks,'shop return');
+      const balance=p.cash;
+      tap(15);check(document.activeElement===g.ui.shopItems.frag,'right to adjacent item');
+      tap(13);check(document.activeElement===g.ui.shopItems.pistol,'down to next pair');
+      tap(0);tap(0);
+      check(w.isFull('pistol') && p.cash===balance-150,'one refill charge');
+      tick([1,7]);tick([7]);
+      check(g.state==='playing' && !controller.locks && !i.fire && !i.firePressed,'shop return');
+      tick();
 
       tap(9);
       nextRow('#set-sens');tap(15);

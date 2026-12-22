@@ -308,36 +308,38 @@ kbd{font-family:var(--mono);font-size:11px;min-width:54px;text-align:center;padd
 .pause-panel h2{font-size:clamp(19px,4vw,26px);letter-spacing:.04em;margin-right:auto}
 .pause-panel p{margin:0 0 18px;color:var(--c-dim);font-size:12px;letter-spacing:.2em;text-transform:uppercase}
 
-.shop-panel{width:min(1060px,100%);padding:20px 26px 16px;max-height:100%;overflow:auto}
+.shop-panel{width:min(1060px,100%);padding:20px 24px 16px;max-height:100%;display:flex;flex-direction:column;overflow:hidden}
+.shop-panel>:not(.shop-body){flex:none}
 .shop-head{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;padding-bottom:10px;
   border-bottom:1px solid var(--c-line);margin-bottom:14px}
 .shop-head h2{font-size:26px;margin-top:6px}
 .shop-cash{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
 #shop-cash{font-size:30px;font-weight:800;color:var(--c-ok);font-variant-numeric:tabular-nums}
-.shop-item{pointer-events:auto;cursor:pointer;position:relative;display:grid;grid-template-columns:34px 92px 1fr auto;
+.shop-item{pointer-events:auto;cursor:pointer;position:relative;display:grid;grid-template-columns:34px 92px minmax(0,1fr) auto;
   grid-template-rows:auto auto;column-gap:12px;row-gap:3px;align-items:center;text-align:left;padding:9px 14px;
   background:var(--c-panel);border:1px solid var(--c-line);border-radius:10px;
   transition:border-color .12s ease, background .12s ease, transform .12s ease}
 .shop-item:hover{border-color:var(--c-cool);background:var(--c-glass-a);transform:translateY(-1px)}
 .shop-item .key{grid-row:1 / span 2;font-family:var(--mono);font-size:13px;width:30px;height:30px;display:flex;
   align-items:center;justify-content:center;border:1px solid var(--c-line);border-radius:6px;color:var(--c-cool)}
-.shop-item .nm{font-size:14px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.shop-item .nm{font-size:14px;font-weight:700;letter-spacing:.03em}
 .shop-item .ds{grid-column:3;font-size:11px;color:var(--c-dim);letter-spacing:.02em}
 .shop-item .pr{grid-column:4;grid-row:1;font-size:17px;font-weight:800;color:var(--c-ok);text-align:right;
   font-variant-numeric:tabular-nums}
-.shop-item .st{grid-column:4;grid-row:2;font-size:10px;letter-spacing:.14em;text-transform:uppercase;
+.shop-item .st{grid-column:4;grid-row:2;font-size:11px;
   color:var(--c-faint);text-align:right}
 .shop-item.poor .pr{color:var(--c-danger)}
-.shop-item.poor,.shop-item.full{opacity:.55}
+.shop-item.poor,.shop-item.full{opacity:.72}
+.shop-item.sel{opacity:1}
 .shop-item.bought{animation:bought .4s ease-out}
 .shop-item.denied{animation:denied .3s ease-out}
 @keyframes bought{0%{background:var(--c-ok)}100%{background:var(--c-panel)}}
 @keyframes denied{0%,100%{transform:none}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
-.shop-foot{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:12px;font-size:11px;letter-spacing:.14em;
-  text-transform:uppercase;color:var(--c-dim)}
+.shop-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px;font-size:12px;letter-spacing:.025em;color:var(--c-dim)}
+#shop-note{min-width:0;line-height:1.25;overflow-wrap:anywhere}
 .shop-foot b{color:var(--c-fg)}
 #shop-close{pointer-events:auto;cursor:pointer;background:none;border:1px solid var(--c-line);border-radius:6px;
-  padding:6px 14px;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--c-fg)}
+  min-height:44px;flex-shrink:0;padding:6px 14px;font-size:12px;letter-spacing:.04em;color:var(--c-fg)}
 #shop-close:hover{border-color:var(--c-cool);color:var(--c-cool)}
 
 .end-panel{width:min(660px,100%);padding:30px 40px;text-align:center;max-height:100%;overflow:auto}
@@ -407,11 +409,13 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
 
 .shop-how{margin:-4px 0 12px;font-size:12.5px;line-height:1.5;color:var(--c-dim)}
 .shop-how b{color:var(--c-fg)}
-.shop-body{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:16px}
-.shop-list{display:flex;flex-direction:column;gap:8px}
+.shop-body{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:16px;
+  min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:3px}
+.shop-list{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-content:start}
 .shop-item .thumb{grid-row:1 / span 2;width:92px;height:52px;display:block;border-radius:6px;
   background:radial-gradient(ellipse at 50% 45%, var(--c-stage-a), var(--c-stage-b))}
 .shop-item.sel{border-color:var(--c-cool);background:var(--c-glass-a)}
+.shop-item:focus-visible,#pv-buy:focus-visible{outline-offset:-3px}
 .shop-preview{display:flex;flex-direction:column;gap:8px;padding:14px 16px;background:var(--c-panel);
   border:1px solid var(--c-line);border-radius:12px;min-width:0}
 #shop-canvas{width:100%;height:auto;aspect-ratio:16 / 9;max-height:190px;object-fit:contain;display:block;border-radius:8px;
@@ -426,7 +430,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
 #pv-stats .num{font-variant-numeric:tabular-nums;color:var(--c-fg);text-align:right}
 .pv-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:auto;padding-top:6px}
 #pv-status{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--c-dim)}
-#pv-buy{padding:10px 22px;font-size:13px;letter-spacing:.14em;white-space:nowrap}
+#pv-buy{min-height:44px;padding:10px 22px;font-size:13px;letter-spacing:.1em;white-space:nowrap}
 #pv-buy.off{opacity:.45}
 
 .btn-row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
@@ -508,7 +512,10 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
   .shop-item .st{font-size:10px;letter-spacing:0}
   .shop-preview{padding:10px}
   #pv-buy{padding:10px}
-  .shop-foot,.pv-foot{flex-wrap:wrap}
+  .pv-foot{flex-wrap:wrap}
+  .shop-foot{gap:6px;letter-spacing:0}
+  #shop-close{padding-inline:10px;letter-spacing:0}
+  html:lang(zh-CN) .shop-foot,.shop-foot{font-size:11px}
   .end-panel h1{font-size:clamp(24px,6vw,36px)}
   .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
   .stat .v{font-size:19px}
@@ -541,6 +548,55 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
   #subs{bottom:6%}
   .help-panel h3{margin-bottom:3px}
   .help-panel .keylist div{padding:2px 0}
+}
+@media(max-height:730px),(max-width:1024px) {
+  .shop-item{grid-template-columns:24px 66px minmax(0,1fr) auto;padding:6px 10px;gap:2px 9px;min-height:54px}
+  .shop-item .key{width:24px;height:24px;font-size:12px}
+  .shop-item .thumb{width:66px;height:37px}
+  .shop-item .pr{font-size:15px}
+  .shop-item .nm{font-size:13px;letter-spacing:0}
+  .shop-how{font-size:12px;margin-bottom:8px}
+}
+@media(min-height:581px) and (max-height:640px) {
+  .shop-panel{padding-block:14px}
+  .shop-head{margin-bottom:8px;padding-bottom:6px}
+  .shop-head h2{font-size:21px;margin-top:2px}
+}
+@media(max-height:580px),(max-width:540px) {
+  #shop{padding:8px}
+  .shop-panel{padding:10px}
+  .shop-head{align-items:center;padding-bottom:6px;margin-bottom:6px;gap:6px}
+  .shop-head h2{font-size:18px;line-height:1.2;margin-top:2px}
+  #shop-cash{font-size:20px}
+  .shop-head .eyebrow{letter-spacing:.1em}
+  .shop-body{grid-template-columns:minmax(0,1fr);gap:8px}
+  .shop-list{gap:5px}
+  .shop-item{grid-template-columns:20px 46px minmax(0,1fr) auto;gap:2px 6px;min-height:49px;padding:5px 7px}
+  .shop-item .key{width:20px;height:22px}
+  .shop-item .thumb{width:46px;height:26px}
+  .shop-item .nm{font-size:12px}
+  .shop-item .ds,.shop-item .st{font-size:10px;letter-spacing:0}
+  .shop-item .pr{font-size:13px}
+  .shop-how{margin:0 0 6px;font-size:11px;line-height:1.25}
+  .shop-foot{margin-top:6px}
+}
+@media(max-height:460px),(max-height:520px) and (max-width:540px) {
+  .shop-head .eyebrow,.shop-cash .lbl,.shop-how{display:none}
+  .shop-head h2{margin:0}
+  .shop-panel{padding-block:7px}
+}
+@media(max-width:419px) and (max-height:480px) {
+  .shop-list{gap:3px}
+  .shop-item{min-height:46px;padding-block:4px}
+}
+@media(min-width:420px) and (max-height:580px) {
+  .shop-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .shop-item{min-height:clamp(49px,17vh,68px)}
+}
+@media(min-width:420px) and (max-width:595px) and (max-height:580px),(max-width:345px) {
+  .shop-item{grid-template-columns:20px 0 minmax(0,1fr) auto;column-gap:4px}
+  .shop-item .thumb{display:none}
+  .shop-item .nm{grid-column:3}
 }
 @media (prefers-reduced-motion:reduce){
   #banner{display:none}
@@ -677,13 +733,13 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
 </div>
 
 <!-- ───────── Tactical buy menu ───────── -->
-<div id="shop" class="overlay hidden" role="dialog" aria-label="Tactical buy menu">
+<div id="shop" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="shop-title">
   <div class="glass shop-panel">
     <div class="shop-head">
-      <div><div class="eyebrow" data-i18n="shop.eyebrow">Supply cache · the fight is paused</div><h2 data-i18n="shop.title">Tactical Buy Menu</h2></div>
+      <div><div class="eyebrow" data-i18n="shop.eyebrow">Supply cache · the fight is paused</div><h2 id="shop-title" data-i18n="shop.title">Tactical Buy Menu</h2></div>
       <div class="shop-cash"><span class="lbl" data-i18n="shop.balance">Balance</span><span id="shop-cash">$1,000</span></div>
     </div>
-    <div class="shop-how" data-i18n-html="shop.how">Hover an item to preview it · <b>click</b> it or press its number <b>1–5</b> to buy · <b>B</b> / <b>Esc</b> returns to the fight</div>
+    <div class="shop-how" data-i18n-html="shop.how">Hover to preview · <b>Click</b> or press <b>1–6</b> to buy · <b>B</b> / <b>Esc</b> to return</div>
     <div class="shop-body">
       <div class="shop-list">
         <button type="button" class="shop-item" data-item="armor"><span class="key">1</span><canvas class="thumb" width="184" height="104"></canvas><span class="nm"></span><span class="pr"></span><span class="ds"></span><span class="st"></span></button>
@@ -691,6 +747,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
         <button type="button" class="shop-item" data-item="sniper"><span class="key">3</span><canvas class="thumb" width="184" height="104"></canvas><span class="nm"></span><span class="pr"></span><span class="ds"></span><span class="st"></span></button>
         <button type="button" class="shop-item" data-item="frag"><span class="key">4</span><canvas class="thumb" width="184" height="104"></canvas><span class="nm"></span><span class="pr"></span><span class="ds"></span><span class="st"></span></button>
         <button type="button" class="shop-item" data-item="smoke"><span class="key">5</span><canvas class="thumb" width="184" height="104"></canvas><span class="nm"></span><span class="pr"></span><span class="ds"></span><span class="st"></span></button>
+        <button type="button" class="shop-item" data-item="pistol"><span class="key">6</span><canvas class="thumb" width="184" height="104"></canvas><span class="nm"></span><span class="pr"></span><span class="ds"></span><span class="st"></span></button>
       </div>
       <div class="shop-preview">
         <canvas id="shop-canvas" width="640" height="360"></canvas>
@@ -700,7 +757,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
         <div class="pv-foot"><span id="pv-status"></span><button type="button" class="btn" id="pv-buy"></button></div>
       </div>
     </div>
-    <div class="shop-foot"><span id="shop-note"></span><button type="button" id="shop-close" data-i18n="shop.close">Back to the fight · B</button></div>
+    <div class="shop-foot"><span id="shop-note" role="status"></span><button type="button" id="shop-close" data-i18n="shop.close">Back to the fight · B</button></div>
   </div>
 </div>
 
@@ -1103,7 +1160,7 @@ const CFG = {
   },
   fall: { safe: 3.5, perM: 17, hard: 2.1 },
   noise: { walk: 8, sprint: 17, jump: 6, land: 9, hardLand: 20, reload: 7, clink: 12, metal: 1.25 },
-  eco: { kill: 300, armor: 400, ar: 600, sniper: 1000, frag: 200, smoke: 150, maxFrag: 4, maxSmoke: 3 },
+  eco: { kill: 300, armor: 400, ar: 600, sniper: 1000, frag: 200, smoke: 150, pistol: 150, maxFrag: 4, maxSmoke: 3 },
   ai: {
     hp: 100, heavyHp: 140, regenDelay: 5, regenRate: 10, retreatHp: 45, viewDist: 78, idleViewDist: 40, fovCos: Math.cos(62 * DEG),
     speed: { patrol: 1.9, check: 2.6, search: 3.7, fight: 2.8, push: 4.2, run: 5.6, flee: 6.3 },
@@ -2217,7 +2274,10 @@ const I18N = {
     'loot.cash': '+{v} cash', 'loot.ammo': 'Reserve ammo {v}', 'loot.ammoSold': 'Ammo full — sold for {v}', 'loot.armor': 'Armor plates +{v} AP',
     'shop.eyebrow': 'Supply cache · the fight is paused',
     'shop.title': 'Tactical Buy Menu', 'shop.balance': 'Balance',
-    'shop.how': 'Hover an item to preview it · <b>click</b> it or press its number <b>1–5</b> to buy · <b>{bindB}</b> / <b>Esc</b> returns to the fight',
+    'shop.how': 'Hover to preview · <b>Click</b> or press <b>1–6</b> to buy · <b>{bindB}</b> / <b>Esc</b> to return',
+    'shop.touchHow': 'Tap an item to buy it', 'shop.touchClose': 'Back to the fight',
+    'shop.pistol.name': 'P226 ammo', 'shop.pistol.desc': 'Refill the semi-automatic P226 with {mag} rounds in the magazine and {res} in reserve.',
+    'shop.refill': '{name} ammo', 'shop.sniper.short': 'AX-50 sniper',
     'shop.close': 'Back to the fight · {bindB}',
     'shop.buy': 'Buy · {price}',
     'shop.ar.name': '{rifle} + full ammo', 'shop.sniper.name': '{rifle} + full ammo',
@@ -2520,7 +2580,10 @@ const I18N = {
     'loot.cash': '资金 +{v}', 'loot.ammo': '备用弹药 {v}', 'loot.ammoSold': '弹药已满 —— 折现 {v}', 'loot.armor': '护甲板 +{v}',
     'shop.eyebrow': '补给点 · 战斗已暂停',
     'shop.title': '战术购买菜单', 'shop.balance': '资金',
-    'shop.how': '鼠标悬停可预览物品 · <b>点击</b>物品或按对应数字键 <b>1–5</b> 购买 · 按 <b>{bindB}</b> / <b>Esc</b> 返回战斗',
+    'shop.how': '悬停预览 · <b>点击</b>或按 <b>1–6</b> 购买 · 按 <b>{bindB}</b> / <b>Esc</b> 返回战斗',
+    'shop.touchHow': '点按物品即可购买', 'shop.touchClose': '返回战斗',
+    'shop.pistol.name': 'P226 手枪弹药', 'shop.pistol.desc': '为 P226 半自动手枪补满弹药，弹匣 {mag} 发，备弹 {res} 发。',
+    'shop.refill': '{name} 弹药', 'shop.sniper.short': 'AX-50 狙击枪',
     'shop.close': '返回战斗 · {bindB}',
     'shop.buy': '购买 · {price}',
     'shop.ar.name': '{rifle} + 满弹药', 'shop.sniper.name': '{rifle} + 满弹药',
@@ -5529,9 +5592,23 @@ class Input {
     }
     if (inGame && !typing && (raw === 'Space' || raw === 'Tab' || raw.startsWith('Arrow'))) e.preventDefault();
     if (g.state === 'shop') {
+      if (raw==='Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const buttons=[...g.ui.el.shop.querySelectorAll('button')], index=buttons.indexOf(document.activeElement);
+        e.preventDefault();
+        buttons[index<0 ? 0 : (index+buttons.length+(e.shiftKey?-1:1))%buttons.length].focus();
+        return;
+      }
+      if (e.repeat && (raw==='Enter' || raw==='Space')) e.preventDefault();
       if (e.repeat) return;
       if (code === 'KeyB' || code === 'Escape') { e.preventDefault(); g.closeShop(); }
-      else if (code.startsWith('Digit')) { const i = parseInt(code.slice(5), 10) - 1; const items = ['armor', 'ar', 'sniper', 'frag', 'smoke']; if (items[i]) g.buy(items[i]); }
+      else if (code.startsWith('Digit')) {
+        const id=g.ui.shopKeys[code.slice(5)];
+        if(id && !e.ctrlKey && !e.altKey && !e.metaKey) {
+          e.preventDefault();
+          g.ui.shopItems[id].focus();
+          g.buy(id);
+        }
+      }
       return;
     }
     const el = e.target, onControl = !!(el?.closest?.('button, input, a, summary') && el.getClientRects().length);
@@ -6082,7 +6159,7 @@ class WeaponSystem {
       const d = WEAPONS[id], st = this.inv[id], fresh = !st.owned;
       st.owned = true; st.mag = d.mag; st.reserve = d.reserveMax;
       if (id === this.current) { this.reloading = false; this.emptyShot=false; this.resetBolt(); this.resetMag(); }
-      if (fresh) this.autoSelect = id;
+      if (fresh || (!this.pending && !this.pendingThrow && this.dry(this.current))) this.autoSelect = id;
     }
   }
   addAmmo() {
@@ -7904,9 +7981,10 @@ class UIManager {
     this.helpPanel = this.el.help.querySelector('.help-panel');
     this.slots = {};
     document.querySelectorAll('.slot').forEach((s) => { this.slots[s.dataset.slot] = s; });
-    this.shopItems = {}; this.shopSel = 'ar';
+    this.shopItems = {}; this.shopKeys = {}; this.shopSel = 'ar';
     document.querySelectorAll('.shop-item').forEach((b) => {
       const id = b.dataset.item; this.shopItems[id] = b;
+      this.shopKeys[b.querySelector('.key').textContent]=id;
       b.addEventListener('click', () => { this.selectShop(id, true); game.buy(id); });
       b.addEventListener('mouseenter', () => this.selectShop(id)); b.addEventListener('focus', () => this.selectShop(id));
     });
@@ -8005,15 +8083,15 @@ class UIManager {
   cls(key, el, name, on) { if (this.cache[key] === on) return; this.cache[key] = on; el.classList.toggle(name, on); }
   show(name) {
     this.el[name].classList.remove('hidden');
+    if (name==='pause' || name==='shop') this.el.hud.inert=true;
     if (name==='pause') {
-      this.el.hud.inert=true;
       this.$('pause-options').scrollTop=0;
       if (!document.hidden) this.$('btn-resume').focus({preventScroll:true});
     }
   }
   hide(name) {
     this.el[name].classList.add('hidden');
-    if (name==='pause') this.el.hud.inert=false;
+    if (name==='pause' || name==='shop') this.el.hud.inert=false;
   }
   hideOverlays() { this.hide('start'); this.hide('pause'); this.hide('shop'); this.hide('end'); this.show('hud'); }
   $(id) { return document.getElementById(id); }
@@ -8391,9 +8469,10 @@ class UIManager {
       return { name: tr('w.armor'), desc: tr('shop.armor.desc'), st: tr('shop.st.ap', { a: Math.round(P.armor), m: CFG.player.maxAp }),
         full: P.armor >= CFG.player.maxAp, model: 'vest', stats: [['stat.absorb', 70, '70%']] };
     }
-    if (id === 'ar' || id === 'sniper') {
+    if (WEAPONS[id]?.kind==='gun') {
       const d = WEAPONS[id], inv = W.inv[id], mid = modelOf(id);
-      return { name: tr('shop.' + id + '.name', { rifle: weaponName(id) }), desc: tr('shop.' + mid + '.desc', {
+      const label=inv.owned ? tr('shop.refill',{name:d.short}) : id==='sniper' ? tr('shop.sniper.short') : d.short;
+      return { label,name: tr('shop.' + id + '.name', { rifle: weaponName(id) }), desc: tr('shop.' + mid + '.desc', {
         mag:d.mag, res:d.reserveMax, aim:padHints?'LT':g.input.touch.enabled?tr('touch.aim'):tr('key.rmb'),
       }),
         st: inv.owned ? tr('shop.st.ammo', { a: inv.mag, b: inv.reserve }) : tr('shop.st.notOwned'), full: W.isFull(id), model: mid,
@@ -8409,10 +8488,13 @@ class UIManager {
 
   refreshShop() {
     const P = this.game.player, E = CFG.eco;
+    const touch=this.game.input.touch.enabled && !padHints;
+    this.$('shop').querySelector('.shop-how').innerHTML=tr(touch?'shop.touchHow':'shop.how');
+    this.$('shop-close').textContent=tr(touch?'shop.touchClose':'shop.close');
     this.el.shopCash.textContent = money(P.cash);
     for (const id of Object.keys(this.shopItems)) {
       const b = this.shopItems[id], i = this.shopInfo(id), poor = !i.full && P.cash < E[id];
-      b.querySelector('.nm').textContent = i.name; b.querySelector('.ds').textContent = i.st; b.querySelector('.pr').textContent = money(E[id]);
+      b.querySelector('.nm').textContent = i.label || i.name; b.querySelector('.ds').textContent = i.st; b.querySelector('.pr').textContent = money(E[id]);
       b.querySelector('.st').textContent = i.full ? tr('shop.st.full') : poor ? tr('shop.need', { v: money(E[id] - P.cash) }) : '';
       b.classList.toggle('full', i.full); b.classList.toggle('poor', poor); b.classList.toggle('sel', id === this.shopSel);
     }
@@ -8445,7 +8527,7 @@ class UIManager {
   shopFeedback(id, ok, text) {
     const b = this.shopItems[id]; if (!b) return;
     this.retrigger(b, ok ? 'bought' : 'denied'); this.$('shop-note').textContent = text || '';
-    if (ok) this.retrigger(this.showcase.canvas, 'pop'); else if (text) b.querySelector('.st').textContent = text;
+    if (ok) this.retrigger(this.showcase.canvas, 'pop');
   }
 
   showBoard(open) {
@@ -9239,11 +9321,25 @@ class Game {
   openShop() {
     if (this.state !== 'playing' || !this.player.alive) return;
     this.state = 'shop'; this.input.release(); this.ui.$('shop-note').textContent = '';
+    const w=this.weapons,cash=this.player.cash;
+    if(w.dry(w.current)) {
+      const noAmmo=['ar','sniper','pistol'].every(id=>!w.available(id) || w.dry(id));
+      this.ui.shopSel=noAmmo && cash<CFG.eco[w.current] && cash>=CFG.eco.pistol ? 'pistol' : w.current;
+    }
     if (this.ui.showcase.needsThumbs) this.ui.showcase.thumbs();
     this.ui.refreshShop(); this.ui.hide('help'); this.ui.show('shop');
+    this.ui.$('shop').querySelector('.shop-body').scrollTop=0;
+    const selected=this.ui.shopItems[this.ui.shopSel];
+    if(!this.input.touch.enabled) selected.focus({preventScroll:true});
+    if(w.dry(w.current)) selected.scrollIntoView({block:'nearest'});
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
   }
-  closeShop() { if (this.state !== 'shop') return; this.ui.hide('shop'); this.state = 'resuming'; this.resumeT = 0; this.enterPlay(); }
+  closeShop() {
+    if (this.state !== 'shop') return;
+    this.ui.hide('shop');
+    this.canvas.focus({preventScroll:true});
+    this.state = 'resuming'; this.resumeT = 0; this.enterPlay();
+  }
 
   setSensitivity(v, quiet) {
     this.sensK = clamp(v, 0.25, 4);
@@ -9254,18 +9350,20 @@ class Game {
 
   buy(id) {
     if (this.state !== 'shop') return false;
-    const P = this.player, W = this.weapons, E = CFG.eco, price = E[id]; if (price === undefined) return false;
+    if(!Object.hasOwn(this.ui.shopItems,id)) return false;
+    const P = this.player, W = this.weapons, E = CFG.eco, price = E[id];
     let reason = '';
     if (id === 'armor' && P.armor >= CFG.player.maxAp) reason = tr('shop.r.armorFull');
-    else if ((id === 'ar' || id === 'sniper') && W.isFull(id)) reason = tr('shop.r.ammoFull');
+    else if (WEAPONS[id]?.kind==='gun' && W.isFull(id)) reason = tr('shop.r.ammoFull');
     else if (id === 'frag' && W.frags >= E.maxFrag) reason = tr('shop.r.max');
     else if (id === 'smoke' && W.smokes >= E.maxSmoke) reason = tr('shop.r.max');
     else if (P.cash < price) reason = tr('shop.need', { v: money(price - P.cash) });
     this.ui.selectShop(id, true);
     if (reason) { this.sound.deny(); this.ui.shopFeedback(id, false, reason); return false; }
+    const item=this.ui.shopInfo(id);
     P.cash -= price; if (id === 'armor') P.armor = CFG.player.maxAp; else W.give(id);
     this.sound.buy(); this.ui.refreshShop();
-    const text = tr('shop.bought', { name: this.ui.shopInfo(id).name, price: money(price) });
+    const text = tr('shop.bought', { name:item.label || item.name,price:money(price) });
     this.ui.shopFeedback(id, true, text); this.ui.toast(text, id === 'armor' ? 'armor' : 'ammo');
     return true;
   }

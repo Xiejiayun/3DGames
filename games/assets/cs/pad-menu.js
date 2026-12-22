@@ -60,7 +60,12 @@ export class PadMenu {
     const step=direction==='up'||direction==='left' ? -1 : 1;
     if(this.scene==='shop') {
       const all=lines.flat();
-      this.focus(all[wrap(all.indexOf(current)+step,all.length)]);
+      const items=lines[0],close=lines[1][0];
+      const pairs=items.length>1 && items[0].offsetTop===items[1].offsetTop;
+      if(pairs && (direction==='up' || direction==='down')) {
+        const next=current===close ? (step>0?0:items.length-1) : index+2*step;
+        this.focus(items[next]||close);
+      } else this.focus(all[wrap(all.indexOf(current)+step,all.length)]);
       return;
     }
     if(direction==='left' || direction==='right') {
@@ -129,7 +134,7 @@ export class PadMenu {
     this.direction=direction;
     if(state.look.y) {
       const panel=document.querySelector({menu:'.start-content',paused:'#pause-options',
-        shop:'.shop-panel',result:'.end-panel',route:'.help-panel'}[scene]);
+        shop:'.shop-body',result:'.end-panel',route:'.help-panel'}[scene]);
       if(panel) panel.scrollTop+=state.look.y*680*dt;
     }
   }

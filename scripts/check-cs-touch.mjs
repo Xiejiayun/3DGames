@@ -157,8 +157,26 @@ export async function checkTouch(page) {
     await tap('[data-pad="shop"]');
     await page.locator('#shop').waitFor({state:'visible'});
     assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.player.cash),cash,'tap through the shop overlay');
+    const shop=await page.evaluate(()=>{
+      const g=MIDNIGHT_PORT, close=g.ui.$('shop-close'), body=document.querySelector('.shop-body');
+      const before=close.getBoundingClientRect(), panel=body.getBoundingClientRect();
+      const visible=Object.values(g.ui.shopItems).every(item=>{
+        const b=item.getBoundingClientRect();
+        return b.top>=panel.top && b.bottom<=panel.bottom && b.height>=44;
+      });
+      body.scrollTop=body.scrollHeight;
+      const stable=close.getBoundingClientRect().top===before.top && before.height>=44;
+      body.scrollTop=0;
+      g.weapons.inv.pistol.reserve=0;
+      return visible && stable;
+    });
+    assert.ok(shop,'touch shop buttons and pinned return');
+    await tap('[data-item="pistol"]');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.weapons.isFull('pistol'));
+    assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.player.cash),cash-150);
     await tap('#shop-close');
     await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');
+    assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.input.fire),false);
     await tap('[data-pad="pause"]');
     await page.locator('#pause').waitFor({state:'visible'});
     await tap('#btn-menu');

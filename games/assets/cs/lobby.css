@@ -75,7 +75,6 @@
 .pad-mode [data-edit-keys],.pad-mode #slots b{display:none}
 .pad-mode #slots .slot span{display:inline}
 .pad-mode #inv .k{font-size:16px;color:var(--c-cool)}
-.pad-mode #help .help-panel{scroll-padding-bottom:50px}
 .pad-mode #shop .shop-item .key{font-size:0}
 .pad-mode #shop .shop-item.sel .key::before{content:"A";font-size:14px}
 .pad-mode #btn-review::after,.pad-mode #btn-board::before{font:700 13px var(--mono);color:var(--c-cool)}
@@ -246,7 +245,32 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(3,1fr)}
   .turn-hint::before{display:none}
 }
 #pause-identity{color:var(--c-cool);margin:0 0 6px;font-size:13px;font-weight:600}
-#route-sheet{width:100%;max-height:31vh;object-fit:contain;background:#060d16;margin:0 auto 9px}
+.route-pane{min-width:0;align-self:start}
+.map-title,.map-key{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  color:#a9c9dd;font-size:12px;line-height:1.4}
+.map-title{margin-bottom:9px}
+.map-title h3{margin:0;letter-spacing:.13em}
+.map-title span{color:var(--c-cool);font-weight:700}
+#map-scale{flex:none;position:relative;display:flex;justify-content:center;padding-bottom:2px;white-space:nowrap;font:11px var(--mono)}
+#map-scale::after{content:"";position:absolute;bottom:-2px;left:0;width:100%;height:4px;border:1px solid;border-top:none}
+#route-sheet:not([hidden]){display:block;width:100%;max-height:min(60vh,100vh - 154px);object-fit:contain;
+  background:radial-gradient(ellipse,#12283d,#060d16);margin:0 auto 9px}
+#help-mission{margin-bottom:16px}
+.help-panel .mission-summary{min-width:0}
+@media(max-width:760px) and (min-width:581px){
+  .help-panel .keylist{grid-template-columns:minmax(0,1fr)}
+  #help-board :is(th,td){padding-inline:2px;font-size:11px}
+}
+@media(max-width:760px) and (orientation:portrait),(max-width:580px){
+  #help .help-panel{grid-template-columns:minmax(0,1fr)}
+}
+@media(min-width:581px) and (max-width:760px) and (orientation:landscape){
+  #help .help-panel{grid-template-columns:1fr 1fr}
+}
+@media(max-height:480px){
+  .map-title{margin-bottom:4px}
+  .map-title,.map-key{font-size:11px}
+}
 #guide-options:not([hidden]){display:flex;flex-wrap:wrap;gap:5px;margin:0 0 8px}
 #guide-options button{
   --accent:#ffcf76;display:flex;align-items:center;gap:6px;min-height:37px;padding:5px 8px;
@@ -377,7 +401,6 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(3,1fr)}
   #boot-status{font-size:11px}
   .start-foot{padding-block:9px 13px;background:#081220e8}
   #btn-deploy::after{margin-left:6px}
-  .mission-summary:has(#route-sheet:not([hidden])){order:-1}
   .help-panel{grid-template-columns:minmax(0,1fr)}
   #objective{max-width:none}
   #topright{top:124px}
@@ -447,9 +470,9 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(3,1fr)}
 .touch-mode #interaction i{bottom:0}
 .touch-mode #help{pointer-events:auto}
 .touch-mode #help-keys{display:none}
-.touch-mode .help-panel .mission-summary{order:-1}
 .touch-mode .help-panel .touch-directions{color:#c7deec;line-height:1.55}
-.touch-mode #touch-back{display:inline-block;font-size:12px;padding:10px 18px;letter-spacing:.07em}
+.touch-mode #touch-back{display:inline-block;font-size:12px;padding:10px 18px;min-height:44px;letter-spacing:.07em}
+.touch-mode #guide-switch{min-height:44px}
 .touch-mode .help-foot span,.touch-mode #hint,.touch-mode #enemy-count,.touch-mode #status-row,
 .touch-mode #slots,.touch-mode #inv,.touch-mode #banner,.touch-mode #center-msg,.touch-mode #tip{display:none}
 .touch-mode #slots.picking{

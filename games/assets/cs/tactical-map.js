@@ -1,0 +1,175 @@
+// The same district image backs the rotating radar and the north-up map.
+// Keep suspended decks separate so a street under a bridge stays legible.
+export function isOverpass(c) {
+  return !c.kind && c.minY>1.8 && c.maxY-c.minY<1 &&
+    c.maxX-c.minX>3 && c.maxZ-c.minZ>3;
+}
+
+export function drawDistrict(ctx,map,height) {
+  ctx.drawImage(map.mapCanvas,0,0);
+  const s=map.mapScale, origin=map.mapOrigin;
+  ctx.save();
+  for(const deck of map.overpasses) {
+    const x=(deck.minX-origin.x)*s, y=(deck.minZ-origin.z)*s;
+    const w=(deck.maxX-deck.minX)*s, h=(deck.maxZ-deck.minZ)*s;
+    const above=deck.maxY-height>1.8;
+    ctx.globalAlpha=above ? .2 : 1;
+    ctx.fillStyle=deck.mapColor;
+    ctx.fillRect(x,y,w,h);
+    ctx.globalAlpha=above ? .75 : 1;
+    ctx.setLineDash(above ? [7,5] : []);
+    ctx.lineWidth=above ? 1.8 : 2.5;
+    ctx.strokeStyle=above ? '#95c8de' : '#d2edf4';
+    ctx.strokeRect(x,y,w,h);
+  }
+  ctx.restore();
+}
+
+export function drawHeight(ctx,x,y,r,delta,color,size=1,opacity=1) {
+  if(Math.abs(delta)<=1.8) return;
+  const dir=Math.sign(delta);
+  ctx.save();
+  ctx.translate(x,y-dir*r);
+  ctx.scale(size,-dir*size);
+  ctx.globalAlpha=opacity;
+  ctx.lineWidth=8;
+  ctx.lineCap='round';
+  ctx.lineJoin='round';
+  ctx.strokeStyle='#07121e';
+  ctx.beginPath();
+  ctx.moveTo(-7,4);
+  ctx.lineTo(0,10);
+  ctx.lineTo(7,4);
+  ctx.stroke();
+  ctx.lineWidth=4;
+  ctx.strokeStyle=color;
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Only offset labels on the paused map. The live radar must keep exact
+// bearings and should not rearrange symbols as people pass each other.
+export function placeLabel(canvas,occupied,anchor,r,delta,size) {
+  const extra=Math.abs(delta)>1.8 ? 13*size : 0;
+  const margin=r+2*size;
+  const minY=margin+(delta>0?extra:0), maxY=canvas.height-margin-(delta<0?extra:0);
+  const {x,y}=anchor;
+  const nearby=occupied.reduce((best,q)=>Math.hypot(q.x-x,q.y-y)<Math.hypot(best.x-x,best.y-y)?q:best,occupied[0]||anchor);
+  const start=x===nearby.x && y===nearby.y ? -Math.PI/2 : Math.atan2(y-nearby.y,x-nearby.x);
+  // Search from the true position outwards, favouring the side away from
+  // the nearest marker. Leave enough space for the selected ring and caret.
+  let best,clearance=-Infinity;
+  scan: for(let ring=0;ring<=22;ring++) {
+    for(let i=0;i<(ring?16:1);i++) {
+      const angle=start+(i%2?1:-1)*Math.ceil(i/2)*Math.PI/8;
+      const px=Math.max(margin,Math.min(canvas.width-margin,x+Math.cos(angle)*ring*5*size));
+      const py=Math.max(minY,Math.min(maxY,y+Math.sin(angle)*ring*5*size));
+      let gap=Infinity;
+      for(const q of occupied) gap=Math.min(gap,Math.hypot(px-q.x,py-q.y)-q.r-r-extra);
+      if(gap>clearance) { best={x:px,y:py}; clearance=gap; }
+      if(gap>=5*size) break scan;
+    }
+  }
+  occupied.push({...best,r:r+extra});
+  return best;
+}
+
+// Scale symbols independently of the terrain. At the smallest supported
+// viewport a fixed 20-pixel number used to shrink to three CSS pixels.
+export class TacticalPlot {
+  constructor(ctx,project,player,clip=null,scale=1) {
+    this.ctx=ctx;
+    this.project=project;
+    this.player=player;
+    this.clip=clip;
+    this.size=clip ? 1 : Math.min(3.6,Math.max(1,.65/scale));
+    if(!clip) {
+      this.occupied=[{...project(player.x,player.z),r:16*this.size}];
+      this.labels=[];
+    }
+  }
+
+  route(path,color) {
+    if(!path.length) return;
+    const {ctx,project,player,size}=this;
+    const start=project(player.x,player.z);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(start.x,start.y);
+    for(const step of path) {
+      const p=project(step.x,step.z);
+      ctx.lineTo(p.x,p.y);
+    }
+    ctx.lineCap='round';
+    ctx.lineJoin='round';
+    ctx.lineWidth=6*size;
+    ctx.strokeStyle='#07101ba6';
+    ctx.stroke();
+    ctx.setLineDash([7*size,6*size]);
+    ctx.strokeStyle=color;
+    ctx.lineWidth=3*size;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  pin(point,text,color,radius,selected=false,icon=null) {
+    const {ctx,project,clip,size,player}=this;
+    const anchor=project(point.x,point.z);
+    const {x,y}=anchor;
+    const r=radius*size, delta=point.y-player.y;
+    const padding=r+(selected?5:0)*size;
+    const height=Math.abs(delta)>1.8 ? 13*size : 0;
+    const pin={radius,padding,delta,color,text,selected,icon};
+    if(clip) {
+      const {c,range}=clip, dx=x-c, dy=y-c;
+      const reach=Math.min(range,c-padding-height-2);
+      const ratio=Math.min(1,reach/(Math.hypot(dx,dy)||1));
+      this.drawPin(c+dx*ratio,c+dy*ratio,pin);
+      return;
+    }
+    const at=placeLabel(ctx.canvas,this.occupied,anchor,padding,delta,size);
+    if(Math.hypot(at.x-x,at.y-y)>padding) {
+      ctx.save();
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(at.x,at.y);
+      ctx.strokeStyle='#061422';ctx.lineWidth=5*size;ctx.stroke();
+      ctx.strokeStyle=color;ctx.lineWidth=2*size;ctx.stroke();
+      ctx.restore();
+    }
+    this.labels.push({at,pin});
+    return at;
+  }
+
+  drawLabels() {
+    // Paint over connector lines so that a later label cannot cross a digit.
+    for(const {at,pin} of this.labels) this.drawPin(at.x,at.y,pin);
+  }
+
+  drawPin(x,y,{radius,padding,delta,color,text,selected,icon}) {
+    const {ctx,size}=this;
+    if(icon) {
+      const r=radius*size;
+      ctx.drawImage(icon,x-r,y-r,2*r,2*r);
+      drawHeight(ctx,x,y,padding,delta,color,size);
+      return;
+    }
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(size,size);
+    ctx.fillStyle=color;
+    ctx.strokeStyle='#061422';
+    ctx.lineWidth=3;
+    ctx.beginPath();ctx.arc(0,0,radius,0,Math.PI*2);ctx.fill();ctx.stroke();
+    if(selected) {
+      ctx.strokeStyle='#fff';
+      ctx.beginPath();ctx.arc(0,0,radius+5,0,Math.PI*2);ctx.stroke();
+    }
+    if(text) {
+      ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.font='bold 20px sans-serif';ctx.fillStyle='#061422';
+      ctx.fillText(text,0,1,2*radius-3);
+    }
+    ctx.restore();
+    drawHeight(ctx,x,y,padding,delta,color,size);
+    return {x,y};
+  }
+}

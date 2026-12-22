@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { person } from './scenes.js';
 import { stepLength } from './gait.js';
+import { TacticalPlot, drawDistrict } from './tactical-map.js';
 
 // Connect moving endpoints to the baked walk graph. A floor test is essential
 // here: a straight line can cross the gap between a terrace and a bridge.
@@ -508,57 +509,48 @@ export class Rescue {
   }
 
   // Use the same transform for the minimap and the route sheet on Tab.
-  plot(ctx, project, cx, cy, radius) {
+  plot(plot) {
     if(!this.group.visible) return;
-    const p=this.game.player.body.pos;
-    ctx.save();
-    ctx.strokeStyle=this.atCache?'#69e5ff':this.exits.includes(this.focus)?'#8dffbe':'#ffdd8c'; ctx.lineWidth=3; ctx.setLineDash([7,5]); ctx.beginPath();
-    let a=project(p.x,p.z);ctx.moveTo(a.x,a.y);
-    for(const node of this.path){a=project(node.x,node.z);ctx.lineTo(a.x,a.y);}
-    ctx.stroke(); ctx.setLineDash([]);
-    const dot=(v,label,fill,r,selected=false)=>{
-      const a=project(v.x,v.z);
-      let x=a.x,y=a.y;
-      const len=Math.hypot(x-cx,y-cy);
-      if(len>radius) { x=cx+(x-cx)*radius/len; y=cy+(y-cy)*radius/len; }
-      ctx.fillStyle=fill;ctx.strokeStyle='#0c1b25';ctx.lineWidth=3;
-      ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();ctx.stroke();
-      if(selected) {
-        ctx.strokeStyle='#fff';ctx.lineWidth=3;
-        ctx.beginPath();ctx.arc(x,y,r+5,0,Math.PI*2);ctx.stroke();
-      }
-      if(label){ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 20px sans-serif';ctx.fillStyle='#081623';ctx.fillText(label,x,y+1,2*r-3);}
-    };
-    if(this.locked) dot(this.relay.position,this.relay.userData.label,'#ffcd63',16);
+    plot.route(this.path,this.atCache?'#69e5ff':this.exits.includes(this.focus)?'#8dffbe':'#ffdd8c');
+    if(this.locked) plot.pin(this.relay.position,this.relay.userData.label,'#ffcd63',16);
     else {
-      for(const w of this.targets) if(w.pin.visible) dot(w.pos,String(w.index+1),'#ffce66',15,w.pin===this.focus);
-      for(const w of this.people) if(w.follow) dot(w.pos,'','#98fff1',8);
-      for(const [i,gate] of this.exits.entries()) if(gate.visible) {
-        const number=radius===Infinity && this.exits.length>1;
-        dot(gate.position,number?String(i+3):'✓','#7affb4',16,gate===this.focus);
+      for(const w of this.targets) if(w.pin.visible) {
+        const id=w.index+1;
+        const at=plot.pin(w.pos,String(id),'#ffce66',15,w.pin===this.focus);
+        if(!plot.clip) this.sheetPins.push({id,...at});
       }
+      for(const [i,gate] of this.exits.entries()) if(gate.visible) {
+        const number=!plot.clip && this.exits.length>1;
+        const at=plot.pin(gate.position,number?String(i+3):'✓','#7affb4',16,gate===this.focus);
+        if(!plot.clip) this.sheetPins.push({id:i+3,...at});
+      }
+      for(const w of this.people) if(w.follow) plot.pin(w.pos,'','#98fff1',8);
     }
-    ctx.restore();
   }
 
   sheet(canvas) {
     const {map,player}=this.game, ctx=canvas.getContext('2d');
     const s=canvas.width/map.mapCanvas.width;
-    canvas.height=Math.round(map.mapCanvas.height*s);
-    ctx.drawImage(map.mapCanvas,0,0,canvas.width,canvas.height);
+    // Exclude the non-playable strip of sea used by the rotating pier radar.
+    canvas.height=Math.round((map.bounds.maxZ+8-map.mapOrigin.z)*map.mapScale*s);
+    const scale=Math.min(canvas.clientWidth/canvas.width,canvas.clientHeight/canvas.height);
+    const pos=player.body.pos;
+    ctx.save(); ctx.scale(s,s); drawDistrict(ctx,map,pos.y); ctx.restore();
     const project=(x,z)=>({x:(x-map.mapOrigin.x)*s*map.mapScale,y:(z-map.mapOrigin.z)*s*map.mapScale});
-    this.sheetPins=this.destinations.map(({id,node})=>({id,...project(node.position.x,node.position.z)}));
+    const plot=new TacticalPlot(ctx,project,pos,null,scale), k=plot.size;
+    this.sheetPins=[];
+    if (this.game.signalMode) this.game.signal.plot(plot);
+    else if (this.game.mode==='classic') this.game.search.draw(plot,map.mapScale*s);
+    else this.plot(plot);
     const {target,found,icon}=this.game.manifest;
-    if (target && !found) {
-      const a=project(target.x,target.z);
-      ctx.drawImage(icon,a.x-21,a.y-21,42,42);
-    }
-    if (this.game.signalMode) this.game.signal.plot(ctx,project);
-    else if (this.game.mode==='classic') this.game.search.draw(ctx,project,map.mapScale*s);
-    else this.plot(ctx,project,0,0,Infinity);
-    const here=project(player.body.pos.x,player.body.pos.z);
-    ctx.translate(here.x,here.y);ctx.rotate(-player.yaw);
-    ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(0,-14);ctx.lineTo(-10,10);ctx.lineTo(0,5);ctx.lineTo(10,10);ctx.fill();
+    if (target && !found) plot.pin(target,'','#69e5ff',18,false,icon);
+    plot.drawLabels();
+    const here=project(pos.x,pos.z);
+    ctx.save();ctx.translate(here.x,here.y);ctx.rotate(-player.yaw);ctx.scale(k,k);
+    ctx.strokeStyle='#07121e';ctx.lineWidth=4;ctx.lineJoin='round';
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(0,-15);ctx.lineTo(-11,11);ctx.lineTo(0,6);ctx.lineTo(11,11);ctx.closePath();
+    ctx.stroke();ctx.fill();ctx.restore();
+    return map.mapScale*s*scale;
   }
 
   pickOnSheet(canvas,x,y) {

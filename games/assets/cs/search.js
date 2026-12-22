@@ -126,29 +126,20 @@ export class ClassicSearch {
     this.trail.mesh.visible=this.cacheRoute && this.path.length>0;
   }
 
-  draw(ctx,project,scale) {
+  draw(plot,scale) {
     if(!this.areas.length && !this.path.length) return;
-    const here=this.game.player.body.pos;
+    const {ctx,project,size}=plot;
     ctx.save();
-    ctx.setLineDash([8,7]);
-    ctx.lineWidth=3;
+    ctx.setLineDash([8*size,7*size]);
+    ctx.lineWidth=3*size;
     ctx.fillStyle='#ffac4825';
     ctx.strokeStyle=areaColor;
     for(const {centre,radius} of this.areas) {
       const c=project(centre.x,centre.z);
       ctx.beginPath();ctx.arc(c.x,c.y,radius*scale,0,2*Math.PI);ctx.fill();ctx.stroke();
     }
-    if(this.focus && this.path.length) {
-      const start=project(here.x,here.z);
-      ctx.strokeStyle=this.cacheRoute ? cacheColor : areaColor;
-      ctx.beginPath();ctx.moveTo(start.x,start.y);
-      for(const step of this.path) {
-        const p=project(step.x,step.z);
-        ctx.lineTo(p.x,p.y);
-      }
-      ctx.stroke();
-    }
     ctx.restore();
+    if(this.focus) plot.route(this.path,this.cacheRoute ? cacheColor : areaColor);
   }
 
   showHud(ui) {

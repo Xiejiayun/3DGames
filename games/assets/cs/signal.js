@@ -198,7 +198,7 @@ export class SignalMatch {
     try { localStorage.setItem(storageKey,JSON.stringify(this.records)); } catch {}
   }
 
-  plot(ctx,project,clip) { plotSignal(this,ctx,project,clip); }
+  plot(plot) { plotSignal(this,plot); }
 
   showHud(ui) {
     const g=this.game, p=g.player, r=this.round, tr=g.translate;

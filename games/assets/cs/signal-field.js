@@ -107,38 +107,14 @@ export class SignalField {
   }
 }
 
-function dot(ctx,project,p,fill,r,text,clip) {
-  let {x,y}=project(p.x,p.z);
-  if (clip) {
-    const {c,range}=clip, dx=x-c, dy=y-c;
-    const scale=Math.min(1,range/(Math.hypot(dx,dy)||1));
-    x=c+dx*scale; y=c+dy*scale;
-  }
-  ctx.fillStyle=fill; ctx.strokeStyle='#051423'; ctx.lineWidth=3;
-  ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fill(); ctx.stroke();
-  if (text) {
-    ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='bold 20px sans-serif';
-    ctx.fillStyle='#051423'; ctx.fillText(text,x,y+1);
-  }
-}
-
-export function plotSignal(match,ctx,project,clip) {
-  const {player}=match.game, {round,path,point}=match;
-  ctx.save();
-  if (!clip) {
+export function plotSignal(match,plot) {
+  const {round,path,point}=match;
+  plot.route(path,TINT.neutral);
+  plot.pin(point,letter(round.leg),TINT[round.owner],18,!plot.clip);
+  if (!plot.clip) {
     for (const [i,target] of match.beacons.entries()) {
-      if (i!==round.leg) dot(ctx,project,target,i<round.leg?'#798891':'#e5dfb6',14,letter(i));
+      if (i!==round.leg) plot.pin(target,letter(i),i<round.leg?'#798891':'#e5dfb6',14);
     }
   }
-  const start=project(player.body.pos.x,player.body.pos.z);
-  ctx.setLineDash([6,6]); ctx.strokeStyle=TINT.neutral; ctx.lineWidth=3;
-  ctx.beginPath(); ctx.moveTo(start.x,start.y);
-  for (const n of path) {
-    const v=project(n.x,n.z);
-    ctx.lineTo(v.x,v.y);
-  }
-  ctx.stroke(); ctx.setLineDash([]);
-  dot(ctx,project,point,TINT[round.owner],18,letter(round.leg),clip);
-  for (const e of match.allies) if (e.alive) dot(ctx,project,e.body.pos,TINT.home,11,String(e.slot),clip);
-  ctx.restore();
+  for (const e of match.allies) if (e.alive) plot.pin(e.body.pos,String(e.slot),TINT.home,12);
 }

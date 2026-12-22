@@ -200,6 +200,12 @@ export async function checkRescue(page) {
         dt = 1 / [30,60,120][index];
         const plan=g.mission;
         check(g.state==='playing' && g.level===index+1 && g.map.key===site.key,'wrong next mission');
+        check(g.map.overpasses.length===[1,1,2][index],'bridge count');
+        for(const deck of g.map.overpasses) {
+          const x=(deck.minX+deck.maxX)/2, z=(deck.minZ+deck.maxZ)/2;
+          check(g.world.bodyFree(x,0,z,.3,1.74) && g.world.bodyFree(x,deck.maxY,z,.3,1.74),
+            'map marked a solid block as a two-level crossing');
+        }
         check(g.enemies.list.length===[4,5,7][index], 'campaign roster');
         check(player.pos.distanceTo(plan.spawn)<.01 && free(player.pos,g.world),'spawn');
         check(op.group.visible && op.path.length && op.trail.mesh.count, 'no guidance');

@@ -66,6 +66,29 @@ export async function checkTouch(page) {
     await tap('[data-pad="map"]');
     await page.locator('#help').waitFor({state:'visible'});
     const frozen = await page.evaluate(()=>MIDNIGHT_PORT.time);
+    const checkSheet=async()=>{
+      await page.waitForFunction(()=>{
+        const el=document.querySelector('#route-sheet'), g=MIDNIGHT_PORT;
+        const scale=Math.min(el.clientWidth/el.width,el.clientHeight/el.height);
+        const ruler=20*g.map.mapScale*el.width*scale/g.map.mapCanvas.width;
+        return Math.abs(document.querySelector('#map-scale').getBoundingClientRect().width-ruler)<1;
+      });
+      const layout=await page.evaluate(()=>{
+        const g=MIDNIGHT_PORT, el=document.querySelector('#route-sheet'), ctx=el.getContext('2d');
+        const scale=Math.min(el.clientWidth/el.width,el.clientHeight/el.height);
+        const draw=ctx.fillText, sizes=[];
+        ctx.fillText=function(text,...args) {
+          if(text==='1' || text==='2') sizes.push(parseFloat(ctx.font.match(/[\d.]+px/)[0])*ctx.getTransform().d*scale);
+          return draw.call(this,text,...args);
+        };
+        try {g.rescue.sheet(el);} finally {delete ctx.fillText;}
+        const panel=document.querySelector('.help-panel');
+        return {sizes,overflow:panel.scrollWidth-panel.clientWidth,
+          clear:panel.getBoundingClientRect().bottom<=document.querySelector('.help-foot').getBoundingClientRect().top+1};
+      });
+      assert.ok(layout.clear && layout.overflow<2 && layout.sizes.length===2 && Math.min(...layout.sizes)>=12,JSON.stringify(layout));
+    };
+    await checkSheet();
     const pin=await page.locator('#route-sheet').evaluate(canvas=>{
       const rect=canvas.getBoundingClientRect(), m=MIDNIGHT_PORT.rescue.sheetPins.find(p=>p.id===2);
       const k=Math.min(rect.width/canvas.width,rect.height/canvas.height);
@@ -78,6 +101,7 @@ export async function checkTouch(page) {
     await tap('#guide-switch');
     await page.waitForFunction(()=>MIDNIGHT_PORT.rescue.atCache);
     await page.setViewportSize({width:390,height:844});
+    await checkSheet();
     assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.time),frozen);
     await tap('#guide-switch');
     await page.waitForFunction(()=>MIDNIGHT_PORT.rescue.focus===MIDNIGHT_PORT.rescue.targets[0].pin);

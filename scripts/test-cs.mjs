@@ -19,6 +19,35 @@ import { movePlayer, Recoil, recoverSpread } from '../games/assets/cs/handling.j
 import { slideBody } from '../games/assets/cs/fall.js';
 import { KeyBindings } from '../games/assets/cs/keys.js';
 import { PAD, PadState, standardDevice } from '../games/assets/cs/pad-state.js';
+import { drawHeight, placeLabel, TacticalPlot } from '../games/assets/cs/tactical-map.js';
+
+test('tactical map separates teammates at a beacon without shifting live radar bearings',()=>{
+  const canvas={width:800,height:550};
+  for(const size of [1,1.5,2.25,3.2,3.6]) for(const x of [56,400,744]) for(const y of [62,275,488]) {
+    const anchor={x,y}, occupied=[{x,y,r:16*size}];
+    for(const [radius,delta] of [[23,4.5],[12,0],[12,0]]) {
+      const r=radius*size, at=placeLabel(canvas,occupied,anchor,r,delta,size);
+      assert.ok(at.x>=r && at.x<=canvas.width-r && at.y>=r+(delta?13*size:0) && at.y<=canvas.height-r);
+      for(const other of occupied.slice(0,-1)) {
+        assert.ok(Math.hypot(at.x-other.x,at.y-other.y)>=other.r+r,JSON.stringify({occupied,at}));
+      }
+    }
+  }
+  const plot=new TacticalPlot({},(x,z)=>({x,y:z}),{x:0,z:0,y:0},{c:188,range:164});
+  const hits=[];
+  plot.drawPin=(x,y)=>hits.push([x,y]);
+  plot.pin({x:188,y:0,z:188},'A','white',18);
+  plot.pin({x:188,y:4.5,z:188},'2','white',12);
+  plot.pin({x:188,y:4.5,z:600},'3','white',12);
+  assert.deepEqual(hits.slice(0,2),[[188,188],[188,188]]);
+  assert.equal(hits[2][0],188);
+  assert.ok(hits[2][1]>188 && hits[2][1]+12+14<=376);
+  const seen=[];
+  const ctx={save(){},restore(){},translate(){},scale(x,y){seen.push(y);},
+    beginPath(){},moveTo(){},lineTo(){},stroke(){}};
+  for(const dy of [-4,-1.8,0,1.8,4]) drawHeight(ctx,10,10,15,dy,'blue');
+  assert.deepEqual(seen,[1,-1]);
+});
 
 test('Standard controller sticks rescale clear of drift and cap diagonal motion',()=>{
   const s=new PadState();

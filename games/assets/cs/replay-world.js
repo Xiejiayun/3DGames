@@ -209,9 +209,14 @@ export class ReplayWorld {
     this.smoke.update(a.clouds||[],quality,g.reduceMotion.matches);
     r.clear();
     try {
+      const zoomed=!this.following && (a.zooming || b.zooming);
+      g.actorDetail.begin(g,quality,this.view,this.actors,zoomed);
       g.actorShadows.begin(g,quality,this.view,time,this.actors,this.following ? null : this.hero);
       r.render(this.scene,this.view);
-    } finally { g.actorShadows.end(); }
+    } finally {
+      g.actorShadows.end();
+      g.actorDetail.end();
+    }
     if(!this.following && a.alive) { r.clearDepth(); r.render(this.gear,g.vmCamera); }
     return frame;
   }

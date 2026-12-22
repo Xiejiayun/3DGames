@@ -61,12 +61,45 @@ export async function checkActorDetail(page) {
     } catch(error) { if(error!==interrupted) throw error; }
     finally { r.render=render; }
     const recovered=swapped && restored();
+    // Finish zoomed, then seek between the unzoomed and zoomed poses.
+    // The camera, actors and choice of detail must come from the recording.
+    const replay=g.replay;
+    g.state='playing';
+    for(let i=0;i<=15;i++) {
+      g.time=i/20;
+      g.weapons.ads=i>=8 ? 1 : 0;
+      replay.tape.record(g);
+    }
+    g.finish();replay.open();replay.play(false);
+    const display=replay.world;
+    const clones=bot=>bot.rig.damageParts.map(mesh=>[display.targets[replay.tape.nodes.indexOf(mesh)],mesh.geometry]);
+    const front=clones(near),back=clones(far);
+    const full=pairs=>pairs.every(([mesh,geometry])=>mesh.geometry===geometry);
+    const statuses=[];
+    let fail=false;
+    r.render=function(scene,camera) {
+      if(scene===display.scene) {
+        statuses.push([full(front),full(back),restored()]);
+        if(fail) throw interrupted;
+      }
+      return render.call(this,scene,camera);
+    };
+    try {
+      for(const time of [.1,.6,.1]) {
+        fail=statuses.length===2;
+        display.render(time,'low',replay.orbit);
+      }
+    } catch(error) { if(error!==interrupted || !fail) throw error; }
+    finally { r.render=render; }
+    const clean=full(front) && full(back) && restored() && !detail.swapped.length;
+    replay.close();
     g.toMenu(); g.setMode(mode);
-    return {close,distant,ok,head,scoped,fallback,recovered};
+    return {close,distant,ok,head,scoped,fallback,recovered,statuses,clean};
   });
   assert.equal(result.close.drawn,result.close.full);
   assert.ok(result.distant.drawn>0 && result.distant.drawn<result.distant.full*.5,JSON.stringify(result));
   assert.equal(result.head,'head');
-  for(const key of ['ok','scoped','fallback','recovered']) assert.ok(result[key],key);
+  assert.deepEqual(result.statuses,[[true,false,true],[true,true,true],[true,false,true]]);
+  for(const key of ['ok','scoped','fallback','recovered','clean']) assert.ok(result[key],key);
   return result;
 }

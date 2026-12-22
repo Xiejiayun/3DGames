@@ -62,14 +62,14 @@ export class ActorDetail {
     } catch { this.disable(); }
   }
 
-  use(group,view,limit) {
+  use(group,view,limit,playback=false) {
     if(!group.visible) return;
     const p=group.position;
     const depth=-(view[2]*p.x+view[6]*(p.y+.95)+view[10]*p.z+view[14]);
     let parts=this.parts.get(group);
-    // A small overlap prevents the mesh flickering across the threshold
-    // on every step of the camera bob.
-    if(depth<limit*group.scale.y*(parts?.distant ? .9 : 1)) {
+    // Smooth out camera bob in play. Seeking a replay should always choose
+    // the same mesh at the same time, regardless of the preceding frame.
+    if(depth<limit*group.scale.y*(!playback && parts?.distant ? .9 : 1)) {
       if(parts) parts.distant=false;
       return;
     }
@@ -93,13 +93,16 @@ export class ActorDetail {
     }
   }
 
-  begin(g,quality) {
-    if(!this.enabled || g.state==='menu' || g.weapons.ads>.1) return;
-    const camera=g.camera;
+  begin(g,quality,camera=g.camera,actors=null,zoomed=g.weapons.ads>.1) {
+    if(!this.enabled || g.state==='menu' || zoomed) return;
     const pixels=quality==='low'?74:quality==='med'?52:36;
     const limit=Math.max(8,.95*g.canvas.height*camera.projectionMatrix.elements[5]/pixels);
     camera.updateMatrixWorld();
     const view=camera.matrixWorldInverse.elements;
+    if(actors) {
+      for(const root of actors) this.use(root,view,limit,true);
+      return;
+    }
     for(const e of g.enemies.list) this.use(e.group,view,limit);
     for(const e of g.signal.allies) this.use(e.group,view,limit);
     if(g.rescueMode) for(const person of g.rescue.people) this.use(person.actor.root,view,limit);

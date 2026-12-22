@@ -121,6 +121,8 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 .slot.active{color:var(--c-bg);background:var(--c-fg);border-color:var(--c-fg);text-shadow:none}
 .slot.active b{color:var(--c-bg)}
 .slot.locked{opacity:.32}
+.slot.dry:not(.active){border-color:#ff995784;color:#ffac70}
+#weapon-name.dry{color:#ffbd72;letter-spacing:.08em;font-weight:700}
 
 #crosshair{position:absolute;left:50%;top:50%;width:0;height:0;--gap:8px;opacity:1;transition:opacity .09s linear}
 #crosshair i{position:absolute;display:block;background:var(--cross-color,var(--c-fg));box-shadow:0 0 2px var(--c-black)}
@@ -1810,6 +1812,7 @@ const I18N = {
     'msg.notOwned': '{name} not owned — press B to buy',
     'msg.noReserve': 'No reserve ammo — press B to buy',
     'msg.outOfAmmo': 'Out of ammo — press B to buy',
+    'hud.restock': 'B · Resupply', 'hud.touchRestock': 'Tap Shop', 'hud.backup': 'Switching to {name}',
     'msg.killed': '{name} eliminated  +{cash}',
     'msg.left': '{n} hostiles left', 'msg.lastOne': 'One hostile left',
     'msg.sens': 'Mouse sensitivity {v}×', 'msg.muted': 'Sound off', 'msg.unmuted': 'Sound on',
@@ -2077,6 +2080,7 @@ const I18N = {
     'msg.notOwned': '尚未拥有{name} —— 按 B 购买',
     'msg.noReserve': '备用弹药耗尽 —— 按 B 购买',
     'msg.outOfAmmo': '弹药耗尽 —— 按 B 购买',
+    'hud.restock': 'B · 补给弹药', 'hud.touchRestock': '点商店补给', 'hud.backup': '切换至{name}',
     'msg.killed': '已击毙 {name}  +{cash}',
     'msg.left': '还剩 {n} 名敌人', 'msg.lastOne': '只剩最后 1 名敌人',
     'msg.sens': '鼠标灵敏度 {v}×', 'msg.muted': '已静音', 'msg.unmuted': '声音已开启',
@@ -5382,12 +5386,13 @@ class WeaponSystem {
     if (!this.available(this.current)) this.current = this.inv.ar.owned ? 'ar' : 'pistol';
     this.pending = null; this.switchT = 0; this.swapped = false; this.drawK = 1;
     this.cool = 0; this.throwCool = 0; this.bloom = 0; this.burst = 0; this.sinceShot = 9;
+    this.triggerTime = 0; this.nextFire = {}; this.emptyShot = false;
     this.reloading = false; this.reloadT = 0; this.reloadStage = 0;
     this.ads = 0; this.isScoped = false; this.scopeK = 0;
     this.sprintBlend = 0; this.swayX = 0; this.swayY = 0; this.kickZ = 0; this.kickR = 0;
     this.slashT = -1; this.slashHit = false; this.throwT = -1; this.pendingThrow = null; this.afterThrow = null;
     this.flashT = 0; this.wall = 0; this.spreadNow = 1; this.autoSelect = null; this.fireBuf = 0;
-    this.boltK = 0; this.boltHold = false; this.cycleT = -1; this.idleT = 0;
+    this.resetBolt(); this.cycleT = -1; this.idleT = 0;
     for (const sh of this.shells) { sh.life = 0; sh.mesh.visible = false; }
     this.resetMag(); this.showModel(this.current);
     for (const id of ['pistol','ar','sniper']) this.models[id].flash.visible=false;
@@ -5481,6 +5486,31 @@ class WeaponSystem {
   showModel(id) { for (const k of SLOT_ORDER) if (this.models[k]) this.models[k].group.visible = k === id; }
   count(id) { return id === 'frag' ? this.frags : this.smokes; }
   available(id) { const d = WEAPONS[id]; return d.kind === 'nade' ? this.count(id) > 0 : this.inv[id].owned; }
+  dry(id) {
+    const item=this.inv[id];
+    return WEAPONS[id].kind==='gun' && item.owned && !item.mag && !item.reserve;
+  }
+  resetBolt() {
+    this.boltHold=!!WEAPONS[this.current].lockBack && this.inv[this.current].mag===0;
+    this.boltK=this.boltHold ? 1 : 0;
+  }
+  backup() {
+    if(this.pending || this.pendingThrow || !this.dry(this.current)) return;
+    this.emptyShot=false;
+    // Prefer an immediately usable last gun. Never spend a grenade or
+    // carry the old trigger press into the next weapon.
+    const choices=[this.prevWeapon,'pistol','ar','sniper'].filter(id=>
+      WEAPONS[id]?.kind==='gun' && this.available(id) && !this.dry(id));
+    const id=choices.find(key=>this.inv[key].mag>0) || choices[0];
+    const g=this.game;
+    if(!id) {
+      g.ui.message(tr(g.input.touch.enabled?'hud.touchRestock':'msg.outOfAmmo'));
+      return;
+    }
+    g.input.fire=g.input.firePressed=false;
+    this.select(id);
+    g.ui.toast(tr('hud.backup',{name:weaponName(id)}),'ammo');
+  }
   isFull(id) { const d = WEAPONS[id], st = this.inv[id]; return st.owned && st.mag >= d.mag && st.reserve >= d.reserveMax; }
   give(id) {
     const E = CFG.eco;
@@ -5489,7 +5519,7 @@ class WeaponSystem {
     else {
       const d = WEAPONS[id], st = this.inv[id], fresh = !st.owned;
       st.owned = true; st.mag = d.mag; st.reserve = d.reserveMax;
-      if (id === this.current) { this.reloading = false; this.boltHold = false; this.resetMag(); }
+      if (id === this.current) { this.reloading = false; this.emptyShot=false; this.resetBolt(); this.resetMag(); }
       if (fresh) this.autoSelect = id;
     }
   }
@@ -5508,7 +5538,7 @@ class WeaponSystem {
   }
 
   quickSwitch() {
-    if (this.prevWeapon && this.prevWeapon !== (this.pending || this.current) && this.available(this.prevWeapon)) this.select(this.prevWeapon);
+    if (this.prevWeapon && this.prevWeapon !== (this.pending || this.current) && this.available(this.prevWeapon) && !this.dry(this.prevWeapon)) this.select(this.prevWeapon);
     else this.cycle(1);
   }
 
@@ -5520,6 +5550,7 @@ class WeaponSystem {
     if (d.kind !== 'nade' && !this.inv[id].owned) { g.ui.message(tr('msg.notOwned', { name: weaponName(id) })); g.sound.deny(); return; }
     if (this.pendingThrow) { this.afterThrow = id; return; }
     this.prevWeapon = this.pending || this.current;
+    this.emptyShot=false;
     this.pending = id; this.switchT = 0; this.swapped = false;
     this.reloading = false; this.slashT = -1; this.throwT = -1; this.cycleT = -1; this.fireBuf = 0;
     if (g.input.adsToggle || g.input.touch.enabled) g.input.touch.setAim(false);
@@ -5530,7 +5561,7 @@ class WeaponSystem {
     const cur = SLOT_ORDER.indexOf(this.pending || this.current);
     for (let i = 1; i <= SLOT_ORDER.length; i++) {
       const id = SLOT_ORDER[(cur + dir * i + SLOT_ORDER.length * 2) % SLOT_ORDER.length];
-      if (this.available(id)) { this.select(id); return; }
+      if (this.available(id) && !this.dry(id)) { this.select(id); return; }
     }
   }
   resetMag() {
@@ -5544,7 +5575,7 @@ class WeaponSystem {
     if (d.kind !== 'gun' || this.reloading || this.pending || this.pendingThrow || !g.player.alive) return;
     const st = this.inv[this.current];
     if (st.mag >= d.mag) return;
-    if (st.reserve <= 0) { g.ui.message(tr('msg.noReserve')); return; }
+    if (st.reserve <= 0) { if(!st.mag) this.backup(); else g.ui.message(tr('msg.noReserve')); return; }
     this.reloading = true; this.reloadT = 0; this.reloadStage = 0; this.cycleT = -1;
     if (g.input.adsToggle || g.input.touch.enabled) g.input.touch.setAim(false);
   }
@@ -5712,6 +5743,7 @@ class WeaponSystem {
     // Keep only the fractional frame across a continuous burst. Idle time
     // must never be banked for the next trigger press.
     const carry = this.cool > 0 && inp.fire && !inp.firePressed ? Math.min(0, this.cool - dt) : 0;
+    this.triggerTime+=dt;
     this.cool = this.cool - dt > 1e-7 ? this.cool - dt : 0;
     this.throwCool = Math.max(0, this.throwCool - dt);
     this.fireBuf = Math.max(0, this.fireBuf - dt); this.sinceShot += dt;
@@ -5722,7 +5754,11 @@ class WeaponSystem {
     if (this.pending) {
       this.switchT += dt;
       if (!this.swapped && this.switchT >= 0.15) {
+        this.nextFire[this.current]=this.triggerTime+this.cool;
         this.current = this.pending; this.swapped = true;
+        this.cool=Math.max(0,(this.nextFire[this.current]||0)-this.triggerTime);
+        this.burst=this.bloom=0;
+        this.resetBolt();
         if (WEAPONS[this.current].kind === 'gun') this.lastGun = this.current;
         if (WEAPONS[this.current].kind === 'nade' && !inp.touch.enabled) g.hint('arc');
         this.showModel(this.current);
@@ -5747,14 +5783,19 @@ class WeaponSystem {
           this.fireBuf = 0;
           if (st.mag > 0) {
             this.fireGun(d, st);
+            this.emptyShot=!st.mag && !st.reserve;
             if (d.auto) this.cool += carry;
           }
           else if (inp.firePressed) {
             g.sound.dryFire(); this.cool = 0.22;
-            if (st.reserve > 0) this.reload(); else g.ui.message(tr('msg.outOfAmmo'));
+            if (st.reserve > 0) this.reload(); else this.backup();
           }
         }
         if (st.mag === 0 && st.reserve > 0 && !this.reloading && !busy && this.sinceShot > 0.25) this.reload();
+        if (this.emptyShot && !busy && this.sinceShot>.25) {
+          if (!this.dry(this.current)) this.emptyShot=false;
+          else this.backup();
+        }
       } else if (d.kind === 'melee') {
         if (inp.firePressed && !busy && this.cool <= 0) this.slash();
       } else if (inp.firePressed && !busy) this.throwNade(this.current);
@@ -7866,7 +7907,9 @@ class UIManager {
       this.text('objc', E.objCount, down + ' / ' + total);
       this.style('objf', E.objFill, 'transform', 'scaleX(' + (total ? down / total : 0).toFixed(3) + ')');
     }
-    this.text('wname', E.weapon, weaponName(W.current));
+    const dry=W.dry(W.current) && !W.pending;
+    this.text('wname', E.weapon, dry ? tr(g.input.touch.enabled?'hud.touchRestock':'hud.restock') : weaponName(W.current));
+    this.cls('dry', E.weapon, 'dry', dry);
     if (g.input.touch.enabled) this.text('touchAim',g.input.touch.aim,tr(d.kind==='nade'?'touch.arc':'touch.aim'));
     this.cls('loading', E.ammo, 'loading', W.reloading);
     if (W.reloading) this.style('loadingPct', E.ammo, '--reload', (100*W.reloadT/d.reload).toFixed(1)+'%');
@@ -7884,7 +7927,11 @@ class UIManager {
     this.text('cash', E.cash, money(P.cash)); this.text('frag', E.fragN, String(W.frags)); this.text('smoke', E.smokeN, String(W.smokes));
     this.cls('fragE', E.invFrag, 'empty', W.frags <= 0); this.cls('smokeE', E.invSmoke, 'empty', W.smokes <= 0);
     const shown = W.pending || W.current;
-    for (const id of SLOT_ORDER) { this.cls('sa' + id, this.slots[id], 'active', id === shown); this.cls('sl' + id, this.slots[id], 'locked', !W.available(id)); }
+    for (const id of SLOT_ORDER) {
+      this.cls('sa' + id, this.slots[id], 'active', id === shown);
+      this.cls('sl' + id, this.slots[id], 'locked', !W.available(id));
+      this.cls('dry' + id, this.slots[id], 'dry', W.dry(id));
+    }
     this.text('foes', E.enemies, String(alive));
     const focal = window.innerHeight * .5 * g.camera.projectionMatrix.elements[5];
     const target = d.kind === 'gun' ? 3 + W.spreadNow * DEG * focal : d.kind === 'melee' ? 7 : 12;

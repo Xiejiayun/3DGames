@@ -17,6 +17,7 @@ import { checkActorDetail } from './check-cs-detail.mjs';
 import { checkAim } from './check-cs-aim.mjs';
 import { checkSmoke } from './check-cs-smoke.mjs';
 import { checkHandling } from './check-cs-handling.mjs';
+import { checkBackup } from './check-cs-backup.mjs';
 
 // Run after building the self-hosted Three.js bundle.
 const pw = process.env.PLAYWRIGHT_MODULE
@@ -49,6 +50,7 @@ try {
   report.gait = await checkGait(page);
   report.search = await checkSearch(page);
   report.combat = await checkCombat(page);
+  report.backup = await checkBackup(page);
   report.signal = await checkSignal(page);
   report.touch = await checkTouch(page);
   await page.locator('[data-mode="classic"]').click();

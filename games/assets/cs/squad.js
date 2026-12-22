@@ -1,9 +1,9 @@
 import * as T from 'three';
 import { route } from './rescue.js';
 import { atBeacon, SIGNAL_ROUTES, SIGNAL } from './signal-rules.js';
-import { inView, clearView } from './perception.js';
+import { inView, clearView, teammateBlocks } from './perception.js';
 import { recoverActor } from './vitals.js';
-import { leaveRoom } from './spacing.js';
+import { spaceTeam } from './spacing.js';
 import { HazardWatch, RETREAT_SPEED } from './blast-escape.js';
 
 const angle = (x,z) => Math.atan2(-x,-z);
@@ -136,19 +136,8 @@ export class Squad {
   }
 
   blocked(e,target,origin=e.body.pos) {
-    const t=target.body.pos, dx=t.x-origin.x, dz=t.z-origin.z;
-    const span=dx*dx+dz*dz;
-    if (span<.001) return false;
-    const eye=origin.y+1.45-e.kneelK*.34;
-    for (const mate of e.team==='home'?this.home:this.away) {
-      if (mate===e || !mate.alive) continue;
-      const b=mate.body, p=b.pos, x=p.x-origin.x, z=p.z-origin.z;
-      const k=(x*dx+z*dz)/span;
-      if (k<=0 || k>=1 || (x-dx*k)**2+(z-dz*k)**2>(b.radius+.05)**2) continue;
-      const y=eye+k*(t.y+targetEye(target)-eye);
-      if (y>=p.y && y<=p.y+b.height+.12-(mate.kneelK||0)*.34) return true;
-    }
-    return false;
+    const t=target.body.pos,eye=origin.y+1.45-e.kneelK*.34;
+    return teammateBlocks(e.team==='home'?this.home:this.away,e,origin,eye,t,t.y+targetEye(target));
   }
 
   // Defenders can change firing lanes without abandoning the objective.
@@ -352,18 +341,9 @@ export class Squad {
         vx+=dx*push; vz+=dz*push;
       }
     }
-    // Body separation must be evaluated after all steering. A push
-    // from a second teammate can undo the first avoidance correction.
     if(b.onGround) {
       b.vel.x=vx; b.vel.z=vz;
-      for(let pass=0;pass<3;pass++) {
-        let changed=false;
-        for(const other of team) {
-          if(other===hero || other===e || !other.alive) continue;
-          if(leaveRoom(b,other.body,dt)) changed=true;
-        }
-        if(!changed) break;
-      }
+      spaceTeam(e,team,dt,g.world,hero);
     } else {
       // Do not cancel a blast impulse on the first airborne frame.
       const control=Math.min(1,2*dt/Math.max(.001,Math.hypot(vx-b.vel.x,vz-b.vel.z)));
@@ -402,15 +382,23 @@ export class Squad {
     direction.x+=jitter()*spread; direction.z+=jitter()*spread; direction.y+=jitter()*spread*.75;
     direction.normalize();
     const {x,y,z}=origin, {x:dx,y:dy,z:dz}=direction;
-    const wall=g.world.raycast(x,y,z,dx,dy,dz,80), limit=wall<0?80:wall;
-    const hit=g.enemies.raycast(x,y,z,dx,dy,dz,limit,e.team==='home'?this.away:this.match.allies);
+    const wall=g.world.raycast(x,y,z,dx,dy,dz,80), range=wall<0?80:wall;
+    const home=e.team==='home', allies=this.match.allies;
+    // A round can drift from the intended lane. Read the friendly
+    // distance before the next raycast reuses the shared hit record.
+    let limit=g.enemies.raycast(x,y,z,dx,dy,dz,range,home?allies:this.away,e)?.t??range;
+    if(home) {
+      const playerHit=hero.traceShot(x,y,z,dx,dy,dz,limit);
+      if(playerHit>=0) limit=playerHit;
+    }
+    const hit=g.enemies.raycast(x,y,z,dx,dy,dz,limit,home?this.away:allies);
     let victim=hit?.enemy, dist=hit?.t??limit;
     if (e.team==='away') {
       const playerHit=hero.traceShot(x,y,z,dx,dy,dz,dist);
       if (playerHit>=0) { victim=hero; dist=playerHit; }
     }
     const end=this.ray.at(dist,this.impact);
-    if (!victim && wall>=0) {
+    if (!victim && wall>=0 && limit===wall) {
       const h=g.world.hit;
       g.fx.impact(end.x,end.y,end.z,h.nx,h.ny,h.nz,h.col);
     }

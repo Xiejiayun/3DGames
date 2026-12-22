@@ -262,9 +262,9 @@ class Guest {
       }
       if(b.onGround) {
         stepAside(g.world,b,g.player.body,g.rescue.atExit);
-        leaveRoom(b,g.player.body,dt);
+        leaveRoom(b,g.player.body,dt,g.world);
         for(const other of g.rescue.people) {
-          if(other!==this && other.active && !other.safe) leaveRoom(b,other.body,dt);
+          if(other!==this && other.active && !other.safe) leaveRoom(b,other.body,dt,g.world);
         }
       }
       const x=here.x,z=here.z;

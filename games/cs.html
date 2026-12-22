@@ -1127,7 +1127,8 @@ import { RoundReplay } from './assets/cs/replay.js';
 import { FullscreenControls } from './assets/cs/fullscreen.js';
 import { KeyBindings, KeyEditor } from './assets/cs/keys.js';
 import { SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
-import { inView, clearView } from './assets/cs/perception.js';
+import { inView, clearView, teammateBlocks } from './assets/cs/perception.js';
+import { spaceTeam } from './assets/cs/spacing.js';
 import { displayedHealth, recover, recoverActor } from './assets/cs/vitals.js';
 import { SupportArm, clipMuzzle, alignSight, makeReticle } from './assets/cs/weapon-pose.js';
 import { PierRain } from './assets/cs/weather.js';
@@ -6904,6 +6905,7 @@ class Enemy {
     this.throwT = 0; this.throwV = null; this.throwType = 'frag'; this.tryT = 0; this.job = null;
     this.path = null; this.pathI = 0; this.repathT = 0; this.pathTx = 0; this.pathTz = 0; this.pullT = 0;
     this.plan = null; this.planT = 0; this.side = Math.random() < 0.5 ? -1 : 1;
+    this.shiftAt = 0;
     this.prefRange = this.role === 'rusher' ? rand(6, 12) : this.role === 'sniper' ? rand(26, 44) : rand(13, 28);
     this.peekT = 0; this.coverPt = null; this.coverT = 0; this.coverCool = rand(3, 7); this.waitT = 0; this.retreatCool = 0; this.duckT = 0;
     this.threat = null; this.threatT = 0; this.evadePt = null; this.evadeT = 0; this.evadeGx = 0; this.evadeGz = 0; this.replanT = 0;
@@ -7390,6 +7392,28 @@ class Enemy {
     } else if (this.mag <= 0) this.startReload();
   }
 
+  findFiringLane() {
+    const g=this.game, b=this.body, p=b.pos, team=this.ai.list;
+    if(this.guard || this.state!=='combat' || this.plan?.kind!=='hold' ||
+       !b.onGround || this.shiftAt>g.time || this.throwT>0) return;
+    this.shiftAt=g.time+.65;
+    const dx=this.aim.x-p.x,dz=this.aim.z-p.z,span=Math.hypot(dx,dz);
+    if(span<1) return;
+    for(const step of [1.25,-1.25,2,-2]) {
+      const k=this.side*step/span;
+      const spot={x:p.x-dz*k,y:p.y,z:p.z+dx*k};
+      spot.y=g.world.groundAt(spot.x,spot.z,b.radius,p.y+b.step);
+      if(!g.world.walkableLink(p,spot,b.radius,b.height) ||
+         team.some(a=>a!==this && a.alive && a.body.pos.distanceTo(spot)<1)) continue;
+      const y=spot.y+1.5;
+      if(teammateBlocks(team,this,spot,y,this.aim) ||
+         !clearView(g,spot.x,y,spot.z,this.aim.x,this.aim.y,this.aim.z)) continue;
+      this.plan={kind:'move',x:spot.x,z:spot.z,speed:CFG.ai.speed.fight*this.speedMult};
+      this.planT=1.25;
+      return;
+    }
+  }
+
   fire(dt) {
     this.reloadTick(dt);
     if (this.reloadT > 0) { this.burst = 0; return; }
@@ -7397,6 +7421,11 @@ class Enemy {
     const pos = this.body.pos;
     const turn = angDiff(yawTo(this.aim.x-pos.x, this.aim.z-pos.z), this.yaw);
     if (Math.abs(turn) > .31 || this.game.grenades.blocks(pos.x,pos.y+1.5-this.kneelK*.4,pos.z,this.aim.x,this.aim.y,this.aim.z)) return;
+    if (teammateBlocks(this.ai.list,this,pos,pos.y+1.5-this.kneelK*.4,this.aim)) {
+      if (this.glint) this.pauseT=Math.max(this.pauseT,GLINT_LEAD);
+      this.findFiringLane();
+      return;
+    }
     if (this.role === 'sniper') {
       if (this.pauseT > 0) {
         this.pauseT -= dt;
@@ -7473,15 +7502,19 @@ class Enemy {
     il = 1 / Math.hypot(dx, dy, dz); dx *= il; dy *= il; dz *= il;
 
     const tW = W.raycast(ox, oy, oz, dx, dy, dz, 170), wn = W.hit, wnx = wn.nx, wny = wn.ny, wnz = wn.nz, wcol = wn.col;
-    const tP = P.traceShot(ox,oy,oz,dx,dy,dz,tW>=0 ? tW : 170);
-    let end = tW >= 0 ? tW : 120;
+    // Spread can still clip a teammate who wasn't on the aim line.
+    // Stop at the posed model, without dealing friendly damage.
+    const limit=tW>=0 ? tW : 170;
+    const ally=this.ai.raycast(ox,oy,oz,dx,dy,dz,limit,this.ai.list,this)?.t;
+    const tP=P.traceShot(ox,oy,oz,dx,dy,dz,ally??limit);
+    let end=ally??(tW>=0 ? tW : 120);
     if (tP >= 0) {
       end = tP;
       const fall = clamp(1 - (tP - 25) / 95, 0.6, 1);
       const dmg = this.lv.dmg * (this.role === 'sniper' ? 1.85 : 1) * rand(0.85, 1.15) * fall;
       P.takeDamage(dmg, 'bullet', {x:ox,y:oy,z:oz}, this.name, this.role==='sniper' ? WEAPONS.sniper.short : RIFLES[this.ai.rifle].short, this);
     } else {
-      if (tW >= 0 && tW < 150) { g.fx.impact(ox + dx * tW, oy + dy * tW, oz + dz * tW, wnx, wny, wnz, wcol); if (wcol && wcol.drum) g.map.hitDrum(wcol.drum, 30, this); }
+      if (ally==null && tW >= 0 && tW < 150) { g.fx.impact(ox + dx * tW, oy + dy * tW, oz + dz * tW, wnx, wny, wnz, wcol); if (wcol && wcol.drum) g.map.hitDrum(wcol.drum, 30, this); }
       if (P.alive) g.sound.flyby(ox,oy,oz,dx,dy,dz,end);
     }
     g.fx.tracer(mx, my, mz, ox + dx * end, oy + dy * end, oz + dz * end, this.role === 'sniper' ? 0xff6b5a : 0xffb070, this.role === 'sniper' ? 0.04 : 0.026);
@@ -7577,6 +7610,7 @@ class Enemy {
     if (this.sideT > 0) { this.sideT -= dt; const px = -this.moveZ, pz = this.moveX; this.moveX = this.moveX * 0.3 + px * this.sideDir * 0.9; this.moveZ = this.moveZ * 0.3 + pz * this.sideDir * 0.9; }
     const tvx = this.moveX, tvz = this.moveZ, have = Math.hypot(b.vel.x, b.vel.z), dvx = tvx - b.vel.x, dvz = tvz - b.vel.z, dl = Math.hypot(dvx, dvz), md = (b.onGround ? (want > have ? 15 : 20) : 2) * dt;
     if (dl <= md) { b.vel.x = tvx; b.vel.z = tvz; } else { b.vel.x += (dvx / dl) * md; b.vel.z += (dvz / dl) * md; }
+    spaceTeam(this,this.ai.list,dt,g.world);
     const x0 = b.pos.x, z0 = b.pos.z;
     g.world.moveBody(b, dt);
     this.speedNow = Math.hypot(b.pos.x - x0, b.pos.z - z0) / Math.max(dt, 1e-4);
@@ -7692,13 +7726,13 @@ class EnemyAI {
 
   get aliveCount() { let n = 0; for (const e of this.list) if (e.alive) n++; return n; }
 
-  raycast(ox, oy, oz, dx, dy, dz, maxT, actors = this.list) {
+  raycast(ox, oy, oz, dx, dy, dz, maxT, actors = this.list, skip = null) {
     let best = null, bt = maxT, zone = '';
     const ray = this.bodyRay, hits = this.bodyHits;
     ray.ray.origin.set(ox,oy,oz);
     ray.ray.direction.set(dx,dy,dz);
     for (const e of actors) {
-      if (!e.alive || e.shield>0) continue;
+      if (e===skip || !e.alive || e.shield>0) continue;
       const p = e.body.pos;
       if (raySphere(ox, oy, oz, dx, dy, dz, p.x, p.y + 0.9, p.z, 1.2, bt) < 0) continue;
       // Only test meshes after the cheap sphere test. Use the same articulated
@@ -7835,15 +7869,6 @@ class EnemyAI {
     for (let i = 0; i < L.length; i++) {
       const a = L[i]; if (!a.alive) continue;
       if (a.alerted || a.sees) aware = 2; else if (aware < 1 && (a.hearT > 0 || a.state === 'investigate')) aware = 1;
-      if (a.guard) continue;
-      for (let j = i + 1; j < L.length; j++) {
-        const b = L[j]; if (!b.alive || b.guard) continue;
-        const dx = b.body.pos.x - a.body.pos.x, dz = b.body.pos.z - a.body.pos.z, d = Math.hypot(dx, dz);
-        if (d < 0.9 && d > 0.001 && Math.abs(a.body.pos.y - b.body.pos.y) < 1.5) {
-          const k = ((0.9 - d) / d) * 2.2;
-          a.body.vel.x -= dx * k; a.body.vel.z -= dz * k; b.body.vel.x += dx * k; b.body.vel.z += dz * k;
-        }
-      }
     }
     this.aware = aware;
   }

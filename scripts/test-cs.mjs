@@ -10,7 +10,8 @@ import { CombatReport, reviewContacts } from '../games/assets/cs/combat-report.j
 import { Squad } from '../games/assets/cs/squad.js';
 import { HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
 import { route } from '../games/assets/cs/rescue.js';
-import { leaveRoom, stepAside } from '../games/assets/cs/spacing.js';
+import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
+import { teammateBlocks } from '../games/assets/cs/perception.js';
 import { PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Cases } from '../games/assets/cs/cases.js';
@@ -499,18 +500,19 @@ test('a teammate entering the line of fire interrupts a burst before consuming a
 });
 
 test('escorts leave room when paths merge, without slowing a player or another floor',()=>{
+  const world=new PhysicsWorld();
   for(const hz of [25,30,60,120,240]) {
     const dt=1/hz;
     const a={pos:new Vector3(0,0,.72),vel:new Vector3(1,0,-9.65),radius:.29};
     const b={pos:new Vector3(),vel:new Vector3(0,0,3),radius:.29};
     const before=b.vel.clone();
-    leaveRoom(a,b,dt);
+    leaveRoom(a,b,dt,world);
     assert.equal(a.vel.x,1);
     assert.ok(a.pos.z+a.vel.z*dt>=.605-1e-7);
     assert.ok(before.equals(b.vel));
     a.pos.y=2;
     a.vel.z=-9.65;
-    assert.equal(leaveRoom(a,b,dt),false);
+    assert.equal(leaveRoom(a,b,dt,world),false);
     assert.equal(a.vel.z,-9.65);
   }
 });
@@ -527,7 +529,7 @@ test('a returning player can pass an escort without pushing them through a wall 
       hero.pos.addScaledVector(hero.vel,dt);
       b.vel.x=b.vel.z=0;
       stepAside(w,b,hero,false);
-      leaveRoom(b,hero,dt);
+      leaveRoom(b,hero,dt,w);
       w.moveBody(b,dt);
       nearest=Math.min(nearest,b.pos.distanceTo(hero.pos));
       assert.ok(b.onGround && w.bodyFree(b.pos.x,b.pos.y,b.pos.z,b.radius,b.height));
@@ -535,6 +537,60 @@ test('a returning player can pass an escort without pushing them through a wall 
     assert.ok(nearest>.65 && b.pos.x*blocked<0,'clearance '+nearest+' at '+hz+' Hz');
     assert.equal(hero.vel.z,-9);
   }
+});
+
+test('sliding along a wall cannot cancel the sidestep that kept two actors apart',()=>{
+  const w=new PhysicsWorld();
+  w.addBox(-8,-1,-8,8,0,8,{ground:true});
+  w.addBox(-8,0,-5,8,3,-.987);
+  const mate={pos:new Vector3(),radius:.34};
+  for(const dt of [1/25,1/30,1/60,1/120,1/240]) {
+    const b={pos:new Vector3(-.28,0,-.647),vel:new Vector3(3,0,-2),radius:.34,
+      height:1.74,onGround:true,step:.55,snap:.45};
+    leaveRoom(b,mate,dt,w);
+    w.moveBody(b,dt);
+    assert.ok(b.hitZ && b.pos.distanceTo(mate.pos)>=.68);
+  }
+});
+
+test('a third runner waits for room between two stationary teammates',()=>{
+  const w=new PhysicsWorld();
+  const make=(x,z)=>({alive:true,body:{pos:new Vector3(x,0,z),vel:new Vector3(),onGround:true,radius:.34,height:1.74}});
+  for(const hz of [25,30,60,120,240]) for(const direction of [1,-1]) {
+    const a=make(-.65*direction,0),b=make(.65*direction,0),runner=make(.025,1.4);
+    const team=[a,b,runner],body=runner.body;
+    const step=()=>{
+      body.vel.set(0,0,-3.7);
+      spaceTeam(runner,team,1/hz,w);
+      body.pos.addScaledVector(body.vel,1/hz);
+      assert.ok(body.pos.distanceTo(a.body.pos)>=.68 && body.pos.distanceTo(b.body.pos)>=.68);
+    };
+    for(let i=0;i<2*hz;i++) step();
+    assert.ok(body.pos.z>0 && body.pos.z<.4);
+    a.body.pos.x*=2;b.body.pos.x*=2;
+    for(let i=0;i<hz;i++) step();
+    assert.ok(body.pos.z< -2);
+  }
+});
+
+test('fire discipline checks height, distance, stance and team membership',()=>{
+  const actor=(x,y,z)=>({alive:true,body:{pos:new Vector3(x,y,z),height:1.74,radius:.34}});
+  const shooter=actor(0,0,0),front=actor(0,0,-5),other=actor(0,0,-9);
+  const aim=new Vector3(0,1.6,-10);
+  const blocked=()=>teammateBlocks([shooter,front],shooter,shooter.body.pos,1.6,aim);
+  assert.ok(blocked());
+  front.kneelK=1;
+  assert.ok(!blocked());
+  aim.y=1.04;
+  assert.ok(blocked());
+  front.alive=false;
+  assert.ok(!blocked());
+  front.alive=true;
+  for(const xyz of [[0,0,-11],[0,0,1],[0,4,-5],[0,-4,-5],[.5,0,-5]]) {
+    front.body.pos.set(...xyz);
+    assert.ok(!blocked());
+  }
+  assert.ok(teammateBlocks([other],shooter,shooter.body.pos,1.6,aim));
 });
 
 test('two opposing signal routes can pass in a narrow aisle without crossing through each other',()=>{

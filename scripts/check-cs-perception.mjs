@@ -68,7 +68,88 @@ export async function checkPerception(page) {
     }
   });
   for (const [key,passed] of Object.entries(result)) assert.ok(passed,key);
-  return {...result,cover:await checkCover(page),blasts:await checkBlastPerception(page)};
+  return {...result,cover:await checkCover(page),blasts:await checkBlastPerception(page),lanes:await checkFiringLanes(page)};
+}
+
+// Freeze the random spread, then send a round along the same line
+// after the fire decision. The front body must stop it without damage.
+async function checkFiringLanes(page) {
+  return page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,p=g.player,ai=g.enemies,fx=g.fx;
+    const {world,mode}=g,random=Math.random,trace=fx.tracer;
+    const checks=[];
+    const check=(ok,name)=>{if(!ok)throw Error('Firing lane · '+name);checks.push(name);};
+    const place=(e,x,z)=>{
+      e.body.pos.set(x,0,z);e.body.vel.set(0,0,0);
+      e.shield=0;e.yaw=e.kneelK=0;e.animate(0);
+    };
+    const player=(x,z)=>{
+      p.body.pos.set(x,0,z);p.shield=p.armor=0;p.health=100;p.yaw=Math.PI;
+      p.applyCamera();p.avatar.update(0);
+    };
+    const newRange=()=>{
+      g.world=new world.constructor();
+      g.world.addBox(-40,-1,-40,40,0,40,{ground:true});
+    };
+    let endZ;
+    fx.tracer=(x,y,z,tx,ty,tz)=>{endZ=tz;};
+    try {
+      g.setMode('classic');g.beginLevel(4,'new');g.state='playing';
+      newRange();Math.random=()=>.5;
+      const [a,b]=ai.list,scope=ai.list.find(e=>e.role==='sniper');
+      for(const e of ai.list) place(e,16+e.idx,0);
+      player(0,-14);place(a,0,0);place(b,0,-6);
+      Object.assign(a,{state:'combat',plan:{kind:'hold'},react:0,seeT:2,sees:true,shotT:0,burst:3});
+      p.chest(a.aim);
+      const ammo=a.mag;
+      a.fire(.04);
+      check(a.mag===ammo && a.burst===3 && p.health===100,'hold burst');
+      check(a.plan.kind==='move' && Math.abs(a.plan.x)>1 && g.world.walkableLink(a.body.pos,{...a.plan,y:0},.34,1.74),'sidestep');
+      a.plan={kind:'hold'};a.shiftAt=0;
+      for(const x of [-1,.75]) g.world.addBox(x,0,-2,x+.25,2,1);
+      a.fire(.04);
+      check(a.plan.kind==='hold' && a.mag===ammo,'no lane through walls');
+      const hp=b.hp;
+      a.shoot();
+      check(p.health===100 && b.hp===hp && Math.abs(endZ+6)<.5,'clip spread at teammate');
+      place(b,3,-6);a.fire(.04);
+      check(a.mag===ammo-2 && a.burst===2 && p.health<100 && endZ< -13,'resume burst');
+      place(a,6,0);place(b,0,-6);place(scope,0,0);
+      Object.assign(scope,{state:'combat',plan:null,planT:5,seeT:2,react:0,sees:true,pauseT:0});
+      p.chest(scope.aim);
+      const rounds=scope.mag;
+      scope.think(.04);
+      check(scope.mag===rounds && !scope.glint.visible && scope.pauseT>=.5,'blocked lens');
+      place(b,4,-6);
+      scope.think(.04);
+      check(scope.mag===rounds && scope.glint.visible,'glint before reacquiring');
+      g.pause();g.toMenu();g.setMode('signal');g.beginLevel(1,'new');g.state='playing';
+      newRange();
+      const q=g.signal.squad;
+      for(const e of q.actors)place(e,19,1);
+      for(const home of [true,false]){
+        const [gun,guard]=home ? g.signal.allies : ai.list;
+        const victim=home ? ai.list[0] : g.signal.allies[0];
+        place(gun,0,0);place(guard,0,-6);place(victim,0,-14);player(7,0);
+        gun.target=victim;
+        const start=victim.hp,front=guard.hp;
+        q.shoot(gun);
+        check(start===victim.hp && guard.hp===front && Math.abs(endZ+6)<.5,'squad interception '+home);
+        place(guard,4,0);
+        if(home) {
+          player(0,-6);q.shoot(gun);
+          check(p.health===100 && victim.hp===start && Math.abs(endZ+6)<.5,'player stands in lane');
+          player(6,0);
+        }
+        q.shoot(gun);
+        check(victim.hp<start && endZ< -13,'open lane '+home);
+      }
+      return checks;
+    } finally {
+      Math.random=random;fx.tracer=trace;g.world=world;
+      g.pause();g.toMenu();g.setMode(mode);
+    }
+  });
 }
 
 async function checkBlastPerception(page) {

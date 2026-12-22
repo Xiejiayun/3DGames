@@ -1,17 +1,40 @@
-// Limit only the part of this step that closes the gap to another
-// walker. Keep the tangential velocity so they can pass on a turn.
-export function leaveRoom(body,other,dt) {
-  const p=body.pos, q=other.pos;
-  const x=p.x-q.x,z=p.z-q.z, d2=x*x+z*z;
+// Keep the tangential velocity so walkers can pass in a narrow aisle.
+export function leaveRoom(body,other,dt,world,brake=false) {
+  const p=body.pos,q=other.pos,v=body.vel;
+  const x=p.x-q.x,z=p.z-q.z,d2=x*x+z*z;
   if(dt<=0 || Math.abs(p.y-q.y)>=1.2 || d2>2.25 || d2<1e-6) return false;
-  const d=Math.hypot(x,z), v=body.vel;
-  const gap=Math.max(0,d-body.radius-other.radius-.025);
+  const d=Math.hypot(x,z),gap=Math.max(0,d-body.radius-other.radius-.025);
   const inward=-(v.x*x+v.z*z)/d;
-  if(inward*dt<=gap) return false;
-  const correction=(inward-gap/dt)/d;
-  v.x+=x*correction;
-  v.z+=z*correction;
+  const closing=inward*dt>gap+1e-8;
+  if(closing && !brake) {
+    const correction=(inward-gap/dt)/d;
+    v.x+=x*correction;
+    v.z+=z*correction;
+  }
+  // Sliding along a wall cancels one axis. If there is no clearance
+  // for the sidestep, limit the part still heading towards the other body.
+  const cx=Math.max(0,-v.x*x),cz=Math.max(0,-v.z*z);
+  if((cx+cz)*dt<=d*gap+1e-8 ||
+     (!brake && world.corridorClear(p.x,p.z,p.x+v.x*dt,p.z+v.z*dt,body.radius,p.y,body.height,true))) return closing;
+  const scale=d*gap/(dt*(cx+cz));
+  if(cx) v.x*=scale;
+  if(cz) v.z*=scale;
   return true;
+}
+
+// A second teammate can push an actor back towards the first. When
+// they leave no room to slide, brake without redirecting either axis.
+export function spaceTeam(actor,team,dt,world,player=null) {
+  const b=actor.body;
+  if(!b.onGround || (!b.vel.x && !b.vel.z)) return;
+  for(let pass=0;pass<4;pass++) {
+    let changed=false;
+    for(const other of team) {
+      if(other===player || other===actor || !other.alive) continue;
+      if(leaveRoom(b,other.body,dt,world,pass===3)) changed=true;
+    }
+    if(!changed) break;
+  }
 }
 
 export const ESCORT_SPEED=9.65;

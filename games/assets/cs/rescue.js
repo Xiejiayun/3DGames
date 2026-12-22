@@ -30,6 +30,7 @@ export function lengthFrom(start,path) {
 // A whole squad may repath on the same frame. Reuse numeric work space
 // per graph, but return a fresh path that each walker can consume.
 const routeBuffers=new WeakMap();
+const detourOffsets=Array.from({length:8},(_,i)=>[Math.cos(i*Math.PI/4),Math.sin(i*Math.PI/4)]);
 function buffers(nav,n) {
   let work=routeBuffers.get(nav);
   if(!work || work.g.length!==n) {
@@ -42,12 +43,36 @@ function buffers(nav,n) {
   return work;
 }
 
+// Next to a wall the nearest junction can be hidden around one short
+// corner. Check both legs, including their floors, before suggesting a
+// turn. Keep isolated ledges and the far side of a railing disconnected.
+function aroundCorner(map,end,nearby,radius,walk,reverse) {
+  const {bounds,world,nav}=map;
+  if(!nearby.length || (bounds && (end.x<bounds.minX || end.x>bounds.maxX ||
+      end.z<bounds.minZ || end.z>bounds.maxZ)) || !walk(end,end)) return null;
+  const via=new T.Vector3();
+  for(const d of [1.2,2.5,5.2]) {
+    for(const [dx,dz] of detourOffsets) {
+      via.x=end.x+dx*d;
+      via.z=end.z+dz*d;
+      via.y=world.groundAt(via.x,via.z,radius,end.y+.55+d*.38);
+      if(Math.abs(via.y-end.y)>.55+d*.38 || !(reverse?walk(via,end):walk(end,via))) continue;
+      for(let i=0;i<Math.min(12,nearby.length);i++) {
+        const node=nav.nodes[nearby[i]];
+        if(reverse?walk(node,via):walk(via,node))
+          return {via,id:node.id,cost:distance(end,via)+distance(via,node)};
+      }
+    }
+  }
+  return null;
+}
+
 export function route(map, start, target, radius=.36) {
   const {world,nav} = map, nodes=nav.nodes, n=nodes.length;
   const walk = (a,b) => world.walkableLink(a,b,radius,1.8);
   if (distance(start,target)<.2 || walk(start,target)) return [target];
   const {g,closed,prev,exits,frontier,nearby,lengths,byDistance}=buffers(nav,n);
-  let count=0;
+  let count=0,first=null,last=null;
   function connect(end,out,reverse) {
     out.fill(Infinity);
     nearby.length=0;
@@ -65,7 +90,13 @@ export function route(map, start, target, radius=.36) {
       if(!reverse) frontier[count++]=id;
       if(++found===4 || d<.15) break;
     }
-    return found;
+    if(found) return true;
+    const bend=aroundCorner(map,end,nearby,radius,walk,reverse);
+    if(!bend) return false;
+    out[bend.id]=bend.cost;
+    if(reverse) last=bend.via;
+    else {first=bend.via; frontier[count++]=bend.id;}
+    return true;
   }
   if(!connect(target,exits,true) || !connect(start,g,false)) return [];
   closed.fill(0);prev.fill(-1);
@@ -91,12 +122,15 @@ export function route(map, start, target, radius=.36) {
   }
   if(best===-1) return [];
   const path=[target];
+  if(last) path.push(last);
   for(let id=best;id>=0;id=prev[id]) {
     if(distance(nodes[id],path.at(-1))>.12) path.push(nodes[id]);
   }
   // The nearest graph junction can be behind the player. Skip it as soon as
   // the next stretch can be walked directly, including the slope at a landing.
-  while(path.length>2 && walk(start,path.at(-2))) path.pop();
+  // Only the original start-to-target line is already known to be blocked.
+  while(path.length>(first?1:2) && walk(first||start,path.at(-2))) path.pop();
+  if(first) path.push(first);
   return path.reverse();
 }
 

@@ -1052,6 +1052,42 @@ test('squad routes preserve tie ordering, independent waypoints and dynamic shor
   assert.deepEqual(route(map,a,b),copy);
 });
 
+test('walking links catch glancing wall corners and distinguish climbing from stepping down',()=>{
+  const w=new PhysicsWorld(),a=new Vector3(),b=new Vector3(3,0,3);
+  w.addBox(-12,-1,-12,12,0,12,{ground:true});
+  // A 3 cm corner crossing fits between two ordinary floor probes.
+  w.addBox(.82,0,-2,3,2.4,.13);
+  assert.equal(w.walkableLink(a,b,.36),false);
+  assert.equal(w.walkableLink(b,a,.36),false);
+  assert.equal(w.walkableLink(a,b,.29),true);
+  w.addBox(-8,0,-2,-5,.47,2);
+  const top=new Vector3(-6,.47,0),road=new Vector3(-3,0,0);
+  assert.equal(w.walkableLink(road,top,.36),true);
+  assert.equal(w.walkableLink(top,road,.36),false);
+});
+
+test('a local detour never leads an escort over an unsupported edge or through a closed wall',()=>{
+  const world=new PhysicsWorld(),a=new Vector3(0,0,0),b=new Vector3(0,0,-7);
+  world.addBox(-10,-1,-10,10,0,10,{ground:true});
+  world.addBox(-1,0,-2,1,3,-1);
+  const map={world,nav:new NavGraph(world,[[0,-7]])};
+  for(const [start,end] of [[a,b],[b,a]]) {
+    const path=route(map,start,end);
+    assert.equal(path.at(-1),end);
+    assert.ok(path.length>1);
+    let p=start;
+    for(const next of path) {
+      assert.ok(world.walkableLink(p,next,.36,1.8));
+      p=next;
+    }
+  }
+  world.addBox(-10,0,-3,10,3,-2);
+  assert.deepEqual(route(map,a,b),[]);
+  assert.deepEqual(route(map,b,a),[]);
+  world.addBox(-1,2,-1,1,2.5,1);
+  assert.deepEqual(route(map,new Vector3(0,2.5,0),b),[]);
+});
+
 test('stacked ramp seams support both travel directions regardless of collider order', () => {
   for(const axis of [0,2]) for(const sign of [-1,1]) for(const gap of [0,.1]) for(const reverse of [false,true]) {
     const w=new PhysicsWorld(), key=axis===0?'x':'z';

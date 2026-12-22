@@ -32,6 +32,40 @@ export async function checkRescue(page) {
     const click = (by, value) => document.querySelector('[data-' + by + '="' + value + '"]').click();
     const free = (p, world) => world.bodyFree(p.x,p.y,p.z,.36,1.8);
     const sites = [], suits = [], results = [];
+    // These roof, ramp and alley turns have no straight connection to
+    // a junction. Replanning on the way must not send a walker back.
+    const corners={
+      pier:[
+        [-17.78,4.759,7.8,-12.5,13.5,7.8],[24.942,-67.529,0,35,-64,0],
+        [-17.528,3.806,7.8,-12.5,13.5,7.8],[-36.258,-60.054,1.831,-45,-64,0],
+        [84.76,19.017,0,71,23,0],[-17.399,4.942,7.8,-12.5,13.5,7.8],
+        [-18.034,-4.614,7.8,-28,-8,7.8],[-12.634,-11.163,7.8,-28,-8,7.8],
+        [24.966,-59.567,0,35,-64,0],
+      ],
+      souk:[[-42.298,-41.948,0,-54,-44,0],[-42.15,-40.602,0,-45,-30,0]],
+    };
+    let walks=0;
+    function walkTurn(map,[x,z,y,tx,tz,ty],radius,hz,back) {
+      const dt=1/hz, w=map.world;
+      const a=player.pos.clone().set(x,w.groundAt(x,z,radius,y+.55),z);
+      const b=player.pos.clone().set(tx,ty,tz);
+      const pos=(back?b:a).clone(),goal=back?a:b,vel=pos.clone().set(0,0,0);
+      const body={pos,vel,radius,height:1.8,onGround:true,step:.55,airStep:.2,snap:.42};
+      let path;
+      const details=[x,z,radius,hz,back].join('/');
+      for(let frame=0;frame<hz*10 && pos.distanceTo(goal)>=.25;frame++) {
+        if(frame%Math.round(hz*.25)===0) path=route(map,pos,goal,radius);
+        check(path.length,'no route at '+details);
+        while(path.length>1 && pos.distanceTo(path[0])<.23) path.shift();
+        const dx=path[0].x-pos.x,dz=path[0].z-pos.z;
+        const pace=Math.min(1/dt,(radius===.36?8.5:6)/Math.max(.001,Math.hypot(dx,dz)));
+        vel.set(dx*pace,0,dz*pace);
+        w.moveBody(body,dt);
+        check(body.onGround,'lost support at '+details);
+      }
+      check(pos.distanceTo(goal)<.25,'did not round corner at '+details);
+      walks++;
+    }
     await Promise.all(g.maps.map((_,index) => g.loadMap(index)));
     for (const img of document.querySelectorAll('.locations img, .sides img')) {
       await img.decode();
@@ -97,6 +131,8 @@ export async function checkRescue(page) {
         }
       }
       check(seen.size === nodes.length && seen.size>=150, 'disconnected walk graph');
+      for(const turn of corners[map.key]||[]) for(const r of [.36,.34,.29])
+        for(const hz of [20,30,60,120]) for(const back of [true,false]) walkTurn(map,turn,r,hz,back);
       const [width,depth]=map.plan.bounds;
       check(width*depth >= {pier:20000,souk:12000,summit:17000}[map.key],'district footprint');
       const mobile=map.model.getObjectByName(map.key+'_'+({pier:'Launch',souk:'Aerostat',summit:'SkylineExpress'})[map.key]);
@@ -351,7 +387,8 @@ export async function checkRescue(page) {
     click('site','pier'); click('mode','classic');
     g.input.fallback = previous;
     check(maxGap<11 && longestWait<1.6,'escort fell behind '+maxGap+' / '+longestWait);
-    return {sites,suits,results,split:true,guided,maxGap,longestWait};
+    check(walks===264,'missed turn tests');
+    return {sites,suits,results,split:true,guided,maxGap,longestWait,walks};
   });
   assert.deepEqual(report.results.map(v=>v.completed),[1,2,2,1,2,2]);
   return report;

@@ -4207,24 +4207,28 @@ class PhysicsWorld {
   }
 
   walkableLink(a, b, radius = 0.42, height = 1.74) {
+    // Sampling floor heights can miss a short diagonal cut across the
+    // corner of a box. Sweep the entire flat span, then sample ramps.
+    if (Math.abs(a.y-b.y)<.001 &&
+        !this.corridorClear(a.x,a.z,b.x,b.z,radius,a.y,height,true)) return false;
     const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.25));
     let y = a.y;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps, x = lerp(a.x, b.x, t), z = lerp(a.z, b.z, t);
       const floor = this.groundAt(x, z, radius, y + 0.55);
-      if (Math.abs(floor - y) > 0.55 || !this.bodyFree(x, floor, z, radius, height)) return false;
+      if (y - floor > .4201 || !this.bodyFree(x, floor, z, radius, height)) return false;
       y = floor;
     }
     return Math.abs(y - b.y) < 0.1;
   }
 
-  corridorClear(x0, z0, x1, z1, r, y = 0) {
+  corridorClear(x0, z0, x1, z1, r, y = 0, height=1.7, flatOnly=false) {
     const cols = this._query(Math.min(x0, x1) - r, Math.min(z0, z1) - r, Math.max(x0, x1) + r, Math.max(z0, z1) + r);
     const dx = x1 - x0, dz = z1 - z0;
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
-      if (c.ground || !c.nav) continue;
-      if (c.minY >= y + 1.7 || c.maxY <= y + 0.58) continue;
+      if (c.ground || !c.nav || (flatOnly && c.kind===1)) continue;
+      if (c.minY >= y + height - .001 || c.maxY <= y + 0.58) continue;
       const minX = c.minX - r, maxX = c.maxX + r, minZ = c.minZ - r, maxZ = c.maxZ + r;
       let t0 = 0, t1 = 1;
       if (Math.abs(dx) < 1e-9) { if (x0 <= minX || x0 >= maxX) continue; }

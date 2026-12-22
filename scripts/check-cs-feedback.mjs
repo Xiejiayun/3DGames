@@ -1,5 +1,53 @@
 import assert from 'node:assert/strict';
 
+export async function checkRecoveryTimer(page) {
+  return page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,{player:p,ui,sound,mode,difficulty}=g;
+    const {ready,init}=sound,update=g.enemies.update;
+    const timer=ui.$('hp-wait');
+    const check=(ok,why)=>{if(!ok) throw Error('Recovery · '+g.difficulty+' · '+why);};
+    const step=n=>{for(let i=0;i<n;i++)g.advancePlay(.025);ui.update(0);};
+    const hit=amount=>{p.takeDamage(amount,'bullet',p.eye,'TEST');ui.update(0);};
+    const cases=[];
+    try {
+      sound.ready=false;sound.init=()=>{};g.enemies.update=()=>{};
+      g.setMode('classic');
+      for(const [level,delay] of [['easy',4],['normal',5],['hard',6.5]]) {
+        g.setDifficulty(level);g.beginLevel(1,'new');g.state='playing';
+        ui.hide('start');ui.show('hud');step(1);
+        check(timer.hidden,'spawn');
+        const width=ui.el.hpFill.parentNode.getBoundingClientRect().width;
+        p.shield=.2;hit(20);check(timer.hidden && p.health===100,'shield');
+        p.shield=0;hit(20);
+        check(!timer.hidden && timer.textContent===Math.ceil(delay)+'s','hit');
+        check(timer.getAttribute('aria-label')===g.translate('hud.recoverIn',{n:Math.ceil(delay)}),'label');
+        const box=timer.getBoundingClientRect(),bar=ui.el.hpFill.parentNode.getBoundingClientRect();
+        check(box.width>0 && box.right<bar.left && width===bar.width,'timer displaces HP');
+        step(49);
+        check(parseFloat(timer.style.getPropertyValue('--wait'))<1,'wait');
+        hit(10);
+        check(parseFloat(timer.style.getPropertyValue('--wait'))===1,'second hit');
+        step(delay*40-1);
+        check(p.health===70 && timer.textContent==='1s' && !timer.hidden,'before boundary');
+        step(1);
+        check(timer.hidden && p.regen && ui.el.hpVal.textContent==='70','boundary');
+        step(40);
+        check(timer.hidden && p.regen && ui.el.hpVal.textContent==='84','one second');
+        hit(5);check(!timer.hidden && !p.regen,'interrupted');
+        hit(200);check(timer.hidden && !p.alive,'down');
+        cases.push({level,delay});
+        g.state='paused';g.toMenu();
+      }
+    } finally {
+      g.enemies.update=update;
+      if(g.state!=='menu'){g.state='paused';g.toMenu();}
+      g.setDifficulty(difficulty);g.setMode(mode);
+      sound.init=init;sound.ready=ready;
+    }
+    return cases;
+  });
+}
+
 export async function checkScopeGlint(page) {
   return page.evaluate(()=>{
     const g=MIDNIGHT_PORT,{player:p,world,mode,sound,replay}=g;

@@ -84,6 +84,16 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 #vitals{position:absolute;left:24px;bottom:24px;width:310px;display:flex;flex-direction:column;gap:9px}
 .bar-row{display:flex;align-items:center;gap:10px}
 .bar-lbl{min-width:30px;font-size:12px;font-weight:700;letter-spacing:.16em;color:var(--c-dim)}
+#hp-label{position:relative}
+#hp-wait:not([hidden]){position:absolute;left:0;top:50%;translate:0 -50%;display:flex;align-items:center;gap:3px;
+  font:700 11px var(--mono);letter-spacing:0;color:#ffe0a0}
+#hp-wait:not([hidden])+span{visibility:hidden}
+#hp-wait i{position:relative;width:14px;height:14px;border-radius:50%;
+  background:linear-gradient(currentColor,currentColor) center/6px 2px no-repeat,
+    linear-gradient(currentColor,currentColor) center/2px 6px no-repeat,#091422}
+#hp-wait i::before{content:"";position:absolute;inset:0;border-radius:50%;
+  background:conic-gradient(currentColor var(--wait),#536170 var(--wait));
+  mask:radial-gradient(closest-side,transparent 60%,#000 72%)}
 .bar{position:relative;flex:1;height:9px;background:var(--c-track);border:1px solid var(--c-line);overflow:hidden;
   transform:skewX(-16deg)}
 .fill{position:absolute;left:0;top:0;bottom:0;width:100%;transform-origin:0 50%;transition:transform .16s ease-out}
@@ -579,7 +589,10 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
       <span id="aware" class="aware">Undetected</span>
       <span id="noise"><span class="lbl" data-i18n="hud.noise">Noise</span><i class="b1"></i><i class="b2"></i><i class="b3"></i></span>
     </div>
-    <div class="bar-row"><span class="bar-lbl" data-i18n="hud.hp">HP</span><div class="bar"><div id="hp-ghost" class="fill ghost"></div><div id="hp-fill" class="fill hp"></div></div><span id="hp-val" class="bar-val">100</span></div>
+    <div class="bar-row">
+      <span id="hp-label" class="bar-lbl"><span id="hp-wait" role="timer" hidden><i></i><b></b></span><span data-i18n="hud.hp">HP</span></span>
+      <div class="bar"><div id="hp-ghost" class="fill ghost"></div><div id="hp-fill" class="fill hp"></div></div><span id="hp-val" class="bar-val">100</span>
+    </div>
     <div class="bar-row"><span class="bar-lbl" data-i18n="hud.ap">AP</span><div class="bar"><div id="ap-fill" class="fill ap"></div></div><span id="ap-val" class="bar-val">0</span></div>
   </div>
 
@@ -1041,6 +1054,7 @@ import { FullscreenControls } from './assets/cs/fullscreen.js';
 import { KeyBindings, KeyEditor } from './assets/cs/keys.js';
 import { SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
 import { inView, clearView } from './assets/cs/perception.js';
+import { displayedHealth, recover, recoverActor } from './assets/cs/vitals.js';
 import { SupportArm, clipMuzzle, alignSight, makeReticle } from './assets/cs/weapon-pose.js';
 import { PierRain } from './assets/cs/weather.js';
 import { SurfaceMarks } from './assets/cs/surface-marks.js';
@@ -2163,6 +2177,7 @@ const I18N = {
     'manifest.found': 'Manifest secured · +{reward} on victory',
     'manifest.bonus': 'Includes {reward} for the manifest.',
     'hud.mission': 'Mission {n}', 'hud.hp': 'HP', 'hud.ap': 'AP', 'hud.noise': 'Noise',
+    'hud.recoverIn': 'Health recovery in {n}s',
     'hud.aware.0': 'Undetected', 'hud.aware.1': 'Suspicious', 'hud.aware.2': 'Detected',
     'hud.hint': '<b>Tab</b> Controls &nbsp;·&nbsp; <b>{bindB}</b> Shop &nbsp;·&nbsp; <b>Esc</b> Pause',
     'slot.knife': 'Knife', 'slot.pistol': 'Pistol', 'slot.ar': 'Rifle', 'slot.sniper': 'Sniper', 'slot.frag': 'Frag', 'slot.smoke': 'Smoke',
@@ -2465,6 +2480,7 @@ const I18N = {
     'manifest.found': '货单已回收 · 通关额外奖励 {reward}',
     'manifest.bonus': '已含货单奖励 {reward}。',
     'hud.mission': '第 {n} 关', 'hud.hp': '生命', 'hud.ap': '护甲', 'hud.noise': '动静',
+    'hud.recoverIn': '{n} 秒后恢复生命',
     'hud.aware.0': '未被发现', 'hud.aware.1': '敌人警觉', 'hud.aware.2': '已暴露',
     'hud.hint': '<b>Tab</b> 按键与任务 &nbsp;·&nbsp; <b>{bindB}</b> 补给 &nbsp;·&nbsp; <b>Esc</b> 暂停',
     'slot.knife': '匕首', 'slot.pistol': '手枪', 'slot.ar': '步枪', 'slot.sniper': '狙击', 'slot.frag': '手雷', 'slot.smoke': '烟雾',
@@ -5781,8 +5797,9 @@ class Player {
     this.recoil.sample(g.time);
     this.shake = Math.max(0, this.shake - dt * 1.9);
     this.sinceHit += dt;
-    this.regen = this.sinceHit > Difficulty.def.regen && this.health < P.maxHp;
-    if (this.regen) { this.health = Math.min(P.maxHp, this.health + P.regenRate * dt); g.hint('regen'); }
+    this.health=recover(this.health,P.maxHp,this.sinceHit,dt,Difficulty.def.regen,P.regenRate);
+    this.regen=this.sinceHit+1e-7>=Difficulty.def.regen && this.health<P.maxHp;
+    if (this.regen) g.hint('regen');
     if (this.health < 40) {
       this.beatT -= dt;
       if (this.beatT <= 0) { const k = 1 - this.health / 40; g.sound.heartbeat(k); this.beatT = lerp(1.0, 0.58, k); }
@@ -5822,7 +5839,7 @@ class Player {
     const level=Math.abs(dy)>1.8 ? Math.sign(dy) : 0;
     g.ui.damage(lost,bearing,level);
     g.replay.tape.event(g.time,'hurt',{bearing,level,value:Math.round(lost),
-      hp:Math.ceil(Math.max(0,this.health)),range:src ? Math.round(range) : null,
+      hp:displayedHealth(this.health),range:src ? Math.round(range) : null,
       shooter:type==='bullet' && shooter ? g.enemies.list.indexOf(shooter) : -1,weapon:cause,
       name:by || cause || tr(type==='fall'?'feed.fall':'feed.frag')});
     if (this.health <= 0) {
@@ -6727,7 +6744,7 @@ class Enemy {
     this.threat = null; this.threatT = 0; this.evadePt = null; this.evadeT = 0; this.evadeGx = 0; this.evadeGz = 0; this.replanT = 0;
     this.searchT = 0; this.lookT = 0; this.sweep = 0; this.stuckT = 0; this.sideT = 0; this.sideDir = 1;
     this.moveX = 0; this.moveZ = 0; this.speedNow = 0;
-    this.sinceHit = 99; this.hpShow = 0; this.seen = false; this.sayT = 0;
+    this.sinceHit = 99; this.hpShow = 0; this.seen = false; this.sayT = 0; this.regen=false;
     this.flinch = 0; this.lastFire = -99; this.deadT = 0; this.walk = Math.random() * 6; this.stepPh = 0; this.kick = 0;
     this.shotOrigin=new THREE.Vector3();
     this.muzzle=new THREE.Vector3();
@@ -7318,7 +7335,7 @@ class Enemy {
       name:this.name,value:Math.round(Math.min(this.hp,amount)),through:!!info.through,
     });
     if (g.signalMode) g.signal.board.hit(this,info.by,Math.min(this.hp,amount),g.signal.round.elapsed,info.self);
-    this.hp -= amount; this.sinceHit = 0; this.flinch = Math.min(1, this.flinch + 0.55);
+    this.hp -= amount; this.sinceHit = 0; this.regen=false; this.flinch = Math.min(1, this.flinch + 0.55);
     if (mine) this.hpShow = 3.2;
     if (g.signalMode) {
       if (this.hp<=0) this.die(info);
@@ -7372,8 +7389,7 @@ class Enemy {
     this.sense(dt);
     this.flinch = Math.max(0, this.flinch - dt * 0.9); this.susp = Math.max(0, this.susp - dt * 0.14);
     this.retreatCool -= dt; this.peekT -= dt; this.hpShow -= dt; this.sayT -= dt; this.tryT -= dt;
-    this.sinceHit += dt;
-    if (this.sinceHit > C.regenDelay && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + C.regenRate * dt);
+    recoverActor(this,dt,C.regenDelay,C.regenRate);
     if (this.sees) {
       const c = g.player.chest(_v1), k = 1 - Math.exp(-6.5 * dt);
       this.aim.x += (c.x - this.aim.x) * k; this.aim.y += (c.y - this.aim.y) * k; this.aim.z += (c.z - this.aim.z) * k;
@@ -7880,6 +7896,7 @@ class UIManager {
       banner: $('banner'), objLevel: $('obj-level'), objSide: $('obj-side'), objCount: $('obj-count'), objFill: $('obj-fill'),
       zone: $('zone'), timer: $('obj-time'), manifest: $('manifest'), manifestLabel: $('manifest-label'), manifestRange: $('manifest-range'),
       vitals: $('vitals'), hpGhost: $('hp-ghost'), aware: $('aware'), noise: $('noise'), subs: $('subs'), tip: $('tip'),
+      wait: $('hp-wait'), waitTime: $('hp-wait').querySelector('b'),
       foeBars: $('foe-bars'), nadeInds: $('nade-inds'),
     };
     this.rctx = this.el.radar.getContext('2d');
@@ -8063,7 +8080,7 @@ class UIManager {
         if (!e.seen || n >= this.fbs.length) continue;
         v.set(p.x, hy + 0.32, p.z).project(cam);
         if (v.z > 1 || v.z < -1 || Math.abs(v.x) > 1.02 || Math.abs(v.y) > 1.02) continue;
-        const f = this.fbs[n++], k = clamp(e.hp / e.maxHp, 0, 1), regen = e.sinceHit > CFG.ai.regenDelay && k < 1;
+        const f = this.fbs[n++], k = clamp(e.hp / e.maxHp, 0, 1), regen = e.regen;
         f.el.style.transform = `translate(${((v.x * 0.5 + 0.5) * W).toFixed(1)}px,${((-v.y * 0.5 + 0.5) * H - 14).toFixed(1)}px)`;
         const key = e.name + '|' + k.toFixed(2) + (regen ? '+' : '');
         if (key !== f.key) { f.key = key; f.name.textContent = e.name; f.fill.style.transform = `scaleX(${k.toFixed(3)})`; f.el.classList.toggle('regen', regen); }
@@ -8632,7 +8649,7 @@ class UIManager {
       E.timer.textContent = formatTime(seconds);
       E.timer.classList.toggle('late', g.rescueMode && seconds > g.rescue.par);
     }
-    const hp = Math.max(0, Math.ceil(P.health)), ap = Math.max(0, Math.round(P.armor)), hpK = hp / CFG.player.maxHp;
+    const hp = displayedHealth(P.health), ap = Math.max(0, Math.round(P.armor)), hpK = hp / CFG.player.maxHp;
     this.text('hp', E.hpVal, String(hp)); this.text('ap', E.apVal, String(ap));
     this.style('hpf', E.hpFill, 'transform', `scaleX(${hpK.toFixed(3)})`);
     this.style('apf', E.apFill, 'transform', `scaleX(${(ap / CFG.player.maxAp).toFixed(3)})`);
@@ -8640,6 +8657,18 @@ class UIManager {
     this.ghost = hpK >= this.ghost ? hpK : Math.max(hpK, this.ghost - (P.sinceHit > 0.7 ? dt * 0.6 : 0));
     this.style('hpg', E.hpGhost, 'transform', `scaleX(${this.ghost.toFixed(3)})`);
     this.cls('regen', E.vitals, 'regen', P.regen && P.alive);
+    const delay=Difficulty.def.regen, wait=P.alive && hp<CFG.player.maxHp ? delay-P.sinceHit : 0;
+    const waiting=wait>1e-7;
+    if(E.wait.hidden===waiting) E.wait.hidden=!waiting;
+    if(waiting) {
+      const n=Math.ceil(wait-1e-7);
+      if(this.cache.waitSeconds!==n) {
+        this.cache.waitSeconds=n;
+        E.waitTime.textContent=n+'s';
+        E.wait.setAttribute('aria-label',tr('hud.recoverIn',{n}));
+      }
+      this.style('waitFraction',E.wait,'--wait',(wait/delay).toFixed(2)+'turn');
+    }
     const aw = g.enemies.aware, nz = P.noiseLevel();
     if (this.cache.aw !== aw) { this.cache.aw = aw; E.aware.textContent = tr('hud.aware.' + aw); E.aware.className = 'aware a' + aw; }
     if (this.cache.nz !== nz) { this.cache.nz = nz; E.noise.className = 'n' + nz; }

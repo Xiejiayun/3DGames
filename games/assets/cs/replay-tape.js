@@ -1,4 +1,5 @@
 import { Quaternion } from 'three';
+import { displayedHealth } from './vitals.js';
 
 const seconds=12, fps=20, capacity=seconds*fps+3;
 const lead=2, burst=4, tail=1.75;
@@ -207,7 +208,7 @@ export class ReplayTape extends ReplayTrack {
     frame.alive=g.player.alive;
     frame.height=g.player.body.height;
     frame.life=g.signalMode ? g.signal.deaths : 0;
-    frame.hp=Math.ceil(g.player.health);
+    frame.hp=displayedHealth(g.player.health);
     frame.scope=g.weapons.scopeK;
     frame.aiming=g.weapons.ads>.5;
     frame.zooming=g.weapons.ads>.1;

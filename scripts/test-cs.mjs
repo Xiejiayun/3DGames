@@ -15,6 +15,7 @@ import { Cases } from '../games/assets/cs/cases.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
 import { blastWarnings, blastExposure, blastFlash } from '../games/assets/cs/blast-warnings.js';
 import { recentDamage } from '../games/assets/cs/damage-cues.js';
+import { displayedHealth, recover, recoverActor } from '../games/assets/cs/vitals.js';
 import { ReplayTape, nearestShooter } from '../games/assets/cs/replay-tape.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
@@ -1300,6 +1301,43 @@ test('loss of footing integrates the same slide across refresh rates and stops a
     const distance=(1-Math.exp(-6*.14))/6;
     assert.ok(pos.distanceTo(new Vector3(7*distance,0,2*distance))<1e-8);
     assert.ok(Math.abs(blocked.x-.3599)<1e-8 && Math.abs(pos.z-blocked.z)<1e-8);
+  }
+});
+
+test('recovery starts partway through a frame without rounding a partial step up to a full HP',()=>{
+  for(const hz of [20,24,25,30,40,48,50,59,60,75,90,100,120,144,165,240]) {
+    for(const delay of [4,5,6.5]) {
+      let hp=50,time=0;
+      const steps=hz*Math.ceil(1/hz/.04);
+      for(let n=1;n<=(delay+1)*steps;n++) {
+        time+=1/steps;
+        hp=recover(hp,100,time,1/steps,delay,14);
+        const expected=50+14*Math.max(0,n/steps-delay);
+        assert.ok(Math.abs(hp-expected)<1e-7);
+        assert.equal(displayedHealth(hp),displayedHealth(expected));
+      }
+    }
+  }
+  assert.equal(displayedHealth(0),0);
+  assert.equal(displayedHealth(1e-8),1);
+  assert.equal(displayedHealth(64+1e-12),64);
+  assert.equal(recover(0,100,6,.02,4,14),0);
+  assert.equal(recover(99.99,100,6,.02,4,14),100);
+});
+
+test('guard and signal health bars use their respective recovery delays',()=>{
+  for(const delay of [5,6]) {
+    const e={hp:72,maxHp:100,sinceHit:4.99};
+    recoverActor(e,.04,delay,10);
+    assert.equal(e.regen,delay===5);
+    assert.ok(Math.abs(e.hp-(delay===5?72.3:72))<1e-7);
+    e.sinceHit=delay-.01;
+    const initial=e.hp;
+    recoverActor(e,.04,delay,10);
+    assert.ok(e.regen && Math.abs(e.hp-initial-.3)<1e-7);
+    e.hp=99.9;
+    recoverActor(e,.04,delay,10);
+    assert.ok(!e.regen && e.hp===100);
   }
 });
 

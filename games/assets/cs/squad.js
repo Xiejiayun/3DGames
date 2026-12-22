@@ -2,6 +2,7 @@ import * as T from 'three';
 import { route } from './rescue.js';
 import { atBeacon, SIGNAL_ROUTES, SIGNAL } from './signal-rules.js';
 import { inView, clearView } from './perception.js';
+import { recoverActor } from './vitals.js';
 import { HazardWatch, RETREAT_SPEED } from './blast-escape.js';
 
 const angle = (x,z) => Math.atan2(-x,-z);
@@ -98,7 +99,7 @@ export class Squad {
     const b=e.body;
     Object.assign(e,{
       hp:e.maxHp,alive:true,deadT:0,respawn:0,shield:SIGNAL.grace,
-      state:'patrol',sinceHit:99,hpShow:0,lastFire:-99,flinch:0,seen:false,
+      state:'patrol',sinceHit:99,hpShow:0,lastFire:-99,flinch:0,seen:false,regen:false,
       target:null,sees:false,senseT:0,react:0,alerted:false,kneel:false,kneelK:0,
       yaw:s.yaw,faceYaw:s.yaw,aimPitch:0,look:0,aimK:0,hipYaw:0,burst:0,kick:0,
       mag:e.magMax,reloadT:0,shotT:0,speedNow:0,path:[],repathT:0,stuckT:0,
@@ -427,8 +428,8 @@ export class Squad {
       return;
     }
     e.shield=Math.max(0,e.shield-dt);
-    e.hpShow-=dt; e.sinceHit+=dt;
-    if (e.sinceHit>6) e.hp=Math.min(e.maxHp,e.hp+10*dt);
+    e.hpShow-=dt;
+    recoverActor(e,dt,6,10);
     e.flinch=Math.max(0,e.flinch-dt*1.35);
     e.senseT-=dt;
     if (e.senseT<=0 || (e.target && !e.target.alive)) {

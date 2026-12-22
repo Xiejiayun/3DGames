@@ -34,6 +34,7 @@ export async function checkKeys(page) {
   const labels=await page.locator('#start-keys kbd').allTextContents();
   assert.equal(labels[0],'↑ A S D');
   assert.deepEqual(labels.slice(9,14),['H','V','G','F','X']);
+  assert.deepEqual(await page.locator('#inv .k').allTextContents(),['V','G']);
   const result=await page.evaluate(async()=>{
     const {KeyBindings}=await import('/games/assets/cs/keys.js');
     const saved=new KeyBindings();
@@ -76,5 +77,6 @@ export async function checkKeys(page) {
     return ok;
   },original);
   assert.ok(restored);
+  assert.deepEqual(await page.locator('#inv .k').allTextContents(),['G','V']);
   return result;
 }

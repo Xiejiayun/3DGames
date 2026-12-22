@@ -1,0 +1,136 @@
+import { PAD as B } from './pad-state.js';
+
+const rows={
+  menu:[
+    '#start-audio,#lang-start button','.modes button','.locations button',
+    '.sides button','#diffs button','#start-qual button','.start-keys summary',
+    '#btn-continue,#btn-deploy',
+  ],
+  paused:[
+    '#btn-resume','#btn-retry,#btn-restart,#btn-menu',
+    '#set-sens','#set-zoom','#set-fov','#set-vol',
+    '#set-steps button','#set-motion button','#lang-pause button',
+    ...['bars','crouch','ads','invert','cross','qual'].map(k=>'#set-'+k+' button'),
+  ],
+  shop:['.shop-item','#shop-close'],
+  route:['#guide-options button','#guide-switch'],
+  result:['#btn-review','#btn-next,#btn-board,#btn-end-restart,#btn-end-menu'],
+};
+const defaultFocus={
+  menu:'#btn-continue:not([hidden]),#btn-deploy', paused:'#btn-resume', shop:'.shop-item.sel',
+  result:'#btn-next', route:'#guide-options [aria-pressed=true],#guide-switch',
+};
+const controls=selector=>[...document.querySelectorAll(selector)].filter(el=>
+  !el.disabled && !el.hidden && el.getClientRects().length && !el.closest('[hidden],.hidden'));
+const wrap=(i,n)=>(i+n)%n;
+
+// Traverse the screen in visual rows, including the sticky lobby and
+// pause controls. No synthetic key events or pointer-lock requests.
+export class PadMenu {
+  reset() {
+    this.scene='';
+    this.direction='';
+    this.repeat=0;
+    this.current?.removeAttribute('data-pad-focus');
+    this.current=null;
+  }
+
+  focus(element) {
+    this.current?.removeAttribute('data-pad-focus');
+    this.current=element;
+    if(!element) return;
+    element.setAttribute('data-pad-focus','');
+    element.focus({preventScroll:true});
+    element.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  }
+
+  enter(scene) {
+    this.reset();
+    this.scene=scene;
+    const first=controls(defaultFocus[scene])[0] || controls(rows[scene].join(','))[0];
+    this.focus(first);
+  }
+
+  move(direction) {
+    const lines=rows[this.scene].map(controls).filter(line=>line.length);
+    const current=this.current;
+    const i=lines.findIndex(line=>line.includes(current));
+    if(i<0) { this.enter(this.scene); return; }
+    const row=lines[i], index=row.indexOf(current);
+    const step=direction==='up'||direction==='left' ? -1 : 1;
+    if(this.scene==='shop') {
+      const all=lines.flat();
+      this.focus(all[wrap(all.indexOf(current)+step,all.length)]);
+      return;
+    }
+    if(direction==='left' || direction==='right') {
+      if(current.type==='range') {
+        current.stepUp(step*(current.id==='set-sens'?5:1));
+        current.dispatchEvent(new Event('input',{bubbles:true}));
+      } else if(row.length>1) this.focus(row[wrap(index+step,row.length)]);
+      return;
+    }
+    const next=lines[wrap(i+step,lines.length)];
+    this.focus(next.find(el=>el.getAttribute('aria-pressed')==='true') || next[Math.min(index,next.length-1)]);
+  }
+
+  tick(g,scene,state,now,dt) {
+    const el=this.current;
+    if(this.scene!==scene || el && (!el.isConnected || el.disabled || el.hidden ||
+       el.closest('[hidden],.hidden,.show-board .end-summary'))) {
+      // The map contents are populated on the next rendered frame.
+      if(scene==='route' && g.ui.el.help.classList.contains('hidden')) return;
+      this.enter(scene);
+    }
+    const hit=state.pressed;
+    if(hit&(B.crouch|B.menu|B.view)) {
+      if(scene==='shop') g.closeShop();
+      else if(scene==='paused') g.resume();
+      else if(scene==='route') g.input.release();
+      else if(scene==='result' && (hit&B.crouch)) g.toMenu();
+      else if(scene==='menu' && (hit&B.menu)) controls(defaultFocus.menu)[0]?.click();
+      else if(scene==='menu' && (hit&B.crouch)) {
+        document.querySelector('.start-keys').open=false;
+        this.enter('menu');
+      }
+      return;
+    }
+    if(scene==='menu' && (hit&B.reload)) {
+      const el=document.querySelector('.start-keys');
+      el.open=!el.open;
+      this.focus(el.querySelector('summary'));
+      if(el.open) el.scrollIntoView({block:'nearest',behavior:'instant'});
+      return;
+    }
+    if(scene==='route' && (hit&B.reload)) {
+      controls('#guide-switch')[0]?.click();
+      return;
+    }
+    if(scene==='result') {
+      if(hit&B.use) { controls('#btn-review')[0]?.click(); return; }
+      if(hit&B.reload) { controls('#btn-board')[0]?.click(); return; }
+    }
+    if(hit&B.jump) {
+      if(this.current?.type==='range') {
+        if(['set-sens','set-zoom'].includes(this.current.id)) {
+          this.current.value='1';
+          this.current.dispatchEvent(new Event('input',{bubbles:true}));
+        }
+        if(this.current.id==='set-fov') g.ui.$('set-fov-val').click();
+        if(this.current.id==='set-vol') g.ui.$('set-vol-val').click();
+      } else this.current?.click();
+      return;
+    }
+    const direction=state.direction;
+    if(direction && (direction!==this.direction || now>=this.repeat)) {
+      this.move(direction);
+      this.repeat=now+(direction===this.direction?115:355);
+    }
+    this.direction=direction;
+    if(state.look.y) {
+      const panel=document.querySelector({menu:'.start-content',paused:'#pause-options',
+        shop:'.shop-panel',result:'.end-panel',route:'.help-panel'}[scene]);
+      if(panel) panel.scrollTop+=state.look.y*680*dt;
+    }
+  }
+}

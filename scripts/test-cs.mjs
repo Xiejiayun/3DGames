@@ -17,6 +17,62 @@ import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
 import { movePlayer, Recoil } from '../games/assets/cs/handling.js';
 import { slideBody } from '../games/assets/cs/fall.js';
 import { KeyBindings } from '../games/assets/cs/keys.js';
+import { PAD, PadState, standardDevice } from '../games/assets/cs/pad-state.js';
+
+test('Standard controller sticks rescale clear of drift and cap diagonal motion',()=>{
+  const s=new PadState();
+  const pad={connected:true,mapping:'standard',axes:[.1,-.1,.08,.1],buttons:Array(16)};
+  assert.ok(standardDevice(pad));
+  for(const unsupported of [null,{...pad,mapping:''},{...pad,connected:false},
+    {...pad,axes:[0,0]},{...pad,buttons:[]}]) assert.ok(!standardDevice(unsupported));
+  s.read(pad);
+  assert.equal(Math.hypot(s.move.x,s.move.y,s.look.x,s.look.y),0);
+  pad.axes=[.585,0,.575,0];
+  s.read(pad);
+  assert.ok(Math.abs(s.move.x-.5)<1e-6);
+  assert.ok(Math.abs(s.look.x-.295)<1e-6);
+  pad.axes=[1,-1,Infinity,NaN];
+  s.read(pad);
+  assert.ok(Math.abs(Math.hypot(s.move.x,s.move.y)-1)<1e-6);
+  assert.equal(s.move.x,-s.move.y);
+  assert.equal(s.look.y,0);
+  assert.equal(s.look.x,0);
+  s.reset();
+  s.read(pad);
+  assert.equal(s.direction,'');
+  pad.axes=[0,0,-1,0];
+  s.read(pad);
+  assert.equal(s.look.x,-1);
+  pad.axes[1]=1;
+  s.read(pad);
+  assert.equal(s.direction,'down');
+});
+
+test('A trigger has one rising edge and cannot cross a weapon or menu handover',()=>{
+  const s=new PadState();
+  const pad={axes:[0,0,0,0],buttons:[]};
+  const sample=value=>{
+    pad.buttons[7]={value,pressed:value>.5};
+    s.read(pad);
+    return [s.pressed,s.held];
+  };
+  assert.deepEqual(sample(.51),[0,0]);
+  assert.deepEqual(sample(.56),[PAD.fire,PAD.fire]);
+  assert.deepEqual(sample(.4),[0,PAD.fire]);
+  s.block(PAD.fire);
+  assert.equal(s.held,0);
+  assert.deepEqual(sample(1),[0,0]);
+  assert.deepEqual(sample(.32),[0,0]);
+  assert.deepEqual(sample(.31),[0,0]);
+  pad.buttons[0]={pressed:true};
+  assert.deepEqual(sample(.8),[PAD.fire|PAD.jump,PAD.fire|PAD.jump]);
+  s.reset();
+  assert.deepEqual(sample(.9),[0,0]);
+  pad.buttons[0]={pressed:false};
+  pad.buttons[12]={pressed:true};
+  assert.deepEqual(sample(1),[PAD.shop,PAD.shop]);
+  assert.equal(s.direction,'up');
+});
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
 const physics = html.slice(html.indexOf('class PhysicsWorld {'), html.indexOf('const CONT_DEFS ='));

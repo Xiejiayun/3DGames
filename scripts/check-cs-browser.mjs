@@ -22,6 +22,7 @@ import { checkRoundReplay } from './check-cs-replay.mjs';
 import { checkFullscreen } from './check-cs-screen.mjs';
 import { checkMotion } from './check-cs-motion.mjs';
 import { checkKeys } from './check-cs-keys.mjs';
+import { checkGamepad } from './check-cs-pad.mjs';
 import { checkPlayerPose } from './check-cs-player.mjs';
 import { checkAim, checkSights, checkCameraSettings } from './check-cs-aim.mjs';
 import { checkSmoke } from './check-cs-smoke.mjs';
@@ -345,6 +346,7 @@ try {
   report.steps = await checkStepCues(page);
   report.aim = await checkAim(page);
   report.camera = await checkCameraSettings(page);
+  report.gamepad = await checkGamepad(browser,assetServer.origin);
   assert.deepEqual(errors, []);
   report.errors = errors; report.passed = true;
   await writeFile(join(output, 'report.json'), JSON.stringify(report, null, 2));

@@ -727,6 +727,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
     </nav>
   </div>
   <div class="replay-console">
+    <div id="replay-pad" hidden></div>
     <div class="replay-readout"><b id="replay-vitals"></b><span id="replay-event"></span></div>
     <div class="replay-transport">
       <button type="button" id="replay-prev" class="replay-jump"></button>
@@ -844,6 +845,7 @@ import { deployment } from './assets/cs/model-files.js';
 import { SITES, SUITS, blink, FittingRoom, loadScenes, loadSite, detailSurfaces, districtQuality, buildDistrict, placeStructures, populate, animateLocation } from './assets/cs/scenes.js';
 import { Rescue, missionFor } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
+import { GamepadInput, PAD_LABELS, PAD_LEGEND, PAD_TEXT } from './assets/cs/gamepad.js';
 import { SignalMatch } from './assets/cs/signal.js';
 import { CampaignProgress, stageFits } from './assets/cs/progress.js';
 import { ThrowGuide } from './assets/cs/throw-guide.js';
@@ -1757,6 +1759,8 @@ class SoundManager {
 /* ─────────────────────────────── Localisation ─────────────────────────────── */
 const binds = new KeyBindings();
 binds.load();
+let padHints = false;
+const keyLabel = code => (padHints && PAD_LABELS[code]) || binds.label(code,tr);
 
 const I18N = {
   en: {
@@ -1931,6 +1935,7 @@ const I18N = {
     'touch.next': 'Swap',
     'touch.reload': 'Reload',
     'touch.action': 'Fire',
+    'pad.lost': 'Controller disconnected · Reconnect or resume with another input',
     'touch.ready': 'Stick to move · Swipe to look',
     'set.fireSide': 'Fire button', 'set.left': 'Left', 'set.right': 'Right',
     'touch.play': 'Push the stick gently to walk or fully forward to sprint while standing. Duck for silent steps. Drag Fire to aim while shooting. Hold Swap, slide to a weapon and release. Hold the prompt to interact. Tap Map to pause and plan.',
@@ -2220,6 +2225,7 @@ const I18N = {
     'touch.next': '切换',
     'touch.reload': '换弹',
     'touch.action': '开火',
+    'pad.lost': '手柄已断开，重新连接或换用其他设备后继续',
     'touch.ready': '摇杆移动 · 滑动转向',
     'set.fireSide': '开火键位置', 'set.left': '左侧', 'set.right': '右侧',
     'touch.play': '轻推摇杆慢走，站立时向前推满冲刺，下蹲时保持无声移动。滑动场景转向，也可以拖动开火键跟枪。长按「切换」滑到武器上松手。长按提示交互，点地图暂停查看路线。',
@@ -2377,13 +2383,14 @@ const Lang = {
 };
 
 function tr(key, vars) {
-  let s = I18N[Lang.current][key];
+  let s = padHints ? PAD_TEXT[Lang.current][key] : undefined;
+  if (s === undefined) s = I18N[Lang.current][key];
   if (s === undefined) s = I18N.en[key];
   if (s === undefined) return key;
   if (!vars && !s.includes('{bind')) return s;
   return s.replace(/\{(\w+)\}/g, (m, k) => {
-    if (k === 'bindMove') return binds.movement(tr);
-    if (k.startsWith('bind')) return binds.label('Key' + k.slice(4),tr);
+    if (k === 'bindMove') return padHints ? 'LS' : binds.movement(tr);
+    if (k.startsWith('bind')) return keyLabel('Key' + k.slice(4));
     return vars?.[k] === undefined ? m : String(vars[k]);
   });
 }
@@ -5179,6 +5186,7 @@ class Input {
     } catch (err) { /* storage blocked */ }
     this.jumpBuf = 0; this.locked = false; this.wheelAt = -1; this.fallback = false; this.everLocked = false;
     this.touch = new TouchPad(this, CFG.sens);
+    this.pad = new GamepadInput(this);
     const d = document;
     d.addEventListener('keydown', (e) => this.keyDown(e));
     d.addEventListener('keyup', (e) => this.keyUp(e));
@@ -5203,8 +5211,20 @@ class Input {
     });
   }
 
-  down(code) { return this.keys.has(code); }
-  release() {
+  get fire() { return this._fire || this.pad.fire; }
+  set fire(value) { this._fire = value; }
+  get ads() { return this._ads || this.pad.aim; }
+  set ads(value) { this._ads = value; }
+  down(code) {
+    if (this.keys.has(code)) return true;
+    if (code==='KeyE') return this.pad.interact;
+    if (code==='KeyC') return this.pad.duck;
+    if (code==='Tab') return this.pad.map;
+    if (code==='ShiftLeft') return this.pad.sprint;
+    return false;
+  }
+  release(keepPad=false) {
+    if (!keepPad) this.pad.release();
     this.touch.reset();
     this.keys.clear(); this.fire = false; this.ads = false; this.firePressed = false;
     if (this.game.weapons) this.game.weapons.fireBuf = 0;
@@ -5281,7 +5301,7 @@ class Input {
       case 'Space': this.jumpBuf = 0.14; break;
       case 'BracketLeft': g.adjustSensitivity(1 / 1.12); break;
       case 'BracketRight': g.adjustSensitivity(1.12); break;
-      case 'Escape': if (this.fallback || this.touch.enabled) g.pause(); break;
+      case 'Escape': if (!this.locked) g.pause(); break;
       default: break;
     }
   }
@@ -5406,15 +5426,17 @@ class Player {
       this.applyCamera(dt); return;
     }
     const zoom = g.camera.fov / g.viewSettings.fov;
-    this.lookDX = inp.mdx; this.lookDY = inp.invertY ? -inp.mdy : inp.mdy;
+    this.lookDX = inp.mdx + inp.pad.turn * dt / CFG.sens;
+    const dy = inp.mdy + inp.pad.pitch * dt / CFG.sens;
+    this.lookDY = inp.invertY ? -dy : dy;
     // Follow the sight animation through the transition. The extra factor
     // is exactly one outside ADS, including grenade previews and sprints.
     const sens = CFG.sens * g.sensK * zoom * lerp(1, inp.aimScale, smooth(g.weapons.ads));
     this.yaw -= this.lookDX * sens; this.pitch = clamp(this.pitch - this.lookDY * sens, -1.5, 1.5);
     inp.mdx = 0; inp.mdy = 0;
 
-    const f = (inp.down('KeyW') ? 1 : 0) - (inp.down('KeyS') ? 1 : 0) + inp.touch.forward;
-    const s = (inp.down('KeyD') ? 1 : 0) - (inp.down('KeyA') ? 1 : 0) + inp.touch.strafe;
+    const f = (inp.down('KeyW') ? 1 : 0) - (inp.down('KeyS') ? 1 : 0) + inp.touch.forward + inp.pad.forward;
+    const s = (inp.down('KeyD') ? 1 : 0) - (inp.down('KeyA') ? 1 : 0) + inp.touch.strafe + inp.pad.strafe;
     const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw);
     let wx = -sn * f + cs * s, wz = -cs * f - sn * s;
     // Cap diagonals without discarding the stick's analog distance.
@@ -5749,6 +5771,7 @@ class WeaponSystem {
       return;
     }
     g.input.fire=g.input.firePressed=false;
+    g.input.pad.blockFire();
     this.select(id);
     g.ui.toast(tr('hud.backup',{name:weaponName(id)}),'ammo');
   }
@@ -5806,6 +5829,7 @@ class WeaponSystem {
     this.switchT = this.swapped ? HOLSTER_TIME+DRAW_TIME*this.drawK : HOLSTER_TIME*(1-this.drawK);
     this.reloading = false; this.slashT = -1; this.throwT = -1; this.cycleT = -1; this.fireBuf = 0;
     if (g.input.adsToggle || g.input.touch.enabled) g.input.touch.setAim(false);
+    if (g.input.pad.aimToggle) g.input.pad.aim=false;
     this.resetMag(); g.sound.switchWeapon();
   }
 
@@ -5831,6 +5855,7 @@ class WeaponSystem {
     if (st.reserve <= 0) { if(!st.mag) this.backup(); else g.ui.message(tr('msg.noReserve')); return; }
     this.reloading = true; this.reloadT = 0; this.reloadStage = 0; this.cycleT = -1;
     if (g.input.adsToggle || g.input.touch.enabled) g.input.touch.setAim(false);
+    if (g.input.pad.aimToggle) g.input.pad.aim=false;
   }
   throwNade(type) {
     const g = this.game;
@@ -7528,10 +7553,12 @@ class UIManager {
     }));
     document.querySelectorAll('#set-ads button').forEach((b) => b.addEventListener('click', () => {
       const input=game.input, toggle=b.dataset.ads==='1', touch=input.touch.enabled;
-      if (touch) input.touch.aimToggle=toggle;
+      if (input.pad.active) input.pad.aimToggle=toggle;
+      else if (touch) input.touch.aimToggle=toggle;
       else input.adsToggle=toggle;
       input.touch.setAim(false);
-      try { localStorage.setItem(touch?'midnight-port.touchAimToggle':'midnight-port.adsToggle',b.dataset.ads); } catch {}
+      const key=input.pad.active?'padAimToggle':touch?'touchAimToggle':'adsToggle';
+      try { localStorage.setItem('midnight-port.'+key,b.dataset.ads); } catch {}
       this.syncSettings(); game.sound.ui(0);
     }));
     document.querySelectorAll('#set-invert button').forEach((b) => b.addEventListener('click', () => {
@@ -7728,11 +7755,28 @@ class UIManager {
     g.dirty = true;
   }
 
+  padChanged(active) {
+    const g=this.game;
+    padHints=active;
+    for (const id of ['start-keys','help-keys','pause-keys']) this.legend(this.$(id));
+    for (const el of document.querySelectorAll('.help-foot [data-i18n],#shop-close,#replay [data-i18n]')) {
+      el.textContent=tr(el.dataset.i18n);
+    }
+    this.$('shop').querySelector('.shop-how').innerHTML=tr('shop.how');
+    this.helpKey='';
+    this.refreshStart();
+    this.refreshMission();
+    this.syncSettings();
+    if (g.state==='paused') this.pauseNote(tr('msg.released'));
+    if (g.state==='replay') g.replay.syncControls();
+    g.dirty=true;
+  }
+
   legend(el) {
     el.textContent = '';
-    for (const [cap, key] of KEY_LEGEND) {
+    for (const [cap, key] of padHints ? PAD_LEGEND : KEY_LEGEND) {
       const row = document.createElement('div'), k = document.createElement('kbd');
-      k.textContent = binds.legend(key,tr) || (cap[0] === '@' ? tr(cap.slice(1)) : cap);
+      k.textContent = padHints ? cap : binds.legend(key,tr) || (cap[0] === '@' ? tr(cap.slice(1)) : cap);
       row.appendChild(k); row.appendChild(document.createTextNode(tr(this.game.signalMode && key==='k.use' ? 'signal.command' : key))); el.appendChild(row);
     }
   }
@@ -7810,6 +7854,8 @@ class UIManager {
   refreshMission() {
     const g = this.game;
     g.rescue.relay.setLabel(g.input?.touch.enabled ? '↯' : g.keyLabel('KeyE'));
+    this.el.invFrag.querySelector('.k').textContent=g.keyLabel('KeyG');
+    this.el.invSmoke.querySelector('.k').textContent=g.keyLabel('KeyV');
     const prefix = g.rescueMode ? g.level + '/' + SITES.length : tr('hud.mission', { n:g.level });
     this.el.objLevel.textContent = prefix + ' · ' + g.levelTitle;
     this.el.objSide.textContent = g.faction === 'ct' ? 'CT' : 'T';
@@ -7842,7 +7888,7 @@ class UIManager {
     for (const button of document.querySelectorAll('.audio-toggle')) {
       button.setAttribute('aria-pressed',String(muted));
       button.setAttribute('aria-label',tr('k.mute'));
-      button.title=label+' · M';
+      button.title=label+(padHints ? (button.id==='replay-audio'?' · View':'') : ' · M');
     }
   }
 
@@ -7858,7 +7904,7 @@ class UIManager {
       this.markChoice('hand', g.input.touch.hand);
       this.zoom.value=String(g.input.aimScale);
       this.$('set-zoom-val').textContent=g.input.aimScale.toFixed(2)+'×';
-      this.markChoice('ads', Number(g.input.touch.enabled ? g.input.touch.aimToggle : g.input.adsToggle));
+      this.markChoice('ads', Number(g.input.pad.active ? g.input.pad.aimToggle : g.input.touch.enabled ? g.input.touch.aimToggle : g.input.adsToggle));
       this.markChoice('invert', Number(g.input.invertY));
     }
     this.markChoice('cross', this.crossColor);
@@ -7910,7 +7956,7 @@ class UIManager {
     const toggle = this.$('guide-switch');
     const tracking=g.routeGuide.cacheRoute;
     toggle.hidden = g.signalMode || !g.manifest.target || g.manifest.found;
-    toggle.textContent = (g.input.touch.enabled ? '' : binds.label('KeyQ',tr)+'  ·  ') + tr(tracking ? (g.rescueMode?'guide.story':'guide.cancel') : 'guide.cache');
+    toggle.textContent = (g.input.touch.enabled ? '' : (padHints ? 'X' : keyLabel('KeyQ'))+'  ·  ') + tr(tracking ? (g.rescueMode?'guide.story':'guide.cancel') : 'guide.cache');
     toggle.setAttribute('aria-pressed',String(tracking));
     g.rescue.sheet(sheet);
     const label = tr('suit.' + g.actorName) + ' · ' + tr('diff.' + g.difficulty);
@@ -8323,7 +8369,7 @@ class Game {
   constructor(assets, pref) {
     this.assets = assets;
     this.translate = tr;
-    this.keyLabel = code => binds.label(code,tr);
+    this.keyLabel = keyLabel;
     this.state = 'menu'; this.faction = 'ct'; this.mode = 'rescue';
     this.startIndex = SITES.indexOf(assets.site.key);
     this.pendingSite = null; this.failedSite = assets.failedSite;
@@ -8645,7 +8691,7 @@ class Game {
       this.cancelContinue(); this.ui.siteStatus();
       // Pointer lock needs a fresh gesture if the download took too long.
       if (this.state!=='menu' || document.hidden || this.contextLost ||
-          (!this.input.touch.enabled && !this.input.fallback && navigator.userActivation?.isActive===false)) return;
+          (!this.input.pad.active && !this.input.touch.enabled && !this.input.fallback && navigator.userActivation?.isActive===false)) return;
     }
     const map = this.maps[index];
     const reset = !stageFits(run.stage,map,this.faction,this.roster(run.level,map));
@@ -8746,7 +8792,7 @@ class Game {
     this.ui.show('start'); this.ui.refreshStart(); this.ui.refreshMission(); this.dirty = true;
   }
 
-  enterPlay() { if (this.contextLost) return; if (this.input.fallback || this.input.touch.enabled) { this.beginPlay(); return; } this.pendingPlay = true; this.lock(); }
+  enterPlay() { if (this.contextLost) return; if (this.input.pad.active || this.input.fallback || this.input.touch.enabled) { this.beginPlay(); return; } this.pendingPlay = true; this.lock(); }
   beginPlay() {
     this.pendingPlay = false; this.state = 'playing'; this.last = -1; this.input.release(); this.ui.hideOverlays(); this.sound.resume();
     if (this.bannerDue) { this.bannerDue = false; this.ui.banner(); this.sound.ui(1); }
@@ -8954,6 +9000,7 @@ class Game {
   frame(now) {
     requestAnimationFrame(this._frame);
     if (this.contextLost) return;
+    this.input.pad.poll(now);
     // Some browsers change matches without firing a change event. Check
     // before the reduced-motion lobby's early return, including on resume.
     if (this.still!==this.reduceMotion.matches) {

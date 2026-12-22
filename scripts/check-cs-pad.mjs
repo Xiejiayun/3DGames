@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict';
+
+// Keep the shim in a separate browser context. No application globals,
+// saved games or browser input handlers are shared with other checks.
+export async function checkGamepad(browser, origin) {
+  const page=await browser.newPage({hasTouch:true,reducedMotion:'reduce',viewport:{width:920,height:540}});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.stack));
+  try {
+    await page.addInitScript(()=>{
+      localStorage.setItem('midnight-port.qual','low');
+      localStorage.setItem('midnight-port.touchFire','left');
+      const device=index=>({connected:true,index,mapping:'standard',axes:[0,0,0,0],
+        buttons:Array.from({length:17},()=>({pressed:false,value:0}))});
+      const slots=[device(0),null,device(2)];
+      slots[0].mapping='';
+      slots[0].buttons[0].pressed=true;
+      const pad=slots[2];
+      window.controller={slots,pad,denied:true,locks:0,
+        set(buttons=[],axes=[0,0,0,0]) {
+          pad.buttons.forEach((b,i)=>{b.value=Number(buttons.includes(i)); b.pressed=b.value>0;});
+          pad.axes=axes;
+        },
+      };
+      Object.defineProperty(navigator,'getGamepads',{value:()=>{
+        if(controller.denied) throw new DOMException('Blocked','SecurityError');
+        return slots;
+      }});
+      HTMLCanvasElement.prototype.requestPointerLock=()=>{controller.locks++;};
+    });
+    await page.goto(origin+'/games/cs.html?lang=zh');
+    await page.waitForFunction(()=>!!window.MIDNIGHT_PORT,null,{timeout:75000});
+    await page.waitForFunction(()=>MIDNIGHT_PORT.input.pad.scanAt>0);
+    await page.evaluate(()=>{
+      controller.denied=false;
+      window.dispatchEvent(new Event('gamepadconnected'));
+    });
+    await page.waitForFunction(()=>MIDNIGHT_PORT.input.pad.scanAt===0 && !MIDNIGHT_PORT.dirty);
+    assert.ok(await page.evaluate(()=>MIDNIGHT_PORT.state==='menu' && !MIDNIGHT_PORT.input.pad.active));
+    // Exercise real rAF polling from a completely still lobby, including
+    // the first click after a window receives focus with no active pad.
+    await page.evaluate(()=>{
+      const first=controller.slots[0];
+      first.mapping='standard'; first.buttons[0].pressed=false;
+      controller.set([2]);
+    });
+    await page.waitForFunction(()=>document.querySelector('.start-keys').open);
+    await page.evaluate(()=>controller.set());
+    await page.waitForFunction(()=>!MIDNIGHT_PORT.input.pad.state.raw);
+    await page.evaluate(()=>controller.set([9]));
+    await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');
+    const result=await page.evaluate(async()=>{
+      const g=MIDNIGHT_PORT, i=g.input, p=g.player, w=g.weapons, pad=i.pad;
+      g._frame=()=>{};
+      await new Promise(requestAnimationFrame);
+      let now=performance.now();
+      const $=id=>document.getElementById(id);
+      const checks=[];
+      const check=(ok,name)=>{
+        if(!ok) throw Error(name+' ('+g.state+', '+document.activeElement.outerHTML.slice(0,125)+')');
+        checks.push(name);
+      };
+      const tick=(buttons=[],axes,ms=16)=>{
+        controller.set(buttons,axes); pad.poll(now+=ms);
+      };
+      const tap=b=>{tick([b]);tick();};
+      const frames=n=>{for(let j=0;j<n;j++) g.advancePlay(1/60);};
+      const weapon=n=>{for(let j=0;j<n;j++) w.update(.01);};
+      const nextRow=(selector,dir=13)=>{
+        for(let n=0;n<18 && !document.activeElement.matches(selector);n++) tap(dir);
+        check(document.activeElement.matches(selector),'navigate '+selector);
+      };
+      tick();
+      check(pad.active && pad.index===2 && !i.touch.enabled && !i.fallback && !controller.locks &&
+        $('help-keys').textContent.includes('RT') && !g.ui.$('hint').textContent.includes('Tab') &&
+        g.rescue.relay.userData.label==='Y','first press and hints');
+      check([...document.querySelectorAll('#inv .k')].map(el=>el.textContent).join('')==='←→','throw hints');
+      const start=p.body.pos.clone();
+      tick([10],[0,-1,0,0]); frames(8);
+      check(p.sprinting && start.distanceTo(p.body.pos)>.1,'move and sprint');
+      tick();frames(6);
+      tap(1);frames(1);
+      check(p.crouching && !p.sprinting,'crouch');
+      tap(1);tap(0);frames(2);
+      check(!p.crouching && !p.body.onGround,'jump');
+      frames(60);
+      tick([3]); check(i.down('KeyE'),'hold interact'); tick();
+      check(!i.down('KeyE'),'release interact');
+      const yaws=[];
+      for(const hz of [20,30,60,90,120,144,240]) {
+        const yaw=p.yaw;
+        for(let j=0;j<hz;j++) {
+          tick([],[0,0,.75,0],1000/hz);
+          p.update(1/hz);
+        }
+        yaws.push(yaw-p.yaw);
+      }
+      tick();
+      check(yaws[0]>.9 && Math.max(...yaws)-Math.min(...yaws)<1e-6,'consistent yaw');
+      const look=()=>{
+        const pitch=p.pitch;
+        tick([],[0,0,0,.75]);p.update(.02);tick();
+        return pitch-p.pitch;
+      };
+      const hip=look();
+      i.invertY=true; const reverse=look(); i.invertY=false;
+      i.aimScale=.5;
+      tick([6]);weapon(45);
+      const aimed=look();
+      check(hip>0 && reverse<0 && aimed>0 && aimed<=hip*.51,'ADS multiplier and invert');
+      i.aimScale=1;
+      w.reset();
+      w.inv.ar.mag=1;w.inv.ar.reserve=0;
+      for(let j=0;j<100;j++) {tick([7]);weapon(1);}
+      check(w.current==='pistol' && w.inv.pistol.mag===15 && !i.fire,'backup blocks held RT');
+      tick();tick([7]);weapon(4);tick();
+      check(w.inv.pistol.mag===14,'fresh RT');
+      tap(2);check(w.reloading,'reload');
+      w.reset();
+      tap(13);weapon(60);check(w.current==='knife','D-pad knife');
+      tap(11);weapon(60);check(w.current==='ar','quick switch');
+      tap(4);weapon(60);check(w.current==='pistol','previous weapon');
+      tap(5);weapon(60);check(w.current==='ar','next weapon');
+      tap(14);check(w.pendingThrow?.type==='frag','quick frag');
+      w.reset();tap(15);check(w.pendingThrow?.type==='smoke','quick smoke');
+      w.reset();
+
+      tick([7,8]);g.ui.update(0);tick([7]);
+      check(i.down('Tab') && !i.fire && !$('help').classList.contains('hidden'),'map trigger guard');
+      if(!$('guide-switch').hidden) {
+        tap(2);check(g.routeGuide.cacheRoute,'track manifest');
+        tap(2);check(!g.routeGuide.cacheRoute,'return to route');
+      }
+      tick([1,7],[0,1,1,0]);tick([7],[0,1,1,0]);
+      check(!i.fire && !i.down('Tab') && !pad.forward && !pad.turn,'route exit neutral');
+      tick();g.ui.update(0);
+      p.cash=9000;
+      tap(12);check(g.state==='shop' && $('shop-close').textContent.includes('B'),'open shop');
+      nextRow('[data-item=sniper]');tap(0);
+      check(w.inv.sniper.owned && p.cash<9000,'shop purchase');
+      tap(1);check(g.state==='playing' && !controller.locks,'shop return');
+
+      tap(9);
+      nextRow('#set-sens');tap(15);
+      check(Math.abs(g.sensK-1.05)<1e-6,'sensitivity increase');
+      tap(14);tap(14);check(Math.abs(g.sensK-.95)<1e-6,'sensitivity decrease');
+      tap(0);check(g.sensK===1,'sensitivity reset');
+      nextRow('#lang-pause button');tap(15);tap(0);
+      check(document.documentElement.lang==='en' && $('pause-note').textContent.includes('D-pad'),'English hints');
+      nextRow('#set-ads button');tap(15);tap(0);
+      check(pad.aimToggle && !i.adsToggle && localStorage.getItem('midnight-port.padAimToggle')==='1','independent aim');
+      tap(1);tap(6);check(i.ads,'toggle aim');tap(4);check(!i.ads,'swap clears aim');
+
+      tick([7]);window.dispatchEvent(new Event('blur'));tick([0,7]);
+      check(g.state==='paused' && !i.fire && !i.ads && !i.firePressed,'blur releases');
+      window.dispatchEvent(new Event('focus'));tick([0,7]);tick([0,7]);
+      check(g.state==='paused' && !i.fire,'focus ignores held buttons');
+      tick();tap(1);tick([7]);
+      check(g.state==='playing' && i.fire,'resume');
+      controller.slots[2]=null;tick();
+      check(g.state==='paused' && !i.fire && !pad.active && i.touch.enabled &&
+        document.documentElement.classList.contains('left-fire') && $('pause-note').textContent.includes('disconnected'),'disconnect');
+      controller.slots[2]=controller.pad;
+      window.dispatchEvent(new Event('gamepadconnected'));tick();tap(1);
+      check(g.state==='playing' && pad.active && !i.touch.enabled,'reconnect');
+      tick([7]);
+      window.dispatchEvent(new Event('gamepadconnected'));
+      document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyW',bubbles:true}));tick([7]);
+      check(i.down('KeyW') && !i.fire && !pad.active && g.keyLabel('KeyE')==='E','keyboard handoff');
+      document.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyW',bubbles:true}));
+      tick();tap(9);
+      $('pause-note').dispatchEvent(new PointerEvent('pointerdown',{pointerType:'touch',bubbles:true}));
+      check(!pad.active && i.touch.enabled && document.documentElement.classList.contains('touch-mode'),'touch restored');
+      tap(1);
+      frames(45);g.finish();tick();
+      check(g.state==='dead' && !$('btn-review').hidden,'result');
+      tap(3);
+      check(g.state==='replay' && !$('replay-pad').hidden && !g.replay.playing,'reduced motion replay');
+      tap(0);check(g.replay.playing,'play');tap(0);
+      tap(15);tap(2);tap(3);tick([],[0,0,1,-1]);
+      check(g.replay.orbit.enabled && !!g.replay.orbit.yaw && g.replay.speed===.5 && g.replay.offset===.5,'follow and seek');
+      tick();tap(11);tick([14,6]);tick();
+      check(!g.replay.orbit.yaw && g.replay.offset===.45,'reset and fine seek');
+      tap(1);tap(1);
+      check(g.state==='menu','return to lobby');
+      nextRow('.modes button');tap(15);tap(0);
+      check(g.signalMode,'mode');
+      tap(13);tap(15);tap(0);
+      await Promise.all([...g.loading.values()]);
+      check(g.map.key==='souk' && !g.pendingSite,'map load');
+      tap(13);tap(15);tap(15);tap(0);
+      check(g.faction==='t','side');
+      nextRow('.modes button');tap(14);tap(0);
+      tap(9);tap(8);g.ui.update(0);tick();
+      nextRow('#guide-options button');tap(15);tap(0);g.ui.update(0);tick();
+      check(g.rescue.preferred && document.activeElement.getAttribute('aria-pressed')==='true','route destination');
+      tap(1);tap(9);nextRow('#btn-retry');tap(15);tap(0);
+      check(g.state==='menu','exit from pause');
+      nextRow('.modes button');tap(15);tap(0);
+      tap(9);
+      const previous=g.signal.follow;tick([3]);tick([3]);
+      check(g.signal.follow!==previous,'one order per press');
+      tick();tap(8);g.ui.update(0);tick();tap(8);
+      check(g.state==='playing' && !i.down('Tab') && !controller.locks,'no pointer lock');
+      g.pause();
+      return {checks,turn:yaws[0]};
+    });
+    assert.deepEqual(errors,[]);
+    return result;
+  } finally {await page.close();}
+}

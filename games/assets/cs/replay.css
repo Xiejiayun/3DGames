@@ -29,6 +29,9 @@
 #replay-vitals{font:700 14px var(--mono);white-space:nowrap}
 #replay-event{color:#98e9ff}
 #replay-event:empty{display:none}
+#replay-pad{justify-self:center;color:#fff;background:#061523d9;border-radius:4px;
+  padding:4px 10px;font:600 12px/1.4 var(--font);text-align:center}
+@media(max-width:420px),(max-height:420px){#replay-pad{font-size:11px;padding:3px}}
 #replay-event[data-incoming=true]{color:#ffb8a8}
 .replay-transport{display:grid;grid-template-columns:auto auto auto 1fr auto auto;align-items:center;gap:9px;padding:9px;background:linear-gradient(120deg,#0b1c2df5,#09121bf5);border:1px solid #b8e2ff47;border-radius:9px}
 #replay #replay-play{min-width:76px;background:#98e9ff;color:#061626}

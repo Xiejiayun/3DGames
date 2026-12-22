@@ -72,6 +72,21 @@
 .touch-mode .pause-header .screen-button{min-width:44px;min-height:44px}
 .touch-mode #pause-options .settings input{margin:0;cursor:pointer}
 #pause :focus-visible{outline:2px solid var(--c-cool);outline-offset:2px}
+.pad-mode [data-edit-keys],.pad-mode #slots b{display:none}
+.pad-mode #slots .slot span{display:inline}
+.pad-mode #inv .k{font-size:16px;color:var(--c-cool)}
+.pad-mode #help .help-panel{scroll-padding-bottom:50px}
+.pad-mode #shop .shop-item .key{font-size:0}
+.pad-mode #shop .shop-item.sel .key::before{content:"A";font-size:14px}
+.pad-mode #btn-review::after,.pad-mode #btn-board::before{font:700 13px var(--mono);color:var(--c-cool)}
+.pad-mode #btn-review::after{content:"Y"}
+.pad-mode #btn-board::before{content:"X";margin-right:7px}
+.pad-mode :is(#start,#shop,#pause,#help,#end) [data-pad-focus]{
+  outline:3px solid #99edff;outline-offset:3px;scroll-margin:10px;
+  box-shadow:0 0 0 3px #021522,0 0 18px #62d8ff52;
+}
+.pad-mode #shop .shop-item[data-pad-focus]{opacity:1;outline-offset:-3px}
+.pad-mode #start .start-keys summary[data-pad-focus]{outline-offset:-3px}
 @media(max-height:480px),(max-width:450px){
   .pause-header{gap:7px;padding-block:7px}
   #pause-options{padding-block:10px 16px}

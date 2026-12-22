@@ -91,7 +91,7 @@ export class RoundReplay {
     this.prev.setAttribute('aria-label',this.prev.title=tr('review.prev'));
     this.next.setAttribute('aria-label',this.next.title=tr('review.next'));
     this.view(false);
-    $('replay-view').title=tr('review.follow')+' (V)';
+    this.syncControls();
     const marks=$('replay-marks');
     marks.replaceChildren();
     this.points=[];
@@ -123,6 +123,14 @@ export class RoundReplay {
     g.last=-1; g.dirty=true;
     g.ui.showEnd(g.state==='won');
     $('btn-review').focus({preventScroll:true});
+  }
+
+  syncControls() {
+    const g=this.game, tr=g.translate, pad=g.input.pad.active;
+    $('replay-view').title=tr('review.follow')+(pad?'':' (V)');
+    $('replay-play').textContent=tr(this.playing?'review.pause':'review.play');
+    $('replay-pad').hidden=!pad;
+    $('replay-pad').textContent=pad?tr('review.pad'):'';
   }
 
   play(on) {

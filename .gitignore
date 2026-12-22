@@ -12,4 +12,5 @@ offline/ringbreak.html
 art/ringbreak/*.blend*
 art/cs/*.blend[0-9]*
 scripts/cs_blender/__pycache__/
+scripts/kart/__pycache__/
 output/playwright/

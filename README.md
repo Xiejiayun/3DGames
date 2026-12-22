@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | **Midnight Port · 午夜港口** | 3D 战术射击，人质营救、档案回收与经典清场 | [`games/cs.html`](games/cs.html) |
 | **Sky Post · 云端邮差** | 3D 街机飞行，收集邮件穿过 18 座航标 | [`games/flappy.html`](games/flappy.html) |
-| **Turbo Kart 3D · 极速卡丁车** | 3D 卡丁车竞速 | [`games/kart.html`](games/kart.html) |
+| **Turbo Kart 3D · 极速卡丁车** | 三辆 Blender 赛车、道具竞速和漂移赛道 | [`games/kart.html`](games/kart.html) |
 | **Ace Archipelago · 王牌群岛** | 3D 现代海岛空战（[场景清单与验收](docs/ace-scene-review.md)） | [`games/ace.html`](games/ace.html) |
 | **Prism Vault · 棱镜密室** | 3D 光学解谜：在十间密室中用镜子、棱镜与滤色晶体引导光束 | [`games/prism.html`](games/prism.html) |
 | **Iron Core Arena · 铁核竞技场** | 俯视角机甲生存：三款机甲、八波攻势与波间模块改装 | [`games/ironcore.html`](games/ironcore.html) |
@@ -81,11 +81,17 @@ node scripts/pack-flappy.mjs
 
 `scripts/paint-ringbreak.py` 用 NumPy、Pillow 和 SciPy 生成地表、独立云层、夜间灯光和材质贴图。在 Windows 上用 PowerShell 7 执行 `scripts/voice-ringbreak.ps1` 可重新生成普通话通话，需要 Microsoft Yaoyao、Microsoft Kangkang 和 Python 的 NumPy、SciPy、lameenc。日常构建直接使用已提交的资源，无需安装 Blender 或重新生成语音。
 
+## 极速卡丁车
+
+[中文游戏](https://game.jeremyxie.com/games/kart?lang=zh) · [English](https://game.jeremyxie.com/games/kart?lang=en) · [车库实机画面与 Blender 制作说明](docs/kart-design.md)
+
+在维修车库中可以拖动旋转赛车。选择车手、赛道和组别后，按方向键或 WASD 驾驶，Shift 漂移，空格使用氮气，E 使用道具，V 切换镜头，Esc 暂停。
+
+下载原始 `games/kart.html`，用支持 WebGL 2 的现代浏览器打开即可。三辆赛车及车手、三条赛道、道具和渲染引擎都在这个文件内，不需要 Blender、模型目录、CDN 或本地服务器。
+
+玩法、镜头和光照仍可直接编辑 HTML 中的模块脚本。若要替换某个模型，先执行 `node scripts/pack-kart-html.mjs --extract kart-models`，替换导出目录里的对应 GLB，再执行 `node scripts/pack-kart-html.mjs kart-models` 写回 HTML。重绘赛车或车库时，依照[制作说明](docs/kart-design.md)同步烘焙车辆缩略图和车库环境光。日常构建和部署无需这些步骤。
+
 ## 目录结构
-
-**单独玩或分享赛车：** 下载原始 `games/kart.html`，用支持 WebGL 2 的现代浏览器打开即可。三辆赛车及车手、三条赛道、道具和渲染引擎都在这个文件内，不需要 Blender、模型目录、CDN 或本地服务器。
-
-玩法、镜头和光照仍可直接编辑 HTML 中的模块脚本。若要替换某个模型，先执行 `node scripts/pack-kart-html.mjs --extract kart-models`，替换导出目录里的对应 GLB，再执行 `node scripts/pack-kart-html.mjs kart-models` 写回 HTML。正常构建和部署不需要执行这两步。
 
 ```text
 .

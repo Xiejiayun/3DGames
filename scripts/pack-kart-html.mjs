@@ -6,7 +6,7 @@ const [modelDir, engineDir] = process.argv.slice(2);
 if (!modelDir) throw Error('Usage: node scripts/pack-kart-html.mjs <GLB directory> [extracted three@0.186.1 package]');
 const file = new URL('../games/kart.html', import.meta.url);
 const html = await readFile(file, 'utf8');
-const ids = ['sprint-27','frost','volt','coast','forest','alpine','items'];
+const ids = ['sprint-27','frost','volt','coast','forest','alpine','items','pit'];
 if (modelDir==='--extract') {
   if(!engineDir) throw Error('Specify a new output directory for the models');
   await mkdir(engineDir);

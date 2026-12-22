@@ -92,6 +92,28 @@ export async function checkSignal(page) {
     // Isolate regrouping from random engagements. Walk the real slopes
     // from each reinforcement point, then check both lines of fire.
     const formations=[];
+    const rotations=[];
+    const rotate=()=>{
+      const previous=seed,squad=m.squad,bots=squad.away;
+      // Walk the three routes together. A clear lane for each individual
+      // is not sufficient when the team converges on the same corner.
+      for(const leg of [0,1]) {
+        m.round.leg=leg;squad.changePoint();
+        for(const e of bots) {squad.respawn(e);e.body.pos.copy(e.goal);}
+        m.round.leg=leg+1;squad.changePoint();
+        const dt=1/30;
+        let min=Infinity,seconds=0;
+        while(seconds<26 && bots.some(e=>e.body.pos.distanceTo(e.goal)>.55)) {
+          seconds+=dt;g.time+=dt;
+          for(const e of bots) squad.move(e,dt);
+          for(let a=0;a<bots.length;a++) for(let b=0;b<a;b++)
+            min=Math.min(min,bots[a].body.pos.distanceTo(bots[b].body.pos));
+        }
+        check(seconds<26 && min>.65 && bots.every(e=>atBeacon(e.body.pos,m.point)),'rotation '+leg+' · '+min+' m');
+        rotations.push({map:g.map.key,side:bots[0].faction,leg,seconds:+seconds.toFixed(2),gap:+min.toFixed(3)});
+      }
+      seed=previous;
+    };
     const regroup=()=>{
       const previous=seed;
       m.command();
@@ -239,6 +261,7 @@ export async function checkSignal(page) {
           check(Array.from(m.board.rows.values()).every(row=>!row.kills&&!row.assists&&!row.deaths&&!row.held),'stale roster');
           const actors=m.allies.slice();
           regroup();
+          rotate();
           g.pause(); g.toMenu();
           check(!m.field.root.visible && !m.allies.length && actors.every(e=>!e.group.parent),'squad leaked into lobby');
         }
@@ -250,10 +273,11 @@ export async function checkSignal(page) {
       g.sound.beacon=originalCue;
       i.fallback=original.fallback; g.sound.ready=original.audio; g.sound.init=original.init;
     }
-    return {games,paths,formations,cues:Object.fromEntries([...new Set(cues)].map(event=>[event,cues.filter(x=>x===event).length]))};
+    return {games,paths,formations,rotations,cues:Object.fromEntries([...new Set(cues)].map(event=>[event,cues.filter(x=>x===event).length]))};
   });
   assert.equal(result.games.length,6);
   assert.equal(result.formations.length,18);
+  assert.equal(result.rotations.length,12);
   for(const event of ['home','away','contested','count']) assert.ok(result.cues[event]>0,event);
   for(let i=0;i<result.paths.length;i+=2) {
     result.paths[i].forEach((length,j)=>{

@@ -431,6 +431,34 @@ test('a teammate entering the line of fire interrupts a burst before consuming a
   assert.equal(guard.burst,1);
 });
 
+test('two opposing signal routes can pass in a narrow aisle without crossing through each other',()=>{
+  for(const hz of [25,30,60,120,240]) for(const width of [1.4,1.6,2,4]) {
+    const {game,squad,guard,mate,rival}=signalRange(), w=game.world;
+    w.addBox(-5,0,-6,-width/2,2,6);
+    w.addBox(width/2,0,-6,5,2,6);
+    game.player=rival;
+    game.map={key:'pier',world:w,nav:{nodes:[]}};
+    squad.match.round={leg:0};
+    squad.away=[guard,mate];
+    for(const [e,s] of [[guard,-1],[mate,1]]) {
+      Object.assign(e,{team:'away',group:{},faction:'t',idx:s,stuckT:0,repathT:0});
+      Object.assign(e.body,{vel:new Vector3(),step:.55,airStep:.2,snap:.45});
+      e.body.pos.set(0,0,3*s);
+      e.goal.set(0,0,-2*s);
+    }
+    for(let i=0;i<2*hz;i++) {
+      game.time+=1/hz;
+      for(const e of squad.away) {
+        squad.move(e,1/hz);
+        const {pos:p,radius,height}=e.body;
+        assert.ok(w.bodyFree(p.x,p.y,p.z,radius,height));
+      }
+      assert.ok(guard.body.pos.distanceTo(mate.body.pos)>=.68);
+    }
+    assert.ok(guard.body.pos.z>1.4 && mate.body.pos.z< -1.4,'stalled at '+hz+' Hz in '+width+' m');
+  }
+});
+
 test('ordered teammates cover opposite sides, keep their lane on a turn and queue at bottlenecks',()=>{
   for(const narrow of [false,true]) {
     const {game,match,squad,guard,mate:player,rival}=signalRange();

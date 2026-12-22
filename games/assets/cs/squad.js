@@ -333,23 +333,44 @@ export class Squad {
       if (gap>.025) { vx=dx*speed/gap; vz=dz*speed/gap; }
     }
     // Let the player pass, including on the narrow alpine bridge.
-    for (const other of e.team==='home'?this.home:this.away) {
+    const team=e.team==='home'?this.home:this.away;
+    for (const other of team) {
       if (other===e || !other.alive) continue;
       const q=other.body.pos, dx=p.x-q.x, dz=p.z-q.z, d=Math.hypot(dx,dz);
       const limit=other===hero ? (e.wing ? 1.02 : 1.55) : .94;
       if (d<limit && Math.abs(p.y-q.y)<1.2 && d>.001) {
+        // Break a perfectly symmetric meeting by stepping to each
+        // actor's own right, leaving formation and blast exits alone.
+        if(other!==hero && wp && !near && !e.wing && !dodge && e.stuckT>.06 && vx*dx+vz*dz<0) {
+          vx+=dz*2/d; vz-=dx*2/d;
+        }
         // Allow passage through a narrow choke with no supported detour.
         let force=(limit-d)*4;
         if(other===hero && wp && !near) force=Math.min(2.6,force);
-        else if((e.wing || dodge || other.dodge?.goal) && other!==hero && dt>0) {
-          // These two actors are advanced sequentially. Only trim the
-          // component heading into the other body; keep tangential motion.
-          const radial=(vx*dx+vz*dz)/d;
-          const gap=Math.max(0,d-b.radius-other.body.radius-.015);
-          force=Math.max(force,-gap/dt-radial);
-        }
         const push=force/d;
         vx+=dx*push; vz+=dz*push;
+      }
+    }
+    // Body separation must be evaluated after all steering. A push
+    // from a second teammate can undo the first avoidance correction.
+    if(dt>0 && b.onGround) {
+      for(let pass=0;pass<3;pass++) {
+        let changed=false;
+        for(const other of team) {
+          if(other===hero || other===e || !other.alive) continue;
+          const q=other.body.pos, dx=p.x-q.x, dz=p.z-q.z;
+          if(Math.abs(p.y-q.y)>=1.2 || dx*dx+dz*dz>2.25) continue;
+          const d=Math.hypot(dx,dz);
+          if(d<.001) continue;
+          const gap=Math.max(0,d-b.radius-other.body.radius-.025);
+          const inward=-(vx*dx+vz*dz)/d;
+          if(inward*dt>gap) {
+            const correction=(inward-gap/dt)/d;
+            vx+=dx*correction;vz+=dz*correction;
+            changed=true;
+          }
+        }
+        if(!changed) break;
       }
     }
     const x=p.x,z=p.z;

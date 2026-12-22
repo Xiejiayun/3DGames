@@ -2156,7 +2156,9 @@ const I18N = {
     'signal.push': 'Squad moving to the beacon',
     'signal.holdOrder': 'Attack', 'signal.joinOrder': 'Regroup',
     'signal.revive': 'Downed by {by} · Back in {n}s', 'signal.shield': 'Spawn shield · {n}s',
-    'signal.moved': '{tag} online · {site}', 'signal.next': 'Next · {site}',
+    'signal.moved': '{tag} online · {site}', 'signal.next': 'Next · {tag} · {site}',
+    'signal.route': 'Head to {tag} early', 'signal.back': 'Return to {tag}', 'signal.wait': 'Opens in {n}s',
+    'signal.plan': 'The dashed violet ring marks the next beacon. Only the active ring scores. Your squad keeps its orders.',
     'signal.overtime': 'Overtime · Hold for 2s',
     'signal.neutral': 'Take the ring', 'signal.contested': 'Contested',
     'signal.home': 'Holding', 'signal.away': 'Rivals scoring',
@@ -2512,7 +2514,9 @@ const I18N = {
     'signal.push': '队友正在前往信标',
     'signal.holdOrder': '前往抢点', 'signal.joinOrder': '向我集结',
     'signal.revive': '被 {by} 击倒 · {n} 秒后返场', 'signal.shield': '返场保护 · {n} 秒',
-    'signal.moved': '信标 {tag} 已启用 · {site}', 'signal.next': '下个点 · {site}',
+    'signal.moved': '信标 {tag} 已启用 · {site}', 'signal.next': '下一站 {tag} · {site}',
+    'signal.route': '提前前往 {tag}', 'signal.back': '返回当前信标 {tag}', 'signal.wait': '{n} 秒后启用',
+    'signal.plan': '紫色虚线圈标出下一站。只有当前信标计分，队友仍执行原指令。',
     'signal.overtime': '加时 · 连续独占 2 秒获胜',
     'signal.neutral': '进入光圈', 'signal.contested': '争夺中 · 暂停计分',
     'signal.home': '我方占领', 'signal.away': '对方占领',
@@ -5887,7 +5891,7 @@ class Input {
     if (result) { if (!e.repeat && !onControl && code === 'Enter') { e.preventDefault(); g.endPrimary(); } return; }
     if (g.state !== 'playing') return;
     if (this.down('Tab')) {
-      if (code === 'KeyQ') { if (!e.repeat) g.routeGuide.toggleCache(); return; }
+      if (code === 'KeyQ') { if (!e.repeat) g.toggleRoute(); return; }
       if (!e.repeat && /^Digit[0-4]$/.test(code)) g.rescue.selectDestination(Number(code.at(-1)));
       if (raw === 'ArrowDown' || raw === 'ArrowUp') g.ui.helpPanel.scrollTop += raw === 'ArrowDown' ? 64 : -64;
       if (code === 'Escape' && (this.fallback || this.touch.enabled)) g.pause();
@@ -8409,7 +8413,7 @@ class UIManager {
     $('btn-retry').addEventListener('click', () => game.retryLevel());
     $('btn-restart').addEventListener('click', () => game.retryLevel(true));
     $('btn-end-restart').addEventListener('click', () => game.retryLevel(true));
-    $('guide-switch').addEventListener('click', () => game.routeGuide.toggleCache());
+    $('guide-switch').addEventListener('click', () => game.toggleRoute());
     $('guide-options').addEventListener('click', e => {
       const button=e.target.closest('[data-destination]');
       if (button) game.rescue.selectDestination(Number(button.dataset.destination));
@@ -8874,9 +8878,17 @@ class UIManager {
     if (g.mode==='classic') g.search.update(0);
     this.destinationButtons();
     const toggle = this.$('guide-switch');
-    const tracking=g.routeGuide.cacheRoute;
-    toggle.hidden = g.rangeMode || g.signalMode || !g.manifest.target || g.manifest.found;
-    toggle.textContent = (g.input.touch.enabled ? '' : (padHints ? 'X' : keyLabel('KeyQ'))+'  ·  ') + tr(tracking ? (g.rescueMode?'guide.story':'guide.cancel') : 'guide.cache');
+    const tracking=g.signalMode ? g.signal.ahead : g.routeGuide.cacheRoute;
+    const key=g.input.touch.enabled ? '' : (padHints ? 'X' : keyLabel('KeyQ'))+'  ·  ';
+    toggle.classList.toggle('signal-route',g.signalMode);
+    if(g.signalMode) {
+      toggle.hidden=!g.signal.next;
+      const tag='ABC'[g.signal.round.leg+(tracking?0:1)];
+      toggle.textContent=toggle.hidden?'':key+tr(tracking?'signal.back':'signal.route',{tag});
+    } else {
+      toggle.hidden=g.rangeMode || !g.manifest.target || g.manifest.found;
+      toggle.textContent=key+tr(tracking ? (g.rescueMode?'guide.story':'guide.cancel') : 'guide.cache');
+    }
     toggle.setAttribute('aria-pressed',String(tracking));
     this.$('map-scale').style.width=g.rescue.sheet(sheet)*20+'px';
     const label = tr('suit.' + g.actorName) + ' · ' + tr('diff.' + g.difficulty);
@@ -8891,11 +8903,15 @@ class UIManager {
     }
     if (g.signalMode) {
       const match=g.signal, round=match.round;
-      const stops=match.beacons.map((pos,i)=>'<li'+(i<round.leg?' class="done"':'')+'>'+('ABC'[i])+' · '+g.zone(pos)+'</li>').join('');
+      const stops=match.beacons.map((pos,i)=>{
+        const state=i<round.leg?'done':i===round.leg?'active':match.ahead && pos===match.next?'planned':'';
+        return '<li class="'+state+'">'+'ABC'[i]+' · '+g.zone(pos)+'</li>';
+      }).join('');
       this.$('help-mission').innerHTML =
         row(label,tr('mode.signal')+' · '+tr('signal.result',round),true) +
         '<ol class="itinerary">'+stops+'</ol>' +
         row(tr('help.objective'),tr('signal.brief')+' '+tr('signal.rules',SIGNAL)) +
+        (match.next ? row(tr('signal.route',{tag:'ABC'[round.leg+1]}),tr('signal.plan')) : '') +
         row(tr('help.win'),tr('signal.tie')) +
         row(tr('signal.command'),tr(g.input.touch.enabled?'signal.touch':'signal.pc')) +
         row(tr('board.assists'),tr('board.rule'));
@@ -9496,6 +9512,10 @@ class Game {
   get difficulty() { return Difficulty.current; }
   get rescueMode() { return this.mode === 'rescue'; }
   get routeGuide() { return this.mode==='classic' ? this.search : this.rescue; }
+  toggleRoute() {
+    if(this.signalMode) this.signal.selectRoute(!this.signal.ahead);
+    else this.routeGuide.toggleCache();
+  }
   get signalMode() { return this.mode === 'signal'; }
   get rangeMode() { return this.mode === 'range'; }
   get mission() { return this.map.missions[this.faction]; }

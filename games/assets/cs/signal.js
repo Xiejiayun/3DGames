@@ -6,6 +6,7 @@ import { Squad, signalSpawn } from './squad.js';
 import { SignalBoard } from './signal-board.js';
 
 const storageKey = 'midnight-port.signal.v1';
+const forwardColor=new T.Color(TINT.planned).getHex();
 
 export class SignalMatch {
   constructor(game) {
@@ -33,6 +34,8 @@ export class SignalMatch {
     return signalSpawn(g.map,g.faction,this.round.leg);
   }
   get point() { return this.beacons[this.round.leg]; }
+  get next() { return this.beacons?.[this.round.leg+1]; }
+  get destination() { return this.ahead ? this.next : this.point; }
 
   stop() {
     this.active=false;
@@ -46,7 +49,7 @@ export class SignalMatch {
     this.squad.home=[];
     this.board=null;
     this.round=new SignalRound();
-    this.path=[]; this.respawn=0; this.follow=false;
+    this.path=[]; this.respawn=0; this.follow=false; this.ahead=false;
     this.deaths=0; this.shots=0; this.rewards=0;
     this.notice=''; this.noticeT=0;
     this.heard='neutral'; this.cueAt=0; this.counted=0;
@@ -67,7 +70,7 @@ export class SignalMatch {
 
   protect() {
     const g=this.game, hero=g.player, p=hero.body.pos;
-    const via=route(g.map,p,this.point)[0] || this.point;
+    const via=route(g.map,p,this.destination)[0] || this.destination;
     hero.yaw=Math.atan2(p.x-via.x,p.z-via.z);
     hero.shield=SIGNAL.grace;
     hero.armor=Math.max(hero.armor,25);
@@ -119,10 +122,22 @@ export class SignalMatch {
       info.zone==='head'?g.translate('feed.headshot'):'',e.team==='away');
   }
 
+  // Planning the next rotation changes guidance only. Occupancy, orders
+  // and reinforcement positions continue to use the active leg.
+  selectRoute(ahead) {
+    const g=this.game;
+    if(this.ahead===ahead || !this.active || !this.next || !g.input.down('Tab')) return;
+    this.ahead=ahead;
+    this.guide();
+    this.field.update(this);
+    g.ui.helpKey='';
+    g.sound.ui(1);
+  }
+
   guide() {
     const g=this.game;
-    this.path=route(g.map,g.player.body.pos,this.point);
-    this.field.trail.update(g.world,g.player.body.pos,this.path,0xffce65);
+    this.path=route(g.map,g.player.body.pos,this.destination);
+    this.field.trail.update(g.world,g.player.body.pos,this.path,this.ahead?forwardColor:0xffce65);
     this.repath=.3;
   }
 
@@ -171,6 +186,7 @@ export class SignalMatch {
       if(home!==away) this.board.hold(home?'home':'away',step,inside);
       left-=step;
       if (leg!==r.leg || overtime!==r.overtime) {
+        this.ahead=false;
         this.field.place(this.point,r.leg);
         this.squad.changePoint();
         this.guide();
@@ -198,30 +214,35 @@ export class SignalMatch {
     try { localStorage.setItem(storageKey,JSON.stringify(this.records)); } catch {}
   }
 
-  plot(plot) { plotSignal(this,plot); }
+  plot(plot,pins) { plotSignal(this,plot,pins); }
 
   showHud(ui) {
     const g=this.game, p=g.player, r=this.round, tr=g.translate;
-    const tag=letter(r.leg), next=this.beacons[r.leg+1];
-    const point=this.point, via=this.path[0] || point, pos=p.body.pos;
+    const tag=letter(r.leg), next=this.next, nextTag=letter(r.leg+1);
+    const point=this.destination, via=this.path[0] || point, pos=p.body.pos;
     const gap=point.y-pos.y;
     const height=gap>1.5?'↑ ':gap< -1.5?'↓ ':'';
     const turn=Math.atan2(via.x-pos.x,pos.z-via.z)+p.yaw;
     const onPoint=atBeacon(pos,point);
     const length=lengthFrom(pos,this.path);
     ui.style('signalColor',ui.$('objective'),'--signal-color',TINT[r.owner]);
+    ui.style('signalGuide',ui.$('objective'),'--signal-guide',this.ahead?TINT.planned:TINT[r.owner]);
     ui.text('sHome',ui.$('signal-home'),String(r.home).padStart(2,'0'));
     ui.text('sAway',ui.$('signal-away'),String(r.away).padStart(2,'0'));
     ui.text('sTimer',ui.$('signal-time'),signalClock(r,tr));
     ui.cls('sWarn',ui.$('signal-time'),'urgent',r.left<=6 || r.overtime);
     ui.text('task',ui.$('obj-task'),signalControl(r,tr));
-    ui.text('objc',ui.el.objCount,onPoint ? '◎ '+tag : height+Math.ceil(length||point.distanceTo(pos))+' m');
+    const metres=height+Math.ceil(length||point.distanceTo(pos))+' m';
+    ui.text('objc',ui.el.objCount,onPoint ? '◎ '+(this.ahead?nextTag:tag) : metres);
     const portion=r.overtime ? r.streak/SIGNAL.decider : r.left/SIGNAL.interval;
     ui.style('objf',ui.el.objFill,'transform','scaleX('+portion.toFixed(3)+')');
     ui.$('obj-guide').hidden=false;
     ui.$('guide-turn').hidden=onPoint;
     ui.style('bearing',ui.$('guide-turn'),'transform','rotate('+turn.toFixed(2)+'rad)');
-    ui.text('target',ui.$('guide-name'),next && r.left<=6 ? tr('signal.next',{site:g.zone(next)}) : g.zone(point));
+    const target=this.ahead
+      ? onPoint ? tr('signal.wait',{n:r.seconds}) : tr('signal.next',{tag:nextTag,site:g.zone(next)})
+      : g.zone(point);
+    ui.text('target',ui.$('guide-name'),target);
     ui.text('party',ui.$('guide-party'),this.allies.filter(e=>e.alive).length+'/2');
     const button=ui.$('squad-order');
     ui.text('sOrder',button,(g.input.touch.enabled?'':g.keyLabel('KeyE')+' · ')+tr(this.follow?'signal.holdOrder':'signal.joinOrder'));
@@ -230,8 +251,9 @@ export class SignalMatch {
     ui.cls('sDown',call,'down',!p.alive);
     if (!p.alive) ui.style('sReturn',call,'--return',(100*(1-this.respawn/SIGNAL.respawn)).toFixed(1)+'%');
     const message=!p.alive ? tr('signal.revive',{n:Math.max(1,Math.ceil(this.respawn)),by:g.deathBy})
-      : this.noticeT>0 ? tr(this.notice,{tag,site:g.zone(point)})
-      : p.shield>0 ? tr('signal.shield',{n:Math.ceil(p.shield)}) : '';
+      : this.noticeT>0 ? tr(this.notice,{tag,site:g.zone(this.point)})
+      : p.shield>0 ? tr('signal.shield',{n:Math.ceil(p.shield)})
+      : next && !this.ahead && r.left<=6 && r.left>3 ? tr('signal.next',{tag:nextTag,site:g.zone(next)}) : '';
     call.hidden=!message;
     ui.text('sCall',call,message);
   }

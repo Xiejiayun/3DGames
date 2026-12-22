@@ -199,6 +199,18 @@ export async function checkTouch(page) {
     await page.setViewportSize({width:667,height:375});
     await tap('#squad-order');
     await page.waitForFunction(()=>!MIDNIGHT_PORT.signal.follow);
+    await tap('[data-pad="map"]');
+    await page.locator('#guide-switch').waitFor({state:'visible'});
+    const beacon=await page.locator('#route-sheet').evaluate(canvas=>{
+      const rect=canvas.getBoundingClientRect(), next=MIDNIGHT_PORT.rescue.sheetPins.find(p=>p.ahead);
+      const k=Math.min(rect.width/canvas.width,rect.height/canvas.height);
+      return {x:rect.x+rect.width/2+(next.x-canvas.width/2)*k,y:rect.y+rect.height/2+(next.y-canvas.height/2)*k,id:1};
+    });
+    await send('touchStart',beacon);await send('touchEnd');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.signal.ahead && MIDNIGHT_PORT.signal.field.preview.visible);
+    await tap('#guide-switch');
+    await page.waitForFunction(()=>!MIDNIGHT_PORT.signal.ahead);
+    await tap('#touch-back');
     await tap('[data-pad="pause"]');
     await page.locator('#pause').waitFor({state:'visible'});
     await tap('#set-ads [data-ads="0"]');

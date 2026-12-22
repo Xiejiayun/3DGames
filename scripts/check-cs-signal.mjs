@@ -196,6 +196,13 @@ export async function checkSignal(page) {
           i.keyDown({code:'Tab',preventDefault(){}}); g.ui.update(.016);
           check(!document.querySelector('#route-sheet').hidden && document.querySelectorAll('#help-mission li').length===3,'missing signal itinerary');
           check(document.querySelectorAll('#help-board tbody tr').length===6,'missing team roster');
+          const toggle=document.querySelector('#guide-switch');
+          check(!toggle.hidden && g.rescue.sheetPins.length===2,'missing beacon navigation');
+          press('KeyQ');g.ui.update(.016);
+          check(m.ahead && m.path.at(-1)===m.next && m.field.preview.visible && !m.follow &&
+            toggle.getAttribute('aria-pressed')==='true' && m.field.sign.position.equals(m.point),'early rotation');
+          toggle.click();g.ui.update(.016);
+          check(!m.ahead && m.path.at(-1)===m.point && !m.field.preview.visible,'return to active point');
           i.keyUp({code:'Tab'});
           const hp=p.health;
           p.takeDamage(200,'bullet',null,'test');
@@ -262,6 +269,25 @@ export async function checkSignal(page) {
           const actors=m.allies.slice();
           regroup();
           rotate();
+          // Stand at the next beacon across the last 40 ms of this leg.
+          // Only the part after activation should count as personal control.
+          for(const leg of [0,1]) {
+            m.round.leg=leg;m.round.elapsed=(leg+1)*40-.04;
+            m.field.place(m.point,leg);m.squad.changePoint();
+            for(const actor of m.squad.actors) m.squad.respawn(actor);
+            const next=m.next, before=m.round.personal;
+            p.body.pos.copy(next);p.body.onGround=true;p.shield=0;
+            i.keyDown({code:'Tab',preventDefault(){}});
+            press('KeyQ');i.keyUp({code:'Tab'});
+            m.tick(.02);
+            check(m.ahead && m.round.personal===before && !m.field.trail.mesh.visible,'premature control');
+            m.tick(.04);
+            check(!m.ahead && !m.field.preview.visible && m.point===next && m.path.at(-1)===next &&
+              Math.abs(m.round.personal-before-.02)<1e-6,'beacon activation');
+          }
+          i.keyDown({code:'Tab',preventDefault(){}});g.ui.update(.016);
+          press('KeyQ');i.keyUp({code:'Tab'});
+          check(toggle.hidden && !m.ahead,'planned past the last beacon');
           g.pause(); g.toMenu();
           check(!m.field.root.visible && !m.allies.length && actors.every(e=>!e.group.parent),'squad leaked into lobby');
         }

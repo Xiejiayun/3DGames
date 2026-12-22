@@ -291,8 +291,8 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 .map-title{margin-bottom:9px}
 .map-title h3{margin:0;letter-spacing:.13em}
 .map-title span{color:var(--c-cool);font-weight:700}
-#map-scale{flex:none;position:relative;display:flex;justify-content:center;padding-bottom:2px;white-space:nowrap;font:11px var(--mono)}
-#map-scale::after{content:"";position:absolute;bottom:-2px;left:0;width:100%;height:4px;border:1px solid;border-top:none}
+#map-scale{flex:none;margin-right:5px;position:relative;display:flex;justify-content:center;padding-bottom:2px;white-space:nowrap;font:11px var(--mono)}
+#map-scale::after{content:"";box-sizing:border-box;position:absolute;bottom:-2px;left:0;width:100%;height:4px;border:1px solid;border-top:none}
 #route-sheet:not([hidden]){display:block;width:100%;max-height:min(60vh,100vh - 154px);object-fit:contain;
   background:radial-gradient(ellipse,#12283d,#060d16);margin:0 auto 9px}
 #help-mission{margin-bottom:16px}
@@ -322,12 +322,14 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 #guide-options button:is(:hover,[aria-pressed=true]){color:var(--accent);border-color:currentColor;background:#213548}
 #guide-options b{border-radius:50%;background:var(--accent);color:#102032;font:800 12px/19px var(--mono);min-width:19px;text-align:center}
 .touch-mode #guide-options button{min-height:42px}
-#route-sheet:has(+#guide-options:not([hidden])){pointer-events:auto;cursor:crosshair}
+#route-sheet:has(+#guide-options:not([hidden]),~#guide-switch.signal-route:not([hidden])){pointer-events:auto;cursor:crosshair}
 #guide-switch{
   border:1px solid #6cd7e877;letter-spacing:.03em;background:#13374a80;color:#91ebff;
   width:100%;font-weight:700;font-size:12px;pointer-events:auto;cursor:pointer;padding:9px;margin-bottom:10px;
 }
 #guide-switch[aria-pressed=true]{background:#5fd8e8;color:#071521}
+#guide-switch.signal-route{background:#271d48ad;color:#dbc9ff;border-color:#bd9afb9c}
+#guide-switch.signal-route[aria-pressed=true]{color:#151426;background:#c7a8ff}
 .itinerary{
   display:flex;flex-wrap:wrap;list-style:none;gap:4px 15px;
   color:#ebc584;font-size:12px;line-height:1.43;margin:9px 0;
@@ -335,6 +337,10 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 .itinerary li::before{content:"○";margin-right:5px}
 .itinerary li.done{color:#83eab2}
 .itinerary li.done::before{content:"✓"}
+.itinerary li.active{color:#fff0bb;font-weight:700}
+.itinerary li.active::before{content:"●"}
+.itinerary li.planned{color:#dcc7ff;font-weight:700}
+.itinerary li.planned::before{content:"◇"}
 #pause button[hidden],#end button[hidden],#guide-switch[hidden]{display:none}
 #pause:has(#btn-restart:not([hidden])) .btn-row .btn{padding-inline:14px;font-size:12px}
 #pause-note{line-height:1.6;letter-spacing:.06em}
@@ -706,7 +712,7 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 #signal-score,#squad-order,#signal-call,.signaling #objective>.obj-top,
 .signaling #objective>#manifest,.signaling #enemy-count,.signaling #status-row{display:none}
 .signaling #objective{border-top-color:var(--signal-color)}
-.signaling #obj-guide,.signaling #obj-count{color:var(--signal-color)}
+.signaling #obj-guide,.signaling #obj-count{color:var(--signal-guide,var(--signal-color))}
 .signaling #obj-fill{background:var(--signal-color);transition:none}
 .signaling #obj-task,.signaling #guide-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .signaling #signal-score{display:grid;grid-template-columns:auto auto 1fr auto auto;align-items:center;
@@ -733,6 +739,20 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
   #signal-time{font-size:12px}
   .signaling #signal-call:not([hidden]){font-size:12px}
   .signaling #squad-order{font-size:11px;padding-inline:6px}
+}
+/* Keep announcements above the thumb controls, with a separate row
+   beneath the score on shallow split-screen and phone layouts. */
+@media(max-width:760px),(max-height:540px){
+  .signaling #signal-call:not([hidden]){top:calc(50% - 52px);padding:4px 9px;font-size:12px;line-height:14px}
+}
+@media(max-width:640px) and (max-height:420px){
+  .signaling #signal-call:not([hidden]){top:81px;padding:3px 8px;font-size:11px}
+}
+@media(max-width:480px) and (max-height:420px){
+  .signaling #signal-call:not([hidden]){
+    left:calc(50% + (var(--radar-size) + var(--edge)) / 2);
+    max-width:calc(100% - var(--radar-size) - 3 * var(--edge))
+  }
 }
 @media(max-width:360px){
   .signaling #signal-score{grid-template-columns:1fr 2fr 1fr;justify-items:center}

@@ -639,7 +639,7 @@ export class Rescue {
     const project=(x,z)=>({x:(x-map.mapOrigin.x)*s*map.mapScale,y:(z-map.mapOrigin.z)*s*map.mapScale});
     const plot=new TacticalPlot(ctx,project,pos,null,scale), k=plot.size;
     this.sheetPins=[];
-    if (this.game.signalMode) this.game.signal.plot(plot);
+    if (this.game.signalMode) this.game.signal.plot(plot,this.sheetPins);
     else if (this.game.rangeMode) this.game.range.plot(plot);
     else if (this.game.mode==='classic') this.game.search.draw(plot,map.mapScale*s);
     else this.plot(plot);
@@ -657,7 +657,7 @@ export class Rescue {
   }
 
   pickOnSheet(canvas,x,y) {
-    if(!this.group.visible || this.game.input.locked || !this.sheetPins?.length) return;
+    if((!this.game.signalMode && !this.group.visible) || this.game.input.locked || !this.sheetPins?.length) return;
     // object-fit:contain adds side bars on short landscape screens.
     const box=canvas.getBoundingClientRect();
     const scale=Math.min(box.width/canvas.width,box.height/canvas.height);
@@ -669,6 +669,8 @@ export class Rescue {
       const d=Math.hypot(marker.x*scale-u,marker.y*scale-v);
       if(d<best) { best=d; found=marker; }
     }
-    if(found) this.selectDestination(found.id);
+    if(!found) return;
+    if(this.game.signalMode) this.game.signal.selectRoute(found.ahead);
+    else this.selectDestination(found.id);
   }
 }

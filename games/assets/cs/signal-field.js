@@ -2,7 +2,7 @@ import * as T from 'three';
 import { Trail } from './rescue.js';
 import { SIGNAL, atBeacon } from './signal-rules.js';
 
-export const TINT = {neutral:'#ffd063',home:'#64e5ff',away:'#ff715c',contested:'#ffe9ac'};
+export const TINT = {neutral:'#ffd063',home:'#64e5ff',away:'#ff715c',contested:'#ffe9ac',planned:'#c7a8ff'};
 export const letter = leg => 'ABC'[leg];
 
 export function signalClock(round,tr) {
@@ -70,6 +70,18 @@ export class SignalField {
     const letters=this.letters=[...'ABC'].map(ch=>label(g.tex,ch,'#ffffff'));
     sign.add(ring,ticks,bases,caps,wall,...letters);
     this.trail=new Trail();
+    // A dashed floor outline is distinct from the scoring ring, even
+    // without colour. It has no pillars, scoring volume or collision.
+    const preview=this.preview=new T.Group();
+    const dashes=new T.InstancedMesh(new T.BoxGeometry(.61,.025,.1),
+      new T.MeshBasicMaterial({color:TINT.planned,toneMapped:false}),18);
+    for(let i=0;i<dashes.count;i++) {
+      const a=i*Math.PI*2/dashes.count;
+      dashes.setMatrixAt(i,matrix.makeRotationY(a).setPosition((r-.05)*Math.sin(a),.066,(r-.05)*Math.cos(a)));
+    }
+    this.upcoming=['B','C'].map(ch=>label(g.tex,ch,TINT.planned));
+    preview.add(dashes,...this.upcoming);
+    preview.visible=false;
     this.allies=['1','2'].map(n=>label(g.tex,n,TINT.home));
     // Keep the shield local to the actor and depth-tested. It should never
     // reveal opponents through a wall, even on the tactical map.
@@ -78,7 +90,7 @@ export class SignalField {
       map:wall.material.map, transparent:true, depthWrite:false, side:T.DoubleSide, toneMapped:false,
     });
     this.shields=Array.from({length:5},()=>new T.Mesh(shield,glass.clone()));
-    root.add(sign,this.trail.mesh,...this.allies,...this.shields);
+    root.add(sign,preview,this.trail.mesh,...this.allies,...this.shields);
     g.scene.add(root);
     root.visible=false;
   }
@@ -102,7 +114,17 @@ export class SignalField {
     this.tag.position.y=2.9+.085*Math.sin(time*2);
     this.tag.scale.setScalar(Math.min(2.1,.77+d*.022));
     this.tag.material.opacity=d<4 ? .35 : 1;
-    this.trail.mesh.visible=player.alive && !atBeacon(player.body.pos,point);
+    this.trail.mesh.visible=player.alive && !atBeacon(player.body.pos,match.destination);
+    this.preview.visible=match.ahead;
+    if(match.ahead) {
+      this.preview.position.copy(match.next);
+      const range=match.next.distanceTo(player.body.pos);
+      this.upcoming.forEach((pin,index)=>{
+        pin.visible=index===round.leg && range>3;
+        pin.position.y=2.55;
+        pin.scale.setScalar(Math.min(1.85,.68+range*.023));
+      });
+    }
     this.shields.forEach((screen,i)=>{
       const e=match.squad.actors[i];
       screen.visible=e.alive && e.shield>0 && e.group.visible;
@@ -120,13 +142,19 @@ export class SignalField {
   }
 }
 
-export function plotSignal(match,plot) {
-  const {round,path,point}=match;
-  plot.route(path,TINT.neutral);
-  plot.pin(point,letter(round.leg),TINT[round.owner],18,!plot.clip);
-  if (!plot.clip) {
-    for (const [i,target] of match.beacons.entries()) {
-      if (i!==round.leg) plot.pin(target,letter(i),i<round.leg?'#798891':'#e5dfb6',14);
+export function plotSignal(match,plot,pins) {
+  const {round,path,point,ahead,next}=match;
+  plot.route(path,ahead?TINT.planned:TINT.neutral);
+  const active=plot.pin(point,letter(round.leg),TINT[round.owner],18,!plot.clip && !ahead);
+  if(next && pins) pins.push({...active,ahead:false});
+  if(next && (ahead || !plot.clip)) {
+    const planned=plot.pin(next,letter(round.leg+1),ahead?TINT.planned:'#e5dfb6',ahead?17:14,!plot.clip && ahead);
+    if(pins) pins.push({...planned,ahead:true});
+  }
+  if(!plot.clip) {
+    for(const [i,target] of match.beacons.entries()) {
+      if(target===point || target===next) continue;
+      plot.pin(target,letter(i),i<round.leg?'#798891':'#e5dfb6',14);
     }
   }
   for (const e of match.allies) if (e.alive) plot.pin(e.body.pos,String(e.slot),TINT.home,12);

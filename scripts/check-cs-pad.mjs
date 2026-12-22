@@ -262,7 +262,12 @@ export async function checkGamepad(browser, origin) {
       tap(9);
       const previous=g.signal.follow;tick([3]);tick([3]);
       check(g.signal.follow!==previous,'one order per press');
-      tick();tap(8);g.ui.update(0);tick();tap(8);
+      tick();tap(8);g.ui.update(0);tick();
+      tick([2]);tick([2]);tick();g.ui.update(0);
+      check(g.signal.ahead && g.signal.follow!==previous && !w.reloading,'advance once on held X');
+      tap(2);g.ui.update(0);
+      check(!g.signal.ahead,'restore active beacon');
+      tap(8);
       check(g.state==='playing' && !i.down('Tab') && !controller.locks,'no pointer lock');
       g.pause();g.toMenu();tick();
       g.setMode('range');g.start();tick();frames(10);

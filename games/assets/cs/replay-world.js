@@ -78,7 +78,7 @@ export class ReplayWorld {
           if(foe && (original===foe.glint || original===foe.glare))
             this.optics.push({node,scope:original===foe.glint});
         }
-        if(original===game.rescue.trail.mesh || original===field?.trail.mesh) this.trails.push(node);
+        if(original===game.rescue.trail.mesh || original===field?.trail.mesh || original===field?.preview) this.trails.push(node);
         const flash=i===1 && node.isSprite;
         const fade=tape.fades.indexOf(node.material);
         const beacon=field && (node.material?.color===field.glow.color || field.letters.includes(original));

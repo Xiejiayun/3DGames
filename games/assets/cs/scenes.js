@@ -24,7 +24,7 @@ function projectSurface(geometry, fabric) {
   geometry.setAttribute('uv',new T.BufferAttribute(uv,2));
 }
 
-export function detailSurfaces(assets, tf) {
+export function detailSurfaces(cast, tf) {
   const textures = {};
   for (const name of ['Mineral','Anodized','Tailoring']) {
     const fabric = name==='Tailoring', stone = name==='Mineral';
@@ -62,37 +62,52 @@ export function detailSurfaces(assets, tf) {
     }
     projectSurface(mesh.geometry,fabric);
   };
-  assets.cast.traverse(dress);
-  for (const {model} of assets.sites) model.traverse(dress);
+  cast.traverse(dress);
+  return model => model.traverse(dress);
 }
 
-export async function loadScenes(progress) {
+async function loadRoot(key) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  let ready = 0;
-  const sources = await Promise.all([...SITES, 'cast'].map(async key => {
-    const url = new URL(key + '.glb', import.meta.url);
-    const {scene} = await loader.loadAsync(url.href);
-    const root = scene.getObjectByName(key + 'Root');
-    if (!root) throw new Error(key + ' · missing scene root');
-    progress(++ready, SITES.length + 1);
-    return root;
-  }));
-  const cast = sources.pop();
-  const sites = sources.map((model, i) => {
-    const plan = JSON.parse(model.userData.layout);
-    const lamp = new T.MeshBasicMaterial({vertexColors:true, toneMapped:false});
-    model.traverse(o => {
-      if (!o.isMesh) return;
-      if (o.material.name === 'Lantern') o.material = lamp;
-      else {
-        o.castShadow = !/Forest|Peaks|NorthTerminal|Refinery|Tycho|Citadel|Estuary|Viaduct|Launch|Aerostat|CableCar|SkylineExpress/.test(o.name);
-        o.receiveShadow = true;
-        o.material.envMapIntensity = o.material.name === 'Glazing' ? .42 : .18;
-      }
-    });
-    return { key:SITES[i], model, plan };
+  const url = new URL(key + '.glb', import.meta.url);
+  const {scene} = await loader.loadAsync(url.href);
+  const root = scene.getObjectByName(key + 'Root');
+  if (!root) throw new Error(key + ' · missing scene root');
+  return root;
+}
+
+export async function loadSite(key) {
+  if (!SITES.includes(key)) throw new Error('Unknown map');
+  const model = await loadRoot(key);
+  const plan = JSON.parse(model.userData.layout);
+  const lamp = new T.MeshBasicMaterial({vertexColors:true, toneMapped:false});
+  model.traverse(o => {
+    if (!o.isMesh) return;
+    if (o.material.name === 'Lantern') o.material = lamp;
+    else {
+      o.castShadow = !/Forest|Peaks|NorthTerminal|Refinery|Tycho|Citadel|Estuary|Viaduct|Launch|Aerostat|CableCar|SkylineExpress/.test(o.name);
+      o.receiveShadow = true;
+      o.material.envMapIntensity = o.material.name === 'Glazing' ? .42 : .18;
+    }
   });
-  return { cast, sites };
+  return {key,model,plan};
+}
+
+// A bad or missing secondary GLB must not prevent the other districts from
+// starting. Load just the saved location plus the shared cast on first visit.
+export async function loadScenes(preferred, progress) {
+  const first = SITES.includes(preferred) ? preferred : SITES[0];
+  const firstAvailable = async () => {
+    let error;
+    for (const key of new Set([first,...SITES])) {
+      try { return await loadSite(key); }
+      catch (e) { error = e; }
+    }
+    throw error;
+  };
+  let ready = 0;
+  const loaded = value => { progress(++ready,2); return value; };
+  const [cast,site] = await Promise.all([loadRoot('cast').then(loaded),firstAvailable().then(loaded)]);
+  return {cast,site,failedSite:first===site.key ? null : first};
 }
 
 // A blink closes faster than it opens. The short cycle only draws the
@@ -233,6 +248,43 @@ export function placeStructures(map) {
   for (const [x0,x1,z,width,h] of ramps) {
     world.addRamp(Math.min(x0,x1),z-width/2,Math.max(x0,x1),z+width/2,0,0,h,0,Math.sign(x1-x0),{mapColor:'#d49a45'});
   }
+}
+
+// Keep the baked pavement light, emissive signs, silhouettes and texture
+// detail on slower devices. Only replace opaque scenery materials. Actors,
+// the first-person view, glass and water keep their original shading.
+export function districtQuality(map) {
+  let current;
+  const lights = [], surfaces = [], diffuse = new Map();
+  map.scene.traverse(o => {
+    if (o.isSpotLight || o.isPointLight) lights.push(o);
+    if (o.isMesh && o.material.isMeshStandardMaterial && !o.material.transparent) {
+      surfaces.push([o,o.material]);
+    }
+  });
+  const simple = source => {
+    if (!diffuse.has(source)) {
+      const material = new T.MeshLambertMaterial({
+        name:source.name, color:source.color, vertexColors:source.vertexColors, map:source.map,
+        lightMap:source.lightMap, lightMapIntensity:source.lightMapIntensity,
+        aoMap:source.aoMap, aoMapIntensity:source.aoMapIntensity,
+        emissive:source.emissive, emissiveMap:source.emissiveMap,
+        emissiveIntensity:source.emissiveIntensity, side:source.side, fog:source.fog,
+        polygonOffset:source.polygonOffset, polygonOffsetFactor:source.polygonOffsetFactor,
+        polygonOffsetUnits:source.polygonOffsetUnits, toneMapped:source.toneMapped,
+      });
+      material.color.multiplyScalar(1-.55*source.metalness);
+      diffuse.set(source,material);
+    }
+    return diffuse.get(source);
+  };
+  return low => {
+    if (low===current) return;
+    current=low;
+    for (const light of lights) light.visible=!low;
+    for (const [mesh,original] of surfaces) mesh.material=low ? simple(original) : original;
+    if (map.weather) map.weather.visible=!low;
+  };
 }
 
 // Motion belongs to the active location only. These objects are well outside

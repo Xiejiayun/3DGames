@@ -32,6 +32,7 @@ export async function checkRescue(page) {
     const click = (by, value) => document.querySelector('[data-' + by + '="' + value + '"]').click();
     const free = (p, world) => world.bodyFree(p.x,p.y,p.z,.36,1.8);
     const sites = [], suits = [], results = [];
+    await Promise.all(g.maps.map((_,index) => g.loadMap(index)));
     for (const img of document.querySelectorAll('.locations img, .sides img')) {
       await img.decode();
       check(img.naturalHeight >= 150, 'missing lobby art ' + img.src);

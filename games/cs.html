@@ -630,7 +630,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
       <div class="stat"><div class="v" id="st-dmg">0</div><div class="lbl" data-i18n="st.dmg">Damage taken</div></div>
     </div>
     <div class="end-note" id="end-note"></div>
-    <div class="end-next" id="end-next"></div>
+    <div class="end-next" id="end-next" role="status"></div>
     <div class="btn-row">
       <button type="button" class="btn" id="btn-next">Retry mission</button>
       <button type="button" class="btn ghost" id="btn-end-restart" hidden data-i18n="btn.retry">Restart mission</button>
@@ -640,7 +640,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
 </div>
 
 <!-- ───────── Deployment ───────── -->
-<div id="start" class="overlay">
+<div id="start" class="overlay" aria-busy="true">
   <div class="start-panel">
     <div class="start-content">
       <div class="start-top">
@@ -728,7 +728,7 @@ setTimeout(() => {
 <script type="module">
 /* Midnight Port · Three.js, Blender scenes, custom AABB physics and Web Audio */
 import * as THREE from 'three';
-import { SITES, SUITS, blink, FittingRoom, loadScenes, detailSurfaces, buildDistrict, placeStructures, populate, animateLocation } from './assets/cs/scenes.js';
+import { SITES, SUITS, blink, FittingRoom, loadScenes, loadSite, detailSurfaces, districtQuality, buildDistrict, placeStructures, populate, animateLocation } from './assets/cs/scenes.js';
 import { Rescue, missionFor } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
 
@@ -826,7 +826,7 @@ const Difficulty = {
 };
 
 const Quality = {
-  isSoftware: (() => {
+  detectSoftware() {
     try {
       const c = document.createElement('canvas');
       const gl = c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl');
@@ -838,7 +838,8 @@ const Quality = {
       if (lose) lose.loseContext();
       return sw;
     } catch { return false; }
-  })(),
+  },
+  get isSoftware() { return this.software ??= this.detectSoftware(); },
   presets: {
     high: { pr: 1.25, antialias: true, shadows: true, env: true, aniso: 4, tone: true, fpsCap: 0 },
     med:  { pr: 0.95, antialias: false, shadows: true, env: true, aniso: 2, tone: true, fpsCap: 0 },
@@ -1641,6 +1642,10 @@ const I18N = {
     'zone.track2': 'East platform',
     'k.use': 'Hold to interact',
     'boot.models': 'Loading scenes {n}/{total}…',
+    'boot.site': 'Loading {site}…',
+    'boot.siteFail': 'Could not load {site}. Select it to retry.',
+    'boot.nextFail': 'Could not load {site}. Your result is safe.',
+    'boot.prepare': 'Preparing the scene…',
     'boot.retry': 'Reload',
     'touch.map': 'Map',
     'touch.shop': 'Shop',
@@ -1866,6 +1871,10 @@ const I18N = {
     'zone.track2': '东站台',
     'k.use': '按住交互',
     'boot.models': '载入场景 {n}/{total}…',
+    'boot.site': '正在载入{site}…',
+    'boot.siteFail': '{site}载入失败，点地图重试。',
+    'boot.nextFail': '{site}载入失败，本关成绩已保留。',
+    'boot.prepare': '正在准备场景…',
     'boot.retry': '重新载入',
     'touch.map': '地图',
     'touch.shop': '补给',
@@ -2030,7 +2039,14 @@ class TextureFactory {
     this.aniso = next;
     for (const t of this.filtered) { t.anisotropy = next; t.needsUpdate = true; }
   }
-  canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+  canvas(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    // Rasterise the one-off procedural textures on the CPU. Otherwise the
+    // first GL draw can stall behind hundreds of thousands of 2D paint calls.
+    c.getContext('2d', {willReadFrequently:true});
+    return c;
+  }
   tex(c, o = {}) {
     const t = new THREE.CanvasTexture(c);
     if (o.srgb !== false) t.colorSpace = THREE.SRGBColorSpace;
@@ -3809,7 +3825,7 @@ class MapBuilder {
 
   build(shared) {
     if (this.key === 'pier') {
-      this.materials();
+      this.materials(shared);
       this.ground(); this.perimeter(); this.layout(); this.warehouse(); this.vehicles();
       placeStructures(this);
       this.instances(); this.lighting(); this.batchScenery(); this.backdrop();
@@ -3824,6 +3840,7 @@ class MapBuilder {
     this.navigation();
     populate(this);
     this.minimap();
+    this.setLowDetail = districtQuality(this);
     return this;
   }
 
@@ -3858,8 +3875,8 @@ class MapBuilder {
     }
   }
 
-  materials() {
-    const tf = this.tf, M = (this.M = {});
+  materials(shared) {
+    const tf = this.tf, M = (this.M = {...shared});
     const std = (o) => new THREE.MeshStandardMaterial(o);
     M.contNormal = tf.containerNormalAtlas();
     M.cont = {};
@@ -3875,7 +3892,6 @@ class MapBuilder {
     M.clad = std({ map: tf.cladding(), normalMap: ribN, normalScale: new THREE.Vector2(1.0, 1.0), roughness: 0.46, metalness: 0.36 });
     M.roof = std({ color: 0x323840, roughness: 0.78, metalness: 0.15 });
     M.steel = std({ color: 0x383f47, roughness: 0.36, metalness: 0.72 });
-    M.darkSteel = std({ color: 0x161a1f, roughness: 0.42, metalness: 0.68 });
     M.white = std({ color: 0xb9c1c8, roughness: 0.62 });
     M.wood = std({ map: tf.crate(), roughness: 0.8 });
     M.plank = std({ color: 0x80603c, roughness: 0.85 });
@@ -3895,7 +3911,6 @@ class MapBuilder {
     M.lampCool = new THREE.MeshBasicMaterial({ color: 0xa6e6ff });
     M.lampRed = new THREE.MeshBasicMaterial({ color: 0xff4034 });
     M.lampAmber = new THREE.MeshBasicMaterial({ color: 0xffa51f });
-    M.glowTex = tf.glow(); M.shaftTex = tf.shaft();
   }
 
   railing(x0, y, z0, x1, z1, posts = 4) {
@@ -7068,6 +7083,21 @@ class UIManager {
     }
   }
 
+  siteStatus() {
+    const g = this.game, status = this.$('boot-status');
+    const name = g.pendingSite || g.failedSite;
+    const info = name ? {site:tr('site.'+name)} : {};
+    const error = !!g.failedSite || !!g.contextLost;
+    for (const button of document.querySelectorAll('[data-site]')) {
+      button.setAttribute('aria-busy', String(button.dataset.site === g.pendingSite));
+    }
+    this.$('btn-deploy').disabled = !!g.pendingSite || !!g.contextLost;
+    status.classList.toggle('err',error);
+    status.textContent = tr(g.contextLost ? 'msg.graphicsLost'
+      : g.pendingSite ? 'boot.site' : g.failedSite ? 'boot.siteFail'
+      : g.input?.touch.enabled ? 'touch.ready' : 'boot.ready', info);
+  }
+
   refreshStart() {
     const g = this.game, map = g.maps[g.startIndex], current = Difficulty.current;
     this.$('campaign-mode').textContent = tr('mode.' + g.story);
@@ -7079,8 +7109,7 @@ class UIManager {
     this.$('profile-name').textContent = tr('suit.' + g.actorName);
     this.$('diff-desc').textContent = tr('diff.' + current + '.desc') + ' ' + tr('diff.recover', {s: Difficulty.def.regen});
     const touch = g.input?.touch.enabled;
-    const status = this.$('boot-status');
-    if (!this.$('btn-deploy').disabled) status.textContent = tr(touch ? 'touch.ready' : 'boot.ready');
+    this.siteStatus();
     const brief = this.$('mission-brief');
     if (g.rescueMode) {
       this.$('mission-meta').textContent = tr(g.story + '.meta', {n: map.missions[g.faction].targets.length});
@@ -7242,6 +7271,7 @@ class UIManager {
   }
 
   showEnd(win) {
+    this.$('btn-next').disabled = false;
     const g = this.game, s = g.stats, total = g.enemies.list.length, alive = g.enemies.aliveCount;
     const finale = g.level === (g.rescueMode ? SITES.length : LEVELS.length), next = g.level + 1, title = this.$('end-title');
     this.$('medals').hidden = true;
@@ -7282,6 +7312,12 @@ class UIManager {
       this.$('btn-next').textContent = win ? tr(finale ? 'btn.endless' : 'btn.next') : tr('btn.retryNow');
     }
     if (win && g.manifest.found) this.$('end-note').append(' ' + tr('manifest.bonus', { reward: money(MANIFEST_REWARD) }));
+    if (win && g.rescueMode && !finale && !g.maps[g.siteFor(next)]) {
+      const key = SITES[g.siteFor(next)], loading = g.loading.has(g.siteFor(next));
+      this.$('btn-next').disabled = loading;
+      this.$('btn-next').textContent = tr(loading ? 'btn.next' : 'boot.retry');
+      this.$('end-next').textContent = tr(loading ? 'boot.site' : 'boot.nextFail', {site:tr('site.'+key)});
+    }
     this.hide('hud'); this.hide('help'); this.show('end');
   }
 
@@ -7513,18 +7549,17 @@ function buildEnvMap(renderer) {
 
 /* ─────────────────────────────────── Game ─────────────────────────────────── */
 class Game {
-  constructor(assets) {
+  constructor(assets, pref) {
     this.assets = assets;
     this.translate = tr;
-    this.state = 'menu'; this.faction = 'ct'; this.mode = 'rescue'; this.startIndex = 0;
+    this.state = 'menu'; this.faction = 'ct'; this.mode = 'rescue';
+    this.startIndex = SITES.indexOf(assets.site.key);
+    this.pendingSite = null; this.failedSite = assets.failedSite;
+    this.loading = new Map();
     this.styles = { ct: SUITS.ct[0], t: SUITS.t[0] };
-    try {
-      const pref = JSON.parse(localStorage.getItem('midnight-port.deployment') || '{}');
-      if (SITES.includes(pref.site)) this.startIndex = SITES.indexOf(pref.site);
-      if (pref.mode === 'classic') this.mode = pref.mode;
-      for (const f of ['ct', 't']) if (SUITS[f].includes(pref[f])) this.styles[f] = pref[f];
-      if (pref.faction === 't') this.faction = 't';
-    } catch { /* settings are optional */ }
+    if (pref.mode === 'classic') this.mode = pref.mode;
+    for (const f of ['ct', 't']) if (SUITS[f].includes(pref[f])) this.styles[f] = pref[f];
+    if (pref.faction === 't') this.faction = 't';
     WEAPONS.ar = RIFLES[this.faction === 't' ? 'ak' : 'm4'];
     this.level = 1; this.checkpoint = null; this.lastBonus = 0; this.deathBy = ''; this.deathType = ''; this.bannerDue = false;
     this.medals = []; this.stage = null;
@@ -7556,10 +7591,14 @@ class Game {
     this.sound = new SoundManager();
     this.tex = new TextureFactory(Math.min(q.aniso, r.capabilities.getMaxAnisotropy()));
     this.kit = new ModelKit(this.tex);
-    detailSurfaces(assets, this.tex);
+    this.dressSite = detailSurfaces(assets.cast, this.tex);
+    this.shared = {
+      darkSteel: new THREE.MeshStandardMaterial({ color: 0x161a1f, roughness: 0.42, metalness: 0.68 }),
+      glowTex: this.tex.glow(), shaftTex: this.tex.shaft(),
+    };
     this.chars = new CharacterKit(this.kit, assets.cast);
-    this.maps = [];
-    for (const asset of assets.sites) this.maps.push(new MapBuilder(this, asset).build(this.maps[0]?.M));
+    this.maps = Array(SITES.length).fill(null);
+    this.buildSite(assets.site);
     this.activateMap(this.startIndex);
     this.manifest = new DockManifest(this);
     this.rescue = new Rescue(this);
@@ -7568,6 +7607,7 @@ class Game {
     this.fitting.onChange = () => { this.dirty = true; };
     this.fx = new Effects(this); this.ui = new UIManager(this); this.input = new Input(this);
     this.player = new Player(this); this.weapons = new WeaponSystem(this); this.grenades = new GrenadeSystem(this);
+    this.sceneQuality();
     this.loot = new LootSystem(this); this.enemies = new EnemyAI(this); this.enemies.reset(1);
     this.envTex = q.env ? buildEnvMap(r) : null;
     this.scene.environment = this.envTex;
@@ -7589,8 +7629,7 @@ class Game {
       if (this.envTex) this.envTex.userData.target.dispose();
       this.envTex = null; this.contextLost = false; this.last = -1;
       this.setQuality(Quality.pref); this.warmUp(); this.dirty = true;
-      document.getElementById('btn-deploy').disabled = false;
-      document.getElementById('boot-status').textContent = tr(this.input.touch.enabled ? 'touch.ready' : 'boot.ready');
+      this.ui.siteStatus();
     });
     this.resetPerformance();
     window.addEventListener('resize', () => this.resize());
@@ -7643,6 +7682,23 @@ class Game {
       : Math.abs(z + 2) < 4 ? 'zone.crossing' : x < 0 ? 'zone.track1' : 'zone.track2');
   }
 
+  buildSite(asset) {
+    this.dressSite(asset.model);
+    const map = new MapBuilder(this, asset).build(this.shared);
+    this.maps[SITES.indexOf(asset.key)] = map;
+    return map;
+  }
+
+  loadMap(index) {
+    if (this.maps[index]) return Promise.resolve(this.maps[index]);
+    if (!this.loading.has(index)) {
+      const job = loadSite(SITES[index]).then(asset => this.buildSite(asset))
+        .finally(() => this.loading.delete(index));
+      this.loading.set(index,job);
+    }
+    return this.loading.get(index);
+  }
+
   activateMap(index) {
     if (this.map !== this.maps[index]) {
       this.map?.scene.removeFromParent();
@@ -7654,9 +7710,15 @@ class Game {
       this.scene.fog = this.map.fog;
       this.renderer.shadowMap.needsUpdate = Quality.cfg().shadows;
     }
-    if (this.map.weather) this.map.weather.visible = Quality.resolve() !== 'low';
+    this.sceneQuality();
     this.fx?.updateRain(0);
     this.dirty = true;
+  }
+
+  sceneQuality() {
+    const low = Quality.resolve() === 'low';
+    this.map.setLowDetail(low);
+    if (this.fx) for (const entry of this.fx.lights) entry.light.visible = !low;
   }
 
   saveDeployment() {
@@ -7670,10 +7732,27 @@ class Game {
     this.dirty = true;
   }
 
-  setSite(site) {
+  async setSite(site) {
     if (this.state !== 'menu' || !SITES.includes(site)) return;
     this.sound.init();
-    this.startIndex = SITES.indexOf(site);
+    const index = SITES.indexOf(site);
+    this.failedSite = null;
+    this.pendingSite = site;
+    if (!this.maps[index]) {
+      this.ui.siteStatus();
+      try { await this.loadMap(index); }
+      catch {
+        if (this.pendingSite === site) {
+          this.pendingSite = null; this.failedSite = site;
+          this.ui.siteStatus();
+        }
+        return;
+      }
+    }
+    // A slow download finishing after a different selection only warms the cache.
+    if (this.pendingSite !== site || this.state !== 'menu') return;
+    this.pendingSite = null;
+    this.startIndex = index;
     this.activateMap(this.startIndex);
     this.player.reset(false); this.enemies.reset(1);
     this.menuCamera();
@@ -7761,13 +7840,26 @@ class Game {
     this.bannerDue = true; this.ui.refreshMission();
   }
 
-  start() { if (this.state !== 'menu') return; this.sound.init(); this.beginLevel(1, 'new'); this.enterPlay(); }
+  start() { if (this.state !== 'menu' || this.contextLost || this.pendingSite) return; this.sound.init(); this.beginLevel(1, 'new'); this.enterPlay(); }
   launch(n, mode) {
     this.sound.init(); this.beginLevel(n, mode); this.ui.hide('end'); this.ui.hide('pause'); this.ui.show('hud');
     this.state = 'resuming'; this.resumeT = 0; this.enterPlay();
   }
+  prepareNext() {
+    const index = this.siteFor(this.level+1);
+    if (this.maps[index]) return;
+    const result = this.rescue.result;
+    const refresh = () => {
+      if (this.state === 'won' && result === this.rescue.result) this.ui.showEnd(true);
+    };
+    this.loadMap(index).then(refresh, refresh);
+  }
   nextLevel() {
     if (this.state !== 'won') return;
+    if (!this.maps[this.siteFor(this.level+1)]) {
+      if (this.loading.has(this.siteFor(this.level+1))) return;
+      this.prepareNext(); this.ui.showEnd(true); return;
+    }
     if (this.rescueMode && this.level === SITES.length) this.launch(1, 'new');
     else this.launch(this.level + 1, 'next');
   }
@@ -7896,6 +7988,7 @@ class Game {
         try { window.localStorage.setItem('midnight-port.best', JSON.stringify(this.best)); } catch (err) { /* storage blocked */ }
       }
     }
+    if (win && this.rescueMode && this.level < SITES.length) this.prepareNext();
     this.ui.showEnd(win); this.sound.stinger(win);
   }
 
@@ -7933,7 +8026,7 @@ class Game {
     const q = Quality.cfg(), r = this.renderer;
     this.tex.setAnisotropy(Math.min(q.aniso, r.capabilities.getMaxAnisotropy()));
     this.fx.updateRain(0);
-    if (this.map.weather) this.map.weather.visible = Quality.resolve() !== 'low';
+    this.sceneQuality();
     r.shadowMap.enabled = q.shadows;
     if (q.shadows) r.shadowMap.needsUpdate = true;
     r.toneMapping = q.tone ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
@@ -7952,6 +8045,19 @@ class Game {
     this.dirty = true;
   }
 
+  advancePlay(raw) {
+    // Don't slow movement, reloads and escorts to half speed at 10 fps.
+    // Bound the catch-up after a stall so neither side can burst a full
+    // magazine before the next input. The score timer still uses real time.
+    const dt = clamp(raw, 0, .125);
+    const steps = Math.max(1, Math.ceil(dt / .04));
+    for (let i = 0; i < steps && this.state === 'playing'; i++) {
+      this.clock += dt / steps;
+      this.step(dt / steps, raw / steps);
+    }
+    return dt;
+  }
+
   frame(now) {
     requestAnimationFrame(this._frame);
     if (this.contextLost) return;
@@ -7960,13 +8066,13 @@ class Game {
     if (cap > 0 && this.last >= 0 && (now - this.last) < (1000 / cap) - 1) return;
     if (this.last < 0) this.last = now;
     const raw = (now - this.last) / 1000; this.last = now;
-    const dt = clamp(raw, 0, 0.05);
     const help = this.state === 'playing' && this.input.down('Tab');
     const frozen = help || this.state === 'shop' || this.state === 'paused';
-    if (!frozen) this.clock += dt;
-    if (this.state === 'playing' && !help) this.step(dt, raw);
-    else if (this.state === 'menu') { this.menuCamera(); this.fx.updateRain(dt); }
-    else if (this.state === 'dead' || this.state === 'won') this.fx.update(dt);
+    const active = this.state === 'playing' && !help;
+    const dt = active ? this.advancePlay(raw) : clamp(raw, 0, .05);
+    if (!frozen && !active) this.clock += dt;
+    if (this.state === 'menu') { this.menuCamera(); this.fx.updateRain(dt); }
+    else if (!active && (this.state === 'dead' || this.state === 'won')) this.fx.update(dt);
     else if (this.state === 'resuming') { this.resumeT += dt; if (this.resumeT > 1.2) this.pause(); }
     else if (this.state === 'shop') this.ui.showcase.update(dt);
     if (!frozen) this.map.update(dt, this.clock);
@@ -8015,24 +8121,31 @@ class Game {
 
 /* ─────────────────────────────────── boot ─────────────────────────────────── */
 (async function boot() {
-  const status = document.getElementById('boot-status'), btn = document.getElementById('btn-deploy');
+  const status = document.getElementById('boot-status');
   try {
     Lang.set(Lang.detect(), false);
     applyI18n();
-    const assets = await loadScenes((n, total) => {
+    let pref = {};
+    try { pref = JSON.parse(localStorage.getItem('midnight-port.deployment')) || {}; } catch {}
+    const assets = await loadScenes(pref.site, (n, total) => {
       status.textContent = tr('boot.models', { n, total });
     });
-    const game = new Game(assets);
+    status.textContent = tr('boot.prepare');
+    // Give the loading text a paint before creating the renderer.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const game = new Game(assets,pref);
     window.MIDNIGHT_PORT = game;
     document.getElementById('btn-reload').hidden = true;
-    status.className = ''; status.removeAttribute('data-i18n'); btn.disabled = false;
-    status.textContent = tr(game.input.touch.enabled ? 'touch.ready' : 'boot.ready');
+    status.removeAttribute('data-i18n');
+    game.ui.siteStatus();
   } catch (err) {
     window.MIDNIGHT_PORT = { error: err };
     status.className = 'err'; status.removeAttribute('data-i18n');
     status.textContent = tr('boot.fail');
     document.getElementById('btn-reload').hidden = false;
     if (window.console) console.error(err);
+  } finally {
+    document.getElementById('start').removeAttribute('aria-busy');
   }
 })();
 </script>

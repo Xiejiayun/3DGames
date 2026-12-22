@@ -66,6 +66,24 @@ test('jump height and drop distance agree across fast, slow and uneven frames', 
   }
 });
 
+test('slow frames preserve active play time, bound stalls and stop at the result', () => {
+  const method = html.slice(html.indexOf('  advancePlay(raw) {'), html.indexOf('  frame(now) {'));
+  const game = vm.runInNewContext('({'+method+'})', {clamp:(x,a,b)=>Math.max(a,Math.min(x,b))});
+  for (const fps of [8,10,15,24,30,60,144]) {
+    let elapsed=0;
+    game.state='playing'; game.clock=0;
+    game.step=(dt,wall)=>{ assert.ok(dt<=.04); elapsed+=wall; };
+    for (let i=0;i<fps;i++) game.advancePlay(1/fps);
+    assert.ok(Math.abs(game.clock-1)<1e-8 && Math.abs(elapsed-1)<1e-8);
+    game.advancePlay(2);
+    assert.ok(Math.abs(game.clock-1.125)<1e-8 && Math.abs(elapsed-3)<1e-8);
+  }
+  let steps=0;
+  game.step=()=>{steps++;game.state='won';};
+  game.advancePlay(.12);
+  assert.equal(steps,1);
+});
+
 test('adaptive pixel ratio respects the frame cap and recovers after sustained headroom', () => {
   const presets = html.slice(html.indexOf('const Quality ='), html.indexOf('class SoundManager'));
   const methods = html.slice(html.indexOf('  resetPerformance() {'), html.indexOf('  resize() {', html.indexOf('  resetPerformance() {')));

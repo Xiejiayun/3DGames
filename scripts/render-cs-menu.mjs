@@ -18,6 +18,7 @@ try {
   const cards = await page.evaluate(async () => {
     const game = window.MIDNIGHT_PORT;
     if (game.error) throw game.error;
+    await Promise.all(game.maps.map((_,i) => game.loadMap(i)));
     const T = await import('three');
     const camera = new T.PerspectiveCamera(49,16/9,.02,1500);
     for (const actor of game.enemies.list) actor.group.visible = false;

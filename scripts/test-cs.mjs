@@ -11,7 +11,7 @@ import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { CombatReport, reviewContacts } from '../games/assets/cs/combat-report.js';
 import { Squad } from '../games/assets/cs/squad.js';
 import { HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
-import { route } from '../games/assets/cs/rescue.js';
+import { Rescue, route } from '../games/assets/cs/rescue.js';
 import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
 import { teammateBlocks } from '../games/assets/cs/perception.js';
 import { clipMuzzle, flashGain } from '../games/assets/cs/weapon-pose.js';
@@ -2314,6 +2314,39 @@ test('replay cues use the recorded position once per pass and cut delayed sounds
   assert.equal(tape.sounds.length,0);
 });
 
+test('mission bookmarks start at the restored checkpoint and include a split and a final extraction',()=>{
+  const tape=new ReplayTape(),exit={},hero=new Scene(),camera=new Scene();
+  const op=Object.assign(Object.create(Rescue.prototype),{
+    group:new Scene(),screen:{material:{color:{getHex:()=>0}}},locked:false,
+    hold:0,extraction:0,atExit:false,people:[{safe:false},{safe:false}],
+    exits:[exit],focus:exit,count:2,taken:new Set([0]),delivery:false,
+  });
+  const g=op.game={camera,time:0,rescueMode:true,rescue:op,manifest:{found:true,group:new Scene()},
+    player:{alive:true,health:100,body:{height:1.8},avatar:{update:()=>({root:hero})}},
+    signal:{allies:[]},enemies:{list:[]},map:{drums:[]},grenades:{clouds:[],list:[]},
+    weapons:{root:new Scene(),vmFlash:{intensity:0}}};
+  tape.start(g);
+  const record=(time,final=false)=>{g.time=time;tape.record(g,final);};
+  record(0);
+  assert.deepEqual(tape.events,[]);
+  op.inside=1;op.extraction=.65;op.atExit=true;record(.1);
+  op.atExit=false;op.extraction=0;op.people[0].safe=true;op.focus=null;record(.2);
+  op.taken.add(1);record(.3);
+  op.atExit=true;op.inside=1;record(.4);
+  op.inside=2;op.extraction=.98;record(.5);
+  op.extraction=1;record(.505,true);
+  assert.deepEqual(tape.events.map(e=>[e.time,e.key]),[
+    [.2,'rescue.safe'],[.3,'review.joined'],[.505,'rescue.complete'],
+  ]);
+  assert.equal(tape.at(1).mission.phase,'partial');
+  assert.equal(tape.at(1).mission.percent,65);
+  assert.equal(tape.at(1).mission.total,1);
+  assert.equal(tape.at(4).mission.phase,'wait');
+  assert.equal(tape.at(5).mission.percent,98);
+  assert.equal(tape.at(6).mission.percent,100);
+  tape.clear(true);assert.equal(tape.mission,null);
+});
+
 test('replay supply intervals distinguish overlapping drops and ignore inactive play',()=>{
   const tape=new ReplayTape(), a={type:'cash'}, b={type:'cash'};
   tape.drop(0,a);
@@ -2331,7 +2364,7 @@ test('replay supply intervals distinguish overlapping drops and ignore inactive 
 test('the strongest exchange survives repeated wraps without pinning the whole match',()=>{
   const tape=new ReplayTape(), hero=new Scene(), camera=new Scene();
   const g={camera,weapons:{root:new Scene(),vmFlash:{intensity:0},scopeK:0},
-    signalMode:true,signal:{round:new SignalRound(),deaths:0,allies:[],field:{glow: {color:{getHex:()=>0}},root:new Scene()}},
+    signalMode:true,signal:{round:new SignalRound(),deaths:0,allies:[],field:{shields:[],letters:[],glow:{opacity:1,color:{getHex:()=>0}},root:new Scene()}},
     player:{alive:true,body:{height:1.8},avatar:{update:()=>({root:hero})},health:100},
     enemies:{list:[]},manifest:{group:new Scene()},map:{drums:[]},grenades:{clouds:[],list:[]}};
   g.manifest.group.visible=false;

@@ -936,6 +936,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
         <b id="replay-home"></b><time id="replay-clock"></time><b id="replay-away"></b>
         <span id="replay-owner"></span>
       </div>
+      <div id="replay-task" hidden><b id="replay-phase"></b><span id="replay-progress"></span></div>
       <span id="replay-site"></span>
     </div>
     <aside id="replay-tools" hidden>
@@ -2418,7 +2419,8 @@ const I18N = {
     'review.slow': 'Half speed', 'review.seek': 'Replay position',
     'review.rival': 'Attacker', 'review.rivalHint': 'Follow the shooter of the nearest hit', 'review.self': 'Your view',
     'review.follow': 'Follow', 'review.orbit': 'Drag to orbit · Double-tap to reset', 'review.tight': 'Close to cover · Drag to rotate',
-    'review.prev': 'Previous hit', 'review.next': 'Next hit',
+    'review.prev': 'Previous event', 'review.next': 'Next event',
+    'review.linked': 'Relay online', 'review.joined': 'Passengers joined · {n}/{total}',
     'review.hit': 'Hit {name} · {value} HP', 'review.kill': 'Eliminated {name}', 'review.hurt': '{name} · −{value} HP',
     'review.through': 'Through cover',
     'end.lose.sub': 'Killed by {by} — {n} of {total} hostiles still standing',
@@ -2765,7 +2767,8 @@ const I18N = {
     'review.slow': '半速播放', 'review.seek': '回放进度',
     'review.rival': '对手视角', 'review.rivalHint': '跟随离当前时刻最近一次开枪击中你的对手', 'review.self': '你的视角',
     'review.follow': '跟随视角', 'review.orbit': '拖动旋转 · 双击复位', 'review.tight': '贴近掩体 · 拖动换角度',
-    'review.prev': '上一次交火', 'review.next': '下一次交火',
+    'review.prev': '上一个标记', 'review.next': '下一个标记',
+    'review.linked': '中继已恢复', 'review.joined': '已接应 {n}/{total} 人',
     'review.hit': '命中 {name} · {value} HP', 'review.kill': '击倒 {name}', 'review.hurt': '{name} · −{value} HP',
     'review.through': '穿透掩体',
     'end.lose.sub': '你被 {by} 击杀 —— 仍有 {n} / {total} 名敌人存活',
@@ -9043,13 +9046,13 @@ class UIManager {
     this.text('objc', this.el.objCount, phase === 'wait' ? op.remainingEscortDistance + ' m'
       : moving ? Math.floor(op.extraction*100) + '%' : range);
     const relay = Number(!!g.map.plan.relay);
-    const done = relay - Number(op.locked) + op.linked + op.hold/.68 + op.extraction;
+    const done = relay - Number(op.locked) + op.linked + op.actionProgress;
     this.style('objf', this.el.objFill, 'transform', 'scaleX(' + (done/(relay+op.count+1)).toFixed(3) + ')');
     const prompt = this.$('interaction');
     this.cls('use', prompt, 'hidden', !g.player.alive || (!op.close && !moving));
     if (!op.close && !moving) return;
     this.cls('evac', prompt, 'ready', moving);
-    this.style('hold', prompt, '--hold', String(Math.min(1, moving ? op.extraction : op.hold/.68)));
+    this.style('hold', prompt, '--hold', String(op.actionProgress));
     const message = moving ? (phase === 'wait' ? 'waiting' : 'stay') : op.locked ? 'link' : op.delivery ? 'take' : 'call';
     this.text('action', this.$('action-label'), tr((g.input.touch.enabled && !moving ? 'touch.' : 'rescue.') + message, {n:op.inside, total:op.linked}));
   }

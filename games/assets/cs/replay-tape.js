@@ -153,8 +153,10 @@ export class ReplayTape extends ReplayTrack {
     this.sounds=[];
     this.surfaces={decals:[],scorches:[]};
     this.roots=[];
+    this.fades=[];
     this.poses=null;
     this.hero=null;
+    this.mission=null;
     this.nodes=[];
     this.head=this.count=this.next=0;
   }
@@ -165,8 +167,17 @@ export class ReplayTape extends ReplayTrack {
     for(const item of g.loot?.items || []) this.drop(0,item);
     // Pose nodes in the same traversal order as their playback clones.
     this.roots=[g.camera,g.weapons.root,...g.enemies.list.map(e=>e.group),...g.signal.allies.map(e=>e.group)];
-    if(g.rescueMode) this.roots.push(g.rescue.group);
-    if(g.signalMode) this.roots.push(g.signal.field.root);
+    for(const e of g.enemies.list) if(e.glare) this.fades.push(e.glare.material);
+    if(g.rescueMode) {
+      this.roots.push(g.rescue.group);
+      this.mission=g.rescue.snapshot();
+    }
+    if(g.signalMode) {
+      const field=g.signal.field;
+      this.roots.push(field.root);
+      this.fades.push(field.glow);
+      for(const mesh of [...field.shields,...field.letters]) this.fades.push(mesh.material);
+    }
     if(g.rangeMode) this.roots.push(g.range.field.root);
     if(g.manifest.group.visible) this.roots.push(g.manifest.group);
     this.hero=g.player.avatar.update(0).root;
@@ -263,10 +274,23 @@ export class ReplayTape extends ReplayTrack {
     }
   }
 
+  // Bookmark the first pose showing a completed action, so a jump to
+  // a relay, pickup or handoff never shows its pre-interaction state.
+  recordMission(g,frame) {
+    const prev=this.mission, op=g.rescue;
+    const next=op.snapshot(frame.mission===prev ? undefined : frame.mission);
+    this.mission=frame.mission=next;
+    const mark=(key,n)=>this.event(g.time,'objective',{key,n,total:op.count});
+    if(prev.phase==='relay' && next.phase!=='relay') mark('review.linked');
+    if(next.linked>prev.linked) mark(op.delivery?'delivery.join':'review.joined',next.linked);
+    if(next.evacuated>prev.evacuated) mark('rescue.safe',next.evacuated);
+    if(next.manifest && !prev.manifest) mark('manifest.done');
+    if(next.complete && !prev.complete) mark(op.delivery?'delivery.complete':'rescue.complete');
+  }
+
   record(g,final=false) {
     const time=g.time;
     if(!this.recording || (!final && time+1e-7<this.next)) return;
-    if(final) this.recording=false;
     this.next=Math.max(this.next+1/fps,time);
     const slot=this.count && this.end===time ? (this.head+capacity-1)%capacity : this.head;
     // Replace a protected slot only when the regular recording wraps.
@@ -302,12 +326,26 @@ export class ReplayTape extends ReplayTrack {
     frame.reload=g.weapons.reloadCue??-1;
     frame.gap=g.ui?.reticle?.gap??8;
     frame.flash=g.weapons.vmFlash.intensity;
+    if(frame.flash>0) {
+      g.weapons.vmFlash.position.toArray(frame.flashPos??=[]);
+      frame.flashAngle=g.weapons.models[g.weapons.current].flash?.material.rotation??0;
+    }
+    // Opacity is not part of a node transform. Sample only the few
+    // materials that fade, keeping all other level materials shared.
+    if(frame.fades?.length!==this.fades.length) frame.fades=new Float32Array(this.fades.length);
+    for(let i=0;i<this.fades.length;i++) frame.fades[i]=this.fades[i].opacity;
+    if(this.mission) this.recordMission(g,frame);
+    else frame.mission=undefined;
+    if(final) this.recording=false;
     // A pinned highlight may be on a different beacon. Never read
     // ownership or scores from the finished match while seeking.
     if(g.signalMode) {
       frame.color=g.signal.field.glow.color.getHex();
       frame.score=g.signal.round.snapshot(frame.score);
-    } else frame.score=undefined;
+    } else {
+      frame.color=g.rescueMode ? g.rescue.screen.material.color.getHex() : undefined;
+      frame.score=undefined;
+    }
     frame.drums=0;
     for(const d of g.map.drums) if(d.done) frame.drums|=1<<d.i;
     frame.clouds=g.grenades.clouds.length

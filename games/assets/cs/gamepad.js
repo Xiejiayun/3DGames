@@ -29,7 +29,7 @@ export const PAD_TEXT={
     'review.orbit':'RS orbit · R3 reset', 'review.tight':'Near cover · RS rotate',
     'review.follow':'Y Follow', 'review.rival':'↓ Attacker', 'review.back':'B Results',
     'review.play':'A Play', 'review.pause':'A Pause',
-    'review.pad':'← → Seek · LT fine · LB / RB hits · X speed · View audio',
+    'review.pad':'← → Seek · LT fine · LB / RB events · X speed · View audio',
   },
   zh:{
     'boot.ready':'十字键选择 · A 确认 · X 按键',
@@ -47,7 +47,7 @@ export const PAD_TEXT={
     'review.orbit':'右摇杆旋转 · R3 复位', 'review.tight':'贴近掩体 · 右摇杆换角度',
     'review.follow':'Y 跟随', 'review.rival':'↓ 对手', 'review.back':'B 结算',
     'review.play':'A 播放', 'review.pause':'A 暂停',
-    'review.pad':'← → 进度 · LT 微调 · LB / RB 命中 · X 倍速 · View 声音',
+    'review.pad':'← → 进度 · LT 微调 · LB / RB 事件 · X 倍速 · View 声音',
   },
 };
 

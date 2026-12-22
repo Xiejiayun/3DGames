@@ -28,6 +28,7 @@ export class ReplayWorld {
     this.flashes=[];
     this.optics=[];
     this.colors=[];
+    this.fades=[];
     this.lines=[];
     this.blasts=[];
     this.items={frag:[],smoke:[]};
@@ -68,13 +69,22 @@ export class ReplayWorld {
         }
         if(original===game.rescue.trail.mesh || original===field?.trail.mesh) this.trails.push(node);
         const flash=i===1 && node.isSprite;
-        const colored=field && node.material?.color===field.glow.color;
-        if(flash || colored || field?.shields.includes(original) || field?.letters.includes(original)) {
+        const fade=tape.fades.indexOf(node.material);
+        const beacon=field && (node.material?.color===field.glow.color || field.letters.includes(original));
+        const tinted=beacon || original===game.rescue.screen;
+        if(flash || tinted || fade>=0) {
+          // The ring, its ticks and its lights use one material. Keep that
+          // relationship in the copy without mutating the live scene.
+          if(fade>=0 && this.fades[fade]) {
+            node.material=this.fades[fade];
+            return;
+          }
           node.material=node.material.clone();
           this.disposables.push(node.material);
           if(flash) this.flashes.push(node);
-          else if(colored || field.letters.includes(original)) this.colors.push(node.material.color);
-          else node.material.opacity=.9;
+          if(tinted) this.colors.push(node.material.color);
+          if(fade>=0) this.fades[fade]=node.material;
+          if(field && original.material===field.glow) this.glow=node.material;
         }
       });
     }
@@ -243,9 +253,15 @@ export class ReplayWorld {
     // All actor transforms (including visibility) are restored on each sample.
     if(foe && this.following && this.chase.atEye) foe.visible=false;
     this.flash.intensity=g.reduceMotion.matches ? Math.min(a.flash,3.2*STILL_FLASH) : a.flash;
-    for(const node of this.flashes) node.material.opacity=Math.min(1,this.flash.intensity/3.2);
+    if(a.flash>0) this.flash.position.fromArray(a.flashPos);
+    for(const node of this.flashes) {
+      node.material.opacity=Math.min(1,this.flash.intensity/3.2);
+      if(node.visible && a.flash>0) node.material.rotation=a.flashAngle;
+    }
     for(const trail of this.trails) trail.visible=false;
     for(const color of this.colors) color.setHex(a.color);
+    for(let i=0;i<this.fades.length;i++) this.fades[i].opacity=a.fades[i];
+    if(this.glow && g.reduceMotion.matches && a.score.owner==='contested') this.glow.opacity=.7;
     if(a.drums!==this.drums) g.map.paintDrums(this.drums=a.drums);
     this.showSupplies(frame,quality);
     if(this.following) this.adjustOptics(a.clouds);

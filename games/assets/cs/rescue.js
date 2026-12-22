@@ -415,6 +415,22 @@ export class Rescue {
     return this.delivery ? 'deliver' : 'escort';
   }
 
+  get actionProgress() { return Math.min(1,this.atExit ? this.extraction : this.hold/.68); }
+
+  // The exit count uses only the current party on a split evacuation.
+  // Save primitive values so a later pickup cannot change an earlier clip.
+  snapshot(out={}) {
+    out.phase=this.phase;
+    out.n=this.atExit ? this.inside : this.linked;
+    out.total=this.atExit ? this.linked : this.count;
+    out.percent=Math.floor(100*this.actionProgress);
+    out.linked=this.linked;
+    out.evacuated=this.evacuated;
+    out.manifest=this.game.manifest.found;
+    out.complete=this.extraction>=1 && this.inside===this.count;
+    return out;
+  }
+
   get metres() {
     // A relay directly overhead can still be a long walk via a ramp.
     const p=this.game.player.body.pos;
@@ -541,7 +557,7 @@ export class Rescue {
     this.interaction=pin; this.close=!!pin;
     if(pin && g.input.down('KeyE')) this.hold+=dt;
     else this.hold=0;
-    if(this.hold>=.68) this.interact(pin);
+    if(pin && this.actionProgress>=1) this.interact(pin);
     let rank=0;
     this.inside=this.delivery ? (this.atExit ? this.linked : 0) : this.evacuated;
     for(const who of this.people) {

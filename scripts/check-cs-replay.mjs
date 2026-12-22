@@ -206,7 +206,11 @@ export async function checkCloseShot(page) {
       const range=distance(line.bx,line.by,line.bz);
       const clear=range-Math.max(distance(line.ax,line.ay,line.az),eye.distanceTo(line.barrel));
       const flash=w.worldFlash.intensity;
+      const sprite=w.models[w.current].flash,angle=sprite.material.rotation,origin=w.vmFlash.position.clone();
       for(let k=0;k<24;k++) frame();
+      // A later shot may move and rotate the shared flash before a seek.
+      w.vmFlash.position.x+=.3;
+      sprite.material.rotation+=.7;
       g.finish();r.open();
       const light=()=>{
         r.seek(line.time-r.track.startTime+.001);
@@ -217,6 +221,14 @@ export async function checkCloseShot(page) {
           throw Error('close tracer origin');
         return lamp.intensity;
       };
+      const lit=r.tape.frames.find(f=>f?.flash>0);
+      if(!lit) throw Error('missing flash sample');
+      r.seek(lit.time-r.track.startTime);
+      r.update(performance.now(),'low');
+      const saved=r.world.targets[r.tape.nodes.indexOf(sprite)];
+      if(!saved.visible || saved.material===sprite.material || saved.material.rotation!==angle ||
+         r.world.flash.position.distanceTo(origin)>1e-6 || sprite.material.rotation!==angle+.7)
+        throw Error('first person flash used end-of-round material');
       const first=light();
       r.view(true);
       let follow;
@@ -302,6 +314,10 @@ export async function checkSignalReplay(page) {
       g.setMode('signal');g.beginLevel(1,'new');g.state='playing';
       g.ui.hide('start');g.ui.show('hud');
       const round=m.round,enemy=g.enemies.list[0],live={};
+      const look={},shield=m.field.shields[m.squad.actors.indexOf(enemy)];
+      // A shoulder view can look at the back of the light. It may hide
+      // the glare, but should retain its intensity when seeking back.
+      const fades=([ring,guard,light])=>[ring,guard,light].map(o=>o.visible || o===light ? Math.round(o.material.opacity*1000) : null);
       // Tie regulation, interrupt a 1.95s hold and give rivals the next
       // two seconds. Save an exchange spanning the A-to-B changeover.
       t.record(g);
@@ -311,12 +327,15 @@ export async function checkSignalReplay(page) {
         round.advance(.05,home,away,home);
         g.time=n/20;
         if(leg!==round.leg) m.field.place(m.point,round.leg);
+        enemy.shield=(n%6)*.05;
+        enemy.glare.material.opacity=.3+.1*(n%4);
         m.field.update(m);
         if(n===782 || n===831) t.event(g.time,'kill',{name:'TEST',value:80});
         if(n===2420) t.event(g.time,'hurt',{name:enemy.name,value:16,hp:75,weapon:'AX-50',shooter:0});
         t.record(g);
         if([799,800,820,2399,2400,2439,2440,2479,2480].includes(n)) {
           m.showHud(g.ui);
+          look[n]=fades([m.field.ticks,shield,enemy.glare]);
           live[n]=[$('signal-home').textContent,$('signal-time').textContent,$('signal-away').textContent,
             round.owner==='neutral'?tr('review.neutral'):$('obj-task').textContent];
         }
@@ -325,6 +344,7 @@ export async function checkSignalReplay(page) {
       g.finish();r.open();r.play(false);
       check(t.highlight && t.highlight.startTime<40 && t.highlight.end>40,'missing rotation');
       const sign=r.world.targets[t.nodes.indexOf(m.field.sign)];
+      const copies=[m.field.ticks,shield,enemy.glare].map(o=>r.world.targets[t.nodes.indexOf(o)]);
       const seek=n=>{
         r.switchTrack(n<1000);
         r.seek(n/20-r.track.startTime);
@@ -333,6 +353,9 @@ export async function checkSignalReplay(page) {
         check(!$('replay-score').hidden && JSON.stringify(actual)===JSON.stringify(live[n]),n+' '+actual);
         const leg=n<800?0:n<1000?1:2;
         check(sign.position.distanceTo(m.beacons[leg])<.001,'ring on wrong beacon');
+        check(JSON.stringify(fades(copies))===JSON.stringify(look[n]),'wrong ring, shield or light at '+n);
+        if(!r.world.following) check(copies[2].visible,'lost the front-facing lamp');
+        check(JSON.stringify(fades([m.field.ticks,shield,enemy.glare]))===JSON.stringify(look[2480]),'changed live material');
         if(!r.orbit.enabled) check($('replay-site').textContent===g.zone(m.beacons[leg]),'zone');
       };
       for(const i of [2399,2400,2439,2440,2479,2480,799,800,820,799,2479]) seek(i);
@@ -356,6 +379,76 @@ export async function checkSignalReplay(page) {
   assert.equal(result[2479][2],'10');
   assert.equal(result[2480][2],'11');
   assert.match(result[2480][3],/2\.0\/2s/);
+  return result;
+}
+
+// Keep the relay in an early highlight. The remaining objectives are in
+// the rolling clip, where reversing a pickup should restore the case.
+export async function checkMissionReplay(page) {
+  const result=await page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT,op=g.rescue,r=g.replay,t=r.tape,tr=g.translate;
+    const {mode,faction,saveStage}=g,site=g.map.key;
+    const $=id=>document.getElementById(id);
+    const check=(ok,message)=>{if(!ok) throw Error('Mission replay · '+message);};
+    try {
+      g.setMode('rescue');g.setFaction('t');await g.setSite('summit');
+      g.beginLevel(1,'new');g.state='playing';g.saveStage=()=>{};
+      g.ui.hide('start');g.ui.show('hud');
+      const waiting=op.screen.material.color.getHex();
+      for(let n=0;n<=480;n++) {
+        g.time=n/20;
+        if(n===46) t.event(g.time,'hit',{name:'TEST',value:20});
+        if(n===52) op.hold=.34;
+        if(n===58) op.interact(op.relay);
+        if(n===310) {
+          g.player.body.pos.copy(g.manifest.group.position);
+          g.manifest.update();
+        }
+        if(n===372 || n===430) op.interact(op.targets[n===372?1:0].pin);
+        if(n===465) {
+          g.player.body.pos.copy(op.exit.position);
+          op.guide();
+        }
+        if(n>=465) { op.update(.025);op.update(.025); }
+        t.record(g);
+      }
+      // Stop before reaching the full second required for delivery.
+      const online=op.screen.material.color.getHex();
+      check(waiting!==online && g.state==='playing' && op.phase==='handoff','test setup');
+      g.finish();r.open();r.play(false);
+      const clone=node=>r.world.targets[t.nodes.indexOf(node)];
+      const paint=clone(op.screen).material.color,box=clone(op.cases[1].root);
+      const step=(next,key)=>{
+        r.jump(next);r.update(performance.now(),'low');
+        const e=r.track.events.find(e=>e.key===key && Math.abs(e.time-r.offset-r.track.startTime)<1e-6);
+        check(e && $('replay-event').textContent===tr(key,e),'bookmark '+key);
+      };
+      r.switchTrack(true);
+      check(!$('replay-task').hidden && $('replay-score').hidden,'header');
+      r.seek(2.6-r.track.startTime);r.update(performance.now(),'low');
+      check(paint.getHex()===waiting && $('replay-progress').textContent==='50%','relay not pending');
+      step(1,'review.linked');
+      check(paint.getHex()===online && !clone(op.relay).visible,'relay not restored');
+      r.switchTrack(false);r.seek(0);r.view(true);
+      const count=$('replay-marks').querySelectorAll('.objective').length;
+      step(1,'manifest.done');
+      check(box.visible && !clone(g.manifest.group).visible,'before pickup');
+      step(1,'delivery.join');
+      check(!box.visible && $('replay-phase').textContent===tr('rescue.collect',{n:1,total:2}),'second case');
+      step(-1,'manifest.done');
+      check(box.visible,'case not restored');
+      r.seek(t.duration);r.update(performance.now(),'low');
+      const progress=$('replay-progress').textContent;
+      r.close();
+      check($('replay-task').hidden && op.screen.material.color.getHex()===online &&
+        !op.cases[1].root.visible && op.linked===2 && g.manifest.found,'changed result');
+      return {count,progress};
+    } finally {
+      g.saveStage=saveStage;r.close();g.pause();g.toMenu();
+      g.setMode(mode);g.setFaction(faction);await g.setSite(site);
+    }
+  });
+  assert.deepEqual(result,{count:3,progress:'80%'});
   return result;
 }
 

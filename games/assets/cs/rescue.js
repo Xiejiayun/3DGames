@@ -73,11 +73,18 @@ function marker(tf, label, color) {
   const ring=new T.Mesh(new T.RingGeometry(evac?3.8:1.05,evac?4:1.14,48),paint);
   ring.rotation.x=-Math.PI/2; ring.position.y=.065; g.add(ring);
   const decal=tf.canvas(128,128), c=decal.getContext('2d');
-  c.fillStyle='#081926'; c.strokeStyle=color; c.lineWidth=6;
-  c.beginPath(); c.arc(64,64,54,0,Math.PI*2); c.fill(); c.stroke();
-  c.fillStyle=color; c.font='bold '+(evac?32:63)+'px sans-serif';
-  c.textAlign='center'; c.textBaseline='middle'; c.fillText(label,64,68);
   const sign=new T.Sprite(new T.SpriteMaterial({map:tf.tex(decal,{aniso:false}),toneMapped:false,depthWrite:false}));
+  g.setLabel=value=>{
+    if(value===g.userData.label) return;
+    g.userData.label=value;
+    c.clearRect(0,0,128,128);
+    c.fillStyle='#081926'; c.strokeStyle=color; c.lineWidth=6;
+    c.beginPath(); c.arc(64,64,54,0,Math.PI*2); c.fill(); c.stroke();
+    c.fillStyle=color; c.font='bold '+(value.length>2?32:63)+'px sans-serif';
+    c.textAlign='center'; c.textBaseline='middle'; c.fillText(value,64,68,92);
+    sign.material.map.needsUpdate=true;
+  };
+  g.setLabel(label);
   sign.position.y=evac?2.55:2.34; sign.scale.setScalar(evac?1.9:.86); g.add(sign);
   return g;
 }
@@ -520,9 +527,9 @@ export class Rescue {
         ctx.strokeStyle='#fff';ctx.lineWidth=3;
         ctx.beginPath();ctx.arc(x,y,r+5,0,Math.PI*2);ctx.stroke();
       }
-      if(label){ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 20px sans-serif';ctx.fillStyle='#081623';ctx.fillText(label,x,y+1);}
+      if(label){ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 20px sans-serif';ctx.fillStyle='#081623';ctx.fillText(label,x,y+1,2*r-3);}
     };
-    if(this.locked) dot(this.relay.position,'E','#ffcd63',16);
+    if(this.locked) dot(this.relay.position,this.relay.userData.label,'#ffcd63',16);
     else {
       for(const w of this.targets) if(w.pin.visible) dot(w.pos,String(w.index+1),'#ffce66',15,w.pin===this.focus);
       for(const w of this.people) if(w.follow) dot(w.pos,'','#98fff1',8);

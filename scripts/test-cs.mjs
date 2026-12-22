@@ -12,6 +12,7 @@ import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Cases } from '../games/assets/cs/cases.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
 import { ReplayTape } from '../games/assets/cs/replay-tape.js';
+import { KeyBindings } from '../games/assets/cs/keys.js';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
 const physics = html.slice(html.indexOf('class PhysicsWorld {'), html.indexOf('const CONT_DEFS ='));
@@ -593,6 +594,29 @@ test('barrel changes invalidate static shadows on destruction and reset', () => 
   const shadowMap = { needsUpdate: false };
   paint.call({ drumMesh: { instanceMatrix: {} }, bandMesh: { instanceMatrix: {} }, barrels: [], drums: [], game: { renderer: { shadowMap } } });
   assert.equal(shadowMap.needsUpdate, true);
+});
+
+test('remapping swaps occupied actions and rejects incomplete or reserved bindings', () => {
+  const keys=new KeyBindings();
+  assert.equal(keys.assign('KeyC','KeyE'),'KeyE');
+  assert.equal(keys.action('KeyC'),'KeyE');
+  assert.equal(keys.action('KeyE'),'KeyC');
+  assert.equal(keys.assign('KeyG','ArrowLeft'),null);
+  assert.equal(keys.action('KeyG'),'');
+  assert.equal(keys.action('ArrowLeft'),'KeyG');
+  assert.equal(keys.assign('KeyD','ShiftRight'),'ShiftLeft');
+  assert.equal(keys.action('ShiftRight'),'KeyD');
+  assert.equal(keys.action('ShiftLeft'),'KeyD');
+  assert.equal(keys.action('KeyD'),'ShiftLeft');
+  for(const code of ['Escape','Tab','KeyM','Digit1','ControlLeft','AltRight','F5','Enter','<img>']) {
+    assert.equal(keys.assign('KeyB',code),false);
+    assert.equal(keys.action(code),code);
+  }
+  for(const data of [null,{},'ignored',{...keys.values,KeyS:'KeyW'},{...keys.values,KeyR:'KeyM'}]) {
+    const fallback=new KeyBindings(data);
+    assert.deepEqual(fallback.values,new KeyBindings().values);
+  }
+  assert.deepEqual(new KeyBindings(keys.values).values,keys.values);
 });
 
 test('replay buffer wraps at twelve seconds, interpolates a pose and cuts respawns', () => {

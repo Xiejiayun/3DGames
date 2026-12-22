@@ -224,7 +224,7 @@ export class SignalMatch {
     ui.text('target',ui.$('guide-name'),next && r.left<=6 ? tr('signal.next',{site:g.zone(next)}) : g.zone(point));
     ui.text('party',ui.$('guide-party'),this.allies.filter(e=>e.alive).length+'/2');
     const button=ui.$('squad-order');
-    ui.text('sOrder',button,(g.input.touch.enabled?'':'E · ')+tr(this.follow?'signal.holdOrder':'signal.joinOrder'));
+    ui.text('sOrder',button,(g.input.touch.enabled?'':g.keyLabel('KeyE')+' · ')+tr(this.follow?'signal.holdOrder':'signal.joinOrder'));
     ui.cls('sFollow',button,'following',this.follow);
     const call=ui.$('signal-call');
     ui.cls('sDown',call,'down',!p.alive);

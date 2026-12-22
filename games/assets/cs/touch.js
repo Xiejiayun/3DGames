@@ -196,7 +196,7 @@ export class TouchPad {
       }
     }
     if (c.action === 'jump' && !end) this.input.jumpBuf = 0;
-    if (c.action === 'duck') this.input.keyUp({code:'KeyC'});
+    if (c.action === 'duck') this.input.releaseAction('KeyC');
     if (c.action === 'use') this.input.keys.delete('KeyE');
   }
 }

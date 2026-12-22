@@ -17,6 +17,7 @@ import { checkSpatialSound, checkStepCues } from './check-cs-spatial.mjs';
 import { checkActorDetail } from './check-cs-detail.mjs';
 import { checkActorShadows } from './check-cs-shadows.mjs';
 import { checkRoundReplay } from './check-cs-replay.mjs';
+import { checkKeys } from './check-cs-keys.mjs';
 import { checkAim } from './check-cs-aim.mjs';
 import { checkSmoke } from './check-cs-smoke.mjs';
 import { checkHandling } from './check-cs-handling.mjs';
@@ -53,6 +54,7 @@ try {
   report.detail = await checkActorDetail(page);
   report.shadows = await checkActorShadows(page);
   report.replay = await checkRoundReplay(page);
+  report.keys = await checkKeys(page);
   report.smoke = await checkSmoke(page);
   report.handling = await checkHandling(page);
   report.rescue = await checkRescue(page);

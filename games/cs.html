@@ -466,6 +466,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
 </style>
 <link rel="stylesheet" href="./assets/cs/lobby.css">
 <link rel="stylesheet" href="./assets/cs/replay.css">
+<link rel="stylesheet" href="./assets/cs/keys.css">
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="Midnight Port game viewport"></canvas>
@@ -642,7 +643,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
       <span data-i18n="set.qual">Graphics</span><div class="seg" id="set-qual"><button type="button" data-qual="auto" data-i18n="qual.auto">Auto</button><button type="button" data-qual="high" data-i18n="qual.high">High</button><button type="button" data-qual="med" data-i18n="qual.med">Med</button><button type="button" data-qual="low" data-i18n="qual.low">Low (CPU)</button></div><span></span>
       <span data-i18n="set.diff">Difficulty</span><span class="txt" id="set-diff-val"></span><span></span>
     </div>
-    <div class="pause-keys"><h3 data-i18n="help.title">Controls</h3><div class="keylist" id="pause-keys"></div></div>
+    <div class="pause-keys"><div class="pause-key-heading"><h3 data-i18n="help.title">Controls</h3><button type="button" data-edit-keys aria-haspopup="dialog" data-i18n="bind.edit">Edit keys</button></div><div class="keylist" id="pause-keys"></div></div>
   </div>
 </div>
 
@@ -675,6 +676,19 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
     </div>
   </div>
 </div>
+
+<dialog id="key-editor" aria-labelledby="key-title" aria-describedby="key-note">
+  <header>
+    <h2 id="key-title" data-i18n="bind.edit">Edit keys</h2>
+    <button type="button" id="key-reset" data-i18n="bind.reset">Restore defaults</button>
+  </header>
+  <p id="key-note" role="status"></p>
+  <div id="key-options"></div>
+  <footer>
+    <button type="button" id="key-cancel" data-i18n="bind.cancel">Cancel</button>
+    <button type="button" id="key-apply" data-i18n="bind.apply">Apply</button>
+  </footer>
+</dialog>
 
 <div id="replay" role="dialog" aria-modal="true" aria-labelledby="replay-title" hidden>
   <canvas id="replay-lens"></canvas>
@@ -757,6 +771,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
       <details class="start-keys">
         <summary data-i18n="start.keys">Controls</summary>
         <p class="touch-directions" data-i18n="touch.play"></p>
+        <button type="button" data-edit-keys aria-haspopup="dialog" data-i18n="bind.edit">Edit keys</button>
         <div class="keylist" id="start-keys"></div>
       </details>
     </div>
@@ -806,6 +821,7 @@ import { ClassicSearch } from './assets/cs/search.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
 import { ActorShadows } from './assets/cs/actor-shadows.js';
 import { RoundReplay } from './assets/cs/replay.js';
+import { KeyBindings, KeyEditor } from './assets/cs/keys.js';
 import { SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
 import { SupportArm, clipMuzzle } from './assets/cs/weapon-pose.js';
 import { PierRain } from './assets/cs/weather.js';
@@ -1673,6 +1689,9 @@ class SoundManager {
 }
 
 /* ─────────────────────────────── Localisation ─────────────────────────────── */
+const binds = new KeyBindings();
+binds.load();
+
 const I18N = {
   en: {
     'title': 'MIDNIGHT PORT — Tactical FPS',
@@ -1688,12 +1707,12 @@ const I18N = {
     'signal.us': 'Us', 'signal.them': 'Rivals',
     'signal.meta': '3 v 3 · 2 min',
     'signal.brief': 'Lead two allies against a rival squad. Hold the ring to earn a point per second. First to 60 or ahead after three beacons wins.',
-    'signal.pc': 'E alternates between regroup and attack. Respawn in 3s.',
+    'signal.pc': '{bindE} alternates between regroup and attack. Respawn in 3s.',
     'signal.touch': 'Tap the order under the radar to regroup or attack. Respawn in 3s.',
     'signal.rules': 'The beacon moves every 40s. Both teams inside pause scoring. Stand at the same height as the ring. Every 5s of personal control pays $150.',
     'signal.tie': 'Tied at the end? Hold for two uninterrupted seconds in overtime. After 15s it’s a draw.',
     'signal.best': '{wins} wins · Best hold {seconds}s',
-    'signal.hotkeys': '<b>E</b> Squad order · <b>Tab</b> Map · <b>B</b> Shop · <b>G</b> Frag · <b>V</b> Smoke',
+    'signal.hotkeys': '<b>{bindE}</b> Squad order · <b>Tab</b> Map · <b>{bindB}</b> Shop · <b>{bindG}</b> Frag · <b>{bindV}</b> Smoke',
     'signal.command': 'Regroup / attack beacon',
     'signal.follow': 'Squad regrouping on you',
     'signal.push': 'Squad moving to the beacon',
@@ -1733,7 +1752,7 @@ const I18N = {
     'classic.4': 'Crossroads',
     'classic.5': 'Last Stand',
     'classic.meta': '5 missions + endless',
-    'classic.brief': 'Clear all <b>{n}</b> hostiles. Gear carries into the next mission. Press <b>B</b> for supplies.',
+    'classic.brief': 'Clear all <b>{n}</b> hostiles. Gear carries into the next mission. Press <b>{bindB}</b> for supplies.',
     'classic.best': 'Best mission {n} · {kills} eliminations',
     'rescue.pier': 'Start at the west dock. {hold} by the pilot at mid lane, then take either ramp up to the customs walk.',
     'rescue.souk': 'Find both guides in the north markets. {hold} to escort them to either southern courtyard, together or in two trips.',
@@ -1741,7 +1760,7 @@ const I18N = {
     'delivery.pier': 'From the ferry hall, climb to the customs walk. {hold} to collect the archive and bring it back to the east terminal.',
     'delivery.souk': 'Recover the north gallery and south market cases in either order. {hold} at each, then deliver both to the east market.',
     'delivery.summit': '{hold} to restore the bridge relay. Collect both archives at the east station and upper hall, then head southwest.',
-    'brief.hold': 'Hold <b>E</b>', 'touch.hold': 'Hold the prompt',
+    'brief.hold': 'Hold <b>{bindE}</b>', 'touch.hold': 'Hold the prompt',
     'mode.delivery': 'Archive run',
     'delivery.meta': '3 locations · {n} to collect here',
     'delivery.online': 'Relay online · Archives located',
@@ -1756,7 +1775,7 @@ const I18N = {
     'delivery.help': 'Follow the yellow arrows. {hold} at each case. Take all cases to the green circle and stay for 1 second.',
     'rescue.collect': 'Collect {n}/{total}', 'rescue.deliver': 'Deliver {n}/{total}',
     'rescue.handoff': 'Handing over', 'rescue.partial': 'Evacuating',
-    'rescue.take': 'Hold E to collect the case',
+    'rescue.take': 'Hold {bindE} to collect the case',
     'rescue.safe': 'Safe in the courtyard · {n}/{total}',
     'rescue.safeCount': '{n} safe', 'rescue.group': '{n} following',
     'rescue.stored': '{n} secured',
@@ -1781,9 +1800,9 @@ const I18N = {
     'zone.westStation': 'West station', 'zone.eastStation': 'East station',
     'zone.departures': 'Departures', 'zone.arrivals': 'Arrivals',
     'rescue.meta': '3 locations · {n} to rescue here',
-    'rescue.hint': '<b>Tab</b> Route &nbsp;·&nbsp; <b>E</b> Interact &nbsp;·&nbsp; <b>B</b> Shop &nbsp;·&nbsp; <b>Esc</b> Pause',
+    'rescue.hint': '<b>Tab</b> Route &nbsp;·&nbsp; <b>{bindE}</b> Interact &nbsp;·&nbsp; <b>{bindB}</b> Shop &nbsp;·&nbsp; <b>Esc</b> Pause',
     'rescue.help': 'Follow the yellow arrows. {hold} near each person, then wait together in a green circle for 1 second. You can leave without clearing the map.',
-    'rescue.tip': 'Hold E to interact · Hold Tab for the route',
+    'rescue.tip': 'Hold {bindE} to interact · Hold Tab for the route',
     'rescue.online': 'Relay online · Passengers located',
     'rescue.join': '{name} following · {n} / {total}',
     'rescue.pilot': 'Pilot', 'rescue.medic': 'Medic',
@@ -1793,8 +1812,8 @@ const I18N = {
     'rescue.escort': 'Escort {n}/{total}',
     'rescue.wait': 'Regroup {n}/{total}',
     'rescue.extract': 'Extracting',
-    'rescue.link': 'Hold E to restore the relay',
-    'rescue.call': 'Hold E to start escort',
+    'rescue.link': 'Hold {bindE} to restore the relay',
+    'rescue.call': 'Hold {bindE} to start escort',
     'rescue.stay': 'Stay in the green circle',
     'rescue.waiting': 'Wait for the group · {n}/{total} inside',
     'rescue.complete': 'Everyone is safe',
@@ -1856,13 +1875,19 @@ const I18N = {
     'btn.deploy': 'Deploy', 'btn.resume': 'Resume', 'btn.retry': 'Restart mission', 'btn.menu': 'Main menu',
     'btn.next': 'Next mission', 'btn.endless': 'Continue · endless', 'btn.retryNow': 'Retry mission',
     'boot.loading': 'Loading local assets…',
-    'boot.ready': 'WASD to move · Mouse to look',
+    'boot.ready': '{bindMove} to move · Mouse to look',
     'boot.fail': 'Could not load the game. Check your connection and WebGL settings.',
     'k.move': 'Move', 'k.aim': 'Look / aim', 'k.fire': 'Fire / slash / throw', 'k.ads': 'Aim · scope · preview throw',
     'k.sprint': 'Sprint (loud)', 'k.jump': 'Jump / climb', 'k.crouch': 'Crouch · silent', 'k.reload': 'Reload',
     'k.slots': 'Knife · pistol · rifle · sniper · frag · smoke', 'k.quick': 'Quick-switch last weapon', 'k.frag': 'Throw frag grenade', 'k.smoke': 'Throw smoke grenade',
     'k.buy': 'Open the buy menu', 'k.help': 'Hold for map & controls', 'k.sens': 'Mouse sensitivity − / +', 'k.mute': 'Mute sound', 'k.pause': 'Pause / menu',
     'key.mouse': 'Mouse', 'key.lmb': 'LMB', 'key.rmb': 'RMB', 'key.space': 'Space',
+    'bind.edit': 'Edit keys', 'bind.reset': 'Restore defaults', 'bind.apply': 'Apply', 'bind.cancel': 'Cancel',
+    'bind.forward': 'Move forward', 'bind.back': 'Move back', 'bind.left': 'Strafe left', 'bind.right': 'Strafe right',
+    'bind.use': 'Interact / squad order', 'bind.tip': 'Pick an action, then press a key. Assigning a key already in use swaps the two bindings.',
+    'bind.press': 'Press a letter (except M), an arrow key, Shift or Space. Esc cancels.',
+    'bind.invalid': 'Choose a letter other than M, an arrow key, Shift or Space.',
+    'bind.swap': 'Swapped {key} and {other}.', 'bind.set': 'Assigned {key}.', 'bind.restored': 'Press Apply to keep the default keys.',
     'hud.hostiles': 'Hostiles', 'hud.objective': 'Eliminate all hostiles',
     'zone.west': 'West gate', 'zone.north': 'North freight', 'zone.quay': 'South quay', 'zone.yard': 'East stacks',
     'zone.roof': 'Warehouse roof', 'zone.ramp': 'West ramps', 'zone.mid': 'Mid lane', 'zone.dock': 'Warehouse',
@@ -1872,16 +1897,16 @@ const I18N = {
     'manifest.bonus': 'Includes {reward} for the manifest.',
     'hud.mission': 'Mission {n}', 'hud.hp': 'HP', 'hud.ap': 'AP', 'hud.noise': 'Noise',
     'hud.aware.0': 'Undetected', 'hud.aware.1': 'Suspicious', 'hud.aware.2': 'Detected',
-    'hud.hint': '<b>Tab</b> Controls &nbsp;·&nbsp; <b>B</b> Shop &nbsp;·&nbsp; <b>Esc</b> Pause',
+    'hud.hint': '<b>Tab</b> Controls &nbsp;·&nbsp; <b>{bindB}</b> Shop &nbsp;·&nbsp; <b>Esc</b> Pause',
     'slot.knife': 'Knife', 'slot.pistol': 'Pistol', 'slot.ar': 'Rifle', 'slot.sniper': 'Sniper', 'slot.frag': 'Frag', 'slot.smoke': 'Smoke',
     'you': 'YOU',
     'banner.sub': '{n} hostiles — eliminate them all',
-    'banner.tip': 'B — buy menu  ·  Tab — keys',
+    'banner.tip': '{bindB} — buy menu  ·  Tab — keys',
     'w.knife': 'Combat Knife', 'w.pistol': 'P226 Tactical', 'w.m4': 'M4A1 Carbine', 'w.ak': 'AK-47 Rifle', 'w.sniper': 'AX-50 Heavy Sniper',
     'w.frag': 'Frag Grenade', 'w.smoke': 'Smoke Grenade', 'w.armor': 'Kevlar Body Armor',
     'feed.knife': 'KNIFE', 'feed.knifeSilent': 'KNIFE · BACKSTAB', 'feed.headshot': 'HEADSHOT', 'feed.frag': 'FRAG', 'feed.fall': 'FALL', 'feed.drum': 'FUEL DRUM',
     'msg.fall': 'Fall damage −{v}',
-    'hint.heard': 'A hostile heard you. Sprinting carries far, walking less — crouch (C) to move without a sound.',
+    'hint.heard': 'A hostile heard you. Sprinting carries far, walking less — crouch ({bindC}) to move without a sound.',
     'hint.fall': 'That drop hurt: more than {h} m costs health. Come down by crates or ramps instead.',
     'hint.regen': 'Health regenerating — it returns a few seconds after the last hit. Hostiles recover the same way.',
     'hint.nade': 'Grenade! The marker shows where it is — get clear before it goes off.',
@@ -1889,11 +1914,11 @@ const I18N = {
     'c.spot': 'Contact! Enemy spotted!', 'c.shots': 'Shots fired!', 'c.lost': 'Lost him. Search the area!',
     'c.hit': 'I am hit! Falling back!', 'c.reload': 'Reloading!', 'c.frag': 'Frag out!', 'c.nade': 'Grenade! Move!',
     'c.fire': 'That drum is going to blow!', 'c.down': 'Man down!',
-    'msg.noNade': 'No {name} left — press B to buy',
-    'msg.notOwned': '{name} not owned — press B to buy',
-    'msg.noReserve': 'No reserve ammo — press B to buy',
-    'msg.outOfAmmo': 'Out of ammo — press B to buy',
-    'hud.restock': 'B · Resupply', 'hud.touchRestock': 'Tap Shop', 'hud.backup': 'Switching to {name}',
+    'msg.noNade': 'No {name} left — press {bindB} to buy',
+    'msg.notOwned': '{name} not owned — press {bindB} to buy',
+    'msg.noReserve': 'No reserve ammo — press {bindB} to buy',
+    'msg.outOfAmmo': 'Out of ammo — press {bindB} to buy',
+    'hud.restock': '{bindB} · Resupply', 'hud.touchRestock': 'Tap Shop', 'hud.backup': 'Switching to {name}',
     'msg.killed': '{name} eliminated  +{cash}',
     'msg.left': '{n} hostiles left', 'msg.lastOne': 'One hostile left',
     'msg.sens': 'Mouse sensitivity {v}×', 'msg.muted': 'Sound off', 'msg.unmuted': 'Sound on',
@@ -1905,16 +1930,16 @@ const I18N = {
     'loot.cash': '+{v} cash', 'loot.ammo': 'Reserve ammo {v}', 'loot.ammoSold': 'Ammo full — sold for {v}', 'loot.armor': 'Armor plates +{v} AP',
     'shop.eyebrow': 'Supply cache · the fight is paused',
     'shop.title': 'Tactical Buy Menu', 'shop.balance': 'Balance',
-    'shop.how': 'Hover an item to preview it · <b>click</b> it or press its number <b>1–5</b> to buy · <b>B</b> / <b>Esc</b> returns to the fight',
-    'shop.close': 'Back to the fight · B',
+    'shop.how': 'Hover an item to preview it · <b>click</b> it or press its number <b>1–5</b> to buy · <b>{bindB}</b> / <b>Esc</b> returns to the fight',
+    'shop.close': 'Back to the fight · {bindB}',
     'shop.buy': 'Buy · {price}',
     'shop.ar.name': '{rifle} + full ammo', 'shop.sniper.name': '{rifle} + full ammo',
     'shop.armor.desc': 'Restores armor to 100 AP. Armor absorbs 70% of bullet damage before your health is touched. Health regenerates; armor does not.',
     'shop.m4.desc': 'Full-auto 5.56 mm carbine with a red-dot sight. Low recoil and a fast rate of fire. Refills to {mag} + {res} rounds.',
     'shop.ak.desc': 'Full-auto 7.62 mm rifle. Hits harder and kicks harder than the M4 — a headshot kills outright. Refills to {mag} + {res} rounds.',
     'shop.sniper.desc': 'Bolt-action .50 rifle. Right-click to look through the scope; a headshot always kills. Can punch through wood crates. Refills to {mag} + {res} rounds.',
-    'shop.frag.desc': 'Press G to throw. Bounces, then explodes after 3 seconds: area damage and knock-back. Hostiles who see or hear it land will run for it. Carry up to {max}.',
-    'shop.smoke.desc': 'Press V to throw. A thick cloud blocks enemy sight — hostiles that cannot see you hold their fire. Carry up to {max}.',
+    'shop.frag.desc': 'Press {bindG} to throw. Bounces, then explodes after 3 seconds: area damage and knock-back. Hostiles who see or hear it land will run for it. Carry up to {max}.',
+    'shop.smoke.desc': 'Press {bindV} to throw. A thick cloud blocks enemy sight — hostiles that cannot see you hold their fire. Carry up to {max}.',
     'shop.st.ap': 'Armor {a} / {m}', 'shop.st.ammo': 'Ammo {a} + {b}', 'shop.st.notOwned': 'Not owned', 'shop.st.carried': 'Carrying {a} / {m}', 'shop.st.full': 'Full',
     'shop.need': 'Need {v} more',
     'shop.r.armorFull': 'Armor already full', 'shop.r.ammoFull': 'Ammo already full', 'shop.r.max': 'Carrying the maximum',
@@ -1947,7 +1972,7 @@ const I18N = {
     'help.obj.text': 'Eliminate all hostiles — {k} of {n} down',
     'help.win.text': 'Every hostile eliminated → next mission',
     'help.lose.text': 'Your HP reaches 0 → retry the mission',
-    'help.eco.text': 'Kill +{kill} · loot boxes give cash, ammo or armor · B opens the buy menu',
+    'help.eco.text': 'Kill +{kill} · loot boxes give cash, ammo or armor · {bindB} opens the buy menu',
     'help.tips.text': 'Headshots & backstabs hit hardest · bullets penetrate wood crates · smoke blocks enemy sight · red fuel drums explode when shot',
     'help.rules.text': 'You and every hostile: 100 HP, regenerating {s} s after the last hit · sprinting, landing and reloading make noise, crouch-walking is silent · a drop of more than {h} m hurts · hostiles run from grenades and throw their own',
     'help.release': 'Paused · Scroll or use ↑ ↓ · Release Tab to resume',
@@ -1966,12 +1991,12 @@ const I18N = {
     'signal.us': '我方', 'signal.them': '对方',
     'signal.meta': '3 对 3 · 2 分钟',
     'signal.brief': '与两名队友争夺信标。独占光圈每秒得 1 分，先到 60 分或三轮信标结束时领先的一队获胜。',
-    'signal.pc': '按 E 切换集结与抢点，倒下后 3 秒返场。',
+    'signal.pc': '按 {bindE} 切换集结与抢点，倒下后 3 秒返场。',
     'signal.touch': '点击雷达下方的指令切换集结与抢点，倒下后 3 秒返场。',
     'signal.rules': '每 40 秒切换信标。双方同时在圈内就暂停计分，必须站在光圈所在楼层。亲自守点每满 5 秒获得 $150。',
     'signal.tie': '平分时进入加时。连续独占 2 秒获胜，15 秒内未决出胜负则平局。',
     'signal.best': '累计获胜 {wins} 场 · 最长守点 {seconds} 秒',
-    'signal.hotkeys': '<b>E</b> 小队指令 · <b>Tab</b> 地图 · <b>B</b> 补给 · <b>G</b> 手雷 · <b>V</b> 烟雾',
+    'signal.hotkeys': '<b>{bindE}</b> 小队指令 · <b>Tab</b> 地图 · <b>{bindB}</b> 补给 · <b>{bindG}</b> 手雷 · <b>{bindV}</b> 烟雾',
     'signal.command': '小队集结 / 抢点',
     'signal.follow': '队友正在向你集结',
     'signal.push': '队友正在前往信标',
@@ -2011,7 +2036,7 @@ const I18N = {
     'classic.4': '十字路口',
     'classic.5': '最终决战',
     'classic.meta': '5 关 · 无尽挑战',
-    'classic.brief': '消灭全部 <b>{n}</b> 名对手。资金和装备随你进入下一关，按 <b>B</b> 打开补给。',
+    'classic.brief': '消灭全部 <b>{n}</b> 名对手。资金和装备随你进入下一关，按 <b>{bindB}</b> 打开补给。',
     'classic.best': '最高第 {n} 关 · 累计击败 {kills} 人',
     'rescue.pier': '从西船坞出发，在中央通道找到领航员，{hold}接应。沿任一侧坡道上北海关连廊撤离。',
     'rescue.souk': '前往北城东西两市，{hold}接应人质。南侧两座庭院都能撤离，可以结伴走，也可以分两次送达。',
@@ -2019,7 +2044,7 @@ const I18N = {
     'delivery.pier': '从东客运厅出发，沿坡道登上北海关连廊。{hold}取走档案箱，返回客运厅交接。',
     'delivery.souk': '北宫长廊和南市各有一只档案箱，{hold}收取，顺序不限。两箱集齐后前往东市交接。',
     'delivery.summit': '登上天桥，{hold}恢复中继。取回东换乘站和高架候车廊的档案，送到西南出发厅。',
-    'brief.hold': '按住 <b>E</b>', 'touch.hold': '长按提示',
+    'brief.hold': '按住 <b>{bindE}</b>', 'touch.hold': '长按提示',
     'mode.delivery': '档案回收',
     'delivery.meta': '3 站行动 · 本站回收 {n} 箱',
     'delivery.online': '中继已恢复 · 已定位档案箱',
@@ -2034,7 +2059,7 @@ const I18N = {
     'delivery.help': '沿黄色箭头前进，靠近后{hold}收取档案箱。集齐后到绿色交接圈内停留 1 秒即可通关。',
     'rescue.collect': '回收档案 {n}/{total}', 'rescue.deliver': '交付档案 {n}/{total}',
     'rescue.handoff': '正在交接', 'rescue.partial': '分批撤离中',
-    'rescue.take': '按住 E 取走档案箱',
+    'rescue.take': '按住 {bindE} 取走档案箱',
     'rescue.safe': '已安全抵达庭院 · {n}/{total} 人',
     'rescue.safeCount': '已撤离 {n} 人', 'rescue.group': '{n} 人跟随',
     'rescue.stored': '已携带 {n} 箱',
@@ -2059,9 +2084,9 @@ const I18N = {
     'zone.westStation': '西接驳站', 'zone.eastStation': '东换乘站',
     'zone.departures': '西南出发厅', 'zone.arrivals': '东南到达厅',
     'rescue.meta': '3 站行动 · 本站营救 {n} 人',
-    'rescue.hint': '<b>Tab</b> 路线 &nbsp;·&nbsp; <b>E</b> 交互 &nbsp;·&nbsp; <b>B</b> 补给 &nbsp;·&nbsp; <b>Esc</b> 暂停',
+    'rescue.hint': '<b>Tab</b> 路线 &nbsp;·&nbsp; <b>{bindE}</b> 交互 &nbsp;·&nbsp; <b>{bindB}</b> 补给 &nbsp;·&nbsp; <b>Esc</b> 暂停',
     'rescue.help': '沿黄色箭头前进，靠近后{hold}接应人质。和跟随者在绿色撤离圈内停留 1 秒即可撤离，无需清场。',
-    'rescue.tip': '按住 E 交互 · 按住 Tab 查看路线',
+    'rescue.tip': '按住 {bindE} 交互 · 按住 Tab 查看路线',
     'rescue.online': '中继已恢复 · 已定位两名乘客',
     'rescue.join': '{name}已跟上 · {n} / {total} 人',
     'rescue.pilot': '领航员', 'rescue.medic': '医护员',
@@ -2071,8 +2096,8 @@ const I18N = {
     'rescue.escort': '护送 {n}/{total}',
     'rescue.wait': '等候 {n}/{total}',
     'rescue.extract': '正在撤离',
-    'rescue.link': '按住 E 恢复中继',
-    'rescue.call': '按住 E 接应人质',
+    'rescue.link': '按住 {bindE} 恢复中继',
+    'rescue.call': '按住 {bindE} 接应人质',
     'rescue.stay': '请留在绿色撤离圈内',
     'rescue.waiting': '等待全员到齐 · 已进入 {n}/{total}',
     'rescue.complete': '全员安全撤离',
@@ -2134,13 +2159,19 @@ const I18N = {
     'btn.deploy': '开始行动', 'btn.resume': '继续游戏', 'btn.retry': '重新开始本关', 'btn.menu': '返回主菜单',
     'btn.next': '进入下一关', 'btn.endless': '继续 · 无尽模式', 'btn.retryNow': '重新挑战',
     'boot.loading': '载入场景中…',
-    'boot.ready': 'WASD 移动 · 鼠标转向',
+    'boot.ready': '{bindMove} 移动 · 鼠标转向',
     'boot.fail': '未能载入游戏，请检查网络和 WebGL 设置。',
     'k.move': '移动', 'k.aim': '转动视角 / 瞄准', 'k.fire': '开火 / 挥刀 / 投掷', 'k.ads': '瞄准 · 开镜 · 预览投掷轨迹',
     'k.sprint': '冲刺（脚步声大）', 'k.jump': '跳跃 / 攀爬', 'k.crouch': '下蹲 · 无声移动', 'k.reload': '换弹',
     'k.slots': '匕首 · 手枪 · 步枪 · 狙击 · 手雷 · 烟雾', 'k.quick': '快速切换上把武器', 'k.frag': '投掷手雷', 'k.smoke': '投掷烟雾弹',
     'k.buy': '打开购买菜单', 'k.help': '按住查看地图与按键', 'k.sens': '鼠标灵敏度 − / +', 'k.mute': '静音', 'k.pause': '暂停 / 菜单',
     'key.mouse': '鼠标', 'key.lmb': '左键', 'key.rmb': '右键', 'key.space': '空格',
+    'bind.edit': '自定义按键', 'bind.reset': '恢复默认', 'bind.apply': '应用', 'bind.cancel': '取消',
+    'bind.forward': '前进', 'bind.back': '后退', 'bind.left': '向左移动', 'bind.right': '向右移动',
+    'bind.use': '交互 / 小队指令', 'bind.tip': '选择动作后按下新键。若按键已被占用，两个动作会交换按键。',
+    'bind.press': '按字母键（M 除外）、方向键、Shift 或空格，按 Esc 取消。',
+    'bind.invalid': '请选择字母键（M 除外）、方向键、Shift 或空格。',
+    'bind.swap': '已交换 {key} 和 {other}。', 'bind.set': '已设为 {key}。', 'bind.restored': '点击「应用」保存默认键位。',
     'hud.hostiles': '剩余敌人', 'hud.objective': '消灭全部敌人',
     'zone.west': '西侧闸口', 'zone.north': '北侧货运区', 'zone.quay': '南岸码头', 'zone.yard': '东侧箱区',
     'zone.roof': '仓库屋顶', 'zone.ramp': '仓库坡道', 'zone.mid': '中央通道', 'zone.dock': '仓库装卸区',
@@ -2150,16 +2181,16 @@ const I18N = {
     'manifest.bonus': '已含货单奖励 {reward}。',
     'hud.mission': '第 {n} 关', 'hud.hp': '生命', 'hud.ap': '护甲', 'hud.noise': '动静',
     'hud.aware.0': '未被发现', 'hud.aware.1': '敌人警觉', 'hud.aware.2': '已暴露',
-    'hud.hint': '<b>Tab</b> 按键与任务 &nbsp;·&nbsp; <b>B</b> 补给 &nbsp;·&nbsp; <b>Esc</b> 暂停',
+    'hud.hint': '<b>Tab</b> 按键与任务 &nbsp;·&nbsp; <b>{bindB}</b> 补给 &nbsp;·&nbsp; <b>Esc</b> 暂停',
     'slot.knife': '匕首', 'slot.pistol': '手枪', 'slot.ar': '步枪', 'slot.sniper': '狙击', 'slot.frag': '手雷', 'slot.smoke': '烟雾',
     'you': '你',
     'banner.sub': '{n} 名敌人 —— 全部消灭',
-    'banner.tip': 'B 购买菜单  ·  Tab 按键帮助',
+    'banner.tip': '{bindB} 购买菜单  ·  Tab 按键帮助',
     'w.knife': '战术匕首', 'w.pistol': 'P226 战术手枪', 'w.m4': 'M4A1 卡宾枪', 'w.ak': 'AK-47 突击步枪', 'w.sniper': 'AX-50 重型狙击枪',
     'w.frag': '破片手雷', 'w.smoke': '烟雾弹', 'w.armor': '凯夫拉防弹衣',
     'feed.knife': '匕首', 'feed.knifeSilent': '匕首 · 背刺', 'feed.headshot': '爆头', 'feed.frag': '手雷', 'feed.fall': '坠落', 'feed.drum': '油桶',
     'msg.fall': '摔伤 −{v}',
-    'hint.heard': '敌人听到了你的动静。冲刺声传得远，步行次之 —— 按 C 下蹲移动则完全无声。',
+    'hint.heard': '敌人听到了你的动静。冲刺声传得远，步行次之 —— 按 {bindC} 下蹲移动则完全无声。',
     'hint.fall': '摔伤了：从 {h} 米以上跌落会掉血。可以借木箱或坡道分段下来。',
     'hint.regen': '正在回血 —— 停止受伤几秒后生命会自动恢复，敌人也一样。',
     'hint.nade': '有手雷！标记指向手雷所在方向 —— 赶在爆炸前跑开。',
@@ -2167,11 +2198,11 @@ const I18N = {
     'c.spot': '发现敌人！', 'c.shots': '有枪声！', 'c.lost': '跟丢了，搜！',
     'c.hit': '我中弹了，后撤！', 'c.reload': '换弹！', 'c.frag': '扔手雷！', 'c.nade': '手雷！快散开！',
     'c.fire': '油桶要炸了！', 'c.down': '有人倒下了！',
-    'msg.noNade': '{name}已用完 —— 按 B 购买',
-    'msg.notOwned': '尚未拥有{name} —— 按 B 购买',
-    'msg.noReserve': '备用弹药耗尽 —— 按 B 购买',
-    'msg.outOfAmmo': '弹药耗尽 —— 按 B 购买',
-    'hud.restock': 'B · 补给弹药', 'hud.touchRestock': '点商店补给', 'hud.backup': '切换至{name}',
+    'msg.noNade': '{name}已用完 —— 按 {bindB} 购买',
+    'msg.notOwned': '尚未拥有{name} —— 按 {bindB} 购买',
+    'msg.noReserve': '备用弹药耗尽 —— 按 {bindB} 购买',
+    'msg.outOfAmmo': '弹药耗尽 —— 按 {bindB} 购买',
+    'hud.restock': '{bindB} · 补给弹药', 'hud.touchRestock': '点商店补给', 'hud.backup': '切换至{name}',
     'msg.killed': '已击毙 {name}  +{cash}',
     'msg.left': '还剩 {n} 名敌人', 'msg.lastOne': '只剩最后 1 名敌人',
     'msg.sens': '鼠标灵敏度 {v}×', 'msg.muted': '已静音', 'msg.unmuted': '声音已开启',
@@ -2183,16 +2214,16 @@ const I18N = {
     'loot.cash': '资金 +{v}', 'loot.ammo': '备用弹药 {v}', 'loot.ammoSold': '弹药已满 —— 折现 {v}', 'loot.armor': '护甲板 +{v}',
     'shop.eyebrow': '补给点 · 战斗已暂停',
     'shop.title': '战术购买菜单', 'shop.balance': '资金',
-    'shop.how': '鼠标悬停可预览物品 · <b>点击</b>物品或按对应数字键 <b>1–5</b> 购买 · 按 <b>B</b> / <b>Esc</b> 返回战斗',
-    'shop.close': '返回战斗 · B',
+    'shop.how': '鼠标悬停可预览物品 · <b>点击</b>物品或按对应数字键 <b>1–5</b> 购买 · 按 <b>{bindB}</b> / <b>Esc</b> 返回战斗',
+    'shop.close': '返回战斗 · {bindB}',
     'shop.buy': '购买 · {price}',
     'shop.ar.name': '{rifle} + 满弹药', 'shop.sniper.name': '{rifle} + 满弹药',
     'shop.armor.desc': '护甲值恢复至 100。在扣减生命值之前，护甲会吸收 70% 的子弹伤害。生命会自动恢复，护甲不会。',
     'shop.m4.desc': '全自动 5.56 毫米卡宾枪，配红点瞄具。后坐力小、射速快。弹药补满至 {mag} + {res} 发。',
     'shop.ak.desc': '全自动 7.62 毫米步枪。威力和后坐力都比 M4 更大，爆头一枪毙命。弹药补满至 {mag} + {res} 发。',
     'shop.sniper.desc': '.50 口径栓动狙击枪。按住右键开镜瞄准，爆头必杀，可穿透木箱。弹药补满至 {mag} + {res} 发。',
-    'shop.frag.desc': '按 G 投掷。落地弹跳，3 秒后爆炸，造成范围伤害和击退。看到或听到手雷落地的敌人会跑开。最多携带 {max} 枚。',
-    'shop.smoke.desc': '按 V 投掷。浓烟会遮挡敌人视线，看不见你的敌人不会开火。最多携带 {max} 枚。',
+    'shop.frag.desc': '按 {bindG} 投掷。落地弹跳，3 秒后爆炸，造成范围伤害和击退。看到或听到手雷落地的敌人会跑开。最多携带 {max} 枚。',
+    'shop.smoke.desc': '按 {bindV} 投掷。浓烟会遮挡敌人视线，看不见你的敌人不会开火。最多携带 {max} 枚。',
     'shop.st.ap': '护甲 {a} / {m}', 'shop.st.ammo': '弹药 {a} + {b}', 'shop.st.notOwned': '未拥有', 'shop.st.carried': '已携带 {a} / {m}', 'shop.st.full': '已满',
     'shop.need': '还差 {v}',
     'shop.r.armorFull': '护甲已满', 'shop.r.ammoFull': '弹药已满', 'shop.r.max': '已达携带上限',
@@ -2225,7 +2256,7 @@ const I18N = {
     'help.obj.text': '消灭全部敌人 —— 已击杀 {k} / {n}',
     'help.win.text': '消灭全部敌人 → 进入下一关',
     'help.lose.text': '生命值归零 → 可重新挑战本关',
-    'help.eco.text': '击杀 +{kill} · 补给箱提供资金、弹药或护甲 · 按 B 打开购买菜单',
+    'help.eco.text': '击杀 +{kill} · 补给箱提供资金、弹药或护甲 · 按 {bindB} 打开购买菜单',
     'help.tips.text': '爆头与背刺伤害最高 · 子弹可穿透木箱 · 烟雾可遮挡敌人视线 · 红色油桶被击中会爆炸',
     'help.rules.text': '你和敌人都是 100 点生命，停止受伤 {s} 秒后回血 · 冲刺、落地、换弹都有声音，下蹲移动无声 · 从 {h} 米以上跌落会摔伤 · 敌人会躲手雷，也会扔手雷',
     'help.release': '游戏已暂停 · 滚轮或 ↑ ↓ 翻阅 · 松开 Tab 继续',
@@ -2254,7 +2285,16 @@ const Lang = {
   },
   set(lang, remember) {
     this.current = lang === 'zh' ? 'zh' : 'en';
-    if (remember) { try { window.localStorage.setItem('midnight-port.lang', this.current); } catch (err) { /* storage blocked */ } }
+    if (remember) {
+      try { window.localStorage.setItem('midnight-port.lang', this.current); } catch { /* storage blocked */ }
+      // An explicit link takes priority on boot. Keep that link in sync with
+      // a later choice without reloading the match or adding a history entry.
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('lang',this.current);
+        history.replaceState(history.state,'',url);
+      } catch { /* History can be restricted on local files or in frames. */ }
+    }
     document.documentElement.lang = this.current === 'zh' ? 'zh-CN' : 'en';
     document.title = tr('title');
   },
@@ -2264,7 +2304,12 @@ function tr(key, vars) {
   let s = I18N[Lang.current][key];
   if (s === undefined) s = I18N.en[key];
   if (s === undefined) return key;
-  return vars ? s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : String(vars[k]))) : s;
+  if (!vars && !s.includes('{bind')) return s;
+  return s.replace(/\{(\w+)\}/g, (m, k) => {
+    if (k === 'bindMove') return binds.movement(tr);
+    if (k.startsWith('bind')) return binds.label('Key' + k.slice(4),tr);
+    return vars?.[k] === undefined ? m : String(vars[k]);
+  });
 }
 
 function applyI18n(root) {
@@ -5018,7 +5063,8 @@ const KEY_FALLBACK = {
   shift: 'ShiftLeft', escape: 'Escape', esc: 'Escape', enter: 'Enter', tab: 'Tab', 1: 'Digit1', 2: 'Digit2', 3: 'Digit3', 4: 'Digit4', 5: 'Digit5', 6: 'Digit6',
   m: 'KeyM', e: 'KeyE', '[': 'BracketLeft', ']': 'BracketRight',
 };
-const codeOf = (e) => e.code || KEY_FALLBACK[String(e.key).toLowerCase()] || '';
+const codeOf = (e) => e.code || KEY_FALLBACK[String(e.key).toLowerCase()] ||
+  (/^[a-z]$/i.test(e.key) ? 'Key'+e.key.toUpperCase() : /^Arrow(Up|Down|Left|Right)$/.test(e.key) ? e.key : '');
 
 class Input {
   constructor(game) {
@@ -5071,20 +5117,25 @@ class Input {
   }
 
   keyUp(e) {
-    const code = codeOf(e);
+    if (!this.game.editor.dialog.open) this.releaseAction(binds.action(codeOf(e)));
+  }
+
+  releaseAction(code) {
     this.keys.delete(code);
     if (code === 'KeyC' && this.crouchHold && this.game.state === 'playing') this.game.player.stand();
   }
 
   keyDown(e) {
-    const g = this.game, code = codeOf(e);
+    const g = this.game, raw = codeOf(e);
+    if (g.editor.dialog.open) return g.editor.key(e,raw);
+    const code = g.state==='playing' || g.state==='shop' ? binds.action(raw) : raw;
     if (g.state==='replay') return g.replay.key(e,code);
     const typing = e.target && e.target.tagName === 'INPUT';
     const inGame = g.state === 'playing' || g.state === 'resuming';
     if (code==='KeyM' && !typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
       g.ui.toggleAudio(); return;
     }
-    if (inGame && !typing && (code === 'Space' || code === 'Tab' || code.startsWith('Arrow'))) e.preventDefault();
+    if (inGame && !typing && (raw === 'Space' || raw === 'Tab' || raw.startsWith('Arrow'))) e.preventDefault();
     if (g.state === 'shop') {
       if (e.repeat) return;
       if (code === 'KeyB' || code === 'Escape') { e.preventDefault(); g.closeShop(); }
@@ -5104,13 +5155,13 @@ class Input {
     if (g.state === 'won' || g.state === 'dead') { if (!e.repeat && !onControl && code === 'Enter') { e.preventDefault(); g.endPrimary(); } return; }
     if (g.state !== 'playing') return;
     if (this.down('Tab')) {
-      if (code === 'KeyQ' && !e.repeat) g.routeGuide.toggleCache();
+      if (code === 'KeyQ') { if (!e.repeat) g.routeGuide.toggleCache(); return; }
       if (!e.repeat && /^Digit[0-4]$/.test(code)) g.rescue.selectDestination(Number(code.at(-1)));
-      if (code === 'ArrowDown' || code === 'ArrowUp') g.ui.helpPanel.scrollTop += code === 'ArrowDown' ? 64 : -64;
+      if (raw === 'ArrowDown' || raw === 'ArrowUp') g.ui.helpPanel.scrollTop += raw === 'ArrowDown' ? 64 : -64;
       if (code === 'Escape' && (this.fallback || this.touch.enabled)) g.pause();
       return;
     }
-    if (e.repeat) return;
+    if (!code || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (code === 'Tab') {
       this.release(); this.keys.add(code);
       return;
@@ -7522,7 +7573,7 @@ class UIManager {
     el.textContent = '';
     for (const [cap, key] of KEY_LEGEND) {
       const row = document.createElement('div'), k = document.createElement('kbd');
-      k.textContent = cap[0] === '@' ? tr(cap.slice(1)) : cap;
+      k.textContent = binds.legend(key,tr) || (cap[0] === '@' ? tr(cap.slice(1)) : cap);
       row.appendChild(k); row.appendChild(document.createTextNode(tr(this.game.signalMode && key==='k.use' ? 'signal.command' : key))); el.appendChild(row);
     }
   }
@@ -7599,6 +7650,7 @@ class UIManager {
 
   refreshMission() {
     const g = this.game;
+    g.rescue.relay.setLabel(g.input?.touch.enabled ? '↯' : g.keyLabel('KeyE'));
     const prefix = g.rescueMode ? g.level + '/' + SITES.length : tr('hud.mission', { n:g.level });
     this.el.objLevel.textContent = prefix + ' · ' + g.levelTitle;
     this.el.objSide.textContent = g.faction === 'ct' ? 'CT' : 'T';
@@ -7697,7 +7749,7 @@ class UIManager {
     const toggle = this.$('guide-switch');
     const tracking=g.routeGuide.cacheRoute;
     toggle.hidden = g.signalMode || !g.manifest.target || g.manifest.found;
-    toggle.textContent = (g.input.touch.enabled ? '' : 'Q  ·  ') + tr(tracking ? (g.rescueMode?'guide.story':'guide.cancel') : 'guide.cache');
+    toggle.textContent = (g.input.touch.enabled ? '' : binds.label('KeyQ',tr)+'  ·  ') + tr(tracking ? (g.rescueMode?'guide.story':'guide.cancel') : 'guide.cache');
     toggle.setAttribute('aria-pressed',String(tracking));
     g.rescue.sheet(sheet);
     const label = tr('suit.' + g.actorName) + ' · ' + tr('diff.' + g.difficulty);
@@ -8107,6 +8159,7 @@ class Game {
   constructor(assets, pref) {
     this.assets = assets;
     this.translate = tr;
+    this.keyLabel = code => binds.label(code,tr);
     this.state = 'menu'; this.faction = 'ct'; this.mode = 'rescue';
     this.startIndex = SITES.indexOf(assets.site.key);
     this.pendingSite = null; this.failedSite = assets.failedSite;
@@ -8169,6 +8222,7 @@ class Game {
     this.fitting.choose(this.actorName);
     this.fitting.onChange = () => { this.dirty = true; };
     this.fx = new Effects(this); this.ui = new UIManager(this); this.input = new Input(this);
+    this.editor = new KeyEditor(this,binds,()=>this.ui.setLang(Lang.current,false));
     this.fx.updateRain(0);
     this.player = new Player(this); this.weapons = new WeaponSystem(this); this.grenades = new GrenadeSystem(this);
     this.sceneQuality();

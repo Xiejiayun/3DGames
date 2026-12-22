@@ -34,6 +34,34 @@ export async function checkBackup(page){
     reset(); empty('ar',1); empty('pistol'); w.inv.pistol.reserve=15; trigger(); advance(350);
     checks.reserve=w.current==='pistol' && w.inv.pistol.mag===15 && !w.boltHold;
 
+    reset(); w.give('sniper'); advance(85);
+    checks.purchase=w.current==='sniper' && w.prevWeapon==='ar';
+    for(const id of ['ar','pistol','knife']) {
+      reset(); w.give('sniper'); w.select(id); advance(90);
+      checks['choose_'+id]=w.current===id && !w.autoSelect && !w.pending;
+    }
+    reset(); w.select('pistol'); advance(7);
+    const lowered=w.drawK;
+    w.select('knife'); advance(1);
+    checks.continuous=w.drawK<lowered && w.drawK>lowered-.08;
+    advance(50);
+    checks.lastEquipped=w.prevWeapon==='ar' && w.current==='knife';
+    w.quickSwitch(); advance(50);
+    checks.quick=w.current==='ar' && w.prevWeapon==='knife';
+
+    reset(); w.select('knife'); advance(6);
+    const before=w.drawK;
+    w.quickSwitch(); advance(1);
+    checks.reverse=w.drawK>before && w.drawK<before+.05;
+    advance(12);
+    checks.cancelled=w.current==='ar' && !w.pending && w.prevWeapon==='pistol';
+
+    reset(); w.throwNade('frag'); w.select('pistol'); advance(8);
+    w.select('ar'); advance(70);
+    checks.keepAfterThrow=!w.frags && w.current==='ar' && !w.pending && !w.afterThrow;
+    reset(); w.throwNade('smoke'); w.cycle(-1); w.cycle(-1); advance(70);
+    checks.scrollAfterThrow=!w.smokes && w.current==='knife' && !w.pending;
+
     // Firing and holstering a scoped weapon must neither lock the rifle
     // nor allow skipping the sniper interval by swapping back.
     reset(); empty('sniper',3); w.current='sniper'; w.resetTransient();

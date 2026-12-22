@@ -5490,6 +5490,7 @@ const WEAPONS = {
   smoke: { id: 'smoke', slot: 6, short: 'SMOKE', kind: 'nade', mobility: 1.06, hip: [0.19, -0.14, -0.4] },
 };
 const SLOT_ORDER = ['knife', 'pistol', 'ar', 'sniper', 'frag', 'smoke'];
+const HOLSTER_TIME = .15, DRAW_TIME = .22;
 const modelOf = (id) => WEAPONS[id].model || id;
 const weaponName = (id) => tr('w.' + modelOf(id));
 
@@ -5695,6 +5696,10 @@ class WeaponSystem {
   }
 
   quickSwitch() {
+    if ((this.afterThrow || this.pending && !this.swapped) && this.available(this.current) && !this.dry(this.current)) {
+      this.select(this.current);
+      return;
+    }
     if (this.prevWeapon && this.prevWeapon !== (this.pending || this.current) && this.available(this.prevWeapon) && !this.dry(this.prevWeapon)) this.select(this.prevWeapon);
     else this.cycle(1);
   }
@@ -5702,20 +5707,27 @@ class WeaponSystem {
   select(id) {
     const g = this.game, d = WEAPONS[id];
     if (!d || !g.player.alive) return;
-    if (id === (this.pending || this.current)) return;
     if (d.kind === 'nade' && this.count(id) <= 0) { g.ui.message(tr('msg.noNade', { name: weaponName(id) })); g.sound.deny(); return; }
     if (d.kind !== 'nade' && !this.inv[id].owned) { g.ui.message(tr('msg.notOwned', { name: weaponName(id) })); g.sound.deny(); return; }
-    if (this.pendingThrow) { this.afterThrow = id; return; }
-    this.prevWeapon = this.pending || this.current;
+    // An explicit choice wins even on the first frame out of the shop.
+    // Choosing the held weapon can also cancel a queued post-throw swap.
+    this.autoSelect=null;
+    const next=this.pending || this.current;
+    if (this.pendingThrow) { this.afterThrow = id===next ? null : id; return; }
+    if (id === next) return;
     this.emptyShot=false;
-    this.pending = id; this.switchT = 0; this.swapped = false;
+    // Reverse a partial draw at its current height. The last equipped gun
+    // changes only on an actual handover, never while scrolling past a slot.
+    this.pending = id;
+    this.swapped = id === this.current;
+    this.switchT = this.swapped ? HOLSTER_TIME+DRAW_TIME*this.drawK : HOLSTER_TIME*(1-this.drawK);
     this.reloading = false; this.slashT = -1; this.throwT = -1; this.cycleT = -1; this.fireBuf = 0;
     if (g.input.adsToggle || g.input.touch.enabled) g.input.touch.setAim(false);
     this.resetMag(); g.sound.switchWeapon();
   }
 
   cycle(dir) {
-    const cur = SLOT_ORDER.indexOf(this.pending || this.current);
+    const cur = SLOT_ORDER.indexOf(this.afterThrow || this.pending || this.current);
     for (let i = 1; i <= SLOT_ORDER.length; i++) {
       const id = SLOT_ORDER[(cur + dir * i + SLOT_ORDER.length * 2) % SLOT_ORDER.length];
       if (this.available(id) && !this.dry(id)) { this.select(id); return; }
@@ -5916,8 +5928,9 @@ class WeaponSystem {
 
     if (this.pending) {
       this.switchT += dt;
-      if (!this.swapped && this.switchT >= 0.15) {
+      if (!this.swapped && this.switchT >= HOLSTER_TIME) {
         this.nextFire[this.current]=this.triggerTime+this.cool;
+        this.prevWeapon = this.current;
         this.current = this.pending; this.swapped = true;
         this.cool=Math.max(0,(this.nextFire[this.current]||0)-this.triggerTime);
         this.burst=this.bloom=0;
@@ -5926,8 +5939,8 @@ class WeaponSystem {
         if (WEAPONS[this.current].kind === 'nade' && !inp.touch.enabled) g.hint('arc');
         this.showModel(this.current);
       }
-      this.drawK = this.swapped ? clamp((this.switchT - 0.15) / 0.22, 0, 1) : 1 - clamp(this.switchT / 0.15, 0, 1);
-      if (this.switchT >= 0.37) { this.pending = null; this.drawK = 1; }
+      this.drawK = this.swapped ? clamp((this.switchT-HOLSTER_TIME)/DRAW_TIME,0,1) : 1-clamp(this.switchT/HOLSTER_TIME,0,1);
+      if (this.switchT >= HOLSTER_TIME+DRAW_TIME) { this.pending = null; this.drawK = 1; }
     }
     const d = WEAPONS[this.current], busy = !!this.pending;
     const wantAds = inp.ads && d.kind === 'gun' && !busy && !this.reloading && P.alive;

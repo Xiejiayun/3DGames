@@ -3315,11 +3315,11 @@ class ModelKit {
     return { glove: H, cloth: C, steel: S, skin: K };
   }
 
-  handGroup(pose, skin, M, isLeft = false) {
+  handGroup(pose, skin, isLeft = false) {
     const p = this.handParts(pose, skin, isLeft), g = new THREE.Group();
     const addPart = (list, mat) => {
       if (!list.length) return;
-      const m = this.mesh(GK.xf(list, M), mat);
+      const m = this.mesh(list, mat);
       if (m) g.add(m);
     };
     addPart(p.glove, this.mat.poly);
@@ -5250,6 +5250,9 @@ class WeaponSystem {
     this.models = {};
     this.root = new THREE.Group();
     this.launchState = {};
+    this.armory = new Map();
+    this.hands = new Map();
+    this.flashMap = game.tex.muzzle();
     game.vmScene.add(this.root);
     this.vmHemi = new THREE.HemisphereLight(0x7ca4d4, 0x161a20, 1.35);
     game.vmScene.add(this.vmHemi);
@@ -5296,6 +5299,7 @@ class WeaponSystem {
     this.resetMag(); this.showModel(this.current);
     for (const id of ['pistol','ar','sniper']) this.models[id].flash.visible=false;
     this.worldFlash.intensity = 0; this.vmFlash.intensity = 0;
+    this.pose(0,WEAPONS[this.current]);
   }
 
   snapshot() {
@@ -5315,51 +5319,70 @@ class WeaponSystem {
   }
 
   buildModels() {
-    const g = this.game, kit = g.kit, name = g.actorName;
+    const name = this.game.actorName;
     if (this.builtFor === name) return;
-    for (const id of Object.keys(this.models)) {
-      const m = this.models[id]; this.root.remove(m.group);
-      m.group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); else if (o.isSprite) o.material.dispose(); });
-    }
-    this.models = {}; this.builtFor = name;
-    const skin = HAND_SKINS[name];
+    this.builtFor=name;
+    this.root.clear();
+    // Seven fixed models and four hand poses per suit. Clones share geometry
+    // and materials, but each grip and loading hand keeps its own transform.
+    if (!this.hands.has(name)) this.hands.set(name,new Map());
+    const hands=this.hands.get(name);
     for (const id of SLOT_ORDER) {
-      const d = WEAPONS[id], mid = modelOf(id), P = kit.parts(mid), H = VM_HANDS[mid];
-      const group = new THREE.Group();
-      const add = (parts, mat, uvScale = 12) => { const m = kit.mesh(parts, mat, uvScale); if (m) group.add(m); return m; };
-      const mdl = { group, id: mid, def: P, mag: null, bolt: null, lh: null, flash: null };
-      if (d.kind === 'gun') {
-        for (const k of Object.keys(P.groups)) add(P.groups[k], kit.mat[k] || kit.mat.steel, k.endsWith('Decal') ? 0 : 12);
-        mdl.mag = add(P.mag, kit.mat.steel); mdl.bolt = add(P.bolt, kit.mat.steel);
-        if (P.dot) {
-          const dot = new THREE.Mesh(new THREE.CircleGeometry(0.001, 8), kit.mat.dot);
-          dot.position.set(P.dot[0], P.dot[1], P.dot[2]); group.add(dot);
-          const ring = new THREE.Mesh(new THREE.RingGeometry(0.0042, 0.0048, 24), kit.mat.dot);
-          ring.position.set(P.dot[0], P.dot[1], P.dot[2]); group.add(ring);
-        }
-        group.add(kit.handGroup(HAND_POSES.grip, skin, GK.mat(H.rh[0], H.rh[1], H.rh[2], H.rh[3], 0, -Math.PI / 2), false));
-        const LM = GK.mat(0, 0, 0, 0, -Math.PI / 2 + H.lh.yaw, Math.PI, -1, 1, 1);
-        const c = new THREE.Vector3(0, -0.015, -0.046).applyMatrix4(LM);
-        LM.setPosition(H.lh.palm[0] - c.x, H.lh.palm[1] - c.y, H.lh.palm[2] - c.z);
-        mdl.lh = kit.handGroup(HAND_POSES.cup, skin, LM, true);
-        group.add(mdl.lh);
-        mdl.toMag = H.toMag;
-        mdl.muzzle = new THREE.Object3D(); mdl.muzzle.position.set(P.muzzle[0], P.muzzle[1], P.muzzle[2]); group.add(mdl.muzzle);
-        mdl.eject = new THREE.Object3D(); mdl.eject.position.set(P.eject[0], P.eject[1], P.eject[2]); group.add(mdl.eject);
-        const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: g.tex.muzzle(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, opacity: 0, fog: false }));
-        fl.position.set(P.muzzle[0], P.muzzle[1], P.muzzle[2] - 0.07); fl.scale.set(d.flash, d.flash, 1); fl.visible = false; group.add(fl);
-        mdl.flash = fl;
-      } else {
-        const hold = GK.mat(H.hold[0], H.hold[1], H.hold[2], H.hold[3], H.hold[4], H.hold[5]);
-        const B = H.basis, item = new THREE.Matrix4().makeBasis(new THREE.Vector3(...B[0]), new THREE.Vector3(...B[1]), new THREE.Vector3(...B[2])).setPosition(H.at[0], H.at[1], H.at[2]);
-        const IM = new THREE.Matrix4().multiplyMatrices(hold, item);
-        for (const k of Object.keys(P.groups)) add(GK.xf(P.groups[k], IM), kit.mat[k] || kit.mat.steel);
-        group.add(kit.handGroup(HAND_POSES[H.pose], skin, hold, false));
-        mdl.muzzle = group;
+      const mid=modelOf(id);
+      if (!this.armory.has(mid)) this.armory.set(mid,this.makeModel(id,mid));
+      const mdl=this.models[id]=this.armory.get(mid);
+      for (const {pose,anchor,transform} of mdl.grips) {
+        if (!hands.has(pose)) hands.set(pose,this.game.kit.handGroup(HAND_POSES[pose],HAND_SKINS[name],pose==='cup'));
+        const hand=hands.get(pose).clone();
+        hand.applyMatrix4(transform);
+        anchor.clear().add(hand);
       }
-      group.visible = false; this.root.add(group); this.models[id] = mdl;
+      this.root.add(mdl.group);
     }
     if (this.current) this.showModel(this.current);
+  }
+
+  makeModel(id,mid) {
+    const kit=this.game.kit, d=WEAPONS[id], P=kit.parts(mid), H=VM_HANDS[mid];
+    const group = new THREE.Group();
+    const add = (parts, mat, uvScale = 12) => { const m = kit.mesh(parts, mat, uvScale); if (m) group.add(m); return m; };
+    const mdl = { group, id: mid, def: P, mag: null, bolt: null, lh: null, flash: null, grips:[] };
+    const grip=(pose,transform)=>{
+      const anchor=new THREE.Group();
+      group.add(anchor);
+      mdl.grips.push({pose,anchor,transform});
+      return anchor;
+    };
+    if (d.kind === 'gun') {
+      for (const k of Object.keys(P.groups)) add(P.groups[k], kit.mat[k] || kit.mat.steel, k.endsWith('Decal') ? 0 : 12);
+      mdl.mag = add(P.mag, kit.mat.steel); mdl.bolt = add(P.bolt, kit.mat.steel);
+      if (P.dot) {
+        const dot = new THREE.Mesh(new THREE.CircleGeometry(0.001, 8), kit.mat.dot);
+        dot.position.set(P.dot[0], P.dot[1], P.dot[2]); group.add(dot);
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.0042, 0.0048, 24), kit.mat.dot);
+        ring.position.set(P.dot[0], P.dot[1], P.dot[2]); group.add(ring);
+      }
+      grip('grip',GK.mat(H.rh[0], H.rh[1], H.rh[2], H.rh[3], 0, -Math.PI / 2));
+      const LM = GK.mat(0, 0, 0, 0, -Math.PI / 2 + H.lh.yaw, Math.PI, -1, 1, 1);
+      const c = new THREE.Vector3(0, -0.015, -0.046).applyMatrix4(LM);
+      LM.setPosition(H.lh.palm[0] - c.x, H.lh.palm[1] - c.y, H.lh.palm[2] - c.z);
+      mdl.lh = grip('cup',LM);
+      mdl.toMag = H.toMag;
+      mdl.muzzle = new THREE.Object3D(); mdl.muzzle.position.set(P.muzzle[0], P.muzzle[1], P.muzzle[2]); group.add(mdl.muzzle);
+      mdl.eject = new THREE.Object3D(); mdl.eject.position.set(P.eject[0], P.eject[1], P.eject[2]); group.add(mdl.eject);
+      const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.flashMap, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, opacity: 0, fog: false }));
+      fl.position.set(P.muzzle[0], P.muzzle[1], P.muzzle[2] - 0.07); fl.scale.set(d.flash, d.flash, 1); fl.visible = false; group.add(fl);
+      mdl.flash = fl;
+    } else {
+      const hold = GK.mat(H.hold[0], H.hold[1], H.hold[2], H.hold[3], H.hold[4], H.hold[5]);
+      const B = H.basis, item = new THREE.Matrix4().makeBasis(new THREE.Vector3(...B[0]), new THREE.Vector3(...B[1]), new THREE.Vector3(...B[2])).setPosition(H.at[0], H.at[1], H.at[2]);
+      const IM = new THREE.Matrix4().multiplyMatrices(hold, item);
+      for (const k of Object.keys(P.groups)) add(GK.xf(P.groups[k], IM), kit.mat[k] || kit.mat.steel);
+      grip(H.pose,hold);
+      mdl.muzzle = group;
+    }
+    group.visible = false;
+    return mdl;
   }
 
   showModel(id) { for (const k of SLOT_ORDER) if (this.models[k]) this.models[k].group.visible = k === id; }

@@ -37,11 +37,26 @@ export async function checkRescue(page) {
       await img.decode();
       check(img.naturalHeight >= 150, 'missing lobby art ' + img.src);
     }
+    const flashes=new Set(), gear=new Map();
+    const meshes=()=>{
+      const ids=[];
+      g.weapons.root.traverse(o=>{
+        if(o.isMesh) ids.push(o.geometry.uuid);
+        if(o.isSprite) flashes.add(o.material.map);
+      });
+      return ids.join();
+    };
     for (const name of ['Rime','Ember','Dune','Osprey']) {
       click('suit', name);
       const pressed = document.querySelectorAll('.sides [aria-pressed="true"]');
       check(pressed.length === 1 && pressed[0].dataset.suit === name, 'suit state');
       check(g.actorName === name && g.weapons.builtFor === name && g.fitting.active === name, 'wardrobe mismatch');
+      gear.set(name,meshes());
+      const {pistol,ar,sniper}=g.weapons.models;
+      const gloves=m=>m.lh.children[0].children[0].geometry;
+      check(gloves(ar)===gloves(pistol) && gloves(ar)===gloves(sniper),'duplicated gloves');
+      check(ar.lh!==pistol.lh && ar.lh.children[0].scale.x<0,'mirrored support hand');
+      check(g.weapons.root.children.length===6 && ar.id===(g.faction==='ct'?'m4':'ak'),'wrong equipment after a switch');
       const display = g.fitting.looks[name], joint = part => display.root.getObjectByName(name+'_'+part);
       check(!joint('Ready') && joint('ForearmL').parent===joint('ArmL') && joint('ArmL').parent===joint('Body'),'preview arm binding');
       check(joint('Face').parent===joint('Head') && joint('Face').material.name==='Complexion','face binding');
@@ -64,6 +79,11 @@ export async function checkRescue(page) {
       }
       suits.push(name);
     }
+    for(const name of suits) {
+      click('suit',name);
+      check(meshes()===gear.get(name),'new geometry on repeat suit selection');
+    }
+    check(flashes.size===1 && [...flashes][0]?.isTexture,'repeated muzzle texture');
     click('mode','classic');
     for (const map of g.maps) {
       click('site',map.key);

@@ -920,6 +920,7 @@ import { GamepadInput, PAD_LABELS, PAD_LEGEND, PAD_TEXT } from './assets/cs/game
 import { SignalMatch } from './assets/cs/signal.js';
 import { CampaignProgress, stageFits } from './assets/cs/progress.js';
 import { ThrowGuide } from './assets/cs/throw-guide.js';
+import { THROW, attachDigits, bindDigits, poseThrow, resetThrow } from './assets/cs/throw-pose.js';
 import { Gait, stepLength } from './assets/cs/gait.js';
 import { FallPose, slideBody } from './assets/cs/fall.js';
 import { CoverPose } from './assets/cs/cover-pose.js';
@@ -3650,6 +3651,13 @@ class ModelKit {
   handParts(pose, skin, isLeft = false) {
     const H = partList(), C = partList(), S = partList(), K = partList();
     const tipList = skin.fingerless ? K : H;
+    const joints=pose.articulated ? [] : null;
+    const bone=(index,part,bind,openBy,base)=>{
+      if(!joints) return base;
+      const parts=[], mat=base===K ? this.mat.skin : this.mat.poly;
+      joints.push({index,part,bind,openBy,parts,mat});
+      return parts;
+    };
     // Sculpted beveled palm + padded heel + segmented knuckle armor guard
     H.add(GK.profile([[0.004, -0.013], [0.088, -0.014], [0.092, 0.0], [0.086, 0.014], [0.006, 0.014], [0.0, 0.002]], 0.082, 0.006), skin.glove);
     H.add(GK.profile([[0.014, 0.012], [0.072, 0.012], [0.068, 0.018], [0.018, 0.018]], 0.066, 0.003), skin.pad);
@@ -3662,10 +3670,10 @@ class ModelKit {
       for (let k = 0; k < 3; k++) {
         M = new THREE.Matrix4().multiplyMatrices(M, GK.mat(0, 0, 0, c[k], 0, 0));
         const L = len[i][k], r0 = (w - k * 0.0014) * 0.5, r1 = (w - (k + 1) * 0.0014) * 0.5;
-        const target = k === 2 ? tipList : H;
+        const target = bone(i,k,M,-c[k]*.9,k===2 ? tipList : H);
         target.push({ g: GK.sphere(r0 * 1.02, 8, 6), c: k === 2 ? skin.tip : skin.glove, m: M.clone() });
         target.push({ g: GK.cyl(r0, r1, L + 0.002, 8), c: k === 2 ? skin.tip : skin.glove, m: new THREE.Matrix4().multiplyMatrices(M, GK.mat(0, 0, -L / 2)) });
-        if (k === 0) H.push({ g: GK.box(w * 0.72, 0.005, L * 0.55), c: skin.pad, m: new THREE.Matrix4().multiplyMatrices(M, GK.mat(0, r0 * 0.85, -L * 0.45)) });
+        if (k === 0) target.push({ g: GK.box(w * 0.72, 0.005, L * 0.55), c: skin.pad, m: new THREE.Matrix4().multiplyMatrices(M, GK.mat(0, r0 * 0.85, -L * 0.45)) });
         M = new THREE.Matrix4().multiplyMatrices(M, GK.mat(0, 0, -L));
         if (k === 2) target.push({ g: GK.sphere(r1 * 0.96, 8, 6), c: skin.tip, m: M.clone() });
       }
@@ -3674,12 +3682,14 @@ class ModelKit {
     const t = pose.thumb, dir = new THREE.Vector3(t[0], t[1], t[2]).normalize();
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir);
     let TM = new THREE.Matrix4().compose(new THREE.Vector3(-0.036, -0.004, -0.03), q, new THREE.Vector3(1, 1, 1));
-    H.push({ g: GK.sphere(0.012, 8, 6), c: skin.glove, m: TM.clone() });
-    H.push({ g: GK.cyl(0.012, 0.0102, 0.044, 10), c: skin.glove, m: new THREE.Matrix4().multiplyMatrices(TM, GK.mat(0, 0, -0.02)) });
+    const thumb=bone(4,0,TM,.24,H);
+    thumb.push({ g: GK.sphere(0.012, 8, 6), c: skin.glove, m: TM.clone() });
+    thumb.push({ g: GK.cyl(0.012, 0.0102, 0.044, 10), c: skin.glove, m: new THREE.Matrix4().multiplyMatrices(TM, GK.mat(0, 0, -0.02)) });
     TM = new THREE.Matrix4().multiplyMatrices(TM, GK.mat(0, 0, -0.04, t[3], 0, 0));
-    tipList.push({ g: GK.sphere(0.0102, 8, 6), c: skin.tip, m: TM.clone() });
-    tipList.push({ g: GK.cyl(0.01, 0.0078, 0.034, 10), c: skin.tip, m: new THREE.Matrix4().multiplyMatrices(TM, GK.mat(0, 0, -0.015)) });
-    tipList.push({ g: GK.sphere(0.0076, 8, 6), c: skin.tip, m: new THREE.Matrix4().multiplyMatrices(TM, GK.mat(0, 0, -0.032)) });
+    const nail=bone(4,1,TM,-t[3]*.8,tipList);
+    nail.push({ g: GK.sphere(0.0102, 8, 6), c: skin.tip, m: TM.clone() });
+    nail.push({ g: GK.cyl(0.01, 0.0078, 0.034, 10), c: skin.tip, m: new THREE.Matrix4().multiplyMatrices(TM, GK.mat(0, 0, -0.015)) });
+    nail.push({ g: GK.sphere(0.0076, 8, 6), c: skin.tip, m: new THREE.Matrix4().multiplyMatrices(TM, GK.mat(0, 0, -0.032)) });
     // Wrist cuff, velcro strap + buckle, BDU fabric sleeve, and tactical watch on left wrist
     const a = pose.arm || [0, 0, 1], al = pose.armLen || 0.34, ad = new THREE.Vector3(a[0], a[1], a[2]).normalize();
     const aq = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), ad);
@@ -3696,7 +3706,7 @@ class ModelKit {
       S.push({ g: GK.cylY(0.012, 0.012, 0.002, 12), c: 0x090d12, m: new THREE.Matrix4().multiplyMatrices(watchM, GK.mat(0, 0.045, 0)) });
       S.push({ g: GK.box(0.008, 0.0015, 0.003), c: 0x45e0b0, m: new THREE.Matrix4().multiplyMatrices(watchM, GK.mat(0.002, 0.0462, 0, 0, 0.5, 0)) });
     }
-    return { glove: H, cloth: C, steel: S, skin: K };
+    return { glove: H, cloth: C, steel: S, skin: K, joints };
   }
 
   handGroup(pose, skin, isLeft = false) {
@@ -3710,6 +3720,7 @@ class ModelKit {
     addPart(p.cloth, this.mat.cloth);
     addPart(p.steel, this.mat.steel);
     addPart(p.skin, this.mat.skin);
+    if(p.joints) attachDigits(g,this,p.joints);
     return g;
   }
 }
@@ -3724,7 +3735,7 @@ const HAND_POSES = {
   grip: { curl: [[-0.55, -0.8, -0.45], [-1.2, -1.35, -0.8], [-1.25, -1.35, -0.8], [-1.3, -1.35, -0.8]], thumb: [-0.25, -0.8, -0.55, -0.5], arm: [0.5, 0.28, 1], armLen: 0.36 },
   cup: { curl: [[-0.95, -0.9, -0.5], [-1.0, -0.95, -0.5], [-1.0, -0.95, -0.5], [-0.95, -0.9, -0.5]], thumb: [-0.5, -0.55, -0.67, -0.35], arm: [0.5, 0.2, 1], armLen: 0.38 },
   fist: { curl: [[-1.25, -1.4, -0.9], [-1.3, -1.4, -0.9], [-1.3, -1.4, -0.9], [-1.3, -1.4, -0.9]], thumb: [-0.1, -0.85, -0.5, -0.7], arm: [0.25, 0.2, 1], armLen: 0.36 },
-  hold: { curl: [[-0.75, -0.8, -0.5], [-0.8, -0.85, -0.5], [-0.8, -0.85, -0.5], [-0.8, -0.8, -0.5]], thumb: [-0.45, -0.6, -0.66, -0.45], arm: [0.25, 0.25, 1], armLen: 0.36 },
+  hold: { articulated:true, curl: [[-0.75, -0.8, -0.5], [-0.8, -0.85, -0.5], [-0.8, -0.85, -0.5], [-0.8, -0.8, -0.5]], thumb: [-0.45, -0.6, -0.66, -0.45], arm: [0.6, 0.25, 1], armLen: 0.42 },
 };
 
 /* ─────────────────────────────── CharacterKit ─────────────────────────────── */
@@ -5749,7 +5760,8 @@ class WeaponSystem {
     this.reloading = false; this.reloadT = 0; this.reloadStage = 0;
     this.ads = 0; this.isScoped = false; this.scopeK = 0;
     this.sprintBlend = 0; this.swayX = 0; this.swayY = 0; this.kickZ = 0; this.kickR = 0;
-    this.slashT = -1; this.slashHit = false; this.throwT = -1; this.pendingThrow = null; this.afterThrow = null;
+    if(this.throwType) resetThrow(this.models[this.throwType]);
+    this.slashT = -1; this.slashHit = false; this.throwT = -1; this.throwType=null; this.pendingThrow = null; this.afterThrow = null;
     this.flashT = 0; this.wall = 0; this.spreadNow = 1; this.autoSelect = null; this.fireBuf = 0;
     this.resetBolt(); this.cycleT = -1; this.idleT = 0;
     this.cases.reset();
@@ -5792,6 +5804,7 @@ class WeaponSystem {
         if (!hands.has(pose)) hands.set(pose,this.game.kit.handGroup(HAND_POSES[pose],HAND_SKINS[name],pose==='cup'));
         const hand=hands.get(pose).clone();
         hand.applyMatrix4(transform);
+        if(pose==='hold') bindDigits(mdl,hand);
         anchor.clear().add(hand);
       }
       this.root.add(mdl.group);
@@ -5830,6 +5843,10 @@ class WeaponSystem {
       const B = H.basis, item = new THREE.Matrix4().makeBasis(new THREE.Vector3(...B[0]), new THREE.Vector3(...B[1]), new THREE.Vector3(...B[2])).setPosition(H.at[0], H.at[1], H.at[2]);
       const IM = new THREE.Matrix4().multiplyMatrices(hold, item);
       for (const k of Object.keys(P.groups)) add(GK.xf(P.groups[k], IM), kit.mat[k] || kit.mat.steel);
+      if(d.kind==='nade') {
+        mdl.item=group.children.slice();
+        mdl.center=new THREE.Vector3().setFromMatrixPosition(IM);
+      }
       grip(H.pose,hold);
       mdl.muzzle = group;
     }
@@ -5918,7 +5935,7 @@ class WeaponSystem {
     this.pending = id;
     this.swapped = id === this.current;
     this.switchT = this.swapped ? HOLSTER_TIME+DRAW_TIME*this.drawK : HOLSTER_TIME*(1-this.drawK);
-    this.reloading = false; this.slashT = -1; this.throwT = -1; this.cycleT = -1; this.fireBuf = 0;
+    this.reloading = false; this.slashT = -1; this.cycleT = -1; this.fireBuf = 0;
     if (g.input.adsToggle || g.input.touch.enabled) g.input.touch.setAim(false);
     if (g.input.pad.aimToggle) g.input.pad.aim=false;
     this.resetMag(); g.sound.switchWeapon();
@@ -5937,14 +5954,17 @@ class WeaponSystem {
       m.mag.position.set(0, 0, 0); m.mag.visible = true; m.lh.position.set(0, 0, 0);
     }
   }
-  get reloadProgress() { return this.reloading ? this.reloadT / WEAPONS[this.current].reload : 0; }
+  get tossing() { return this.throwT>=0 && this.throwT<THROW.returnAt; }
+  get showingThrow() { return this.tossing && (!this.quickThrow || this.throwT>=THROW.switchAt); }
+  get reloadProgress() { return this.reloading && !this.tossing ? this.reloadT / WEAPONS[this.current].reload : 0; }
   reload() {
     const g = this.game, d = WEAPONS[this.current];
     if (d.kind !== 'gun' || this.reloading || this.pending || this.pendingThrow || !g.player.alive) return;
     const st = this.inv[this.current];
     if (st.mag >= d.mag) return;
     if (st.reserve <= 0) { if(!st.mag) this.backup(); else g.ui.message(tr('msg.noReserve')); return; }
-    this.reloading = true; this.reloadT = 0; this.reloadStage = 0; this.cycleT = -1;
+    // Even an empty magazine can start reloading before the spent case exits.
+    this.reloading = true; this.reloadT = 0; this.reloadStage = 0;
     if (g.input.adsToggle || g.input.touch.enabled) g.input.touch.setAim(false);
     if (g.input.pad.aimToggle) g.input.pad.aim=false;
   }
@@ -5953,7 +5973,13 @@ class WeaponSystem {
     if (!g.player.alive || this.throwCool > 0 || this.pendingThrow) return;
     if (this.count(type) <= 0) { g.ui.message(tr('msg.noNade', { name: weaponName(type) })); g.sound.deny(); return; }
     this.fireBuf = 0;
-    this.throwCool = 0.8; this.throwT = 0; this.pendingThrow = { type, at: 0.14 }; g.sound.pin();
+    this.slashT=-1; this.throwType=type; this.quickThrow=type!==this.current;
+    if(!this.quickThrow) {
+      const m=this.models[type];
+      (m.restPosition??=new THREE.Vector3()).copy(m.group.position);
+      (m.restRotation??=new THREE.Quaternion()).copy(m.group.quaternion);
+    }
+    this.throwCool = 0.8; this.throwT = 0; this.pendingThrow = { type, at: THROW.release }; g.sound.pin();
   }
   get bloom() {
     return recoverSpread(this.peakBloom,this.sinceShot,WEAPONS[this.current].rpm);
@@ -6093,9 +6119,10 @@ class WeaponSystem {
   throwPath() {
     const g=this.game, cam=g.camera, v=g.player.body.vel, path=this.launchState;
     const F = cam.getWorldDirection(_v1), R = _v2.setFromMatrixColumn(cam.matrixWorld, 0);
-    let ox = cam.position.x + F.x * 0.55 + R.x * 0.2, oy = cam.position.y + F.y * 0.55 - 0.1, oz = cam.position.z + F.z * 0.55 + R.z * 0.2;
+    const {reach,side,drop}=THROW;
+    let ox=cam.position.x+F.x*reach+R.x*side, oy=cam.position.y+F.y*reach-drop, oz=cam.position.z+F.z*reach+R.z*side;
     if (!g.world.lineClear(cam.position.x, cam.position.y, cam.position.z, ox, oy, oz) ||
-        g.world.sphereContact(ox,oy,oz,g.grenades.R)) { ox = cam.position.x; oy = cam.position.y - 0.1; oz = cam.position.z; }
+        g.world.sphereContact(ox,oy,oz,g.grenades.R)) { ox = cam.position.x; oy = cam.position.y - drop; oz = cam.position.z; }
     path.x=ox; path.y=oy; path.z=oz;
     path.vx=F.x*19+v.x*.6; path.vy=F.y*19+3.4; path.vz=F.z*19+v.z*.6;
     return path;
@@ -6108,7 +6135,10 @@ class WeaponSystem {
     // takes effect once the projectile has actually left the hand.
     if (type === 'frag') this.frags--; else this.smokes--;
     const path=this.throwPath();
-    g.grenades.spawn(type,path.x,path.y,path.z,path.vx,path.vy,path.vz);
+    const projectile=g.grenades.spawn(type,path.x,path.y,path.z,path.vx,path.vy,path.vz);
+    // Grenades update later in this step. Only the part after the
+    // release counts towards the trajectory, spin and fuse.
+    projectile.firstStep=Math.max(0,this.throwT-THROW.release);
     g.sound.knife();
     if (this.afterThrow && this.available(this.afterThrow)) this.select(this.afterThrow);
     else if (WEAPONS[this.current].kind === 'nade' && this.count(this.current) <= 0) this.select(this.inv[this.lastGun].owned ? this.lastGun : 'pistol');
@@ -6144,9 +6174,9 @@ class WeaponSystem {
       this.drawK = this.swapped ? clamp((this.switchT-HOLSTER_TIME)/DRAW_TIME,0,1) : 1-clamp(this.switchT/HOLSTER_TIME,0,1);
       if (this.switchT >= HOLSTER_TIME+DRAW_TIME) { this.pending = null; this.drawK = 1; }
     }
-    const d = WEAPONS[this.current], busy = !!this.pending;
+    const d = WEAPONS[this.current], busy = !!this.pending || (this.throwT>=0 && this.throwT<THROW.ready);
     const wantAds = inp.ads && d.kind === 'gun' && !busy && !this.reloading && P.alive;
-    this.ads = clamp(this.ads + (wantAds ? 1 : -1) * dt / (d.adsTime || 0.2), 0, 1);
+    this.ads = clamp(this.ads + (wantAds ? 1 : -1) * dt / (this.tossing ? .09 : d.adsTime || .2), 0, 1);
     this.scopeK = d.scoped ? clamp((this.ads - 0.78) / 0.16, 0, 1) : 0;
     this.isScoped = this.scopeK > 0.5;
     this.sprintBlend = damp(this.sprintBlend, P.sprinting ? 1 : 0, 11, dt);
@@ -6192,7 +6222,7 @@ class WeaponSystem {
     }
     inp.firePressed = false;
 
-    if (this.reloading) {
+    if (this.reloading && !this.tossing) {
       this.reloadT += dt; const k = this.reloadT / d.reload;
       if (this.reloadStage === 0 && k >= 0.15) { this.reloadStage = 1; g.sound.reloadClick(0); }
       if (this.reloadStage === 1 && k >= 0.56) { this.reloadStage = 2; g.sound.reloadClick(1); P.noise(CFG.noise.reload, 'click'); }
@@ -6204,7 +6234,7 @@ class WeaponSystem {
     }
 
     if (!this.boltHold) this.boltK = Math.max(0, this.boltK - dt * (d.auto || d.id === 'pistol' ? 16 : 5));
-    if (this.cycleT >= 0) {
+    if (this.cycleT >= 0 && !this.tossing) {
       const t0 = this.cycleT; this.cycleT += dt;
       if (t0 < 0.3 && this.cycleT >= 0.3) g.sound.boltAction();
       if (t0 < 0.5 && this.cycleT >= 0.5) this.ejectShell(this.models[this.current],true);
@@ -6214,7 +6244,11 @@ class WeaponSystem {
     }
     this.cases.update(dt,g.map,g.sound,g.reduceMotion.matches);
     if (this.slashT >= 0) { this.slashT += dt; if (!this.slashHit && this.slashT >= 0.1) { this.slashHit = true; this.knifeStrike(); } if (this.slashT >= 0.36) this.slashT = -1; }
-    if (this.throwT >= 0) { this.throwT += dt; if (this.pendingThrow && this.throwT >= this.pendingThrow.at) this.releaseNade(); if (this.throwT >= 0.5) this.throwT = -1; }
+    if (this.throwT>=0) {
+      this.throwT+=dt;
+      if (this.pendingThrow && this.throwT+1e-9>=this.pendingThrow.at) this.releaseNade();
+      if (this.throwT>=THROW.ready) this.throwT=-1;
+    }
     if (this.flashT > 0) {
       this.flashT = Math.max(0, this.flashT - Math.min(dt,this.sinceShot));
       const k = this.flashT / 0.05 * (g.reduceMotion.matches ? .42 : 1);
@@ -6289,15 +6323,29 @@ class WeaponSystem {
       }
       rx += 0.12; ry += 0.38; rz += 0.3;
     }
-    if (this.throwT >= 0) {
-      const k = this.throwT / 0.5;
-      if (d.kind === 'nade') {
-        const wind = smooth(k / 0.24), fwd = smooth((k - 0.24) / 0.16);
-        py += 0.07 * wind - 0.2 * fwd; pz += 0.1 * wind - 0.3 * fwd; rx += 0.5 * wind - 1.1 * fwd;
-        grp.visible = !(this.pendingThrow === null && k > 0.3) || this.count(this.current) > 0 && k > 0.8;
-        if (k > 0.8) py -= (1 - (k - 0.8) / 0.2) * 0.25;
-      } else { const dip = Math.sin(Math.min(1, k * 1.4) * Math.PI); py -= 0.07 * dip; rx -= 0.22 * dip; rz -= 0.12 * dip; }
-    } else if (d.kind === 'nade' && !this.pending) grp.visible = this.count(this.current) > 0;
+    if(this.throwType) {
+      const model=this.models[this.throwType];
+      if(this.showingThrow) {
+        this.showModel(this.throwType);
+        poseThrow(g,model,this.throwT,this.quickThrow,!!this.pendingThrow);
+        return;
+      }
+      if(this.tossing) {
+        const drop=smooth(this.throwT/THROW.switchAt);
+        py-=.29*drop;
+        rx-=.35*drop;
+      } else {
+        resetThrow(model);
+        this.throwType=null;
+        this.showModel(this.current);
+      }
+    }
+    if(this.throwT>=THROW.returnAt) {
+      const draw=1-smooth((this.throwT-THROW.returnAt)/(THROW.ready-THROW.returnAt));
+      py-=.22*draw;
+      rx-=.38*draw;
+    }
+    if(d.kind==='nade') grp.visible=this.count(this.current)>0;
 
     if (d.scoped) grp.visible = this.scopeK < 0.5;
     grp.position.set(px, py, pz); grp.rotation.set(rx, ry, rz);
@@ -6320,7 +6368,7 @@ class GrenadeSystem {
     this.guide.mesh.visible = false;
   }
   spawn(type, x, y, z, vx, vy, vz, owner) {
-    const mesh = this.game.kit.worldMesh(type); mesh.scale.setScalar(1.3); mesh.position.set(x, y, z);
+    const mesh = this.game.kit.worldMesh(type); mesh.scale.setScalar(THROW.scale); mesh.position.set(x, y, z);
     let blink = null;
     if (type === 'frag') { blink = new THREE.Sprite(this.blinkMat); blink.scale.set(0.4, 0.4, 1); mesh.add(blink); }
     this.game.scene.add(mesh);
@@ -6419,17 +6467,19 @@ class GrenadeSystem {
   update(dt) {
     const g = this.game, P = g.player;
     for (let i = this.list.length - 1; i >= 0; i--) {
-      const gr = this.list[i]; gr.age += dt;
-      this.advance(gr,gr.type==='frag' ? Math.min(dt,gr.fuse) : dt);
-      gr.mesh.position.set(gr.x, gr.y, gr.z); gr.mesh.rotation.x += gr.sx * dt; gr.mesh.rotation.z += gr.sz * dt;
+      const gr = this.list[i], step=gr.firstStep ?? dt;
+      gr.firstStep=null;
+      gr.age+=step;
+      this.advance(gr,gr.type==='frag' ? Math.min(step,gr.fuse) : step);
+      gr.mesh.position.set(gr.x, gr.y, gr.z); gr.mesh.rotation.x += gr.sx * step; gr.mesh.rotation.z += gr.sz * step;
       let remove = gr.dead;
       if (!remove && gr.type === 'frag') {
-        gr.fuse -= dt;
+        gr.fuse -= step;
         const hot = gr.fuse <= 1+1e-9;
         gr.blink.visible = g.reduceMotion.matches || (gr.age * (hot ? 11 : 4)) % 1 < 0.5;
         if (gr.fuse>1e-9 && P.alive && Math.hypot(gr.x - P.eye.x, gr.y - P.eye.y, gr.z - P.eye.z) < 12) {
-          gr.tickT -= dt;
-          if (hot && gr.fuse+dt>1+1e-9) gr.tickT=gr.fuse-1;
+          gr.tickT -= step;
+          if (hot && gr.fuse+step>1+1e-9) gr.tickT=gr.fuse-1;
           if (gr.tickT<=1e-9) {
             gr.tickT+=hot ? .12 : .3;
             g.sound.nadeTick(hot,gr);
@@ -6439,7 +6489,7 @@ class GrenadeSystem {
         if (gr.fuse <= 1e-9) { this.explode(gr); remove = true; }
       } else if (!remove) {
         if (!gr.popped && gr.age > 5) this.pop(gr);
-        if (gr.popped) { gr.life -= dt; if (gr.life <= 0) remove = true; }
+        if (gr.popped) { gr.life -= step; if (gr.life <= 0) remove = true; }
       }
       if (remove) { gr.done = true; g.scene.remove(gr.mesh); this.list.splice(i, 1); }
     }

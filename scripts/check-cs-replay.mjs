@@ -12,14 +12,15 @@ export async function checkRoundReplay(page) {
     g.ui.hide('start'); g.ui.show('hud');
     const w=g.weapons, p=g.player, foe=ai.list[0];
     const steps=n=>{ for(let i=0;i<n;i++) g.advancePlay(.025); };
-    let scoped,hurt;
+    let scoped,hurt,throwAt;
     try {
       ai.update=()=>{};
       steps(4);
       g.input.firePressed=true; steps(1);
       g.input.fire=false; steps(8);
       foe.damage(20,{zone:'body'});
-      g.grenades.spawn('smoke',p.eye.x,p.eye.y,p.eye.z-2,1,0,-3);
+      throwAt=g.time;
+      for(const kind of ['keydown','keyup']) document.dispatchEvent(new KeyboardEvent(kind,{code:'KeyV'}));
       steps(4);
       w.give('sniper'); w.select('sniper'); steps(32);
       g.input.ads=true; steps(24);
@@ -43,8 +44,19 @@ export async function checkRoundReplay(page) {
       replay.seek(t-tape.startTime);
       replay.update(performance.now(),'low');
     };
-    seek(scoped);
+    seek(throwAt+.075);
     const world=replay.world;
+    const clone=node=>world.targets[tape.nodes.indexOf(node)];
+    const smoke=w.models.smoke, finger=smoke.digits[0];
+    const held=clone(smoke.group).visible && smoke.item.every(n=>clone(n).visible) &&
+      clone(p.avatar.rig.gear.smoke.gun).visible && !world.items.smoke.some(n=>n.visible) &&
+      clone(finger.node).quaternion.angleTo(finger.closed)<.001;
+    seek(throwAt+.225);
+    const released=clone(smoke.group).visible && smoke.item.every(n=>!clone(n).visible) &&
+      !clone(p.avatar.rig.gear.smoke.gun).visible && world.items.smoke.filter(n=>n.visible).length===1 &&
+      clone(finger.node).quaternion.angleTo(finger.open)<.001;
+    if(!held || !released) throw Error('Replay grenade handoff '+JSON.stringify({held,released}));
+    seek(scoped);
     const scope=world.camera.fov<30 && +$('replay-lens').style.opacity>.95 && $('replay-aim').hidden;
     const point=replay.offset, eye=world.camera.position.clone(), angle=world.camera.quaternion.clone();
     const pressV=()=>document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyV'}));

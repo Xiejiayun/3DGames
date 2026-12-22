@@ -2,6 +2,7 @@ import * as T from 'three';
 import { stepLength } from './gait.js';
 import { FallPose } from './fall.js';
 import { clipMuzzle } from './weapon-pose.js';
+import { THROW } from './throw-pose.js';
 
 const {clamp,damp,smoothstep}=T.MathUtils;
 
@@ -34,7 +35,7 @@ function equipment(rig,kit,rifle) {
 }
 
 function hold(rig,w) {
-  const id=w.pendingThrow?.type||w.current;
+  const id=w.showingThrow ? w.throwType : w.current;
   const {gun,mag,parts,rest}=rig.gear[id];
   if(id!==rig.held) {
     rig.gear[rig.held].gun.visible=false;
@@ -42,7 +43,7 @@ function hold(rig,w) {
     rig.held=id;
   }
   gun.visible=id!=='smoke' && id!=='frag' || !!w.pendingThrow ||
-    (w.throwT<0 || w.throwT>.4) && w.count(id)>0;
+    !w.showingThrow && w.count(id)>0;
 }
 
 // A first-person weapon is rendered separately from the world. Give the
@@ -95,7 +96,7 @@ export class PlayerPose {
     m.kneel=kneel;
     m.kick=clamp(w.kickZ*22,0,1);
     m.flinch=clamp(1-8*p.sinceHit,0,1);
-    m.toss=w.throwT>=0 ? Math.sin(w.throwT*2*Math.PI) : 0;
+    m.toss=w.tossing ? Math.sin(Math.PI*w.throwT/THROW.returnAt) : 0;
     m.reload=p.alive ? w.reloadProgress : 0;
     m.idle=g.reduceMotion.matches ? 0 : g.time;
     m.speed=speed;

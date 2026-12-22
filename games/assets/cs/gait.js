@@ -16,7 +16,7 @@ class Leg {
 
   // A stance foot moves back by the distance travelled by the hips. Once its
   // heel rises the toe lifts and the foot swings through to the next step.
-  place(phase,speed,kneel,left,grade,across,low) {
+  place(phase,speed,kneel,left,grade,across,low,tuck) {
     const pace=Math.min(1,speed/1.3);
     const run=smoothstep(speed,2.6,6.1);
     const travel=stepLength(speed);
@@ -26,9 +26,10 @@ class Leg {
     const progress=Math.max(0,(u-stance)/(2-stance));
     const arc=Math.sin(progress*Math.PI);
     const step=u<=stance ? span-travel*u : -span*Math.cos(progress*Math.PI);
-    const folded=low ? .16+.055*Math.cos(u*Math.PI)*pace : left ? .39 : -.42;
+    const folded=low ? .16+.055*Math.cos(u*Math.PI)*pace
+      : left ? T.MathUtils.lerp(.39,-.065,tuck) : T.MathUtils.lerp(-.42,-.09,tuck);
     const forward=this.forward=T.MathUtils.lerp(step*pace,folded,kneel);
-    const toe=T.MathUtils.lerp(-.5*arc*(1-progress)*pace,left || low ? 0 : -.78,kneel);
+    const toe=T.MathUtils.lerp(-.5*arc*(1-progress)*pace,left || low ? 0 : -.78*(1-tuck),kneel);
     const lift=low && kneel ? .025*arc*pace : (.105+.145*run)*arc**1.55*pace*(1-kneel);
     // The sole rolls off its front edge when the ankle is raised.
     const pitch=Math.atan(grade);
@@ -39,15 +40,15 @@ class Leg {
     return this.y+Math.sqrt(Math.max(0,reach*reach-forward*forward));
   }
 
-  solve(hip,fall,left) {
+  solve(hip) {
     const down=hip-this.y;
     const distance=clamp(Math.hypot(this.forward,down),thigh-shin+.001,reach);
     const angle=Math.atan2(this.forward,down)+Math.acos(clamp(
       (thigh*thigh+distance*distance-shin*shin)/(2*thigh*distance),-1,1));
     const bend=-Math.acos(clamp((distance*distance-thigh*thigh-shin*shin)/(2*thigh*shin),-1,1));
-    this.upper.rotation.x=T.MathUtils.lerp(angle,left ? .35 : -.2,fall);
-    this.lower.rotation.x=T.MathUtils.lerp(bend,left ? -.5 : -.15,fall);
-    this.boot.rotation.set((this.pitch-angle-bend)*(1-fall),0,this.roll*(1-fall));
+    this.upper.rotation.set(angle,0,0);
+    this.lower.rotation.x=bend;
+    this.boot.rotation.set(this.pitch-angle-bend,0,this.roll);
   }
 }
 
@@ -58,7 +59,7 @@ export class Gait {
     this.legs=upper.map((joint,i)=>new Leg(joint,lower[i],boots[i]));
   }
 
-  pose(phase,speed=0,kneel=0,fall=0) {
+  pose(phase,speed=0,kneel=0,world) {
     const {root,hips,body,shadow}=this;
     const floor=body?.onGround && body.groundCol;
     let offset=0, dx=0, dz=0;
@@ -75,15 +76,24 @@ export class Gait {
     }
     const yaw=root.rotation.y+hips.rotation.y, sn=Math.sin(yaw), cs=Math.cos(yaw);
     const grade=-dx*sn-dz*cs,across=dx*cs-dz*sn;
-    const hip=Math.min(.92-(this.lowStance ? .62 : .36)*kneel,
-      this.legs[0].place(phase,speed,kneel,true,grade,across,this.lowStance),
-      this.legs[1].place(phase,speed,kneel,false,grade,across,this.lowStance));
-    hips.position.y=T.MathUtils.lerp(hip+offset,.92,fall);
-    this.legs[0].solve(hip,fall,true);
-    this.legs[1].solve(hip,fall,false);
-    if(shadow && !fall) {
+    // Keep the rear shin off the uphill side of a ramp. Beside cover
+    // bring both feet under the hips so one heel cannot leave the room.
+    const slope=Math.hypot(dx,dz);
+    let tuck=0;
+    if(kneel>.001 && world && !this.lowStance) {
+      const p=body.pos;
+      if(!world.bodyFree(p.x,p.y+.18,p.z,.65,.52)) tuck=1;
+    }
+    const hip=Math.min(.92-(this.lowStance ? .62 : .36-.18*slope)*kneel,
+      this.legs[0].place(phase,speed,kneel,true,grade,across,this.lowStance,tuck),
+      this.legs[1].place(phase,speed,kneel,false,grade,across,this.lowStance,tuck));
+    hips.position.y=hip+offset;
+    this.legs[0].solve(hip);
+    this.legs[1].solve(hip);
+    if(shadow) {
       shadow.visible=!!body.onGround;
-      shadow.position.y=offset+.017;
+      shadow.scale.setScalar(1);
+      shadow.position.set(0,offset+.017,0);
       normal.set(-dx,1,-dz);
       if(dx || dz) normal.normalize().applyAxisAngle(T.Object3D.DEFAULT_UP,-root.rotation.y);
       shadow.quaternion.setFromUnitVectors(face,normal);

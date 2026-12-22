@@ -93,7 +93,7 @@ export class Squad {
     });
     b.pos.set(s.x,s.y,s.z); b.vel.set(0,0,0); b.onGround=true; b.groundCol=null;
     e.group.rotation.set(0,s.yaw,0);
-    e.pose.dead=0;
+    e.fall=null;
     e.group.visible=e.blob.visible=true;
     e.glare.visible=e.team==='away';
     e.beam.visible=false;

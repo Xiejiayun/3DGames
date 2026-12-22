@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { stepLength } from './gait.js';
+import { FallPose } from './fall.js';
 import { clipMuzzle } from './weapon-pose.js';
 
 const {clamp,damp,smoothstep}=T.MathUtils;
@@ -59,6 +60,7 @@ export class PlayerPose {
 
   reset() {
     this.phase=this.hip=0;
+    this.fall=null;
   }
 
   update(dt) {
@@ -89,9 +91,8 @@ export class PlayerPose {
     m.run=clamp((speed-3.4)/2.4,0,1);
     m.lean=clamp((speed-2.4)/2.6,0,1);
     m.aim=p.sprinting ? .15 : 1;
-    m.dead=p.alive ? 0 : smoothstep(p.deathT,0,.55);
-    m.pitch=clamp(p.pitch+p.recP,-.9,.9)*(1-m.dead);
-    m.kneel=p.crouching ? 1-m.dead : 0;
+    m.pitch=clamp(p.pitch+p.recP,-.9,.9);
+    m.kneel=p.crouching ? 1 : 0;
     m.kick=clamp(w.kickZ*22,0,1);
     m.flinch=clamp(1-8*p.sinceHit,0,1);
     m.toss=w.throwT>=0 ? Math.sin(w.throwT*2*Math.PI) : 0;
@@ -99,8 +100,7 @@ export class PlayerPose {
     m.idle=g.reduceMotion.matches ? 0 : g.time;
     m.speed=speed;
     rig.root.position.copy(b.pos);
-    rig.root.position.y+=.13*m.dead;
-    rig.root.rotation.set(1.5*m.dead,yaw,0);
+    rig.root.rotation.set(0,yaw,0);
     this.pose(rig,m);
     if(p.alive) {
       const lower=1-smoothstep(w.drawK,0,1);
@@ -120,6 +120,10 @@ export class PlayerPose {
       rig.spine.rotation.x-=.32*m.kneel;
       rig.arms.rotation.x+=.32*m.kneel;
     } else rig.hips.position.z=0;
+    if(!p.alive) {
+      this.fall??=new FallPose(yaw);
+      this.fall.apply(rig,g.world,p.deathT);
+    }
     return rig;
   }
 

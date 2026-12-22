@@ -15,6 +15,7 @@ import { ReplayTape } from '../games/assets/cs/replay-tape.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
 import { movePlayer, Recoil } from '../games/assets/cs/handling.js';
+import { slideBody } from '../games/assets/cs/fall.js';
 import { KeyBindings } from '../games/assets/cs/keys.js';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
@@ -766,6 +767,42 @@ test('remapping swaps occupied actions and rejects incomplete or reserved bindin
     assert.deepEqual(fallback.values,new KeyBindings().values);
   }
   assert.deepEqual(new KeyBindings(keys.values).values,keys.values);
+});
+
+test('loss of footing integrates the same slide across refresh rates and stops at cover',()=>{
+  const open=new PhysicsWorld(), wall=new PhysicsWorld();
+  for(const world of [open,wall]) world.addBox(-8,-1,-8,8,0,8,{ground:true});
+  wall.addBox(.7,0,-1,.75,2,1);
+  const slide=(world,hz)=>{
+    const body={pos:new Vector3(),vel:new Vector3(7,0,2),radius:.34,height:1.74,
+      onGround:true,step:.55,airStep:.2,snap:.45};
+    for(let i=1;i<=hz;i++) slideBody(world,body,i/hz,1/hz);
+    assert.ok(body.onGround && !body.vel.lengthSq());
+    return body.pos;
+  };
+  for(const hz of [20,24,30,60,90,144,240]) {
+    const pos=slide(open,hz), blocked=slide(wall,hz);
+    const distance=(1-Math.exp(-6*.14))/6;
+    assert.ok(pos.distanceTo(new Vector3(7*distance,0,2*distance))<1e-8);
+    assert.ok(Math.abs(blocked.x-.3599)<1e-8 && Math.abs(pos.z-blocked.z)<1e-8);
+  }
+});
+
+test('a sloped landing keeps the follow camera on the same side of the actor',()=>{
+  const world=new PhysicsWorld(), chase=new ReplayCamera({world,drums:[]});
+  const eye=new PerspectiveCamera(80,16/9), hero=new Scene();
+  const a={height:1.8,drums:0,alive:false};
+  hero.rotation.order='YXZ';
+  eye.rotation.order='YXZ';
+  hero.position.y=.3;
+  const arm=new Vector3();
+  for(const yaw of [0,.37,2.1,-2.9]) for(const pitch of [1.25,1.54,1.59,1.91,-1.67]) {
+    eye.rotation.set(0,yaw,.35);
+    hero.rotation.set(pitch,yaw,0);
+    const camera=chase.follow(eye,hero,{a,b:a,t:0},{yaw:0,pitch:-.22});
+    arm.subVectors(camera.position,chase.anchor).normalize();
+    assert.ok(arm.dot(new Vector3(Math.sin(yaw),0,Math.cos(yaw)))>.999);
+  }
 });
 
 test('follow replay respects walls, ramps, overhead cover and the recorded height of barrels', () => {

@@ -110,14 +110,16 @@ export class SupportArm {
     this.travel.x=-.11;
   }
 
-  pose(time) {
-    if(!this.rest && (time<=0 || time>=1)) {
+  pose(time,release=0) {
+    if((!this.rest || release>=1) && (time<=0 || time>=1)) {
       if(!this.moving) return;
       this.upper.quaternion.identity();
       this.forearm.quaternion.identity();
       this.forearm.position.copy(this.elbow);
-      this.magazine.position.set(0,0,0);
-      this.magazine.visible=true;
+      if(this.magazine) {
+        this.magazine.position.set(0,0,0);
+        this.magazine.visible=true;
+      }
       this.moving=false;
       return;
     }
@@ -131,6 +133,7 @@ export class SupportArm {
       wrist.copy(this.grip).add(magazine.position).multiply(gun.scale).add(gun.position);
       wrist.lerp(this.rest||this.hand,1-reach);
     } else wrist.copy(this.rest);
+    if(release) wrist.lerp(this.hand,release);
     axis.subVectors(wrist,upper.position);
     const distance=T.MathUtils.clamp(axis.length(),Math.abs(a-b)+.001,a+b-.001);
     axis.normalize();

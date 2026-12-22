@@ -848,6 +848,7 @@ import { SignalMatch } from './assets/cs/signal.js';
 import { CampaignProgress, stageFits } from './assets/cs/progress.js';
 import { ThrowGuide } from './assets/cs/throw-guide.js';
 import { Gait, stepLength } from './assets/cs/gait.js';
+import { FallPose, slideBody } from './assets/cs/fall.js';
 import { PlayerPose } from './assets/cs/player-pose.js';
 import { movePlayer, Recoil } from './assets/cs/handling.js';
 import { CameraSettings } from './assets/cs/camera-settings.js';
@@ -3685,23 +3686,20 @@ class CharacterKit {
   }
 }
 
-function poseRig(R, p) {
-  const st = p.stride, k = p.kneel, d = p.dead, sn = Math.sin(p.walk);
-  const stand = 1 - k, back = (p.fall || 1) > 0, run = p.run || 0, toss = p.toss || 0, hip = (p.hip || 0) * stand * (1 - d);
+function poseRig(R, p, world) {
+  const st = p.stride, k = p.kneel, sn = Math.sin(p.walk);
+  const stand = 1 - k, run = p.run || 0, toss = p.toss || 0, hip = (p.hip || 0) * stand;
   R.hips.rotation.y = sn * 0.07 * st * stand + hip;
-  R.gait.pose(p.walk,p.speed,k,d);
+  R.gait.pose(p.walk,p.speed,k,world);
   const pitch = p.pitch;
-  const breath = Math.sin((p.idle || 0)*1.85) * (1-st) * (1-d);
+  const breath = Math.sin((p.idle || 0)*1.85) * (1-st);
   R.spine.position.y = RIG.spineY + .004 * breath;
-  blink(R.lids, d ? 0 : p.idle || 0);
-  R.spine.rotation.x = pitch * 0.45 - p.lean * (0.16 + 0.12 * run) - p.flinch * 0.14 + p.kick * 0.03 + 0.1 * k + (back ? 0.04 : 0.1) * d - toss * 0.2;
-  R.spine.rotation.y = -sn * 0.09 * st * stand - hip * 0.85 + toss * 0.55;
-  R.head.rotation.x = pitch * 0.3 + p.lean * 0.1 - 0.06 * p.aim * (1 - d) + (back ? -0.12 : 0.2) * d;
-  R.head.rotation.y = (p.look || 0) * (1 - d) + 0.7 * d - toss * 0.4;
+  blink(R.lids, p.idle || 0);
+  R.spine.rotation.set(pitch * 0.45 - p.lean * (0.16 + 0.12 * run) - p.flinch * 0.14 + p.kick * 0.03 + 0.1 * k - toss * 0.2,
+    -sn * 0.09 * st * stand - hip * 0.85 + toss * 0.55, 0);
+  R.head.rotation.set(pitch * 0.3 + p.lean * 0.1 - 0.06 * p.aim, (p.look || 0) - toss * 0.4, 0);
   const armsX = lerp(-0.62, 0, p.aim) + pitch * 0.55 + p.kick * 0.05 + sn * (0.02 + 0.06 * run) * st + toss * 0.7;
-  R.arms.rotation.x = lerp(armsX, back ? -0.95 : 1.15, d);
-  R.arms.rotation.y = (back ? 0.35 : -0.45) * d;
-  R.arms.rotation.z = lerp(0.1, 0, p.aim) * (1 - d) + 0.3 * d;
+  R.arms.rotation.set(armsX,0,lerp(.1,0,p.aim));
   R.arms.position.z = p.kick * 0.025;
   const reload=p.reload || 0;
   const tilt=smooth(reload/.14)*(1-smooth((reload-.75)/.25));
@@ -5390,8 +5388,7 @@ class Player {
     const g = this.game, inp = g.input, b = this.body, P = CFG.player, W = g.weapons;
     if (!this.alive) {
       this.deathT += dt;
-      b.vel.x = damp(b.vel.x, 0, 6, dt); b.vel.z = damp(b.vel.z, 0, 6, dt);
-      g.world.moveBody(b, dt);
+      slideBody(g.world,b,this.deathT,dt);
       const still=g.reduceMotion.matches;
       this.eyeH = damp(this.eyeH, still ? this.eyeH : .32, 5, dt);
       this.tilt = damp(this.tilt, still ? 0 : g.signalMode ? .36 : .95, 4, dt);
@@ -5521,7 +5518,11 @@ class Player {
     g.replay.tape.event(g.time,'hurt',{bearing:ang===null ? null : ang-this.yaw,value:Math.round(lost),
       hp:Math.ceil(Math.max(0,this.health)),range:src ? Math.round(Math.hypot(src.x-this.body.pos.x, src.z-this.body.pos.z)) : null,
       name:by || cause || tr(type==='fall'?'feed.fall':'feed.frag')});
-    if (this.health <= 0) { this.health = 0; this.alive = false; g.onPlayerDeath(by || '', type, cause || ''); }
+    if (this.health <= 0) {
+      this.health = 0; this.alive = false;
+      this.avatar.fall = new FallPose(this.yaw+this.recY, src ? this.body.pos.x-src.x : 0, src ? this.body.pos.z-src.z : 0);
+      g.onPlayerDeath(by || '', type, cause || '');
+    }
   }
 }
 
@@ -6361,8 +6362,8 @@ class Enemy {
     this.shotOrigin=new THREE.Vector3();
     this.muzzle=new THREE.Vector3();
     this.scanPhase = Math.random() * 6; this.hipYaw = 0; this.look = 0;
-    this.kneel = false; this.kneelK = 0; this.aimK = 0; this.fallDir = 1;
-    this.pose = { walk: 0, stride: 0, run: 0, hip: 0, aim: 0, pitch: 0, kneel: 0, kick: 0, flinch: 0, dead: 0, lean: 0, look: 0, fall: 1, toss: 0 };
+    this.kneel = false; this.kneelK = 0; this.aimK = 0; this.fall = null;
+    this.pose = { walk: 0, stride: 0, run: 0, hip: 0, aim: 0, pitch: 0, kneel: 0, kick: 0, flinch: 0, lean: 0, look: 0, toss: 0 };
     this.build();
   }
 
@@ -6381,7 +6382,7 @@ class Enemy {
     this.blob = new THREE.Mesh(A.geo.blob, A.mat.blob); this.blob.rotation.x = -Math.PI / 2; this.blob.position.y = 0.025; grp.add(this.blob);
     R.gait.body=this.body; R.gait.shadow=this.blob;
     grp.position.copy(this.body.pos); grp.rotation.y = this.yaw;
-    CharacterKit.pose(R, this.pose); g.scene.add(grp);
+    CharacterKit.pose(R, this.pose, g.world); g.scene.add(grp);
   }
 
   sense(dt) {
@@ -6934,7 +6935,7 @@ class Enemy {
     this.sees = false; this.threat = null; this.throwT = 0; this.throwV = null; this.job = null; this.hpShow = 0;
     this.glare.visible = false; this.beam.visible = false; this.blob.visible = false;
     this.body.vel.x += (info.dx || 0) * 2.5; this.body.vel.z += (info.dz || 0) * 2.5;
-    this.fallDir = (info.dx || 0) * -Math.sin(this.yaw) + (info.dz || 0) * -Math.cos(this.yaw) > 0.2 ? -1 : 1;
+    this.fall = new FallPose(this.yaw,info.dx,info.dz);
     this.game.onEnemyKilled(this, info);
   }
 
@@ -6942,14 +6943,15 @@ class Enemy {
     const g = this.game, b = this.body, C = CFG.ai;
     if (!this.alive) {
       if (this.deadT > 10) return;
-      const t0 = this.deadT; this.deadT += dt;
-      if (t0 < 0.42 && this.deadT >= 0.42) g.sound.bodyFall(b.pos);
-      b.vel.x = damp(b.vel.x, 0, 5, dt); b.vel.z = damp(b.vel.z, 0, 5, dt); g.world.moveBody(b, dt);
-      const k = smooth(this.deadT / 0.55), p = this.pose;
-      this.group.position.set(b.pos.x, b.pos.y + 0.13 * k - Math.max(0, this.deadT - 7.5) * 0.25, b.pos.z);
-      this.group.rotation.x = k * 1.5 * this.fallDir;
-      p.dead = k; p.fall = this.fallDir; p.stride *= 1 - k; p.kneel *= 1 - k; p.kick = 0; p.flinch = 0; p.pitch *= 1 - k; p.hip *= 1 - k; p.toss = 0;
-      CharacterKit.pose(this.rig, p); if (this.deadT > 10) this.group.visible = false;
+      this.deadT += dt;
+      if (this.deadT>10) { this.group.visible=false; return; }
+      if (this.fall?.landed && b.onGround && this.fall.surfaceHeight===b.groundCol?.maxY) return;
+      slideBody(g.world,b,this.deadT,dt);
+      this.group.position.copy(b.pos);
+      this.group.rotation.set(0,this.yaw,0);
+      CharacterKit.pose(this.rig,this.pose,g.world);
+      this.fall??=new FallPose(this.yaw);
+      if (this.fall.apply(this.rig,g.world,this.deadT)) g.sound.bodyFall(b.pos);
       return;
     }
     this.sense(dt);
@@ -7016,13 +7018,13 @@ class Enemy {
     const calm = this.aimK < 0.5 && v < 0.3 && this.hearT <= 0;
     this.look = damp(this.look, calm ? Math.sin(this.scanPhase * 0.9 + this.idx) * 0.45 : clamp(angDiff(this.faceYaw, this.yaw), -0.9, 0.9), 9, dt);
     p.walk = this.walk; p.stride = clamp(v / 3.2, 0, 1); p.run = clamp((v - 3.4) / 2.4, 0, 1); p.lean = clamp((v - 2.4) / 2.6, 0, 1); p.hip = this.hipYaw;
-    p.aim = this.aimK; p.pitch = this.aimPitch; p.kneel = this.kneelK; p.kick = this.kick; p.flinch = this.flinch; p.dead = 0; p.look = this.look;
+    p.aim = this.aimK; p.pitch = this.aimPitch; p.kneel = this.kneelK; p.kick = this.kick; p.flinch = this.flinch; p.look = this.look;
     p.idle = g.reduceMotion.matches ? 0 : g.time + this.idx*.83;
     p.reload = this.reloadT>0 ? 1-this.reloadT/FIELD_RELOAD : 0;
     p.toss = this.throwT > 0 ? Math.sin(clamp(1 - this.throwT / 0.6, 0, 1) * Math.PI) : 0;
     this.group.position.set(b.pos.x, b.pos.y, b.pos.z); this.group.rotation.y = this.yaw;
     p.speed=v;
-    CharacterKit.pose(this.rig, p);
+    CharacterKit.pose(this.rig, p, g.world);
     const dx = P.eye.x - b.pos.x, dz = P.eye.z - b.pos.z, d = Math.max(0.01, Math.hypot(dx, dz));
     const facing = clamp((dx * -Math.sin(this.yaw) + dz * -Math.cos(this.yaw)) / d, 0, 1) * (0.35 + 0.65 * this.aimK);
     const gl = this.role === 'sniper' ? 0.26 + Math.pow(facing, 4) * 0.45 : 0.18 + Math.pow(facing, 6) * 0.3;

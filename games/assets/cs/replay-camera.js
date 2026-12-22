@@ -28,7 +28,9 @@ export class ReplayCamera {
     view.aspect=camera.aspect;
     view.updateProjectionMatrix();
     const radius=Math.max(.14,view.near*Math.hypot(view.aspect,1)*Math.tan(view.fov*Math.PI/360)+.06);
-    const yaw=hero.rotation.y+orbit.yaw;
+    // A body lying on a slope can rotate past vertical. Keep the shot's
+    // heading even when the rig's Euler yaw would flip by half a turn.
+    const yaw=(a.alive===false ? camera.rotation.y : hero.rotation.y)+orbit.yaw;
     const elevation=T.MathUtils.clamp(.22+orbit.pitch-camera.rotation.x*.3,-.32,1.14);
     const height=T.MathUtils.lerp(a.height,b.height,t)*.56;
     // Pivot around the trunk, including the fall after a lethal hit.

@@ -769,6 +769,7 @@ import { SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
 import { SupportArm, clipMuzzle } from './assets/cs/weapon-pose.js';
 import { PierRain } from './assets/cs/weather.js';
 import { SurfaceMarks } from './assets/cs/surface-marks.js';
+import { Cases } from './assets/cs/cases.js';
 
 /* ───────────────────────────── helpers & tuning ───────────────────────────── */
 const TAU = Math.PI * 2;
@@ -1218,12 +1219,17 @@ class SoundManager {
     this._nz(bus, { t: t + 0.015, dur: 0.5, type: 'lowpass', f0: 900, f1: 180, q: 0.5, peak: 0.3 * k, buffer: this.brown });
   }
 
-  shell(heavy) {
+  shell(heavy,pos,mat,strength) {
     if (!this.ready) return;
-    const t = this.ctx.currentTime + (heavy ? 0.42 : rand(0.3, 0.48)), bus = this._bus(null, 0.12), f = heavy ? 2600 : rand(4200, 5400);
-    this._osc(bus, { t, dur: 0.09, type: 'sine', f0: f, f1: f * 0.97, peak: heavy ? 0.1 : 0.05 });
-    this._osc(bus, { t: t + 0.07, dur: 0.07, type: 'sine', f0: f * 1.19, peak: heavy ? 0.07 : 0.035 });
-    this._osc(bus, { t: t + 0.13, dur: 0.05, type: 'sine', f0: f * 0.93, peak: heavy ? 0.04 : 0.02 });
+    const t=this.ctx.currentTime, bus=this._bus(this._sp(pos,5),.08);
+    const f=heavy?2600:rand(4200,5400), gain=strength*(heavy?.11:.07);
+    if (mat==='snow' || mat==='wood') {
+      this._nz(bus,{t,dur:.055,type:'bandpass',f0:mat==='snow'?1500:950,q:1.5,peak:gain*.65});
+      return;
+    }
+    const level=gain*(mat==='wet'?.52:1);
+    this._osc(bus,{t,dur:mat==='metal'?.14:.075,type:'sine',f0:f,f1:f*.97,peak:level});
+    this._osc(bus,{t:t+.008,dur:.055,type:'sine',f0:f*1.19,peak:level*.43});
   }
 
   boltAction() {
@@ -5388,13 +5394,8 @@ class WeaponSystem {
     this.vmRim = rim;
     this.vmFlash = new THREE.PointLight(0xffc27a, 0, 3, 2); game.vmScene.add(this.vmFlash);
     this.worldFlash = new THREE.PointLight(0xffc27a, 0, 24, 1.8); game.scene.add(this.worldFlash);
-    this.shellGeo = new THREE.CylinderGeometry(0.0042, 0.0042, 0.021, 6).rotateX(Math.PI / 2);
-    this.shells = [];
-    for (let i = 0; i < 10; i++) {
-      const m = new THREE.Mesh(this.shellGeo, game.kit.mat.brass); m.visible = false; m.frustumCulled = false; game.vmScene.add(m);
-      this.shells.push({ mesh: m, life: 0, vx: 0, vy: 0, vz: 0, sx: 0, sy: 0 });
-    }
-    this.shellI = 0; this.builtFor = null;
+    this.cases=new Cases(game.scene,game.kit.mat.brass);
+    this.builtFor = null;
     this.buildModels();
     this.reset();
   }
@@ -5422,7 +5423,7 @@ class WeaponSystem {
     this.slashT = -1; this.slashHit = false; this.throwT = -1; this.pendingThrow = null; this.afterThrow = null;
     this.flashT = 0; this.wall = 0; this.spreadNow = 1; this.autoSelect = null; this.fireBuf = 0;
     this.resetBolt(); this.cycleT = -1; this.idleT = 0;
-    for (const sh of this.shells) { sh.life = 0; sh.mesh.visible = false; }
+    this.cases.reset();
     this.resetMag(); this.showModel(this.current);
     for (const id of ['pistol','ar','sniper']) this.models[id].flash.visible=false;
     this.worldFlash.intensity = 0; this.vmFlash.intensity = 0;
@@ -5625,8 +5626,11 @@ class WeaponSystem {
     return lerp(s, d.adsSpread + this.bloom * 0.3 + (P.body.onGround ? 0 : d.airSpread * 0.5) + (P.speed > 0.5 ? 0.12 : 0), a);
   }
   muzzleWorld(out) {
-    const g = this.game, m = this.models[this.current];
-    this.root.updateMatrixWorld(true); m.muzzle.getWorldPosition(out);
+    return this.attachmentWorld(this.models[this.current].muzzle,out);
+  }
+  attachmentWorld(anchor,out) {
+    const g=this.game;
+    this.root.updateMatrixWorld(true); anchor.getWorldPosition(out);
     const k = Math.tan((g.camera.fov * DEG) / 2) / Math.tan((g.vmCamera.fov * DEG) / 2);
     out.x *= k; out.y *= k;
     g.camera.localToWorld(out);
@@ -5703,16 +5707,13 @@ class WeaponSystem {
     }
     if (d.auto || d.id === 'pistol') {
       this.boltK = 1; this.boltHold = d.lockBack && st.mag === 0;
-      this.ejectShell(mdl, d.id === 'pistol' ? 0.75 : 1);
-      if (this.burst % 2 === 1 || st.mag === 0) g.sound.shell(false);
+      this.ejectShell(mdl,this.burst%2===1 || st.mag===0);
     } else this.cycleT = 0;
   }
 
-  ejectShell(mdl, k) {
-    const sh = this.shells[this.shellI]; this.shellI = (this.shellI + 1) % this.shells.length;
-    this.root.updateMatrixWorld(true); mdl.eject.getWorldPosition(sh.mesh.position);
-    sh.mesh.scale.setScalar(k); sh.mesh.rotation.set(rand(-0.5, 0.5), rand(0, TAU), 0);
-    sh.vx = rand(0.9, 1.6); sh.vy = rand(0.7, 1.3); sh.vz = rand(0.1, 0.6); sh.sx = rand(12, 26); sh.sy = rand(-18, 18); sh.life = 0.5; sh.mesh.visible = true;
+  ejectShell(mdl,audible) {
+    const g=this.game, origin=this.attachmentWorld(mdl.eject,_v4);
+    this.cases.eject(origin,g.camera.quaternion,g.player.body.vel,this.current,audible);
   }
 
   slash() { const g = this.game; this.cool = WEAPONS.knife.rate; this.slashT = 0; this.slashHit = false; g.sound.knife(); }
@@ -5846,17 +5847,12 @@ class WeaponSystem {
     if (this.cycleT >= 0) {
       const t0 = this.cycleT; this.cycleT += dt;
       if (t0 < 0.3 && this.cycleT >= 0.3) g.sound.boltAction();
-      if (t0 < 0.5 && this.cycleT >= 0.5) { if (this.scopeK < 0.5) this.ejectShell(this.models[this.current], 1.7); g.sound.shell(true); }
+      if (t0 < 0.5 && this.cycleT >= 0.5) this.ejectShell(this.models[this.current],true);
       const c = this.cycleT;
       this.boltK = c < 0.3 ? 0 : c < 0.52 ? smooth((c - 0.3) / 0.22) : c < 0.8 ? 1 - smooth((c - 0.56) / 0.24) : 0;
       if (c >= 0.85) { this.cycleT = -1; this.boltK = 0; }
     }
-    for (const sh of this.shells) {
-      if (sh.life <= 0) continue; sh.life -= dt;
-      if (sh.life <= 0) { sh.mesh.visible = false; continue; }
-      sh.vy -= 5.5 * dt; sh.mesh.position.x += sh.vx * dt; sh.mesh.position.y += sh.vy * dt; sh.mesh.position.z += sh.vz * dt;
-      sh.mesh.rotation.x += sh.sx * dt; sh.mesh.rotation.y += sh.sy * dt;
-    }
+    this.cases.update(dt,g.map,g.sound,g.reduceMotion.matches);
     if (this.slashT >= 0) { this.slashT += dt; if (!this.slashHit && this.slashT >= 0.1) { this.slashHit = true; this.knifeStrike(); } if (this.slashT >= 0.36) this.slashT = -1; }
     if (this.throwT >= 0) { this.throwT += dt; if (this.pendingThrow && this.throwT >= this.pendingThrow.at) this.releaseNade(); if (this.throwT >= 0.5) this.throwT = -1; }
     if (this.flashT > 0) {
@@ -8659,6 +8655,7 @@ class Game {
       this.still=this.reduceMotion.matches;
       this.sceneQuality();
       this.fx.updateRain(0);
+      this.weapons.cases.update(0,this.map,this.sound,this.still);
       this.dirty=true;
     }
     if (this.state === 'menu' && this.still && !this.dirty) return;

@@ -7,8 +7,9 @@ import { validRun, stageFits } from '../games/assets/cs/progress.js';
 import { smokeDepth, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { Squad } from '../games/assets/cs/squad.js';
-import { Scene, Vector3 } from 'three';
+import { Quaternion, Scene, Vector3 } from 'three';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
+import { Cases } from '../games/assets/cs/cases.js';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
 const physics = html.slice(html.indexOf('class PhysicsWorld {'), html.indexOf('const CONT_DEFS ='));
@@ -168,6 +169,66 @@ test('smoke integrates only the visible line segment and combines overlapping cl
     }
     assert.ok(Math.abs(depth-1.32*sum*Math.hypot(dx,dy,dz)/1000)<.00005);
   }
+});
+
+function caseRange() {
+  const world=new PhysicsWorld(),events=[];
+  const cases=new Cases(new Scene(),null);
+  const map={world,footMaterial:b=>b.groundCol.mat};
+  const sound={shell:(heavy,p,mat,gain)=>events.push({heavy,p:p.clone(),mat,gain})};
+  const emit=(x,y,z)=>cases.eject(new Vector3(x,y,z),new Quaternion(),new Vector3(),'ar',true);
+  return {world,events,cases,map,sound,emit};
+}
+
+test('brass follows the same arc at 20–240 FPS, bounces off a thin sheet and chimes on contact', () => {
+  let expected;
+  for (const fps of [20,24,30,60,90,144,240]) {
+    const {world,events,cases,map,sound,emit}=caseRange();
+    world.addBox(-20,-1,-20,20,0,20,{mat:'wood'});
+    world.addBox(.45,0,-3,.454,3,3,{mat:'metal'});
+    const c=emit(0,1.4,0);
+    c.velocity.set(3,1.1,0);
+    c.rate=24;
+    for (let i=0;i<fps*2;i++) {
+      cases.update(1/fps,map,sound,false);
+      if ((i+1)/fps<.14) assert.equal(events.length,0);
+      assert.ok(c.pos.x<.45 && c.pos.y>0);
+    }
+    assert.deepEqual(events.map(e=>e.mat),['metal','wood']);
+    assert.ok(c.rest);
+    if (expected) assert.ok(expected.distanceTo(c.pos)<1e-7);
+    else expected=c.pos.clone();
+    cases.update(0,map,sound,true);
+    assert.equal(cases.mesh.visible,false);
+    cases.update(0,map,sound,false);
+    assert.equal(cases.mesh.count,1);
+  }
+});
+
+test('brass settles across a slope, loses support when a drum collapses, and expires', () => {
+  const {world,events,cases,map,sound,emit}=caseRange();
+  const ramp=world.addRamp(-5,-4,5,4,0,0,2,0,1,{mat:'snow'});
+  const c=emit(0,2,0);
+  c.velocity.set(0,0,0);
+  cases.update(1,map,sound,false);
+  assert.equal(c.rest,ramp);
+  const axis=new Vector3(0,0,1).applyQuaternion(c.spin);
+  assert.ok(Math.abs(axis.dot(new Vector3(-.2,1,0)))<1e-6);
+  assert.deepEqual(events.map(e=>e.mat),['snow']);
+  const drum=world.addBox(7,0,-1,8,.9,1,{mat:'metal'});
+  const d=emit(7.5,1.1,0);
+  d.velocity.set(0,0,0);
+  cases.update(1,map,sound,false);
+  assert.equal(d.rest,drum);
+  drum.maxY=.42;
+  cases.update(1,map,sound,false);
+  assert.ok(d.pos.y>.42 && d.pos.y<.43);
+  for (let i=0;i<80;i++) emit(0,2,0);
+  cases.update(.01,map,sound,false);
+  assert.equal(cases.mesh.count,32);
+  cases.update(5.1,map,sound,false);
+  assert.equal(cases.mesh.count,0);
+  assert.equal(cases.mesh.visible,false);
 });
 
 test('impact cuts preserve texture scale, winding and the edge of every box face', () => {

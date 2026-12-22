@@ -120,6 +120,32 @@ export async function checkCombat(page) {
     }
     g.world=actualWorld;
     begin();
+    const ejections=[];
+    w.give('sniper');
+    for (const id of ['ar','pistol','sniper']) for (const aim of [false,true]) {
+      w.current=id; w.resetTransient(); i.ads=aim;
+      p.yaw=.85; p.pitch=.08; p.applyCamera();
+      for(let frame=0;frame<30;frame++) w.update(.02);
+      const anchor=w.models[id].eject;
+      const local=anchor.getWorldPosition(p.eye.clone()).project(g.vmCamera);
+      w.ejectShell(w.models[id],true);
+      const shell=w.cases.pool[0], origin=shell.pos.clone();
+      const projected=origin.clone().project(g.camera);
+      const error=Math.hypot(local.x-projected.x,local.y-projected.y);
+      check(error<1e-6,'ejection point '+id);
+      p.yaw+=1.5; p.applyCamera();
+      w.cases.update(0,g.map,g.sound,false);
+      check(shell.pos.equals(origin) && w.cases.mesh.parent===g.scene,'case followed camera');
+      w.resetTransient();
+      press(true); press(false); w.update(1/60);
+      check(w.cases.next===(id==='sniper'?0:1),'early or missing case '+id);
+      for(let frame=0;frame<40;frame++) w.update(1/60);
+      check(w.cases.next===1,'case count '+id);
+      ejections.push({id,aim,error});
+      i.release();
+    }
+    begin();
+    check(!w.cases.mesh.visible && !w.cases.mesh.count,'stale brass after reset');
     w.throwNade('frag'); w.select('pistol');
     for (let k=0; k<40; k++) w.update(1/60);
     check(w.frags===0 && g.grenades.list.length===1 && w.current==='pistol', 'switch lost a throw');
@@ -135,6 +161,6 @@ export async function checkCombat(page) {
     check(w.smokes===1 && g.grenades.list.length===1, 'throw after death');
     g.state='paused'; g.toMenu();
     i.fallback = previous.fallback; g.sound.ready = previous.ready;
-    return {counts,poses,deviations};
+    return {counts,poses,deviations,ejections};
   });
 }

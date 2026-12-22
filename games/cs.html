@@ -228,8 +228,8 @@ h1,h2{margin:0;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
 
 kbd{font-family:var(--mono);font-size:11px;min-width:54px;text-align:center;padding:3px 7px;color:var(--c-fg);
   background:var(--c-track);border:1px solid var(--c-line);border-radius:3px}
-.pause-panel{width:min(760px,100%);padding:26px 36px 22px;text-align:center;max-height:100%;overflow:auto}
-.pause-panel h2{font-size:28px;margin-bottom:8px}
+.pause-panel{width:min(760px,100%);text-align:center;max-height:100%;overflow:hidden;display:flex;flex-direction:column}
+.pause-panel h2{font-size:clamp(19px,4vw,26px);letter-spacing:.04em;margin-right:auto}
 .pause-panel p{margin:0 0 18px;color:var(--c-dim);font-size:12px;letter-spacing:.2em;text-transform:uppercase}
 
 .shop-panel{width:min(1060px,100%);padding:20px 26px 16px;max-height:100%;overflow:auto}
@@ -360,13 +360,17 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
 .settings input{width:100%;pointer-events:auto;accent-color:var(--c-accent)}
 .settings .val{font-variant-numeric:tabular-nums;color:var(--c-fg);min-width:46px;text-align:right}
 .settings .txt{color:var(--c-fg)}
+#set-fov-val{padding:6px 8px;border:1px solid var(--c-line);border-radius:3px;background:#102337a6;cursor:pointer;font:600 12px var(--font)}
+#set-fov-val:hover{border-color:var(--c-cool)}
+html.reduce-motion #banner{display:none}
+html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{animation:none!important;transition:none!important}
 .pause-keys{text-align:left;margin-top:6px}
 .end-note{margin:-8px 0 14px;font-size:13px;line-height:1.6}
 .end-note b{color:var(--c-ok)}
 .end-next{margin-bottom:18px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--c-accent)}
 
 @media (max-height:760px){
-  .pause-panel{padding:18px 32px 16px} .settings{margin:12px auto 8px;gap:6px 14px} .pause-keys .keylist div{padding:2px 0}
+  .settings{margin:12px auto 8px;gap:6px 14px} .pause-keys .keylist div{padding:2px 0}
   #shop-canvas{max-height:132px}
   .shop-head h2{font-size:21px}
   .bn-title{font-size:32px}
@@ -388,7 +392,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
 }
 @media (max-width:760px),(max-height:560px){
   .overlay,#help{padding:10px}
-  .pause-panel,.end-panel,.shop-panel{padding:16px}
+  .end-panel,.shop-panel{padding:16px}
   #hud{--radar-size:104px;--edge:12px}
   #zone{font-size:9px;letter-spacing:.03em}
   #objective{padding:6px 10px;width:246px}
@@ -608,44 +612,56 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
 
 <!-- ───────── Pause ───────── -->
 <div role="status" id="screen-status" hidden></div>
-<div id="pause" class="overlay hidden" role="dialog" aria-labelledby="pause-title">
+<div id="pause" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
   <div class="glass pause-panel">
-    <h2 id="pause-title" data-i18n="pause.title">Paused</h2>
-    <button type="button" class="screen-button" hidden></button>
-    <div id="pause-identity"></div>
-    <p id="pause-note"></p>
-    <div class="btn-row">
+    <header class="pause-header">
+      <h2 id="pause-title" data-i18n="pause.title">Paused</h2>
       <button type="button" class="btn" id="btn-resume" data-i18n="btn.resume">Resume</button>
-      <button type="button" class="btn ghost" id="btn-retry" data-i18n="btn.retry">Restart mission</button>
-      <button type="button" class="btn ghost" id="btn-restart" hidden data-i18n="btn.retry">Restart mission</button>
-      <button type="button" class="btn ghost" id="btn-menu" data-i18n="btn.menu">Main menu</button>
-      <a class="btn ghost" href="../index.html" style="text-decoration:none" aria-label="Home">⌂</a>
+      <button type="button" class="screen-button" hidden></button>
+    </header>
+    <div id="pause-options">
+      <div id="pause-identity"></div>
+      <p id="pause-note"></p>
+      <div class="btn-row">
+        <button type="button" class="btn ghost" id="btn-retry" data-i18n="btn.retry">Restart mission</button>
+        <button type="button" class="btn ghost" id="btn-restart" hidden data-i18n="btn.retry">Restart mission</button>
+        <button type="button" class="btn ghost" id="btn-menu" data-i18n="btn.menu">Main menu</button>
+        <a class="btn ghost" href="../index.html" style="text-decoration:none" aria-label="Home">⌂</a>
+      </div>
+      <div class="settings">
+        <label for="set-sens" data-i18n="set.sens">Look sensitivity</label><input type="range" id="set-sens" min="0.25" max="4" step="0.01" value="1"><span class="val" id="set-sens-val">1.00×</span>
+        <label for="set-zoom" data-i18n="set.zoom">Aim multiplier</label><input type="range" id="set-zoom" min="0.25" max="2" step="0.05" value="1"><span class="val" id="set-zoom-val">1.00×</span>
+        <label for="set-fov" data-i18n="set.fov">Vertical FOV</label>
+        <input type="range" id="set-fov" min="66" max="100" step="1" value="84">
+        <button type="button" class="val" id="set-fov-val">84°</button>
+        <label for="set-vol" data-i18n="set.vol">Volume</label><input type="range" id="set-vol" min="0" max="100" step="5" value="80"><button type="button" class="audio-toggle val" id="set-vol-val">80%</button>
+        <span id="step-label" data-i18n="set.steps">Footstep cues</span>
+        <div class="seg" id="set-steps" role="group" aria-labelledby="step-label">
+          <button type="button" data-steps="muted" data-i18n="set.ifMuted">If muted</button>
+          <button type="button" data-steps="on" data-i18n="set.on">On</button>
+          <button type="button" data-steps="off" data-i18n="set.off">Off</button>
+        </div><span></span>
+        <span id="motion-label" data-i18n="set.motion">Motion</span>
+        <div class="seg" id="set-motion" role="group" aria-labelledby="motion-label">
+          <button type="button" data-motion="system" data-i18n="set.system">System</button>
+          <button type="button" data-motion="reduced" data-i18n="set.reduced">Reduced</button>
+        </div><span></span>
+        <span data-i18n="set.lang">Language</span><div class="lang" id="lang-pause"><button type="button" data-lang="zh">中文</button><button type="button" data-lang="en">English</button></div><span></span>
+        <span data-i18n="set.bars">Enemy health bars</span><div class="seg" id="set-bars"><button type="button" data-bars="1" data-i18n="set.on">On</button><button type="button" data-bars="0" data-i18n="set.off">Off</button></div><span></span>
+        <span data-i18n="set.crouch">Crouch</span><div class="seg" id="set-crouch"><button type="button" data-crouch="0" data-i18n="set.toggle">Toggle</button><button type="button" data-crouch="1" data-i18n="set.hold">Hold</button></div><span></span>
+        <span class="touch-setting" id="fire-side" data-i18n="set.fireSide">Fire button</span>
+        <div class="seg touch-setting" id="set-hand" role="group" aria-labelledby="fire-side">
+          <button type="button" data-hand="left" data-i18n="set.left">Left</button>
+          <button type="button" data-hand="right" data-i18n="set.right">Right</button>
+        </div><span class="touch-setting"></span>
+        <span id="aim-mode" data-i18n="set.ads">Aim mode</span><div class="seg" id="set-ads" role="group" aria-labelledby="aim-mode"><button type="button" data-ads="0" data-i18n="set.hold">Hold</button><button type="button" data-ads="1" data-i18n="set.toggle">Toggle</button></div><span></span>
+        <span id="vertical-look" data-i18n="set.vertical">Vertical look</span><div class="seg" id="set-invert" role="group" aria-labelledby="vertical-look"><button type="button" data-invert="0" data-i18n="set.standard">Normal</button><button type="button" data-invert="1" data-i18n="set.inverted">Inverted</button></div><span></span>
+        <span data-i18n="set.cross">Crosshair</span><div class="seg" id="set-cross"><button type="button" data-cross="#eef3f8" data-i18n="col.white">White</button><button type="button" data-cross="#72f0a4" data-i18n="col.green">Green</button><button type="button" data-cross="#6fd6ff" data-i18n="col.cyan">Cyan</button><button type="button" data-cross="#ffb23e" data-i18n="col.amber">Amber</button></div><span></span>
+        <span data-i18n="set.qual">Graphics</span><div class="seg" id="set-qual"><button type="button" data-qual="auto" data-i18n="qual.auto">Auto</button><button type="button" data-qual="high" data-i18n="qual.high">High</button><button type="button" data-qual="med" data-i18n="qual.med">Med</button><button type="button" data-qual="low" data-i18n="qual.low">Low (CPU)</button></div><span></span>
+        <span data-i18n="set.diff">Difficulty</span><span class="txt" id="set-diff-val"></span><span></span>
+      </div>
+      <div class="pause-keys"><div class="pause-key-heading"><h3 data-i18n="help.title">Controls</h3><button type="button" data-edit-keys aria-haspopup="dialog" data-i18n="bind.edit">Edit keys</button></div><div class="keylist" id="pause-keys"></div></div>
     </div>
-    <div class="settings">
-      <label for="set-sens" data-i18n="set.sens">Look sensitivity</label><input type="range" id="set-sens" min="0.25" max="4" step="0.01" value="1"><span class="val" id="set-sens-val">1.00×</span>
-      <label for="set-zoom" data-i18n="set.zoom">Aim multiplier</label><input type="range" id="set-zoom" min="0.25" max="2" step="0.05" value="1"><span class="val" id="set-zoom-val">1.00×</span>
-      <label for="set-vol" data-i18n="set.vol">Volume</label><input type="range" id="set-vol" min="0" max="100" step="5" value="80"><button type="button" class="audio-toggle val" id="set-vol-val">80%</button>
-      <span id="step-label" data-i18n="set.steps">Footstep cues</span>
-      <div class="seg" id="set-steps" role="group" aria-labelledby="step-label">
-        <button type="button" data-steps="muted" data-i18n="set.ifMuted">If muted</button>
-        <button type="button" data-steps="on" data-i18n="set.on">On</button>
-        <button type="button" data-steps="off" data-i18n="set.off">Off</button>
-      </div><span></span>
-      <span data-i18n="set.lang">Language</span><div class="lang" id="lang-pause"><button type="button" data-lang="zh">中文</button><button type="button" data-lang="en">English</button></div><span></span>
-      <span data-i18n="set.bars">Enemy health bars</span><div class="seg" id="set-bars"><button type="button" data-bars="1" data-i18n="set.on">On</button><button type="button" data-bars="0" data-i18n="set.off">Off</button></div><span></span>
-      <span data-i18n="set.crouch">Crouch</span><div class="seg" id="set-crouch"><button type="button" data-crouch="0" data-i18n="set.toggle">Toggle</button><button type="button" data-crouch="1" data-i18n="set.hold">Hold</button></div><span></span>
-      <span class="touch-setting" id="fire-side" data-i18n="set.fireSide">Fire button</span>
-      <div class="seg touch-setting" id="set-hand" role="group" aria-labelledby="fire-side">
-        <button type="button" data-hand="left" data-i18n="set.left">Left</button>
-        <button type="button" data-hand="right" data-i18n="set.right">Right</button>
-      </div><span class="touch-setting"></span>
-      <span id="aim-mode" data-i18n="set.ads">Aim mode</span><div class="seg" id="set-ads" role="group" aria-labelledby="aim-mode"><button type="button" data-ads="0" data-i18n="set.hold">Hold</button><button type="button" data-ads="1" data-i18n="set.toggle">Toggle</button></div><span></span>
-      <span id="vertical-look" data-i18n="set.vertical">Vertical look</span><div class="seg" id="set-invert" role="group" aria-labelledby="vertical-look"><button type="button" data-invert="0" data-i18n="set.standard">Normal</button><button type="button" data-invert="1" data-i18n="set.inverted">Inverted</button></div><span></span>
-      <span data-i18n="set.cross">Crosshair</span><div class="seg" id="set-cross"><button type="button" data-cross="#eef3f8" data-i18n="col.white">White</button><button type="button" data-cross="#72f0a4" data-i18n="col.green">Green</button><button type="button" data-cross="#6fd6ff" data-i18n="col.cyan">Cyan</button><button type="button" data-cross="#ffb23e" data-i18n="col.amber">Amber</button></div><span></span>
-      <span data-i18n="set.qual">Graphics</span><div class="seg" id="set-qual"><button type="button" data-qual="auto" data-i18n="qual.auto">Auto</button><button type="button" data-qual="high" data-i18n="qual.high">High</button><button type="button" data-qual="med" data-i18n="qual.med">Med</button><button type="button" data-qual="low" data-i18n="qual.low">Low (CPU)</button></div><span></span>
-      <span data-i18n="set.diff">Difficulty</span><span class="txt" id="set-diff-val"></span><span></span>
-    </div>
-    <div class="pause-keys"><div class="pause-key-heading"><h3 data-i18n="help.title">Controls</h3><button type="button" data-edit-keys aria-haspopup="dialog" data-i18n="bind.edit">Edit keys</button></div><div class="keylist" id="pause-keys"></div></div>
   </div>
 </div>
 
@@ -827,6 +843,7 @@ import { ThrowGuide } from './assets/cs/throw-guide.js';
 import { Gait, stepLength } from './assets/cs/gait.js';
 import { PlayerPose } from './assets/cs/player-pose.js';
 import { movePlayer, Recoil } from './assets/cs/handling.js';
+import { CameraSettings } from './assets/cs/camera-settings.js';
 import { ClassicSearch } from './assets/cs/search.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
 import { ActorShadows } from './assets/cs/actor-shadows.js';
@@ -1960,6 +1977,8 @@ const I18N = {
     'stat.absorb': 'Bullet damage absorbed', 'stat.blast': 'Blast radius', 'stat.power': 'Blast damage', 'stat.cover': 'Smoke cover', 'stat.dur': 'Duration',
     'pause.title': 'Paused', 'set.sens': 'Look sensitivity', 'set.zoom': 'Aim multiplier', 'set.vol': 'Volume', 'set.lang': 'Language',
     'set.vertical': 'Vertical look', 'set.standard': 'Normal', 'set.inverted': 'Inverted',
+    'set.fov': 'Vertical FOV', 'set.resetFov': 'Reset field of view to {v}°',
+    'set.motion': 'Motion', 'set.system': 'System', 'set.reduced': 'Reduced',
     'set.bars': 'Enemy health bars', 'set.on': 'On', 'set.off': 'Off', 'set.diff': 'Difficulty',
     'set.steps': 'Footstep cues', 'set.ifMuted': 'If muted',
     'set.crouch': 'Crouch', 'set.ads': 'Aim mode', 'set.toggle': 'Toggle', 'set.hold': 'Hold', 'set.cross': 'Crosshair',
@@ -2245,7 +2264,9 @@ const I18N = {
     'stat.dmg': '伤害', 'stat.rate': '射速', 'stat.acc': '精准度', 'stat.mob': '机动性',
     'stat.absorb': '子弹伤害吸收', 'stat.blast': '爆炸范围', 'stat.power': '爆炸伤害', 'stat.cover': '烟雾范围', 'stat.dur': '持续时间',
     'pause.title': '已暂停', 'set.sens': '转向灵敏度', 'set.zoom': '开镜灵敏度倍率', 'set.vol': '音量', 'set.lang': '语言',
-    'set.vertical': '垂直视角', 'set.standard': '正常', 'set.inverted': '反转',
+    'set.vertical': '上下转向', 'set.standard': '正常', 'set.inverted': '反转',
+    'set.fov': '垂直视野', 'set.resetFov': '将视野恢复为 {v}°',
+    'set.motion': '动态效果', 'set.system': '跟随系统', 'set.reduced': '始终减弱',
     'set.bars': '敌人血条', 'set.on': '开', 'set.off': '关', 'set.diff': '难度',
     'set.steps': '脚步方位', 'set.ifMuted': '静音时',
     'set.crouch': '下蹲方式', 'set.ads': '开镜方式', 'set.toggle': '切换', 'set.hold': '按住', 'set.cross': '准星颜色',
@@ -5321,7 +5342,7 @@ class Player {
       this.pitch = damp(this.pitch, still ? this.pitch : .35, 3, dt);
       this.applyCamera(dt); return;
     }
-    const zoom = g.camera.fov / CFG.fov;
+    const zoom = g.camera.fov / g.viewSettings.fov;
     this.lookDX = inp.mdx; this.lookDY = inp.invertY ? -inp.mdy : inp.mdy;
     // Follow the sight animation through the transition. The extra factor
     // is exactly one outside ADS, including grenade previews and sprints.
@@ -5418,8 +5439,8 @@ class Player {
     const ads = g.weapons ? g.weapons.ads : 0, bobK = still ? 0 : this.bobAmp * (1 - ads * 0.85);
     const bobY = Math.abs(Math.sin(this.bob)) * 0.014 * bobK - 0.006 * bobK, bobX = Math.cos(this.bob) * 0.006 * bobK;
     const cs = Math.cos(this.yaw), sn = Math.sin(this.yaw);
-    cam.position.set(b.pos.x + cs * bobX, b.pos.y + this.eyeH + this.stepOff - this.landDip + bobY, b.pos.z - sn * bobX);
-    cam.rotation.set(clamp(this.pitch + this.recP, -1.55, 1.55) + sx, this.yaw + this.recY + sy, this.tilt + sz);
+    cam.position.set(b.pos.x + cs * bobX, b.pos.y + this.eyeH + this.stepOff - (still ? 0 : this.landDip) + bobY, b.pos.z - sn * bobX);
+    cam.rotation.set(clamp(this.pitch + this.recP, -1.55, 1.55) + sx, this.yaw + this.recY + sy, (still ? 0 : this.tilt) + sz);
     cam.updateMatrixWorld(true); this.eye.copy(cam.position);
   }
 
@@ -6016,16 +6037,22 @@ class WeaponSystem {
     if (this.throwT >= 0) { this.throwT += dt; if (this.pendingThrow && this.throwT >= this.pendingThrow.at) this.releaseNade(); if (this.throwT >= 0.5) this.throwT = -1; }
     if (this.flashT > 0) {
       this.flashT = Math.max(0, this.flashT - Math.min(dt,this.sinceShot));
-      const k = this.flashT / 0.05;
+      const k = this.flashT / 0.05 * (g.reduceMotion.matches ? .42 : 1);
       this.vmFlash.intensity = 3.2 * k; this.worldFlash.intensity = this.flashPeak * k * k;
       for (const id of ['pistol', 'ar', 'sniper']) { const f = this.models[id].flash; f.material.opacity = k; if (k <= 0) f.visible = false; }
       if (k <= 0) this.worldFlash.intensity = 0;
     }
 
-    const a = smooth(this.ads), fov = lerp(CFG.fov, d.adsFov || CFG.fov, a) + this.sprintBlend * 4 * (1 - a);
-    if (Math.abs(g.camera.fov - fov) > 0.01) { g.camera.fov = fov; g.camera.updateProjectionMatrix(); }
+    this.updateFov();
     this.spreadNow = d.kind === 'gun' ? this.currentSpread(d) : d.kind === 'melee' ? 0.5 : 1.0;
     this.pose(dt, d);
+  }
+
+  updateFov() {
+    const g=this.game, base=g.viewSettings.fov, a=smooth(this.ads);
+    const sprint=g.reduceMotion.matches ? 0 : this.sprintBlend*4*(1-a);
+    const fov=lerp(base,WEAPONS[this.current].adsFov||base,a)+sprint;
+    if (Math.abs(g.camera.fov - fov) > 0.01) { g.camera.fov = fov; g.camera.updateProjectionMatrix(); }
   }
 
   pose(dt, d) {
@@ -7494,8 +7521,18 @@ class UIManager {
   text(key, el, v) { if (this.cache[key] === v) return; this.cache[key] = v; el.textContent = v; }
   style(key, el, prop, v) { if (this.cache[key] === v) return; this.cache[key] = v; el.style.setProperty(prop, v); }
   cls(key, el, name, on) { if (this.cache[key] === on) return; this.cache[key] = on; el.classList.toggle(name, on); }
-  show(name) { this.el[name].classList.remove('hidden'); }
-  hide(name) { this.el[name].classList.add('hidden'); }
+  show(name) {
+    this.el[name].classList.remove('hidden');
+    if (name==='pause') {
+      this.el.hud.inert=true;
+      this.$('pause-options').scrollTop=0;
+      if (!document.hidden) this.$('btn-resume').focus({preventScroll:true});
+    }
+  }
+  hide(name) {
+    this.el[name].classList.add('hidden');
+    if (name==='pause') this.el.hud.inert=false;
+  }
   hideOverlays() { this.hide('start'); this.hide('pause'); this.hide('shop'); this.hide('end'); this.show('hud'); }
   $(id) { return document.getElementById(id); }
   retrigger(el, name) { el.classList.remove(name); void el.offsetWidth; el.classList.add(name); }
@@ -7752,6 +7789,7 @@ class UIManager {
     this.syncAudio();
     this.markChoice('bars', Number(this.showBars));
     this.markChoice('steps',this.steps.mode);
+    g.viewSettings.sync();
     if (g.input) {
       this.markChoice('crouch', Number(g.input.crouchHold));
       this.markChoice('hand', g.input.touch.hand);
@@ -8243,8 +8281,10 @@ class Game {
     Difficulty.load();
     Quality.load();
     this.canvas = document.getElementById('view');
-    this.reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    this.viewSettings = new CameraSettings(this, CFG.fov);
+    this.reduceMotion = this.viewSettings.motion;
     this.still = this.reduceMotion.matches;
+    document.documentElement.classList.toggle('reduce-motion',this.still);
 
     const q = Quality.cfg();
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: q.antialias, powerPreference: q.antialias ? 'high-performance' : 'low-power' }));
@@ -8255,7 +8295,7 @@ class Game {
 
     const aspect = Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight);
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color(0x0c131d); this.scene.fog = new THREE.FogExp2(0x111a26, 0.0135);
-    this.camera = new THREE.PerspectiveCamera(CFG.fov, aspect, 0.07, 1500); this.camera.rotation.order = 'YXZ'; this.scene.add(this.camera);
+    this.camera = new THREE.PerspectiveCamera(this.viewSettings.fov, aspect, 0.07, 1500); this.camera.rotation.order = 'YXZ'; this.scene.add(this.camera);
     this.vmScene = new THREE.Scene(); this.vmCamera = new THREE.PerspectiveCamera(viewmodelFov(aspect), aspect, 0.01, 8);
 
     this.sound = new SoundManager();
@@ -8587,7 +8627,7 @@ class Game {
     }
     this.ui.clearTransient(); this.input.release();
     this.replay.tape.start(this);
-    this.camera.fov = CFG.fov; this.camera.updateProjectionMatrix();
+    this.camera.fov = this.viewSettings.fov; this.camera.updateProjectionMatrix();
     this.bannerDue = true; this.ui.refreshMission();
     if (mode==='restart' && this.rescueMode) this.progress.save();
   }
@@ -8635,7 +8675,7 @@ class Game {
     this.activateMap(this.startIndex);
     this.fx.reset(); this.grenades.reset(); this.loot.reset(); this.manifest.reset();
     this.player.reset(false); this.weapons.reset(); this.enemies.reset(1); this.ui.clearTransient();
-    this.camera.fov = CFG.fov; this.camera.updateProjectionMatrix();
+    this.menuCamera();
     for (const k of ['pause', 'end', 'shop', 'hud', 'help']) this.ui.hide(k);
     this.ui.show('start'); this.ui.refreshStart(); this.ui.refreshMission(); this.dirty = true;
   }
@@ -8843,16 +8883,22 @@ class Game {
   frame(now) {
     requestAnimationFrame(this._frame);
     if (this.contextLost) return;
-    if (this.state === 'replay') { this.replay.update(now,Quality.resolve()); return; }
     // Some browsers change matches without firing a change event. Check
     // before the reduced-motion lobby's early return, including on resume.
     if (this.still!==this.reduceMotion.matches) {
       this.still=this.reduceMotion.matches;
+      document.documentElement.classList.toggle('reduce-motion',this.still);
+      if (this.state==='replay' && this.still) this.replay.suspend();
+      if (this.state==='paused' || this.state==='playing' || this.state==='resuming') {
+        this.weapons.updateFov();
+        this.player.applyCamera();
+      }
       this.sceneQuality();
       this.fx.updateRain(0);
       this.weapons.cases.update(0,this.map,this.sound,this.still);
       this.dirty=true;
     }
+    if (this.state === 'replay') { this.replay.update(now,Quality.resolve()); return; }
     if (this.state === 'menu' && this.still && !this.dirty) return;
     const cap = this.state === 'playing' ? Quality.cfg().fpsCap : 30;
     const raw = this.frameDelta(now, cap);

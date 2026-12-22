@@ -57,8 +57,27 @@
     left 4px top 0,right 4px top 0,left 4px bottom 0,right 4px bottom 0
 }
 .screen-button:hover,.screen-button[aria-pressed=true]{color:#92e5ff;border-color:currentColor}
-.pause-panel{position:relative}
-.pause-panel .screen-button{position:absolute;top:14px;right:14px}
+.pause-panel{--gutter:clamp(12px,3vw,32px)}
+.pause-header{flex:none;display:flex;align-items:center;gap:10px;padding:12px var(--gutter);
+  border-bottom:1px solid var(--c-glass-line);background:linear-gradient(120deg,#1b354b80,#0d172380)}
+#btn-resume{font-size:14px;line-height:1.2;padding:10px clamp(12px,3vw,26px);min-height:44px;letter-spacing:.1em}
+#pause-options{min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px var(--gutter) 22px;
+  scrollbar-width:thin;scrollbar-color:#6b8196 transparent}
+#pause-options .btn-row{align-items:center;gap:8px}
+#pause-options .btn-row .btn{letter-spacing:.06em;font-size:12px;padding:11px 14px;min-height:40px}
+#pause-options .settings .seg{flex-wrap:wrap}
+#set-fov-val::before{content:'↺';margin-right:4px;color:var(--c-cool)}
+.touch-mode #pause-options :is(button,input[type=range],a.btn){min-height:44px}
+.touch-mode #pause-options :is(button,a.btn){min-width:44px}
+.touch-mode .pause-header .screen-button{min-width:44px;min-height:44px}
+.touch-mode #pause-options .settings input{margin:0;cursor:pointer}
+#pause :focus-visible{outline:2px solid var(--c-cool);outline-offset:2px}
+@media(max-height:480px),(max-width:450px){
+  .pause-header{gap:7px;padding-block:7px}
+  #pause-options{padding-block:10px 16px}
+  #pause-options .btn-row .btn{padding:8px 10px;letter-spacing:0}
+  #pause-note{margin-bottom:10px}
+}
 #screen-status{
   position:fixed;z-index:55;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);
   padding:9px 14px;background:#121923;color:#ffd490;border:1px solid #ffcf7f80;border-radius:4px;

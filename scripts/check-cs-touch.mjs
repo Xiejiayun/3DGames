@@ -123,8 +123,24 @@ export async function checkTouch(page) {
       return [i.touch.hand,localStorage.getItem('midnight-port.touchFire'),
         document.querySelector('#set-hand [aria-pressed=true]').dataset.hand];
     }),['left','left','left']);
+    const pauseControls=await page.evaluate(()=>{
+      const options=document.querySelector('#pause-options');
+      const resume=document.querySelector('#btn-resume');
+      const top=resume.getBoundingClientRect().top;
+      options.scrollTop=options.scrollHeight;
+      const rect=resume.getBoundingClientRect();
+      const visible=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)===resume;
+      const targets=[...options.querySelectorAll('button,input[type=range]')].filter(b=>b.getClientRects().length);
+      const size=targets.every(b=>{
+        const {width,height}=b.getBoundingClientRect();
+        return width>=44 && height>=44;
+      });
+      return [options.scrollTop>0,visible,rect.top===top,size,document.querySelector('#hud').inert];
+    });
+    assert.deepEqual(pauseControls,[true,true,true,true,true]);
     await tap('#btn-resume');
     await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');
+    assert.equal(await page.locator('#hud').evaluate(el=>el.inert),false);
     const mirrored=await center('#touch-stick'), leftFire=await center('[data-pad="action"]',2);
     assert.ok(mirrored.x>500 && leftFire.x<100,'left fire button should mirror the thumb positions');
     const push={...mirrored,y:mirrored.y-38};
@@ -143,6 +159,8 @@ export async function checkTouch(page) {
     await send('touchEnd');
     await page.waitForFunction(()=>MIDNIGHT_PORT.weapons.current==='pistol');
     await tap('[data-pad="pause"]');
+    await page.locator('#pause').waitFor({state:'visible'});
+    assert.equal(await page.locator('#pause-options').evaluate(el=>el.scrollTop),0);
     await tap('#set-hand [data-hand="right"]');
     await page.setViewportSize({width:667,height:375});
     await tap('#btn-resume');

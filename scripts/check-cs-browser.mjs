@@ -21,7 +21,7 @@ import { checkFullscreen } from './check-cs-screen.mjs';
 import { checkMotion } from './check-cs-motion.mjs';
 import { checkKeys } from './check-cs-keys.mjs';
 import { checkPlayerPose } from './check-cs-player.mjs';
-import { checkAim } from './check-cs-aim.mjs';
+import { checkAim, checkCameraSettings } from './check-cs-aim.mjs';
 import { checkSmoke } from './check-cs-smoke.mjs';
 import { checkHandling } from './check-cs-handling.mjs';
 import { checkBackup } from './check-cs-backup.mjs';
@@ -256,6 +256,13 @@ try {
           if (name === 'end') u.showEnd(true); else u.show(name);
           const panel = $(name === 'start' ? '.start-content' : '.' + name + '-panel');
           if (panel.scrollWidth > panel.clientWidth + 1) issues.push([lang, name, 'horizontal scroll']);
+          if (name === 'pause') {
+            const options=$('#pause-options'), resume=$('#btn-resume');
+            if(options.scrollWidth>options.clientWidth+1) issues.push([lang,name,'settings overflow']);
+            options.scrollTop=options.scrollHeight;
+            const rect=resume.getBoundingClientRect();
+            if(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)!==resume) issues.push([lang,name,'resume hidden']);
+          }
           if (name === 'start' && $('#btn-deploy').getBoundingClientRect().bottom > innerHeight) issues.push([lang, 'deploy']);
           u.hide(name);
         }
@@ -330,6 +337,7 @@ try {
   report.spatial = await checkSpatialSound(page);
   report.steps = await checkStepCues(page);
   report.aim = await checkAim(page);
+  report.camera = await checkCameraSettings(page);
   assert.deepEqual(errors, []);
   report.errors = errors; report.passed = true;
   await writeFile(join(output, 'report.json'), JSON.stringify(report, null, 2));

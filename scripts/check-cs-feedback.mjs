@@ -1,5 +1,67 @@
 import assert from 'node:assert/strict';
 
+export async function checkScopeGlint(page) {
+  return page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,{player:p,world,mode,sound,replay}=g;
+    const {ready,init}=sound;
+    sound.ready=false;sound.init=()=>{};
+    try {
+      g.setMode('classic');g.beginLevel(4,'new');g.state='playing';
+      const e=g.enemies.list.find(bot=>bot.role==='sniper'),pos=e.body.pos;
+      const check=(ok,name)=>{if(!ok) throw Error('Scope cue · '+g.map.key+' · '+name);};
+      const nodes=g.map.nav.nodes;
+      const sight=(n,h)=>world.lineClear(n.x,n.y+h,n.z,pos.x,pos.y+1.5,pos.z);
+      const open=nodes.find(n=>pos.distanceTo(n)>25 && pos.distanceTo(n)<65 && sight(n,1.62) && sight(n,1));
+      check(open,'no test position');
+      p.body.pos.copy(open);p.eye.copy(open);p.eye.y+=1.62;
+      e.yaw=e.faceYaw=Math.atan2(pos.x-open.x,pos.z-open.z);
+      p.chest(e.aim);e.alerted=e.sees=true;
+      e.aimK=1;e.planT=8;e.seeT=2;e.pauseT=.8;
+      const step=(count=1)=>{
+        for(let i=0;i<count;i++) {
+          g.time+=.025;e.think(.025);e.animate(.025);replay.tape.record(g);
+        }
+        return e.glint.visible;
+      };
+      check(!step(8),'patience');
+      check(step(8),'aim');
+      const first=g.time,scale=e.glint.scale.x;
+      check(step(12) && (g.reduceMotion.matches ? e.glint.scale.x===scale : e.glint.scale.x>scale),'focus');
+      const peak=g.time,peakScale=e.glint.scale.x;
+      const ammo=e.mag;
+      check(!step(8) && e.mag===ammo-1,'release');
+      const after=g.time;
+      const reset=()=>{e.pauseT=.15;e.seeT=2;e.sees=true;e.reloadT=e.duckT=e.throwT=0;};
+      for(const state of [{seeT:0},{sees:false},{reloadT:.8},{duckT:.6},{throwT:.6},{yaw:e.yaw+1}]) {
+        const yaw=e.yaw;reset();Object.assign(e,state);
+        check(!step(),JSON.stringify(state));e.yaw=yaw;
+      }
+      reset();
+      const mid=p.eye.clone().lerp(pos,.5);
+      g.grenades.clouds.push({x:mid.x,cy:mid.y+.72,z:mid.z,r:4,age:1});
+      check(!step(),'smoke');g.grenades.clouds.pop();
+      check(step(),'reacquire');
+      const hidden=nodes.find(n=>!sight(n,1.62) && !sight(n,1));
+      check(hidden,'no cover');
+      // Simulate sight still cached between sensor ticks while the camera is behind cover.
+      p.eye.copy(hidden);p.eye.y+=1.62;
+      check(!step(),'solid cover');
+      g.finish();replay.open();replay.play(false);
+      const copy=replay.world.targets[replay.tape.nodes.indexOf(e.glint)];
+      const seek=time=>{replay.seek(time-replay.track.startTime);replay.update(performance.now(),'low');};
+      seek(peak);check(copy.visible && Math.abs(copy.scale.x-peakScale)<.0001,'review');
+      seek(after);check(!copy.visible,'review shot');
+      seek(first);check(copy.visible && Math.abs(copy.scale.x-scale)<.0001,'rewind');
+      check(!e.glint.visible,'changed original');
+      return {map:g.map.key,first,peak,after};
+    } finally {
+      if(g.state==='replay') replay.close();
+      g.state='paused';g.toMenu();g.setMode(mode);
+      sound.init=init;sound.ready=ready;
+    }
+  });
+}
+
 export async function checkReloadCue(page) {
   const rows=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT,p=g.player,w=g.weapons,ui=g.ui,{mode,faction}=g;

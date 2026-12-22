@@ -3080,6 +3080,22 @@ class TextureFactory {
     g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
     return this.tex(c, { aniso: false });
   }
+  scopeGlint() {
+    const canvas=this.canvas(128,128),ctx=canvas.getContext('2d');
+    ctx.translate(64,64);
+    const flare=(x,y,color)=>{
+      ctx.save();ctx.scale(x,y);
+      const fill=ctx.createRadialGradient(0,0,0,0,0,1);
+      fill.addColorStop(0,color);fill.addColorStop(1,'#ff9d5000');
+      ctx.fillStyle=fill;ctx.fillRect(-1,-1,2,2);
+      ctx.restore();
+    };
+    flare(38,38,'#ff8035bb');
+    flare(64,6,'#ffecd5');
+    flare(5,34,'#ffd490');
+    flare(15,15,'#fff');
+    return this.tex(canvas,{aniso:false});
+  }
   smoke() {
     const c = this.canvas(128, 128), g = c.getContext('2d'), r = this.rng;
     for (let i = 0; i < 22; i++) {
@@ -6670,6 +6686,7 @@ class GrenadeSystem {
 const THROW_TRIALS = [[0.78, 40], [0.78, 54], [0.62, 40], [0.78, 66], [0.62, 54], [1, 54], [1, 66], [0.62, 66], [1, 40]];
 const ROOF_PROBE = [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]];
 const FIELD_RELOAD = 2.1;
+const GLINT_LEAD = .5;
 
 class Enemy {
   constructor(ai, idx, name, cfg) {
@@ -6725,6 +6742,12 @@ class Enemy {
       transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
     }));
     this.glare.position.set(0, -0.036, -0.44); this.glare.scale.set(0.5, 0.5, 1); R.gun.add(this.glare);
+    if (this.role==='sniper') {
+      this.glint=new THREE.Sprite(A.mat.glint);
+      this.glint.position.set(0,.078,-.396); // Just ahead of the scope's sunshade.
+      this.glint.visible=false;
+      R.gun.add(this.glint);
+    }
     this.beam = new THREE.Mesh(A.geo.beam, A.mat.beam); this.beam.position.set(0, -0.036, -0.44); R.gun.add(this.beam);
     this.blob = new THREE.Mesh(A.geo.blob, A.mat.blob); this.blob.rotation.x = -Math.PI / 2; this.blob.position.y = 0.025; grp.add(this.blob);
     R.gait.body=this.body; R.gait.shadow=this.blob;
@@ -7029,6 +7052,7 @@ class Enemy {
 
   think(dt) {
     const g = this.game, P = g.player, b = this.body, S = CFG.ai.speed, A = this.ai;
+    if (this.glint) this.glint.visible=false;
     this.moveX = 0; this.moveZ = 0; this.kneel = false;
     const target = this.sees ? P.body.pos : this.last;
     const toX = target.x - b.pos.x, toZ = target.z - b.pos.z, distP = Math.max(0.01, Math.hypot(toX, toZ));
@@ -7186,7 +7210,11 @@ class Enemy {
     const turn = angDiff(yawTo(this.aim.x-pos.x, this.aim.z-pos.z), this.yaw);
     if (Math.abs(turn) > .31 || this.game.grenades.blocks(pos.x,pos.y+1.5-this.kneelK*.4,pos.z,this.aim.x,this.aim.y,this.aim.z)) return;
     if (this.role === 'sniper') {
-      if (this.pauseT > 0) { this.pauseT -= dt; return; }
+      if (this.pauseT > 0) {
+        this.pauseT -= dt;
+        this.glint.visible=this.pauseT<=GLINT_LEAD;
+        return;
+      }
       this.shoot(); this.pauseT = rand(1.4, 2.2); return;
     }
     if (this.burst > 0) {
@@ -7207,6 +7235,22 @@ class Enemy {
   shotMuzzle(ox,oy,oz) {
     const {gun,tip}=this.rig;
     return clipMuzzle(this.game.world,ox,oy,oz,gun.localToWorld(this.muzzle.copy(tip)));
+  }
+
+  focusLens() {
+    // The firing decision arms the cue. Check the posed lens itself before
+    // recording the frame, since a parapet can hide it but leave the head visible.
+    const g=this.game, eye=g.player.eye, p=this.body.pos, glint=this.glint;
+    const lens=glint.getWorldPosition(_v1);
+    const {x,y,z}=lens;
+    glint.visible=g.player.alive && g.world.lineClear(p.x,p.y+1.5-this.kneelK*.4,p.z,x,y,z) &&
+      clearView(g,x,y,z,eye.x,eye.y,eye.z);
+    if (!glint.visible) return;
+    // Keep a readable core on short screens, with no expansion in reduced motion.
+    const strength=g.reduceMotion.matches ? .78 : .54+.46*smooth(1-this.pauseT/GLINT_LEAD);
+    const pixels=clamp(innerHeight*.031,16,28)*strength;
+    const size=2*pixels*eye.distanceTo(lens)/(innerHeight*g.camera.projectionMatrix.elements[5]);
+    glint.scale.set(size,size,1);
   }
 
   lightCone() {
@@ -7298,6 +7342,7 @@ class Enemy {
     this.pose.reload=0;
     this.sees = false; this.threat = null; this.throwT = 0; this.throwV = null; this.job = null; this.hpShow = 0;
     this.glare.visible = false; this.beam.visible = false; this.blob.visible = false;
+    if (this.glint) this.glint.visible=false;
     this.body.vel.x += (info.dx || 0) * 2.5; this.body.vel.z += (info.dz || 0) * 2.5;
     this.fall = new FallPose(this.yaw,info.dx,info.dz);
     this.game.onEnemyKilled(this, info);
@@ -7393,6 +7438,7 @@ class Enemy {
     const facing = clamp((dx * -Math.sin(this.yaw) + dz * -Math.cos(this.yaw)) / d, 0, 1) * (0.35 + 0.65 * this.aimK);
     const gl = this.role === 'sniper' ? 0.26 + Math.pow(facing, 4) * 0.45 : 0.18 + Math.pow(facing, 6) * 0.3;
     this.glare.scale.set(gl, gl, 1); this.glare.material.opacity = 0.3 + 0.4 * Math.pow(facing, 3);
+    if (this.glint?.visible) this.focusLens();
   }
 }
 
@@ -7407,6 +7453,7 @@ class EnemyAI {
     this.shotGap = 0.1; this.nadeCool = 0; this.scanT = 0; this.sayAt = -9; this.warnAt = -9; this.aware = 0; this.campT = 0;
     this.camp = new THREE.Vector3(); this.threats = [];
     this.mat = {
+      glint: new THREE.SpriteMaterial({map:game.tex.scopeGlint(),blending:THREE.AdditiveBlending,depthWrite:false,fog:false}),
       beam: new THREE.MeshBasicMaterial({ map: game.map.M.shaftTex, color: 0xcfe6ff, transparent: true, opacity: 0.045, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
       blob: new THREE.MeshBasicMaterial({ map:game.shared.contact, color:0x020910, transparent:true, opacity:.68, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2 }),
     };

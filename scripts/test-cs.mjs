@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { atBeacon, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
 import { RANGE, rangeSpawn, RangeRound } from '../games/assets/cs/range-rules.js';
 import { shotGroup, pickShot, shotOffsets } from '../games/assets/cs/range-report.js';
+import { PlatePaint } from '../games/assets/cs/plate-paint.js';
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
 import { SMOKE, SmokeVolumes, smokeDepth, smokeDensity, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { ThrowGuide } from '../games/assets/cs/throw-guide.js';
@@ -116,6 +117,39 @@ test('range front planes match the visible rings, reject misses and obey nearer 
     assert.deepEqual(body.pos,{x:x+(dx?RANGE.depth:RANGE.side),y:.8,z:z-(dz?RANGE.depth:RANGE.side)});
     assert.deepEqual(body.vel,{x:0,y:2,z:0});
   }
+});
+
+test('plate wear retains the last four strikes on each carriage without editing earlier frames',()=>{
+  const paint=new PlatePaint({matches:false});
+  const nodes=[{},{},{}], targets=[{},{},{}];
+  paint.bind(nodes[0],0,null,true);
+  paint.bind(nodes[1],0,null,false);
+  paint.bind(nodes[2],1,null,false);
+  paint.reset();
+  const start=paint.marks;
+  paint.strike({lane:0,side:-.5,height:.12},0);
+  const opening=paint.marks;
+  paint.strike({lane:1,side:0,height:.4},.08);
+  assert.equal(opening[0],paint.marks[0]);
+  for(let i=1;i<6;i++) paint.strike({lane:0,side:i*.08,height:.1},i);
+  paint.seek(paint.marks,6);
+  const replay=paint.copyTo(nodes,targets);
+  replay.seek(opening,0);
+  const hits=mesh=>mesh.material.uniforms.hits.value;
+  assert.equal(hits(nodes[0]),hits(nodes[1]));
+  assert.deepEqual([2,6,10,14].map(i=>hits(nodes[0])[i]),[2,3,4,5]);
+  assert.equal(hits(targets[1])[12],-.5);
+  assert.equal(hits(targets[0])[14],0);
+  assert.ok(hits(targets[0])[15]>0);
+  assert.ok(hits(targets[2]).every(v=>!v));
+  assert.ok(hits(nodes[2])[15]>0);
+  assert.equal(paint.now.value,6);
+  assert.ok(start.every(row=>row.every(v=>!v)));
+  paint.reset();
+  assert.ok(paint.lanes.every(row=>row.value.every(v=>!v)));
+  assert.equal(hits(targets[1])[12],-.5);
+  replay.dispose();
+  paint.dispose();
 });
 
 test('range plates remain separated at both movement limits from the corners of the firing line',()=>{

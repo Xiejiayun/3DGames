@@ -23,18 +23,21 @@ export async function checkRange(page) {
           g.start();
           const round=range.round, {dx,dz}=round.line, cash=p.cash;
           const poses=[];
+          const paint=range.field.paint;
+          const readMarks=layer=>layer.lanes.map(s=>s.value.toString()).join('/');
           const checkPose=event=>{
-            const {aim,active}=poses[event.shot],world=replay.world;
+            const {aim,active,marks}=poses[event.shot],world=replay.world;
             const lamp=range.field.units[active].on;
             check(world.targets[replay.tape.nodes.indexOf(lamp)].visible,'wrong plate at trigger');
             check(world.camera.getWorldDirection(p.eye.clone()).angleTo(aim)<1e-5,'wrong aim at trigger');
+            check(readMarks(world.plates)===marks && world.plates!==paint,'wrong impact history');
           };
           const shoot=(plate,offset=0)=>{
             const x=plate.x-dz*offset-p.eye.x, z=plate.z+dx*offset-p.eye.z;
             p.yaw=Math.atan2(-x,-z); p.pitch=Math.atan2(plate.y-p.eye.y,Math.hypot(x,z));
             i.firePressed=true;
             g.step(.005);ui.update(.005);
-            poses.push({aim:g.camera.getWorldDirection(p.eye.clone()),active:round.active});
+            poses.push({aim:g.camera.getWorldDirection(p.eye.clone()),active:round.active,marks:readMarks(paint)});
           };
           check(!g.enemies.list.length && !g.signal.allies.length && !g.manifest.target && !g.combat,'combat in practice');
           w.select('knife');w.throwNade('frag');g.openShop();
@@ -56,6 +59,8 @@ export async function checkRange(page) {
           const first=range.samples[0];
           check(Math.hypot(first.aim.side,first.aim.height)<.001 && first.view==='ads' &&
             first.burst===1 && first.stance==='stand','opening sight line');
+          const chip=paint.lanes[first.lane].value;
+          check(chip[15]>0 && Math.hypot(chip[12]-first.point.side,chip[13]-first.point.height)<1e-6,'misplaced mark');
           const stock=w.inv.ar.reserve;
           w.reload();advance(64);
           check(!w.reloading && w.inv.ar.mag===30 && w.inv.ar.reserve===stock,'reserve changed');
@@ -116,6 +121,7 @@ export async function checkRange(page) {
           find('.shot-prev').click();
           check(selected().dataset.shot==='2' && !selected().disabled,'missing dark plate link');
           check(!range.samples[2].point && measures()[1]==='—','drift through inactive plate');
+          const finalMarks=readMarks(paint);
           selected().click();
           check(g.state==='replay' && !replay.playing && replay.selected?.shot===2,'review shot');
           replay.update(performance.now(),'low');
@@ -124,6 +130,7 @@ export async function checkRange(page) {
             ui.$('replay-vitals').textContent===g.translate('range.score',{points:4}) &&
             !!ui.$('replay-marks').querySelector('.miss'),'dark plate replay');
           replay.close();
+          check(readMarks(paint)===finalMarks,'replay overwrote marks');
           check(!board.hidden && selected().dataset.shot==='2' && selected()===document.activeElement &&
             find('[data-gun="pistol"]').getAttribute('aria-pressed')==='true','return to filtered shot');
           shotLinks++;
@@ -157,11 +164,12 @@ export async function checkRange(page) {
           }
           g.endPrimary();advance(1);
           check(range.round!==round && !range.round.started && !range.round.points && !g.stats.shots && !g.elapsed,'retry');
+          check(paint.lanes.every(row=>row.value.every(v=>!v)),'stale marks on retry');
           w.select('sniper');advance(12);i.ads=true;advance(9);
           const t=range.round.targets[range.round.active];
           shoot({x:t.x+dx*.13,y:.6,z:t.z+dz*.13});
           check(range.round.started && !range.round.points && !g.stats.hits && range.samples[0].result==='range.frame','post scored');
-          check(!range.samples[0].point,'mark through steel frame');
+          check(!range.samples[0].point && !paint.count,'mark through steel frame');
           g.pause();g.toMenu();
           check(!range.field.root.visible && !range.round && !replay.tape.nodes.length,'range leaked');
         }

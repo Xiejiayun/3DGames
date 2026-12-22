@@ -382,6 +382,8 @@ export class ReplayTape extends ReplayTrack {
     frame.life=life;
     frame.hp=displayedHealth(g.player.health);
     frame.rangePoints=g.rangeMode ? g.range.round.points : undefined;
+    frame.plateMarks=g.rangeMode ? g.range.field.paint.marks : null;
+    frame.plateTime=g.rangeMode ? g.range.round.elapsed : 0;
     frame.scope=g.weapons.scopeK;
     frame.aiming=g.weapons.ads>.5;
     frame.zooming=g.weapons.ads>.1;

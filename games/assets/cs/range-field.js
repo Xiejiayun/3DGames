@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { RANGE, rangeSpawn } from './range-rules.js';
+import { PlatePaint } from './plate-paint.js';
 
 // The scoring boundaries and the painted rings share the same dimensions.
 // The lit face also changes silhouette, so it can be read without color.
@@ -23,7 +24,7 @@ function face(tex,active) {
     ctx.fillRect(-3,52,6,18);
     ctx.rotate(Math.PI/2);
   }
-  return new T.MeshBasicMaterial({map:tex.tex(canvas),toneMapped:false,fog:!active});
+  return tex.tex(canvas);
 }
 
 function brackets(tex) {
@@ -54,8 +55,7 @@ export class RangeField {
     const plate=new T.CircleGeometry(RANGE.radius,64);
     const lit=face(game.tex,true), dark=face(game.tex,false);
     const crown=new T.PlaneGeometry(1.74,1.74), trim=brackets(game.tex);
-    const mark=new T.RingGeometry(.042,.08,16);
-    const chip=new T.MeshBasicMaterial({color:0xfff3bd,toneMapped:false});
+    const wear=this.paint=new PlatePaint(game.reduceMotion);
     const foot=new T.PlaneGeometry(3.05,1.2);
     foot.rotateX(-Math.PI/2);
     const shade=new T.MeshBasicMaterial({map:game.shared.contact,color:0x05101c,transparent:true,
@@ -64,17 +64,18 @@ export class RangeField {
     this.solids=[stands];
     this.caster=new T.Raycaster();
     this.contacts=[];
-    this.units=Array.from({length:5},()=>{
+    this.units=Array.from({length:5},(_,lane)=>{
       const cart=new T.Group(),shadow=new T.Mesh(foot,shade);
       const stem=new T.Mesh(box,steel), back=new T.Mesh(shell,steel);
-      const on=new T.Mesh(plate,lit),off=new T.Mesh(plate,dark);
-      const guide=new T.Mesh(crown,trim),spot=new T.Mesh(mark,chip);
+      const on=wear.bind(new T.Mesh(plate,null),lane,lit,true);
+      const off=wear.bind(new T.Mesh(plate,null),lane,dark,false);
+      const guide=new T.Mesh(crown,trim);
       back.position.z=-.049;
       guide.position.z=.003;
-      cart.add(stem,back,on,off,guide,spot);
+      cart.add(stem,back,on,off,guide);
       this.solids.push(stem,back);
       root.add(cart,shadow);
-      return {cart,shadow,stem,on,off,guide,spot};
+      return {cart,shadow,stem,on,off,guide};
     });
     game.scene.add(root);
   }
@@ -85,6 +86,7 @@ export class RangeField {
     root.position.set(start.x,0,start.z);
     root.rotation.y=start.yaw;
     root.visible=true;
+    this.paint.reset();
     const matrix=new T.Matrix4();
     stands.count=markings.count=0;
     const beam=(mesh,x,y,z,w,h,d)=>mesh.setMatrixAt(mesh.count++,matrix.makeScale(w,h,d).setPosition(x,y,z));
@@ -93,7 +95,6 @@ export class RangeField {
       unit.stem.scale.set(.115,p.y-.32,.1);
       unit.stem.position.set(0,-p.y/2-.06,-.13);
       unit.shadow.position.set(x,.014,z);
-      unit.until=0;
       beam(stands,x,.19,z,2.05,.19,.23);
       beam(markings,x,.215,z+.118,1.76,.034,.01);
       for(const side of [-1,1]) {
@@ -131,19 +132,17 @@ export class RangeField {
     return {t:first.distance,point:first.point,normal};
   }
 
-  strike({lane,side,height},time) {
-    const unit=this.units[lane];
-    unit.spot.position.set(side,height,.01);
-    unit.until=time+.38;
+  strike(hit,time) {
+    this.paint.strike(hit,time);
   }
 
   update(round) {
+    this.paint.seek(this.paint.marks,round.elapsed);
     for(const p of round.targets) {
       const u=this.units[p.lane],active=p.lane===round.active;
       u.cart.position.set(p.base+p.offset,p.y,-p.depth);
       u.on.visible=u.guide.visible=active;
       u.off.visible=!active;
-      u.spot.visible=u.until>round.elapsed;
     }
   }
 }

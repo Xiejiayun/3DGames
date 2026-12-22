@@ -99,6 +99,10 @@ export class ReplayWorld {
         }
       });
     }
+    if(game.rangeMode) {
+      this.plates=game.range.field.paint.copyTo(tape.nodes,this.targets);
+      this.disposables.push(this.plates);
+    }
     this.body={pos:this.hero.position,radius:tape.radius};
     for(const light of game.vmScene.children) if(light.isLight) {
       const clone=light.clone();
@@ -306,6 +310,7 @@ export class ReplayWorld {
     const g=this.game, r=g.renderer, camera=this.camera;
     const frame=this.tape.sample(offset,this.targets), {a,b,t,time}=frame;
     this.collision=this.chase.coverAt(a.drums);
+    if(this.plates) this.plates.seek(a.plateMarks,T.MathUtils.lerp(a.plateTime,b.plateTime,t));
     camera.aspect=g.camera.aspect;
     camera.fov=T.MathUtils.lerp(a.fov,b.fov,t);
     camera.updateProjectionMatrix();

@@ -181,9 +181,9 @@ export class SignalMatch {
       }
     }
     this.cues();
-    if (r.personal>=(this.rewards+1)*5) {
-      this.rewards++;
-      hero.addCash(150);
+    if (r.rewards>this.rewards) {
+      hero.addCash((r.rewards-this.rewards)*SIGNAL.rewardCash);
+      this.rewards=r.rewards;
     }
     this.field.update(this);
     if (r.winner) g.finish();

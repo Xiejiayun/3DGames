@@ -24,6 +24,7 @@ import { slideBody } from '../games/assets/cs/fall.js';
 import { KeyBindings } from '../games/assets/cs/keys.js';
 import { PAD, PadState, standardDevice } from '../games/assets/cs/pad-state.js';
 import { drawHeight, placeLabel, TacticalPlot } from '../games/assets/cs/tactical-map.js';
+import { canCollect, nearestSupply } from '../games/assets/cs/supplies.js';
 import { playerShot } from '../games/assets/cs/cover-shot.js';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
@@ -35,6 +36,50 @@ const { PhysicsWorld, NavGraph } = vm.runInNewContext(`
   ${physics}
   ({ PhysicsWorld, NavGraph });
 `);
+
+test('supply pickups respect walls, elevated walkways, low steps and actual reach',()=>{
+  const w=new PhysicsWorld();
+  w.addBox(-10,-1,-10,10,0,10,{ground:true});
+  const item={x:.75,y:0,z:0}, player={x:-.75,y:0,z:0};
+  assert.ok(canCollect(w,player,item));
+  assert.equal(canCollect(w,{...player,x:-1},item),false);
+  w.addBox(-.08,0,-1,.08,2.5,1,{mat:'metal'});
+  assert.equal(canCollect(w,player,item),false);
+  assert.ok(canCollect(w,{...player,x:.5},item));
+  w.addBox(2,1.6,-2,5,1.9,2,{mat:'metal'});
+  assert.equal(canCollect(w,{x:3,y:1.9,z:0},{x:3,y:0,z:0}),false);
+  assert.equal(canCollect(w,{x:3,y:0,z:0},{x:3,y:1.9,z:0}),false);
+  w.addBox(-5,0,-2,-3,.35,2,{mat:'brick'});
+  assert.ok(canCollect(w,{x:-2.5,y:0,z:0},{x:-3.5,y:.35,z:0}));
+  w.addRamp(-2,3,2,6,0,0,1.5,0,1,{});
+  assert.ok(canCollect(w,{x:-.6,y:.525,z:4},{x:.6,y:.975,z:4}));
+});
+
+test('low funds mark only a useful supply, including vertical distance',()=>{
+  const p={x:0,y:0,z:0}, armor={...p,type:'armor'}, ammo={...p,x:8,type:'ammo'};
+  const cash={...p,z:-6,type:'cash',cash:150}, above={...ammo,x:1,y:7};
+  assert.equal(nearestSupply([armor,{...cash,cash:100}],p,150),null);
+  assert.equal(nearestSupply([armor,ammo,above,cash],p,150),cash);
+  assert.equal(nearestSupply([armor,ammo,above,cash],{...p,y:6},150),above);
+  assert.equal(nearestSupply([cash,{...ammo,x:6}],p,1).type,'ammo');
+});
+
+test('signal resupply countdown and payouts agree at exact, interrupted scoring boundaries',()=>{
+  for(const hz of [20,24,30,50,60,75,90,120,144,165,240]) {
+    const r=new SignalRound();
+    for(let i=0;i<10*hz;i++) {
+      if(i===2*hz) {
+        r.advance(.9,true,true,true);
+        r.advance(2,true,false,false);
+      }
+      assert.equal(r.rewardIn,5-Math.floor(i/hz)%5);
+      assert.equal(r.rewards,Math.floor(i/(5*hz)));
+      r.advance(1/hz,true,false,true);
+    }
+    assert.equal(r.rewards*SIGNAL.rewardCash,300);
+    assert.equal(r.rewardIn,5);
+  }
+});
 
 test('tactical map separates teammates at a beacon without shifting live radar bearings',()=>{
   const canvas={width:800,height:550};

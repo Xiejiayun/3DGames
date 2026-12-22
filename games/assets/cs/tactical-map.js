@@ -148,6 +148,13 @@ export class TacticalPlot {
     const {ctx,size}=this;
     if(icon) {
       const r=radius*size;
+      if(selected) {
+        ctx.save();
+        ctx.beginPath();ctx.arc(x,y,padding,0,Math.PI*2);
+        ctx.strokeStyle='#07121e';ctx.lineWidth=6*size;ctx.stroke();
+        ctx.strokeStyle='#fff';ctx.lineWidth=3*size;ctx.stroke();
+        ctx.restore();
+      }
       ctx.drawImage(icon,x-r,y-r,2*r,2*r);
       drawHeight(ctx,x,y,padding,delta,color,size);
       return;

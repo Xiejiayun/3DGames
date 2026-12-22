@@ -610,6 +610,8 @@ export class Rescue {
     else this.plot(plot);
     const {target,found,icon}=this.game.manifest;
     if (target && !found) plot.pin(target,'','#69e5ff',18,false,icon);
+    // Mission numbers take precedence when several drops share a position.
+    this.game.loot.plot(plot);
     plot.drawLabels();
     const here=project(pos.x,pos.z);
     ctx.save();ctx.translate(here.x,here.y);ctx.rotate(-player.yaw);ctx.scale(k,k);

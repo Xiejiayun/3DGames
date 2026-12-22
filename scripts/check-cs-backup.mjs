@@ -1,5 +1,83 @@
 import assert from 'node:assert/strict';
 
+export async function checkFieldSupplies(page) {
+  return page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,{loot,player:p,weapons:w,ui,mode,sound,input}=g;
+    const {init,ready}=sound,{fallback}=input,{roll}=loot;
+    const choice=ui.shopSel, checks=[];
+    const check=(ok,name)=>{if(!ok) throw Error('Supplies · '+name);checks.push(name);};
+    const empty=()=>{
+      w.reset();p.cash=0;
+      for(const id of ['ar','pistol']) w.inv[id].mag=w.inv[id].reserve=0;
+    };
+    const box=(type,x,y,z)=>{
+      loot.roll=()=>type;
+      loot.drop(x,y,z);
+      return loot.items.at(-1);
+    };
+    const position=p.body.pos;
+    try {
+      sound.init=()=>{};sound.ready=false;input.fallback=true;
+      g.setMode('classic');g.beginLevel(1,'new');g.state='playing';
+      empty();
+      w.backup();ui.update(0);
+      check(ui.el.weapon.textContent.includes(g.translate('slot.knife')) && ui.el.msg.textContent.includes('$300'),'empty field');
+      const spot=g.map.nav.nodes.find(a=>a.y===0 && g.world.bodyFree(a.x,a.y,a.z,.36,1.8));
+      position.copy(spot);
+      const armor=box('armor',spot.x,spot.y,spot.z);
+      p.armor=100;loot.update(.01);
+      check(loot.items.includes(armor) && armor.group.parent===g.scene && !loot.target(),'leave spare armor');
+      p.armor=70;loot.update(.01);
+      check(p.armor===100 && !armor.group.parent && !loot.items.length,'collect damaged armor');
+      const ammo=box('ammo',spot.x,spot.y,spot.z);
+      position.y+=3;
+      loot.update(.01);w.backup();ui.update(0);
+      check(loot.target()===ammo && !w.inv.ar.reserve && ui.el.weapon.textContent.includes('↓3 m'),'ammo below');
+      position.y-=6;ui.update(0);
+      check(ui.el.weapon.textContent.includes('↑3 m'),'ammo above');
+      position.copy(spot);position.z+=65;
+      const cash=box('cash',spot.x,spot.y,spot.z);
+      const markers=[], sheet=ui.$('route-sheet');
+      loot.plot({clip:{c:188,range:164},project:()=>({x:700,y:188}),pin:(...args)=>markers.push(args)});
+      check(markers.length===1 && markers[0][0]===ammo && markers[0][4],'remote focus only');
+      ui.drawRadar();
+      input.keys.add('Tab');ui.update(0);
+      check(!ui.$('map-supplies').hidden && sheet.clientWidth && Object.values(loot.icons).every(i=>i.clientWidth>0),'tactical map key');
+      input.release();ui.update(0);
+      p.cash=150;check(!loot.target(),'affordable shop takes over');
+      p.cash=0;position.copy(spot);loot.update(.01);
+      check(w.inv.ar.reserve===60 && w.inv.pistol.reserve===30 && p.cash===cash.cash && !loot.target(),'ammo and cash');
+      for(let i=0;i<350;i++) w.update(.01);
+      ui.update(0);
+      check(w.inv.ar.mag===30 && !w.reloading && !ui.el.msg.classList.contains('on'),'automatic reload clears empty notice');
+      empty();w.select('knife');for(let i=0;i<50;i++) w.update(.01);
+      p.cash=150;g.openShop();
+      check(ui.shopSel==='pistol','affordable supply with knife drawn');
+      g.closeShop();g.state='paused';g.toMenu();
+
+      g.setMode('signal');g.beginLevel(1,'new');g.state='playing';
+      const m=g.signal, tick=m.squad.update;
+      try {
+        m.squad.update=()=>{};
+        empty();p.shield=0;p.body.onGround=true;position.copy(m.point);
+        m.tick(3.1);ui.update(0);
+        check(m.round.rewardIn===2 && !p.cash && ui.el.weapon.textContent.includes('$150'),'signal reward hint');
+        const e=g.enemies.list[0];
+        e.shield=0;e.body.onGround=true;e.body.pos.copy(m.point);m.tick(1);
+        check(m.round.rewardIn===2 && m.round.owner==='contested','contested pauses reward');
+        e.body.pos.x+=9;m.tick(1.9);ui.update(0);
+        check(p.cash===150 && m.rewards===1 && ui.el.weapon.textContent===g.translate('hud.restock'),'exact payout and shop hint');
+        g.openShop();check(g.buy('pistol') && !p.cash && w.isFull('pistol'),'use earned cash');
+        g.closeShop();
+      } finally {m.squad.update=tick;}
+      return checks;
+    } finally {
+      loot.roll=roll;input.release();g.state='paused';g.toMenu();ui.shopSel=choice;g.setMode(mode);
+      sound.init=init;sound.ready=ready;input.fallback=fallback;
+    }
+  });
+}
+
 export async function checkSidearmShop(page) {
   const result=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT,{player:p,weapons:w,input,ui,mode,sound}=g;

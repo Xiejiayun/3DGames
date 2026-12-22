@@ -720,6 +720,11 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
         <span data-i18n="map.level">⌃ Above you · ⌄ Below you</span>
         <span id="map-scale">20 m</span>
       </div>
+      <div id="map-supplies" class="map-supplies" hidden>
+        <span data-supply="ammo"><span data-i18n="map.ammo">Ammo</span></span>
+        <span data-supply="cash"><span data-i18n="map.cash">Cash</span></span>
+        <span data-supply="armor"><span data-i18n="map.armor">Armor</span></span>
+      </div>
     </div>
     <div class="mission-summary">
       <div id="help-board" class="match-board" hidden></div>
@@ -1091,6 +1096,7 @@ import { Rescue, missionFor } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
 import { GamepadInput, PAD_LABELS, PAD_LEGEND, PAD_TEXT } from './assets/cs/gamepad.js';
 import { SignalMatch } from './assets/cs/signal.js';
+import { SIGNAL } from './assets/cs/signal-rules.js';
 import { CampaignProgress, stageFits } from './assets/cs/progress.js';
 import { ThrowGuide } from './assets/cs/throw-guide.js';
 import { THROW, attachDigits, bindDigits, poseThrow, resetThrow } from './assets/cs/throw-pose.js';
@@ -1119,6 +1125,7 @@ import { Cases } from './assets/cs/cases.js';
 import { Acoustics } from './assets/cs/acoustics.js';
 import { FootstepCues } from './assets/cs/footstep-cues.js';
 import { TacticalPlot, drawDistrict, isOverpass, drawHeight } from './assets/cs/tactical-map.js';
+import { SUPPLY_COLORS, supplyIcon, canCollect, nearestSupply } from './assets/cs/supplies.js';
 import { playerShot } from './assets/cs/cover-shot.js';
 
 /* ───────────────────────────── helpers & tuning ───────────────────────────── */
@@ -2042,7 +2049,7 @@ const I18N = {
     'signal.brief': 'Lead two allies against a rival squad. Hold the ring to earn a point per second. First to 60 or ahead after three beacons wins.',
     'signal.pc': '{bindE} alternates between regroup and attack. Respawn in 3s.',
     'signal.touch': 'Tap the order under the radar to regroup or attack. Respawn in 3s.',
-    'signal.rules': 'The beacon moves every 40s. Both teams inside pause scoring. Stand at the same height as the ring. Every 5s of personal control pays $150.',
+    'signal.rules': 'The beacon moves every {interval}s. Both teams inside pause scoring. Stand at the same height as the ring. Every {rewardEvery}s of personal control pays ${rewardCash}.',
     'signal.tie': 'Tied at the end? Hold for two uninterrupted seconds in overtime. After 15s it’s a draw.',
     'signal.best': '{wins} wins · Best hold {seconds}s',
     'signal.hotkeys': '<b>{bindE}</b> Squad order · <b>Tab</b> Map · <b>{bindB}</b> Shop · <b>{bindG}</b> Frag · <b>{bindV}</b> Smoke',
@@ -2115,6 +2122,7 @@ const I18N = {
     'rescue.above': 'Upper level', 'rescue.below': 'Lower level',
     'guide.here': 'Current location',
     'map.north': '↑ North', 'map.level': '⌃ Above you · ⌄ Below you',
+    'map.ammo': 'Ammo', 'map.cash': 'Cash', 'map.armor': 'Armor',
     'guide.sweep': 'The last two opponents trigger an orange search area every 7 s. Red pings mark where shots were fired.',
     'guide.cancel': 'Stop tracking manifest',
     'guide.choose': 'Choose a destination',
@@ -2256,9 +2264,12 @@ const I18N = {
     'c.fire': 'That drum is going to blow!', 'c.down': 'Man down!',
     'msg.noNade': 'No {name} left — press {bindB} to buy',
     'msg.notOwned': '{name} not owned — press {bindB} to buy',
-    'msg.noReserve': 'No reserve ammo — press {bindB} to buy',
+    'msg.noReserve': 'No reserve ammo',
     'msg.outOfAmmo': 'Out of ammo — press {bindB} to buy',
     'hud.restock': '{bindB} · Resupply', 'hud.touchRestock': 'Tap Shop', 'hud.backup': 'Switching to {name}',
+    'hud.findSupply': '{item} {range}', 'msg.findSupply': 'Out of ammo · Follow the white ring on the radar',
+    'hud.earn': 'Hold {s}s · ${cash}', 'msg.earn': 'Hold the point for {s}s more to earn ${cash} for ammo',
+    'hud.switch': 'Swap · {name}', 'msg.knife': 'Out of ammo · A knife kill earns ${cash}',
     'hud.reloading': 'Reload · {s}s', 'hud.reloadPaused': 'Reload paused',
     'msg.killed': '{name} eliminated  +{cash}',
     'msg.left': '{n} hostiles left', 'msg.lastOne': 'One hostile left',
@@ -2348,7 +2359,7 @@ const I18N = {
     'signal.brief': '与两名队友争夺信标。独占光圈每秒得 1 分，先到 60 分或三轮信标结束时领先的一队获胜。',
     'signal.pc': '按 {bindE} 切换集结与抢点，倒下后 3 秒返场。',
     'signal.touch': '点击雷达下方的指令切换集结与抢点，倒下后 3 秒返场。',
-    'signal.rules': '每 40 秒切换信标。双方同时在圈内就暂停计分，必须站在光圈所在楼层。亲自守点每满 5 秒获得 $150。',
+    'signal.rules': '每 {interval} 秒切换信标。双方同时在圈内就暂停计分，必须站在光圈所在楼层。亲自守点每满 {rewardEvery} 秒获得 ${rewardCash}。',
     'signal.tie': '平分时进入加时。连续独占 2 秒获胜，15 秒内未决出胜负则平局。',
     'signal.best': '累计获胜 {wins} 场 · 最长守点 {seconds} 秒',
     'signal.hotkeys': '<b>{bindE}</b> 小队指令 · <b>Tab</b> 地图 · <b>{bindB}</b> 补给 · <b>{bindG}</b> 手雷 · <b>{bindV}</b> 烟雾',
@@ -2421,6 +2432,7 @@ const I18N = {
     'rescue.above': '上层', 'rescue.below': '下层',
     'guide.here': '当前位置',
     'map.north': '↑ 北', 'map.level': '⌃ 比你高 · ⌄ 比你低',
+    'map.ammo': '弹药', 'map.cash': '现金', 'map.armor': '护甲',
     'guide.sweep': '剩下两名对手时，橙圈每 7 秒更新一次大致搜索区域。红点标记最近的开火位置。',
     'guide.cancel': '取消货单导航',
     'guide.choose': '指定目的地',
@@ -2562,9 +2574,12 @@ const I18N = {
     'c.fire': '油桶要炸了！', 'c.down': '有人倒下了！',
     'msg.noNade': '{name}已用完 —— 按 {bindB} 购买',
     'msg.notOwned': '尚未拥有{name} —— 按 {bindB} 购买',
-    'msg.noReserve': '备用弹药耗尽 —— 按 {bindB} 购买',
+    'msg.noReserve': '备用弹药耗尽',
     'msg.outOfAmmo': '弹药耗尽 —— 按 {bindB} 购买',
     'hud.restock': '{bindB} · 补给弹药', 'hud.touchRestock': '点商店补给', 'hud.backup': '切换至{name}',
+    'hud.findSupply': '{item} {range}', 'msg.findSupply': '弹药耗尽 · 跟随雷达白圈拾取补给',
+    'hud.earn': '守点 {s} 秒 · ${cash}', 'msg.earn': '再守点 {s} 秒可得 ${cash}，用来补充手枪弹药',
+    'hud.switch': '切换 · {name}', 'msg.knife': '弹药耗尽 · 用匕首击倒对手可得 ${cash}',
     'hud.reloading': '换弹 · {s} 秒', 'hud.reloadPaused': '换弹暂停',
     'msg.killed': '已击毙 {name}  +{cash}',
     'msg.left': '还剩 {n} 名敌人', 'msg.lastOne': '只剩最后 1 名敌人',
@@ -6128,6 +6143,9 @@ class WeaponSystem {
     const item=this.inv[id];
     return WEAPONS[id].kind==='gun' && item.owned && !item.mag && !item.reserve;
   }
+  outOfAmmo() {
+    return this.dry('ar') && this.dry('pistol') && (!this.inv.sniper.owned || this.dry('sniper'));
+  }
   resetBolt() {
     this.boltHold=!!WEAPONS[this.current].lockBack && this.inv[this.current].mag===0;
     this.boltK=this.boltHold ? 1 : 0;
@@ -6142,7 +6160,7 @@ class WeaponSystem {
     const id=choices.find(key=>this.inv[key].mag>0) || choices[0];
     const g=this.game;
     if(!id) {
-      g.ui.message(tr(g.input.touch.enabled?'hud.touchRestock':'msg.outOfAmmo'));
+      g.ui.message(g.ui.restockHint(true),1.9,true);
       return;
     }
     g.input.fire=g.input.firePressed=false;
@@ -7828,17 +7846,17 @@ class DockManifest {
 }
 
 /* ──────────────────────────────── LootSystem ──────────────────────────────── */
-const LOOT_TYPES = { cash: { color: 0x72f0a4, label: 'CASH' }, ammo: { color: 0xffb23e, label: 'AMMO' }, armor: { color: 0x4fb4ff, label: 'ARMOR PLATES' } };
-
 class LootSystem {
   constructor(game) {
     this.game = game; this.items = [];
     this.caseGeo = new THREE.BoxGeometry(0.54, 0.3, 0.38); this.bandGeo = new THREE.BoxGeometry(0.56, 0.05, 0.4);
     this.latchGeo = new THREE.BoxGeometry(0.1, 0.07, 0.42); this.beamGeo = new THREE.CylinderGeometry(0.24, 0.05, 3.2, 12, 1, true).rotateX(Math.PI);
     this.caseMat = new THREE.MeshStandardMaterial({ color: 0x1c2126, roughness: 0.55, metalness: 0.35 });
-    this.mats = {};
-    for (const k of Object.keys(LOOT_TYPES)) {
-      const c = LOOT_TYPES[k].color;
+    this.mats = {}; this.icons={};
+    for (const [k,c] of Object.entries(SUPPLY_COLORS)) {
+      const icon=this.icons[k]=supplyIcon(k);
+      icon.setAttribute('aria-hidden','true');
+      document.querySelector('[data-supply="'+k+'"]').prepend(icon);
       this.mats[k] = {
         band: new THREE.MeshBasicMaterial({ color: c }),
         beam: new THREE.MeshBasicMaterial({ map: game.map.M.shaftTex, color: c, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
@@ -7847,6 +7865,27 @@ class LootSystem {
     }
   }
   reset() { for (const it of this.items) this.game.scene.remove(it.group); this.items.length = 0; }
+  target() {
+    const {player,weapons}=this.game, missing=CFG.eco.pistol-player.cash;
+    if(!player.alive || missing<=0 || !weapons.outOfAmmo()) return null;
+    return nearestSupply(this.items,player.body.pos,missing);
+  }
+  plot(plot) {
+    const focus=this.target();
+    const mark=(it,selected)=>{
+      if(plot.clip && !selected) {
+        const {x,y}=plot.project(it.x,it.z), {c,range}=plot.clip;
+        if(Math.hypot(x-c,y-c)>range) return;
+      }
+      const radius=selected ? 16 : plot.clip ? 11 : 13;
+      plot.pin(it,'',SUPPLY_COLORS[it.type],radius,selected,this.icons[it.type]);
+    };
+    // Prioritize the supply we can use on the map. Draw it last on
+    // the rotating radar, which deliberately preserves exact positions.
+    if(focus && !plot.clip) mark(focus,true);
+    for(const it of this.items) if(it!==focus) mark(it,false);
+    if(focus && plot.clip) mark(focus,true);
+  }
   roll() {
     const P = this.game.player, W = this.game.weapons, r = Math.random();
     let type = r < 0.5 ? 'cash' : r < 0.8 ? 'ammo' : 'armor';
@@ -7875,9 +7914,11 @@ class LootSystem {
   update(dt) {
     const P = this.game.player, p = P.body.pos;
     for (let i = this.items.length - 1; i >= 0; i--) {
-      const it = this.items[i]; it.t += dt;
+      const it = this.items[i];
+      if(!this.game.reduceMotion.matches) it.t += dt;
       it.box.rotation.y = it.t * 1.7; it.box.position.y = Math.sin(it.t * 2.4) * 0.07; it.box.rotation.z = Math.sin(it.t * 1.3) * 0.08;
-      if (P.alive && Math.hypot(p.x - it.x, p.z - it.z) < 1.75 && p.y - it.y > -1.2 && p.y - it.y < 2.2) { this.collect(it); this.items.splice(i, 1); }
+      if(it.type==='armor' && P.armor>=CFG.player.maxAp) continue;
+      if (P.alive && canCollect(this.game.world,p,it)) { this.collect(it); this.items.splice(i, 1); }
     }
   }
 }
@@ -8127,7 +8168,12 @@ class UIManager {
     while (this.el.toasts.children.length >= 3) this.el.toasts.removeChild(this.el.toasts.firstChild);
     this.transient(this.el.toasts, node, kind==='look' ? 4.5 : 2.6);
   }
-  message(text, dur = 1.9) { this.el.msg.textContent = text; this.el.msg.classList.add('on'); this.msgT = dur; }
+  message(text, dur = 1.9, restock=false) {
+    this.el.msg.textContent = text;
+    this.el.msg.classList.add('on');
+    this.msgT = dur;
+    this.restockNotice=restock;
+  }
   damage(amount,bearing,level=0) {
     this.dmgFlash = Math.max(this.dmgFlash,clamp(0.32 + amount / 45, 0, 0.9));
     if (Number.isFinite(bearing)) this.incoming.note(this.game.time,bearing,level,Math.round(amount));
@@ -8413,6 +8459,7 @@ class UIManager {
     const sheet = this.$('route-sheet');
     sheet.hidden = false;
     this.$('map-name').textContent=tr('site.'+g.map.key);
+    this.$('map-supplies').hidden=!g.loot.items.length;
     sheet.setAttribute('aria-label',tr('site.'+g.map.key)+' · '+tr('map.level'));
     if (g.rescueMode) g.rescue.guide();
     if (g.mode==='classic') g.search.update(0);
@@ -8430,7 +8477,7 @@ class UIManager {
       this.$('help-mission').innerHTML =
         row(label,tr('mode.signal')+' · '+tr('signal.result',round),true) +
         '<ol class="itinerary">'+stops+'</ol>' +
-        row(tr('help.objective'),tr('signal.brief')+' '+tr('signal.rules')) +
+        row(tr('help.objective'),tr('signal.brief')+' '+tr('signal.rules',SIGNAL)) +
         row(tr('help.win'),tr('signal.tie')) +
         row(tr('signal.command'),tr(g.input.touch.enabled?'signal.touch':'signal.pc')) +
         row(tr('board.assists'),tr('board.rule'));
@@ -8461,6 +8508,23 @@ class UIManager {
       row(tr('help.win'), tr('help.win.text')) + row(tr('help.lose'), tr('help.lose.text')) +
       row(tr('help.rules'), tr('help.rules.text', { hp: CFG.player.maxHp, heavy: CFG.ai.heavyHp, s: Difficulty.def.regen, h: CFG.fall.safe })) +
       row(tr('help.eco'), tr('help.eco.text', { kill: money(CFG.eco.kill) })) + row(tr('help.tips'), tr('help.tips.text'));
+  }
+
+  restockHint(message=false) {
+    const g=this.game, w=g.weapons;
+    if (g.player.cash>=CFG.eco.pistol)
+      return tr(g.input.touch.enabled ? 'hud.touchRestock' : message ? 'msg.outOfAmmo' : 'hud.restock');
+    if (!w.outOfAmmo()) {
+      const id=['pistol','ar','sniper'].find(key=>w.available(key) && !w.dry(key));
+      return tr('hud.switch',{name:WEAPONS[id].short});
+    }
+    if (g.signalMode) return tr(message?'msg.earn':'hud.earn',{s:g.signal.round.rewardIn,cash:SIGNAL.rewardCash});
+    const item=g.loot.target();
+    if (!item) return message ? tr('msg.knife',{cash:CFG.eco.kill}) : tr('hud.switch',{name:tr('slot.knife')});
+    if (message) return tr('msg.findSupply');
+    const p=g.player.body.pos,dy=item.y-p.y,dir=dy>1.8?'↑':dy< -1.8?'↓':'';
+    const metres=Math.ceil(Math.hypot(item.x-p.x,dy,item.z-p.z));
+    return tr('hud.findSupply',{item:tr('map.'+item.type),range:dir+metres+' m'});
   }
 
   shopInfo(id) {
@@ -8564,7 +8628,7 @@ class UIManager {
       this.$('end-sub').textContent=tr('signal.result',r);
       this.$('st-kills').textContent=String(s.kills);
       this.$('st-time').textContent=formatTime(Math.round(r.elapsed));
-      this.$('end-note').textContent=tr('signal.stats',{seconds:Math.floor(r.personal+1e-7),deaths:match.deaths,cash:match.rewards*150});
+      this.$('end-note').textContent=tr('signal.stats',{seconds:Math.floor(r.personal+1e-7),deaths:match.deaths,cash:match.rewards*SIGNAL.rewardCash});
       this.$('end-next').textContent=tr('signal.best',match.best);
       this.$('btn-next').textContent=tr('signal.replay');
     } else if (g.rescueMode && win) {
@@ -8684,7 +8748,7 @@ class UIManager {
     const plot=new TacticalPlot(ctx,(x,z)=>toR(x,z,{}),p,{c,range:c-24});
     if (g.mode==='classic') g.search.draw(plot,k);
     for (const cl of g.grenades.clouds) { toR(cl.x, cl.z, q); ctx.fillStyle = 'rgba(190,198,206,0.42)'; ctx.beginPath(); ctx.arc(q.x, q.y, Math.max(2, cl.r * k), 0, TAU); ctx.fill(); }
-    for (const it of g.loot.items) { toR(it.x, it.z, q); ctx.fillStyle = it.type === 'cash' ? '#72f0a4' : it.type === 'ammo' ? '#ffb23e' : '#4fb4ff'; ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(Math.PI / 4); ctx.fillRect(-5, -5, 10, 10); ctx.restore(); }
+    g.loot.plot(plot);
     for (const e of g.enemies.list) {
       if (!e.alive) continue; const age = g.time - e.lastFire; if (age > 2.8) continue;
       toR(e.shotOrigin.x, e.shotOrigin.z, q); let rx = q.x - c, ry = q.y - c;
@@ -8764,7 +8828,7 @@ class UIManager {
     }
     const dry=W.dry(W.current) && !W.pending;
     const loading=P.alive && W.reloading;
-    let title=dry ? tr(g.input.touch.enabled?'hud.touchRestock':'hud.restock') : weaponName(W.current);
+    let title=dry ? this.restockHint() : weaponName(W.current);
     if (loading) {
       const left=Math.max(1,Math.ceil((d.reload-W.reloadT)*10-1e-6));
       title=W.tossing ? tr('hud.reloadPaused') : tr('hud.reloading',{s:(left/10).toFixed(1)});
@@ -8817,7 +8881,17 @@ class UIManager {
     this.style('vig', E.vig, 'opacity', Math.max(this.dmgFlash*(still ? .65 : 1),low).toFixed(2));
     this.whiteK=Math.max(0,this.whiteK-dt*1.7);
     this.style('white', E.flash, 'opacity', (this.whiteK*(still ? .2 : 1)).toFixed(2));
-    if (this.msgT > 0) { this.msgT -= dt; if (this.msgT <= 0) E.msg.classList.remove('on'); }
+    if (this.msgT > 0) {
+      this.msgT -= dt;
+      if(this.restockNotice) {
+        if(!dry || !P.alive) this.msgT=0;
+        else {
+          const hint=this.restockHint(true);
+          if(E.msg.textContent!==hint) E.msg.textContent=hint;
+        }
+      }
+      if (this.msgT <= 0) E.msg.classList.remove('on');
+    }
     if (this.tipT > 0) { this.tipT -= dt; if (this.tipT <= 0) E.tip.classList.remove('on'); }
     if (g.state === 'playing') { this.foeBars(dt); this.blasts.update(g); }
     for (let i = this.timed.length - 1; i >= 0; i--) {
@@ -9322,16 +9396,15 @@ class Game {
     if (this.state !== 'playing' || !this.player.alive) return;
     this.state = 'shop'; this.input.release(); this.ui.$('shop-note').textContent = '';
     const w=this.weapons,cash=this.player.cash;
-    if(w.dry(w.current)) {
-      const noAmmo=['ar','sniper','pistol'].every(id=>!w.available(id) || w.dry(id));
-      this.ui.shopSel=noAmmo && cash<CFG.eco[w.current] && cash>=CFG.eco.pistol ? 'pistol' : w.current;
-    }
+    const dry=w.dry(w.current), cost=dry?CFG.eco[w.current]:CFG.eco.ar;
+    const sidearm=w.outOfAmmo() && cash<cost && cash>=CFG.eco.pistol;
+    if(sidearm || dry) this.ui.shopSel=sidearm ? 'pistol' : w.current;
     if (this.ui.showcase.needsThumbs) this.ui.showcase.thumbs();
     this.ui.refreshShop(); this.ui.hide('help'); this.ui.show('shop');
     this.ui.$('shop').querySelector('.shop-body').scrollTop=0;
     const selected=this.ui.shopItems[this.ui.shopSel];
     if(!this.input.touch.enabled) selected.focus({preventScroll:true});
-    if(w.dry(w.current)) selected.scrollIntoView({block:'nearest'});
+    if(sidearm || dry) selected.scrollIntoView({block:'nearest'});
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
   }
   closeShop() {

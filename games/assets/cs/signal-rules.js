@@ -20,7 +20,7 @@ export const SIGNAL_ROUTES = {
 
 export const SIGNAL = Object.freeze({
   interval:40, legs:3, limit:60, radius:2.9, overtime:15, decider:2,
-  respawn:3, grace:2.4,
+  respawn:3, grace:2.4, rewardEvery:5, rewardCash:150,
 });
 
 const EPS = 1e-7;
@@ -48,6 +48,8 @@ export class SignalRound {
   }
   get home() { return Math.floor(this.held.home+EPS); }
   get away() { return Math.floor(this.held.away+EPS); }
+  get rewards() { return Math.floor((this.personal+EPS)/SIGNAL.rewardEvery); }
+  get rewardIn() { return Math.ceil((this.rewards+1)*SIGNAL.rewardEvery-this.personal-EPS); }
 
   // Emit an event at each boundary. The caller must sample occupancy at the
   // new location before advancing the rest of the frame.

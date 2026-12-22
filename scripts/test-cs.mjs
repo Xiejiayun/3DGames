@@ -1144,6 +1144,58 @@ test('blast warnings merge adjacent bearings, preserve urgency, and count only l
   assert.deepEqual(ranked.map(s=>s.fuse),[.1,1,1.1]);
 });
 
+test('equal fuses keep their order through Float32 playback and the three-warning limit',()=>{
+  const eye={x:-3.3,y:1.64,z:-17.6};
+  const items=[[0,5],[5,0],[-3,-4],[0,-5]].map(([x,z])=>
+    ({type:'frag',x:eye.x+x,y:.15,z:eye.z+z,fuse:1}));
+  const directions=(list,p)=>blastWarnings(list,[],p,0,124).map(s=>Number(s.angle.toFixed(4)));
+  const round=({x,y,z,...rest})=>({x:Math.fround(x),y:Math.fround(y),z:Math.fround(z),...rest});
+  const live=directions(items,eye);
+  assert.equal(live.length,3);
+  assert.deepEqual(directions(items.map(round),round(eye)),live);
+});
+
+test('seeking over simultaneous explosions removes only their sources at the hit time',()=>{
+  const tape=new ReplayTape(),hero=new Scene(),camera=new Scene();
+  const item=type=>({mesh:new Scene(),type,rest:true,fuse:.025,blink:{visible:true}});
+  const frag=item('frag'),other=item('frag'),smoke=item('smoke');
+  const drums=[{i:0,fuse:.025},{i:1,fuse:.3}];
+  const g={camera,weapons:{root:new Scene(),vmFlash:{intensity:0},scopeK:0},
+    player:{alive:true,body:{height:1.8,radius:.36},avatar:{update:()=>({root:hero})},health:100,yaw:.6},
+    signal:{allies:[]},enemies:{list:[]},manifest:{group:new Scene()},map:{drums},
+    grenades:{clouds:[],list:[frag,other,smoke]},time:0};
+  tape.start(g);
+  tape.record(g);
+  tape.event(.025,'blast',{item:frag.mesh.id});
+  tape.event(.025,'blast',{drum:0});
+  g.grenades.list.shift();
+  other.blink.visible=false;
+  drums[0].done=true;
+  drums[1].fuse=.25;
+  g.time=.05;tape.record(g,true);
+  const seek=t=>tape.sample(t,[]).a;
+  const before=seek(.024);
+  assert.equal(before.yaw,.6);
+  assert.equal(before.items.length,3);
+  assert.ok(before.items[1].blink && before.items[1].rest);
+  assert.equal(before.burning[1].fuse,.3);
+  for(const t of [.025,.04,.05,.025]) {
+    const frame=seek(t);
+    assert.deepEqual(frame.items.map(i=>i.id),[other.mesh.id,smoke.mesh.id]);
+    assert.deepEqual(frame.burning.map(d=>d.i),[1]);
+    assert.equal(frame.drums,1);
+  }
+  assert.equal(seek(.05).items[0].blink,false);
+  assert.equal(seek(.024).items.length,3);
+  assert.equal(before.burning.length,2);
+  assert.equal(before.drums,0);
+  g.time=0;g.grenades.list=[];drums[1].fuse=0;
+  tape.start(g);tape.record(g,true);
+  assert.equal(seek(0).items,null);
+  assert.equal(seek(0).burning,null);
+  assert.equal(seek(0).flames,null);
+});
+
 test('a near miss follows the closest point on the open shot segment',()=>{
   const a=new Acoustics(), ear={x:0,y:1.5,z:0,yaw:0};
   const pass=(x,y,z,end=30)=>a.nearMiss(ear,x,y,z,0,0,1,end);

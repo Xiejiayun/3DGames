@@ -124,7 +124,26 @@ class ReplayTrack {
     // different normalization path when its two inputs are identical.
     const left=poses.read(a,poses.left),right=a===b ? left : poses.read(b,poses.right);
     for(let i=0;i<targets.length;i++) pose(targets[i],left,right,t,i*width);
-    return {a,b,t,time};
+    return {a:this.afterBlasts(a,b,time),b,t,time};
+  }
+
+  // A detonation can occur between 20 Hz poses. Retire its source on
+  // the actual blast, including at a hit bookmark. Keep both clips immutable.
+  afterBlasts(a,b,time) {
+    if(a===b || time<=a.time || (a.drums===b.drums && !a.items)) return a;
+    let sample=a;
+    for(let i=this.events.length-1;i>=0;i--) {
+      const e=this.events[i];
+      if(e.time<=a.time) break;
+      if(e.kind!=='blast' || e.time>time+1e-7) continue;
+      if(sample===a) sample={...a};
+      if(e.drum!=null) {
+        sample.drums|=1<<e.drum;
+        sample.burning=sample.burning?.filter(d=>d.i!==e.drum);
+      }
+      if(e.item!=null) sample.items=sample.items?.filter(item=>item.id!==e.item);
+    }
+    return sample;
   }
 
   item(item,mesh,{b,t}) {
@@ -164,6 +183,7 @@ export class ReplayTape extends ReplayTrack {
   start(g) {
     this.clear();
     this.recording=true;
+    this.radius=g.player.body.radius;
     for(const item of g.loot?.items || []) this.drop(0,item);
     // Pose nodes in the same traversal order as their playback clones.
     this.roots=[g.camera,g.weapons.root,...g.enemies.list.map(e=>e.group),...g.signal.allies.map(e=>e.group)];
@@ -317,6 +337,7 @@ export class ReplayTape extends ReplayTrack {
     frame.fov=g.camera.fov;
     frame.alive=g.player.alive;
     frame.height=g.player.body.height;
+    frame.yaw=g.player.yaw;
     frame.life=g.signalMode ? g.signal.deaths : 0;
     frame.hp=displayedHealth(g.player.health);
     frame.rangePoints=g.rangeMode ? g.range.round.points : undefined;
@@ -347,12 +368,25 @@ export class ReplayTape extends ReplayTrack {
       frame.score=undefined;
     }
     frame.drums=0;
-    for(const d of g.map.drums) if(d.done) frame.drums|=1<<d.i;
+    frame.burning=null;
+    for(const d of g.map.drums) {
+      if(d.done) frame.drums|=1<<d.i;
+      else if(d.fuse>0) (frame.burning??=[]).push({i:d.i,fuse:d.fuse});
+    }
+    // Sample the small subset of active fuel flames. A replay can seek
+    // in either direction without running a particle simulation or RNG.
+    frame.flames=g.fx?.flames?.length ? g.fx.flames.map(s=>({
+      id:s.id,x:s.position.x,y:s.position.y,z:s.position.z,size:s.scale.x,
+      color:s.material.color.getHex(),opacity:s.material.opacity,spin:s.material.rotation,
+    })) : null;
+    frame.dim=!!frame.flames && g.reduceMotion.matches;
     frame.clouds=g.grenades.clouds.length
       ? g.grenades.clouds.map(({x,cy,z,r,age})=>({x,cy,z,r,age})) : null;
-    frame.items=g.grenades.list.length
-      ? g.grenades.list.map(({mesh,type})=>{const data=new Float32Array(width);storePose(mesh,data,0);return {id:mesh.id,type,data};})
-      : null;
+    frame.items=g.grenades.list.length ? g.grenades.list.map(({mesh,type,fuse,rest,blink})=>{
+      const data=new Float32Array(width);
+      storePose(mesh,data,0);
+      return {id:mesh.id,type,data,fuse,rest,blink:blink?.visible};
+    }) : null;
     this.preserveExchange(time);
     if(final) {
       this.candidate=null;

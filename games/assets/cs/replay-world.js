@@ -32,6 +32,17 @@ export class ReplayWorld {
     this.lines=[];
     this.blasts=[];
     this.items={frag:[],smoke:[]};
+    this.lamps=[];
+    this.flames=[];
+    this.frags=[];
+    this.burning=[];
+    // Skip the source barrel itself in cover tests, using the collider
+    // owned by the replay world even when the live barrel was destroyed.
+    this.drumSources=[];
+    for(const col of this.chase.collision.cols) if(col.drum) {
+      const {i,x,y,z}=col.drum;
+      this.drumSources[i]={x,y,z,col};
+    }
     this.smoke=new SmokeVolumes(world);
     this.surfaces={};
     for(const kind of Object.keys(tape.surfaces)) {
@@ -88,6 +99,7 @@ export class ReplayWorld {
         }
       });
     }
+    this.body={pos:this.hero.position,radius:tape.radius};
     for(const light of game.vmScene.children) if(light.isLight) {
       const clone=light.clone();
       view.add(clone);
@@ -134,17 +146,71 @@ export class ReplayWorld {
     return this.blasts[i];
   }
 
-  effects(frame) {
-    for(const kind in this.surfaces) this.surfaces[kind].seek(this.tape.surfaces[kind],frame.time);
+  showFlames({a,b,t},still) {
+    const gain=still && !a.dim ? .28 : 1;
+    let i=0, j=0;
+    if(a.flames) for(const f of a.flames) {
+      let lamp=this.flames[i];
+      if(!lamp) {
+        const material=new T.SpriteMaterial({map:this.game.fx.smokeTex,transparent:true,
+          blending:T.AdditiveBlending,depthWrite:false});
+        this.disposables.push(material);
+        this.scene.add(lamp=this.flames[i]=new T.Sprite(material));
+      }
+      // The pool is recorded in sprite order. Only interpolate a flame
+      // that is still alive on the next sample.
+      while(b.flames?.[j]?.id<f.id) j++;
+      const next=b.flames?.[j]?.id===f.id ? b.flames[j] : f;
+      lamp.visible=true;
+      lamp.position.set(f.x,f.y,f.z).lerp(next,t);
+      const size=T.MathUtils.lerp(f.size,next.size,t);
+      const scale=.3+(size-.3)*Math.sqrt(gain);
+      lamp.scale.set(scale,scale,1);
+      lamp.material.color.setHex(f.color);
+      lamp.material.rotation=f.spin;
+      lamp.material.opacity=gain*T.MathUtils.lerp(f.opacity,next.opacity,t);
+      i++;
+    }
+    for(;i<this.flames.length;i++) this.flames[i].visible=false;
+  }
+
+  showHazards(frame) {
+    const {a,b,t,time}=frame, still=this.game.reduceMotion.matches;
+    const remaining=fuse=>Math.max(1e-6,fuse-(time-a.time));
+    this.frags.length=this.burning.length=0;
+    this.showFlames(frame,still);
+    if(a.burning) for(const d of a.burning) {
+      const source=this.drumSources[d.i];
+      source.fuse=remaining(d.fuse);
+      this.burning.push(source);
+    }
     for(const items of Object.values(this.items)) for(const mesh of items) mesh.visible=false;
-    if(frame.a.items) {
+    if(a.items) {
       const used={frag:0,smoke:0};
-      for(const item of frame.a.items) {
+      for(const item of a.items) {
         const pool=this.items[item.type], i=used[item.type]++;
-        if(!pool[i]) this.scene.add(pool[i]=this.game.kit.worldMesh(item.type));
+        if(!pool[i]) {
+          this.scene.add(pool[i]=this.game.kit.worldMesh(item.type));
+          if(item.type==='frag') this.lamps[i]=this.game.grenades.attachBlink(pool[i]);
+        }
         this.tape.item(item,pool[i],frame);
+        if(item.type==='frag') {
+          this.lamps[i].visible=still || item.blink;
+          const {x,y,z}=pool[i].position;
+          this.frags.push({x,y,z,type:'frag',rest:item.rest,fuse:remaining(item.fuse)});
+        }
       }
     }
+    if(this.frags.length || this.burning.length) {
+      this.body.height=a.height;
+      const turn=b.yaw-a.yaw;
+      this.yaw=a.yaw+t*Math.atan2(Math.sin(turn),Math.cos(turn));
+    }
+  }
+
+  effects(frame) {
+    for(const kind in this.surfaces) this.surfaces[kind].seek(this.tape.surfaces[kind],frame.time);
+    this.showHazards(frame);
     let n=0,b=0;
     const flash=this.game.reduceMotion.matches ? STILL_FLASH : 1;
     if(this.muzzle) this.muzzle.intensity=0;

@@ -305,6 +305,75 @@ export async function checkBlastReplay(page) {
   return data;
 }
 
+export async function checkFuseReplay(page) {
+  const result=await page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT,p=g.player,r=g.replay,tape=r.tape;
+    const {mode}=g,site=g.map.key,motion=g.reduceMotion.mode;
+    g.setMode('classic');
+    await g.setSite('pier');
+    const map=g.map,d=map.drums[0],{x,z,col}=d,world=g.world;
+    try {
+      g.beginLevel(1,'new');g.state='playing';g.ui.hide('start');g.ui.show('hud');
+      const w=g.world=map.world=new world.constructor();
+      d.col=w.addBox(x-.3,0,z-.3,x+.3,.9,z+.3);
+      d.col.drum=d;
+      // A low wall covers the crouched body against the frag. The drum
+      // itself must not count as cover, including after it has collapsed.
+      w.addBox(x+2.7,0,z+2,x+2.8,.72,z+4);
+      p.body.pos.set(x,0,z+3);p.yaw=p.pitch=0;p.shield=10;
+      const frag=g.grenades.spawn('frag',x+5.5,.1,z+3,0,0,0);
+      frag.rest=true;frag.fuse=.32;
+      const smoke=g.grenades.spawn('smoke',x-5,.1,z+3,0,0,0);
+      smoke.rest=true;
+      map.hitDrum(d,1);
+      for(let n=0;n<=44;n++){
+        g.time=n/40;
+        if(n===6) p.crouch();
+        if(n===12) map.hitDrum(d,90);
+        p.applyCamera();p.avatar.update(0);
+        if(n) { g.grenades.update(.025);map.tick(.025);g.fx.update(.025); }
+        tape.record(g);
+      }
+      g.finish();
+      const live=[d.done,d.col.maxY,d.fuse,smoke.mesh.position.toArray()];
+      r.open();r.play(false);
+      const sample=time=>{
+        r.seek(time);r.update(performance.now(),'low');
+        const slots=[...document.querySelectorAll('#replay-inds .ni.on')];
+        const flags=cls=>slots.find(e=>e.classList.contains('drum')===cls)?.classList;
+        const frag=flags(false),drum=flags(true),rw=r.world;
+        return {n:slots.length,shield:frag?.contains('covered'),open:drum && !drum.contains('covered'),
+          hot:drum?.contains('hot'),burn:rw.flames.some(m=>m.visible),lamp:rw.lamps[0]?.visible,
+          frag:!!rw.items.frag[0]?.visible,smoke:!!rw.items.smoke[0]?.visible,mask:rw.drums};
+      };
+      const first=sample(.1),low=sample(.2),early=sample(.30);
+      const fragHit=sample(.325),drumHit=sample(.425),cold=sample(1.05);
+      const rewind=sample(.1);
+      g.reduceMotion.mode='reduced';
+      const dim=sample(.15);
+      r.view(true);
+      const follow=sample(.2),following=r.world.following;
+      r.close();
+      return {first,low,early,fragHit,drumHit,cold,rewind,dim,follow,following,live,
+        after:[d.done,d.col.maxY,d.fuse,smoke.mesh.position.toArray()],
+        leftover:document.querySelectorAll('#replay-inds .ni.on').length};
+    } finally {
+      g.reduceMotion.mode=motion;r.close();d.col=col;
+      g.world=map.world=world;g.pause();g.toMenu();g.setMode(mode);await g.setSite(site);
+    }
+  });
+  const {first,low,early,fragHit,drumHit,cold,rewind,dim,follow}=result;
+  assert.ok(first.n===2 && first.open && !first.shield && first.burn && first.frag && first.smoke,JSON.stringify(result));
+  assert.ok(low.shield && low.open && !low.hot && early.hot);
+  assert.ok(fragHit.n===1 && !fragHit.frag && fragHit.smoke && !fragHit.mask);
+  assert.ok(drumHit.n===0 && drumHit.mask && !cold.burn);
+  assert.deepEqual(rewind,first);
+  assert.ok(dim.lamp && result.following && !follow.n && follow.burn);
+  assert.deepEqual(result.live,result.after);
+  assert.equal(result.leftover,0);
+  return result;
+}
+
 export async function checkSignalReplay(page) {
   const result=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT,m=g.signal,r=g.replay,t=r.tape,{mode}=g;

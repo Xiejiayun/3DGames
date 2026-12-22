@@ -933,6 +933,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
   <canvas id="replay-lens"></canvas>
   <div id="replay-aim" class="reticle" aria-hidden="true"></div>
   <div id="replay-dir" aria-hidden="true" hidden></div>
+  <div id="replay-inds" aria-hidden="true"></div>
   <div class="replay-head">
     <div>
       <b id="replay-title" data-i18n="review.title">Combat replay</b>
@@ -5505,7 +5506,7 @@ class Effects {
     this.sparkGeo = sg;
     this.sparkPts = new THREE.Points(sg, new THREE.PointsMaterial({ size: 0.11, map: tf.spark(), vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, fog: false }));
     this.sparkPts.frustumCulled = false; scene.add(this.sparkPts); this.sparkI = 0;
-    this.puffs = [];
+    this.puffs = []; this.flames = [];
     for (let i = 0; i < 260; i++) {
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.smokeTex, transparent: true, opacity: 0, depthWrite: false }));
       sprite.visible = false; scene.add(sprite);
@@ -5539,6 +5540,7 @@ class Effects {
     this.rain.reset();
     for (const p of this.puffs) { p.on = false; p.sprite.visible = false; }
     this.decals.reset();
+    this.flames.length = 0;
     this.scorches.reset();
     this.bursts.length = 0;
     for (const r of this.rings) { r.t = 0; r.mesh.visible = false; }
@@ -5617,8 +5619,8 @@ class Effects {
     this.puff({ x, y: y + 0.3, z, vy: 1.6, life: 0.8, s0: 0.4, s1: 2.2, a: 0.35, color: 0xa9bccb, drag: 1.5 });
     this.game.sound.splash(_v4.set(x, y, z));
   }
-  explosion(x, y, z, skip) {
-    this.game.replay.tape.event(this.game.time,'blast',{x,y,z});
+  explosion(x, y, z, skip, item) {
+    this.game.replay.tape.event(this.game.time,'blast',{x,y,z,drum:skip?.drum?.i,item});
     const burst={x,y,z,gain:0,life:.7};
     this.bursts.push(burst);
     const world=this.game.world;
@@ -5664,6 +5666,7 @@ class Effects {
       const f = L[i] / this.sMax[i]; C[k] = B[k] * f; C[k + 1] = B[k + 1] * f; C[k + 2] = B[k + 2] * f;
     }
     if (any || this._sparkDirty) { this.sparkGeo.attributes.position.needsUpdate = true; this.sparkGeo.attributes.color.needsUpdate = true; this._sparkDirty = any; }
+    this.flames.length=0;
     for (const p of this.puffs) {
       if (!p.on) continue; p.life += dt; const k = p.life / p.max;
       if (k >= 1) { p.on = false; p.sprite.visible = false; continue; }
@@ -5674,6 +5677,7 @@ class Effects {
       s.scale.set(size,size,1);
       const fi = p.fin > 0 ? Math.min(1, k / p.fin) : 1, fo = k > 1 - p.fout ? (1 - k) / p.fout : 1;
       s.material.opacity = p.a * fi * fo * gain; s.material.rotation += p.spin * dt;
+      if(p.flame) this.flames.push(s);
     }
     for (const r of this.rings) {
       if (r.t <= 0) continue; r.t += dt; const k = r.t / r.dur;
@@ -6903,10 +6907,14 @@ class GrenadeSystem {
   prepareSmoke() {
     this.smoke.prepare(this.game.renderer,this.game.camera,Quality.resolve());
   }
+  attachBlink(mesh) {
+    const lamp = new THREE.Sprite(this.blinkMat);
+    lamp.scale.set(0.4, 0.4, 1); mesh.add(lamp);
+    return lamp;
+  }
   spawn(type, x, y, z, vx, vy, vz, owner) {
     const mesh = this.game.kit.worldMesh(type); mesh.scale.setScalar(THROW.scale); mesh.position.set(x, y, z);
-    let blink = null;
-    if (type === 'frag') { blink = new THREE.Sprite(this.blinkMat); blink.scale.set(0.4, 0.4, 1); mesh.add(blink); }
+    const blink = type === 'frag' ? this.attachBlink(mesh) : null;
     this.game.scene.add(mesh);
     const gr = { type, mesh, blink, x, y, z, vx, vy, vz, fuse: BLAST.frag.fuse, age: 0, popped: false, rest: false, dead: false, done: false, cloud: null, life: 0,
       sx: rand(-9, 9), sz: rand(-9, 9), owner: owner || null, landed: false, px: x, py: y, pz: z, tickT: 0 };
@@ -6984,7 +6992,7 @@ class GrenadeSystem {
     gr.px=end.x; gr.py=end.y; gr.pz=end.z;
   }
   explode(gr) {
-    const g = this.game; gr.done = true; g.fx.explosion(gr.x, gr.y, gr.z); g.sound.explosion(_v4.set(gr.x, gr.y, gr.z));
+    const g = this.game; gr.done = true; g.fx.explosion(gr.x, gr.y, gr.z, null, gr.mesh.id); g.sound.explosion(_v4.set(gr.x, gr.y, gr.z));
     this.blast(gr.x, gr.y, gr.z, { rp: BLAST.frag.radius, dp: 125, re: BLAST.frag.actorRadius, de: 230, foe: gr.owner, label: tr('feed.frag') });
   }
   blast(x, y, z, o) {

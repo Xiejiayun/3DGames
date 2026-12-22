@@ -57,7 +57,10 @@ export function blastWarnings(grenades,drums,eye,yaw,radius,scale=1,world,body) 
   if(sources.length<2) return sources;
   // Keep the most urgent arrow at its true bearing. Merge neighbours by
   // screen distance so markers across the -pi/pi seam group as well.
-  sources.sort((a,b)=>a.covered-b.covered || b.close-a.close || a.fuse-b.fuse || a.distance-b.distance);
+  // Distances below a millimetre apart are a tie. The Float32 replay
+  // pose must not reverse two equal fuses at the edge of the three slots.
+  sources.sort((a,b)=>a.covered-b.covered || b.close-a.close || a.fuse-b.fuse ||
+    Math.round(a.distance*1000)-Math.round(b.distance*1000));
   const result=[];
   for(const s of sources) {
     const near=result.find(r=>2*radius*Math.abs(Math.sin((s.angle-r.angle)/2))<68*scale);
@@ -93,17 +96,31 @@ export class BlastIndicators {
 
   update(g) {
     const p=g.player;
-    if(!p.alive || (!g.grenades.list.length && !g.map.drums.some(d=>d.fuse>0))) return this.clear();
+    if(!p.alive) return this.clear();
+    this.show(g.grenades.list,g.map.drums,p.eye,p.yaw,g.world,p.body,g);
+  }
+
+  review({frags,burning,camera,yaw,collision,body}) {
+    this.show(frags,burning,camera.position,yaw,collision,body);
+  }
+
+  show(grenades,drums,eye,yaw,world,body,live) {
+    if(!grenades.length && !drums.some(d=>d.fuse>0)) return this.clear();
     const compact=innerWidth<430 || innerHeight<460;
-    const scale=compact ? .84 : 1;
+    const short=!live && innerWidth<420 && innerHeight<346;
+    const scale=short ? .74 : compact ? .84 : 1;
     const reserved=innerWidth<430 ? 184 : 136;
     const radius=Math.max(43,Math.min(124,innerWidth*.23,innerHeight*.22,innerHeight*.5-reserved));
-    const list=blastWarnings(g.grenades.list,g.map.drums,p.eye,p.yaw,radius,scale,g.world,p.body);
-    // Never move a held button. While interacting, put the indicators
-    // in a row above the sight and rotate only their direction arrows.
-    const row=g.rescueMode && !this.prompt.classList.contains('hidden');
-    if(!row && list.length===1 && list[0].covered) g.hint('blastCover');
-    if(row) list.sort((a,b)=>Math.sin(a.angle)-Math.sin(b.angle));
+    const list=blastWarnings(grenades,drums,eye,yaw,radius,scale,world,body);
+    // Keep the sight clear while using a held button. On a short replay
+    // screen, the playhead and clip buttons occupy both vertical edges.
+    const row=live?.rescueMode && !this.prompt.classList.contains('hidden');
+    // Account for a two-row transport and the gamepad legend before
+    // placing the ring. Use a horizontal strip if it would meet either.
+    const narrow=innerWidth<=560 && innerHeight>420;
+    const dock=!live && innerHeight*.5-radius<(narrow ? 240 : 190);
+    if(live && !row && list.length===1 && list[0].covered) live.hint('blastCover');
+    if(row || dock) list.sort((a,b)=>Math.sin(a.angle)-Math.sin(b.angle));
     this.clear(list.length);
     for(let i=0;i<list.length;i++) {
       const {angle,distance,drum,fuse,count,covered}=list[i], slot=this.slots[i];
@@ -111,8 +128,14 @@ export class BlastIndicators {
       const turn=Math.min(1,fuse/(drum?BLAST.drum.fuse:BLAST.frag.fuse));
       const a=angle.toFixed(3);
       const x=(i-(list.length-1)/2)*62*scale;
-      const place=row ? `translate(${x}px,-${radius}px) rotate(${a}rad)` :
-        `rotate(${a}rad) translateY(-${radius}px)`;
+      let place=`rotate(${a}rad) translateY(-${radius}px)`;
+      if(row) place=`translate(${x}px,-${radius}px) rotate(${a}rad)`;
+      if(dock) {
+        const side=x || (Math.sin(angle)<0 ? -1 : 1);
+        const shift=x+Math.sign(side)*48*scale;
+        const y=short ? Math.min(0,innerHeight*.5-168) : 0;
+        place=`translate(${shift}px,${y}px) rotate(${a}rad)`;
+      }
       el.style.transform=place+' scale('+scale+')';
       inner.style.transform=`rotate(${-a}rad)`;
       el.style.setProperty('--fuse',turn.toFixed(3)+'turn');

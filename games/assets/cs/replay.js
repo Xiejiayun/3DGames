@@ -2,6 +2,7 @@ import { ReplayTape, nearestShooter } from './replay-tape.js';
 import { ReplayWorld } from './replay-world.js';
 import { ReplayAudio } from './replay-audio.js';
 import { DamageCues } from './damage-cues.js';
+import { BlastIndicators } from './blast-warnings.js';
 import { TINT, signalClock, signalControl } from './signal-field.js';
 
 const $=id=>document.getElementById(id);
@@ -19,6 +20,7 @@ export class RoundReplay {
     this.lens=$('replay-lens');
     this.score=$('replay-score');
     this.incoming=new DamageCues($('replay-dir'));
+    this.blasts=new BlastIndicators($('replay-inds'));
     this.setupView();
     $('replay-end').addEventListener('click',()=>this.switchTrack(false));
     $('replay-highlight').addEventListener('click',()=>this.switchTrack(true));
@@ -173,6 +175,7 @@ export class RoundReplay {
     const g=this.game;
     this.world.close();
     this.incoming.reset();
+    this.blasts.clear();
     this.world=null;
     this.track=this.audio.tape=this.tape;
     this.view(false);
@@ -345,6 +348,8 @@ export class RoundReplay {
       return;
     }
     $('replay-vitals').textContent=(this.rival && follow ? tr('you')+' · ' : '')+(hp??a.hp)+' HP';
+    if(follow || !a.alive || (hp??a.hp)<=0) this.blasts.clear();
+    else this.blasts.review(this.world);
     if(this.rival && follow) {
       if(!this.incoming.root.hidden) this.incoming.reset();
     } else this.incoming.draw(time,this.world.view.rotation.y,this.track.events);

@@ -745,6 +745,7 @@ import { Rescue, missionFor } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
 import { SignalMatch } from './assets/cs/signal.js';
 import { CampaignProgress, stageFits } from './assets/cs/progress.js';
+import { ThrowGuide } from './assets/cs/throw-guide.js';
 
 /* ───────────────────────────── helpers & tuning ───────────────────────────── */
 const TAU = Math.PI * 2;
@@ -1700,6 +1701,8 @@ const I18N = {
     'touch.duck': 'Duck',
     'touch.jump': 'Jump',
     'touch.aim': 'Aim',
+    'touch.arc': 'Arc',
+    'hint.arc': 'Right-click with a throwable equipped to preview its path and bounces.',
     'touch.next': 'Swap',
     'touch.reload': 'Reload',
     'touch.action': 'Fire',
@@ -1715,7 +1718,7 @@ const I18N = {
     'boot.loading': 'Loading local assets…',
     'boot.ready': 'WASD to move · Mouse to look',
     'boot.fail': 'Could not load the game. Check your connection and WebGL settings.',
-    'k.move': 'Move', 'k.aim': 'Look / aim', 'k.fire': 'Fire / slash / throw', 'k.ads': 'Aim down sights · scope',
+    'k.move': 'Move', 'k.aim': 'Look / aim', 'k.fire': 'Fire / slash / throw', 'k.ads': 'Aim · scope · preview throw',
     'k.sprint': 'Sprint (loud)', 'k.jump': 'Jump / climb', 'k.crouch': 'Crouch · silent', 'k.reload': 'Reload',
     'k.slots': 'Knife · pistol · rifle · sniper · frag · smoke', 'k.quick': 'Quick-switch last weapon', 'k.frag': 'Throw frag grenade', 'k.smoke': 'Throw smoke grenade',
     'k.buy': 'Open the buy menu', 'k.help': 'Hold for map & controls', 'k.sens': 'Mouse sensitivity − / +', 'k.mute': 'Mute sound', 'k.pause': 'Pause / menu',
@@ -1962,6 +1965,8 @@ const I18N = {
     'touch.duck': '下蹲',
     'touch.jump': '跳跃',
     'touch.aim': '瞄准',
+    'touch.arc': '轨迹',
+    'hint.arc': '手持投掷物时用右键预览飞行与反弹轨迹。',
     'touch.next': '切换',
     'touch.reload': '换弹',
     'touch.action': '开火',
@@ -1977,7 +1982,7 @@ const I18N = {
     'boot.loading': '载入场景中…',
     'boot.ready': 'WASD 移动 · 鼠标转向',
     'boot.fail': '未能载入游戏，请检查网络和 WebGL 设置。',
-    'k.move': '移动', 'k.aim': '转动视角 / 瞄准', 'k.fire': '开火 / 挥刀 / 投掷', 'k.ads': '举枪瞄准 · 狙击开镜',
+    'k.move': '移动', 'k.aim': '转动视角 / 瞄准', 'k.fire': '开火 / 挥刀 / 投掷', 'k.ads': '瞄准 · 开镜 · 预览投掷轨迹',
     'k.sprint': '冲刺（脚步声大）', 'k.jump': '跳跃 / 攀爬', 'k.crouch': '下蹲 · 无声移动', 'k.reload': '换弹',
     'k.slots': '匕首 · 手枪 · 步枪 · 狙击 · 手雷 · 烟雾', 'k.quick': '快速切换上把武器', 'k.frag': '投掷手雷', 'k.smoke': '投掷烟雾弹',
     'k.buy': '打开购买菜单', 'k.help': '按住查看地图与按键', 'k.sens': '鼠标灵敏度 − / +', 'k.mute': '静音', 'k.pause': '暂停 / 菜单',
@@ -5245,6 +5250,7 @@ class WeaponSystem {
     this.game = game;
     this.models = {};
     this.root = new THREE.Group();
+    this.launchState = {};
     game.vmScene.add(this.root);
     this.vmHemi = new THREE.HemisphereLight(0x7ca4d4, 0x161a20, 1.35);
     game.vmScene.add(this.vmHemi);
@@ -5285,10 +5291,11 @@ class WeaponSystem {
     this.ads = 0; this.isScoped = false; this.scopeK = 0;
     this.sprintBlend = 0; this.swayX = 0; this.swayY = 0; this.kickZ = 0; this.kickR = 0;
     this.slashT = -1; this.slashHit = false; this.throwT = -1; this.pendingThrow = null; this.afterThrow = null;
-    this.flashT = 0; this.spreadNow = 1; this.autoSelect = null; this.fireBuf = 0;
+    this.flashT = 0; this.wall = 0; this.spreadNow = 1; this.autoSelect = null; this.fireBuf = 0;
     this.boltK = 0; this.boltHold = false; this.cycleT = -1; this.idleT = 0;
     for (const sh of this.shells) { sh.life = 0; sh.mesh.visible = false; }
     this.resetMag(); this.showModel(this.current);
+    for (const id of ['pistol','ar','sniper']) this.models[id].flash.visible=false;
     this.worldFlash.intensity = 0; this.vmFlash.intensity = 0;
   }
 
@@ -5446,7 +5453,16 @@ class WeaponSystem {
     const g = this.game, m = this.models[this.current];
     this.root.updateMatrixWorld(true); m.muzzle.getWorldPosition(out);
     const k = Math.tan((g.camera.fov * DEG) / 2) / Math.tan((g.vmCamera.fov * DEG) / 2);
-    out.x *= k; out.y *= k; return g.camera.localToWorld(out);
+    out.x *= k; out.y *= k;
+    g.camera.localToWorld(out);
+    // Pull the light and tracer towards the eye along the same projection
+    // ray. Their screen position stays on the barrel, even at a corner.
+    const eye=g.camera.position, len=eye.distanceTo(out);
+    if (len>.01) {
+      const hit=g.world.raycast(eye.x,eye.y,eye.z,(out.x-eye.x)/len,(out.y-eye.y)/len,(out.z-eye.z)/len,len+.04);
+      if (hit>=0) out.lerp(eye,clamp(1-(hit-.075)/len,0,.95));
+    }
+    return out;
   }
 
   fireGun(d, st) {
@@ -5503,8 +5519,9 @@ class WeaponSystem {
     const mdl = this.models[this.current];
     if (mdl.flash) { mdl.flash.visible = true; mdl.flash.material.opacity = 1; mdl.flash.material.rotation = Math.random() * TAU; const s = d.flash * rand(0.8, 1.25); mdl.flash.scale.set(s, s, 1); }
     this.vmFlash.intensity = 3.2; mdl.muzzle.getWorldPosition(this.vmFlash.position);
-    this.worldFlash.position.set(ox + F.x * 1.1, oy + F.y * 1.1 - 0.1, oz + F.z * 1.1);
-    this.worldFlash.intensity = d.scoped ? 420 : 240;
+    this.worldFlash.position.copy(mz);
+    this.flashPeak = (d.scoped ? 420 : 240) * (1-.83*this.wall);
+    this.worldFlash.intensity = this.flashPeak;
 
     g.sound.shot(d.model); P.noise(d.hear, 'shot');
     if (!eh) {
@@ -5554,16 +5571,25 @@ class WeaponSystem {
     if (tw >= 0) { const h = g.world.hit; g.fx.impact(o.x + F.x * tw, o.y + F.y * tw, o.z + F.z * tw, h.nx, h.ny, h.nz, h.col ? h.col.mat : 'metal'); g.sound.knifeHit(h.col && h.col.mat === 'metal'); }
   }
 
+  throwPath() {
+    const g=this.game, cam=g.camera, v=g.player.body.vel, path=this.launchState;
+    const F = cam.getWorldDirection(_v1), R = _v2.setFromMatrixColumn(cam.matrixWorld, 0);
+    let ox = cam.position.x + F.x * 0.55 + R.x * 0.2, oy = cam.position.y + F.y * 0.55 - 0.1, oz = cam.position.z + F.z * 0.55 + R.z * 0.2;
+    if (!g.world.lineClear(cam.position.x, cam.position.y, cam.position.z, ox, oy, oz) ||
+        g.world.sphereContact(ox,oy,oz,g.grenades.R)) { ox = cam.position.x; oy = cam.position.y - 0.1; oz = cam.position.z; }
+    path.x=ox; path.y=oy; path.z=oz;
+    path.vx=F.x*19+v.x*.6; path.vy=F.y*19+3.4; path.vz=F.z*19+v.z*.6;
+    return path;
+  }
+
   releaseNade() {
-    const g = this.game, cam = g.camera, P = g.player, type = this.pendingThrow.type; this.pendingThrow = null;
-    if (!P.alive) return;
+    const g = this.game, type = this.pendingThrow.type; this.pendingThrow = null;
+    if (!g.player.alive) return;
     // Commit inventory and projectile together. A swap during the wind-up
     // takes effect once the projectile has actually left the hand.
     if (type === 'frag') this.frags--; else this.smokes--;
-    const F = cam.getWorldDirection(_v1), R = _v2.setFromMatrixColumn(cam.matrixWorld, 0);
-    let ox = cam.position.x + F.x * 0.55 + R.x * 0.2, oy = cam.position.y + F.y * 0.55 - 0.1, oz = cam.position.z + F.z * 0.55 + R.z * 0.2;
-    if (!g.world.lineClear(cam.position.x, cam.position.y, cam.position.z, ox, oy, oz)) { ox = cam.position.x; oy = cam.position.y - 0.1; oz = cam.position.z; }
-    const sp = 19; g.grenades.spawn(type, ox, oy, oz, F.x * sp + P.body.vel.x * 0.6, F.y * sp + 3.4, F.z * sp + P.body.vel.z * 0.6);
+    const path=this.throwPath();
+    g.grenades.spawn(type,path.x,path.y,path.z,path.vx,path.vy,path.vz);
     g.sound.knife();
     if (this.afterThrow && this.available(this.afterThrow)) this.select(this.afterThrow);
     else if (WEAPONS[this.current].kind === 'nade' && this.count(this.current) <= 0) this.select(this.inv[this.lastGun].owned ? this.lastGun : 'pistol');
@@ -5587,6 +5613,7 @@ class WeaponSystem {
       if (!this.swapped && this.switchT >= 0.15) {
         this.current = this.pending; this.swapped = true;
         if (WEAPONS[this.current].kind === 'gun') this.lastGun = this.current;
+        if (WEAPONS[this.current].kind === 'nade' && !inp.touch.enabled) g.hint('arc');
         this.showModel(this.current);
       }
       this.drawK = this.swapped ? clamp((this.switchT - 0.15) / 0.22, 0, 1) : 1 - clamp(this.switchT / 0.15, 0, 1);
@@ -5653,7 +5680,7 @@ class WeaponSystem {
     if (this.throwT >= 0) { this.throwT += dt; if (this.pendingThrow && this.throwT >= this.pendingThrow.at) this.releaseNade(); if (this.throwT >= 0.5) this.throwT = -1; }
     if (this.flashT > 0) {
       this.flashT -= dt; const k = Math.max(0, this.flashT / 0.05);
-      this.vmFlash.intensity = 3.2 * k; this.worldFlash.intensity *= k > 0 ? 0.55 : 0;
+      this.vmFlash.intensity = 3.2 * k; this.worldFlash.intensity = this.flashPeak * k * k;
       for (const id of ['pistol', 'ar', 'sniper']) { const f = this.models[id].flash; f.material.opacity = k; if (k <= 0) f.visible = false; }
       if (k <= 0) this.worldFlash.intensity = 0;
     }
@@ -5682,6 +5709,22 @@ class WeaponSystem {
     if (P.crouching) { rz += 0.05 * (1 - a); py += 0.008 * (1 - a); }
     pz += this.kickZ; rx += this.kickR * (1 - a * 0.6); py += this.kickR * 0.03;
     const lower = 1 - smooth(this.drawK); py -= lower * 0.3; rx -= lower * 0.55;
+
+    // Ease into a compact hold near cover without moving the sight line or
+    // changing the input and shot timing. Shorter weapons can approach closer.
+    let contact=0;
+    if (d.kind==='gun') {
+      const o=g.camera.position, f=g.camera.getWorldDirection(_v1);
+      const reach=-hip[2]-mdl.muzzle.position.z+.14;
+      const hit=g.world.raycast(o.x,o.y,o.z,f.x,f.y,f.z,reach);
+      if (hit>=0) contact=smooth((reach-hit)/.52);
+    }
+    this.wall=damp(this.wall,contact,contact>this.wall ? 18 : 11,dt);
+    if (d.kind==='gun' && !this.reloading) {
+      const tuck=this.wall*(1-a)*(1-sb)*(1-lower)*motion;
+      px+=.024*tuck; py-=.026*tuck; pz+=.052*tuck;
+      rx-=.105*tuck; ry+=.42*tuck; rz+=.21*tuck;
+    }
 
     if (this.reloading && mdl.mag) {
       const k = this.reloadT / d.reload, md = mdl.def.magDrop, tm = mdl.toMag;
@@ -5721,9 +5764,14 @@ class WeaponSystem {
 class GrenadeSystem {
   constructor(game) {
     this.game = game; this.list = []; this.clouds = []; this.R = 0.085;
+    this.guide = new ThrowGuide(game.scene);
     this.blinkMat = new THREE.SpriteMaterial({ map: game.map.M.glowTex, color: 0xff3a2a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
   }
-  reset() { for (const g of this.list) { g.done = true; this.game.scene.remove(g.mesh); } this.list.length = 0; this.clouds.length = 0; }
+  reset() {
+    for (const g of this.list) { g.done = true; this.game.scene.remove(g.mesh); }
+    this.list.length = 0; this.clouds.length = 0;
+    this.guide.mesh.visible = false;
+  }
   spawn(type, x, y, z, vx, vy, vz, owner) {
     const mesh = this.game.kit.worldMesh(type); mesh.scale.setScalar(1.3); mesh.position.set(x, y, z);
     let blink = null;
@@ -5733,10 +5781,25 @@ class GrenadeSystem {
       sx: rand(-9, 9), sz: rand(-9, 9), owner: owner || null, ox: x, oy: y, oz: z, landed: false, px: x, py: y, pz: z, tickT: 0 };
     this.list.push(gr); return gr;
   }
+  // Fixed ticks make the live throw and the preview agree even at uneven
+  // frame rates. Keep each substep shorter than the radius so the centre
+  // cannot cross a thin railing before the contact normal is measured.
+  advance(gr, seconds, sample) {
+    const tick=1/120;
+    let remaining=(gr.remainder||0)+seconds;
+    while (remaining>=tick-1e-9 && !gr.rest && !gr.dead) {
+      remaining-=tick;
+      const speed=Math.hypot(gr.vx,gr.vy,gr.vz)+20*tick;
+      const count=Math.max(1,Math.ceil(speed*tick/this.R));
+      for (let i=0;i<count && !gr.rest && !gr.dead;i++) this.step(gr,tick/count);
+      if (sample) sample(gr);
+    }
+    gr.remainder=gr.rest || gr.dead ? 0 : Math.max(0,remaining);
+  }
   step(gr, dt) {
     const g = this.game, W = g.world, R = this.R;
     if (gr.rest) return;
-    gr.vy -= 20 * dt; gr.x += gr.vx * dt; gr.y += gr.vy * dt; gr.z += gr.vz * dt;
+    gr.x += gr.vx * dt; gr.y += (gr.vy-10*dt)*dt; gr.z += gr.vz * dt; gr.vy -= 20 * dt;
     if (gr.y < CFG.waterY + 0.1) { if (!gr.ghost) g.fx.splash(gr.x, gr.z); gr.dead = true; return; }
     for (let it = 0; it < 3; it++) {
       if (!W.sphereContact(gr.x, gr.y, gr.z, R)) break;
@@ -5746,6 +5809,7 @@ class GrenadeSystem {
       const tx = gr.vx - vn * c.nx, ty = gr.vy - vn * c.ny, tz = gr.vz - vn * c.nz;
       gr.vx = tx * fr - vn * e * c.nx; gr.vy = ty * fr - vn * e * c.ny; gr.vz = tz * fr - vn * e * c.nz;
       if (gr.ghost) {
+        if (hard) gr.landed=true;
         if (!hard && c.ny > 0.6 && Math.hypot(gr.vx, gr.vz) < 0.35) { gr.vx = gr.vy = gr.vz = 0; gr.rest = true; }
       } else if (hard) {
         g.sound.bounce(_v4.set(gr.x, gr.y, gr.z), -vn / 9, c.col && c.col.mat === 'metal');
@@ -5758,10 +5822,11 @@ class GrenadeSystem {
       }
     }
   }
-  simulate(x, y, z, vx, vy, vz, secs = 3) {
+  simulate(x, y, z, vx, vy, vz, secs = 3, sample) {
     const gr = this.ghost || (this.ghost = { ghost: true, type: 'frag' });
     gr.x = x; gr.y = y; gr.z = z; gr.vx = vx; gr.vy = vy; gr.vz = vz; gr.rest = false; gr.dead = false;
-    for (let t = 0; t < secs && !gr.rest && !gr.dead; t += 1 / 60) this.step(gr, 1 / 60);
+    gr.remainder=0; gr.landed=false;
+    this.advance(gr,secs,sample);
     return gr;
   }
   pop(gr) {
@@ -5785,18 +5850,8 @@ class GrenadeSystem {
     return false;
   }
   predict(gr) {
-    if (gr.landed || gr.rest) { gr.px = gr.x + gr.vx * 0.35; gr.py = gr.y; gr.pz = gr.z + gr.vz * 0.35; return; }
-    const W = this.game.world, h = 0.07;
-    let x = gr.x, y = gr.y, z = gr.z, vy = gr.vy, hit = false;
-    for (let i = 0; i < 26 && !hit; i++) {
-      vy -= 20 * h; const dx = gr.vx * h, dy = vy * h, dz = gr.vz * h, len = Math.hypot(dx, dy, dz);
-      if (len < 1e-4) break;
-      const t = W.raycast(x, y, z, dx / len, dy / len, dz / len, len + 0.12);
-      if (t >= 0) { const k = Math.max(0, t - 0.1) / len; x += dx * k; y += dy * k; z += dz * k; hit = true; }
-      else { x += dx; y += dy; z += dz; }
-    }
-    const roll = hit && W.hit.ny > 0.5 ? 0.4 : 0;
-    gr.px = x + gr.vx * roll; gr.py = y; gr.pz = z + gr.vz * roll;
+    const end=gr.rest ? gr : this.simulate(gr.x,gr.y,gr.z,gr.vx,gr.vy,gr.vz,gr.fuse+(gr.remainder||0));
+    gr.px=end.x; gr.py=end.y; gr.pz=end.z;
   }
   explode(gr) {
     const g = this.game; gr.done = true; g.fx.explosion(gr.x, gr.y, gr.z); g.sound.explosion(_v4.set(gr.x, gr.y, gr.z));
@@ -5830,7 +5885,7 @@ class GrenadeSystem {
     const g = this.game, P = g.player;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const gr = this.list[i]; gr.age += dt;
-      let rem = dt; while (rem > 1e-6 && !gr.dead) { const h = Math.min(1 / 120, rem); rem -= h; this.step(gr, h); }
+      this.advance(gr,gr.type==='frag' ? Math.min(dt,gr.fuse) : dt);
       gr.mesh.position.set(gr.x, gr.y, gr.z); gr.mesh.rotation.x += gr.sx * dt; gr.mesh.rotation.z += gr.sz * dt;
       let remove = gr.dead;
       if (!remove && gr.type === 'frag') {
@@ -5838,7 +5893,7 @@ class GrenadeSystem {
         if (P.alive && Math.hypot(gr.x - P.eye.x, gr.y - P.eye.y, gr.z - P.eye.z) < 12) {
           gr.tickT -= dt; if (gr.tickT <= 0) { gr.tickT = hot ? 0.12 : 0.3; g.sound.nadeTick(hot); if (gr.owner) g.hint('nade'); }
         }
-        if (gr.fuse <= 0) { this.explode(gr); remove = true; }
+        if (gr.fuse <= 1e-9) { this.explode(gr); remove = true; }
       } else if (!remove) {
         if (!gr.popped && gr.age > 5) this.pop(gr);
         if (gr.popped) { gr.life -= dt; if (gr.life <= 0) remove = true; }
@@ -7648,6 +7703,7 @@ class UIManager {
       this.style('objf', E.objFill, 'transform', 'scaleX(' + (total ? down / total : 0).toFixed(3) + ')');
     }
     this.text('wname', E.weapon, weaponName(W.current));
+    if (g.input.touch.enabled) this.text('touchAim',g.input.touch.aim,tr(d.kind==='nade'?'touch.arc':'touch.aim'));
     this.cls('loading', E.ammo, 'loading', W.reloading);
     if (W.reloading) this.style('loadingPct', E.ammo, '--reload', (100*W.reloadT/d.reload).toFixed(1)+'%');
     if (d.kind === 'gun') {
@@ -8328,6 +8384,7 @@ class Game {
   render() {
     const r = this.renderer;
     if (r.getContext().isContextLost()) return;
+    this.grenades.guide.update(this);
     r.clear(); r.render(this.scene, this.camera);
     if (this.state === 'menu') this.fitting.render(r, this.reduceMotion.matches ? 0 : this.clock, this.dirty);
     else if (this.player.alive) { r.clearDepth(); r.render(this.vmScene, this.vmCamera); }

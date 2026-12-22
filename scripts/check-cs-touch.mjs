@@ -80,6 +80,16 @@ export async function checkTouch(page) {
     assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.weapons.pending),null);
     await tap('[data-pad="next"]');
     await page.waitForFunction(()=>MIDNIGHT_PORT.weapons.current==='ar');
+    await send('touchStart',swap);
+    await page.locator('#slots.picking').waitFor({state:'visible'});
+    await send('touchMove',await center('[data-slot="smoke"]'));
+    await send('touchEnd');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.weapons.current==='smoke' && !MIDNIGHT_PORT.weapons.pending);
+    await tap('[data-pad="aim"]');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.grenades.guide.mesh.visible);
+    assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.weapons.smokes),1);
+    await tap('[data-pad="aim"]');
+    await page.waitForFunction(()=>!MIDNIGHT_PORT.grenades.guide.mesh.visible);
     const cash = await page.evaluate(()=>MIDNIGHT_PORT.player.cash);
     await tap('[data-pad="shop"]');
     await page.locator('#shop').waitFor({state:'visible'});
@@ -103,7 +113,7 @@ export async function checkTouch(page) {
     await tap('[data-pad="pause"]');
     await tap('#btn-menu');
     await page.locator('#start').waitFor({state:'visible'});
-    return {walk,multitouch:true,map:true,destinations:true,orders:true};
+    return {walk,multitouch:true,map:true,destinations:true,orders:true,throwGuide:true};
   } finally {
     await enable(false);
     await cdp.detach();

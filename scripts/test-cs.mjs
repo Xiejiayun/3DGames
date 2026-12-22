@@ -15,6 +15,48 @@ const { PhysicsWorld, NavGraph } = vm.runInNewContext(`
   ({ PhysicsWorld, NavGraph });
 `);
 
+const Grenades=vm.runInNewContext(
+  html.slice(html.indexOf('class GrenadeSystem {'),html.indexOf('class Enemy {'))+'\nGrenadeSystem',
+  {CFG:{waterY:-2.6}},
+);
+
+test('throws rebound on the near side of thin rails even at sprint speed', () => {
+  const grenades=Object.create(Grenades.prototype);
+  grenades.R=.085;
+  for (const thickness of [.04,.08,.12,.24,.5]) for (let phase=0;phase<100;phase++) {
+    const world=new PhysicsWorld();
+    const x=1.5+phase*.002;
+    world.addBox(-10,-1,-5,20,0,5,{ground:true});
+    world.addBox(x,0,-2,x+thickness,3,2);
+    grenades.game={world};
+    const preview=grenades.simulate(0,1.5,0,24.4,1.5,0,.25);
+    assert.ok(preview.landed && preview.vx<0 && preview.x<x-grenades.R);
+  }
+});
+
+test('flight, bounce and predicted resting position agree across frame rates', () => {
+  const grenades=Object.create(Grenades.prototype);
+  const world=new PhysicsWorld();
+  world.addBox(-35,-1,-20,35,0,20,{ground:true});
+  world.addBox(6,0,-3,6.09,7,3);
+  grenades.game={world}; grenades.R=.085;
+  for (const vx of [-8,15,23]) {
+    const expected={...grenades.simulate(0,1.4,0,vx,5,2)};
+    for (const fps of [20,24,30,60,90,120,144,240]) {
+      const gr={x:0,y:1.4,z:0,vx,vy:5,vz:2,ghost:true};
+      for (let frame=0;frame<fps*3;frame++) {
+        grenades.advance(gr,1/fps);
+        if (frame===7) {
+          gr.fuse=3-(frame+1)/fps;
+          grenades.predict(gr);
+          assert.ok(Math.hypot(expected.x-gr.px,expected.y-gr.py,expected.z-gr.pz)<1e-6);
+        }
+      }
+      assert.ok(Math.hypot(expected.x-gr.x,expected.y-gr.y,expected.z-gr.z)<1e-6);
+    }
+  }
+});
+
 test('campaign restore rejects malformed inventories, impossible totals and stale map positions', () => {
   const limits={pistol:{mag:15,reserveMax:75},ar:{mag:30,reserveMax:180},sniper:{mag:5,reserveMax:25}};
   const gear={

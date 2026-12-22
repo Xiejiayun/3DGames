@@ -70,6 +70,54 @@ export async function checkCombat(page) {
       g.state = 'paused'; g.toMenu();
     }
     g.setFaction(previous.faction); g.setMode(previous.mode);
+    // A thin wall close to the camera used to leave the world flash and
+    // tracer on the far side even though the crosshair hit the near face.
+    begin();
+    const actualWorld=g.world;
+    g.world=new actualWorld.constructor();
+    g.world.addBox(-3,0,-.51,3,4,-.43);
+    g.world.addBox(-40,-2,-40,40,0,40,{ground:true});
+    p.body.pos.set(0,0,0); p.yaw=p.pitch=0; p.applyCamera();
+    for(let frame=0;frame<22;frame++) w.update(1/60);
+    check(w.wall>.9,'weapon did not tuck');
+    const muzzle=w.muzzleWorld(p.eye.clone());
+    const screen=w.models.ar.muzzle.getWorldPosition(p.eye.clone()).project(g.vmCamera);
+    check(muzzle.z>-.43 && muzzle.z<0,'muzzle inside cover');
+    muzzle.project(g.camera);
+    check(Math.hypot(screen.x-muzzle.x,screen.y-muzzle.y)<1e-6,'tracer projection drift');
+    press(true); press(false); w.update(1/60);
+    check(w.worldFlash.position.z>-.43 && w.worldFlash.intensity>0 && g.stats.shots===1,'flash inside cover');
+    w.resetTransient();
+    check(!w.models.ar.flash.visible && !w.worldFlash.intensity,'lingering flash after a retry');
+    i.ads=true;
+    for(let frame=0;frame<22;frame++) w.update(1/60);
+    check(w.ads===1 && Math.abs(w.models.ar.group.rotation.y)<.01,'wall shifted the sight');
+    i.release();
+    p.yaw=Math.PI; p.applyCamera();
+    for(let frame=0;frame<36;frame++) w.update(1/60);
+    check(w.wall<.01,'weapon stuck after leaving cover');
+
+    const guide=g.grenades.guide;
+    const deviations=[];
+    for(const type of ['frag','smoke']) {
+      g.grenades.reset(); w.reset(); w.current=type; w.resetTransient();
+      p.yaw=0; p.pitch=0; p.body.vel.set(0,0,-9); p.applyCamera();
+      i.ads=true; guide.update(g);
+      check(guide.mesh.visible && guide.mesh.count>2 && guide.bounced && guide.mesh.material.depthTest,'throw guide');
+      check(g.grenades.list.length===0 && !g.grenades.clouds.length && w.count(type)===1,'preview affected game');
+      const end=guide.end.clone();
+      press(true); press(false);
+      for(let frame=0;frame<12;frame++) w.update(1/60);
+      guide.update(g);
+      const gr=g.grenades.list[0];
+      check(!guide.mesh.visible && gr && gr.z>-.43,'release through wall');
+      for(let frame=0;frame<90;frame++) g.grenades.advance(gr,1/30);
+      deviations.push(end.distanceTo(gr));
+      check(deviations.at(-1)<.001 && gr.z>0,'preview diverged from live '+type);
+      check(g.grenades.clouds.length===Number(type==='smoke'),'smoke emitted more than once');
+      i.release();
+    }
+    g.world=actualWorld;
     begin();
     w.throwNade('frag'); w.select('pistol');
     for (let k=0; k<40; k++) w.update(1/60);
@@ -86,6 +134,6 @@ export async function checkCombat(page) {
     check(w.smokes===1 && g.grenades.list.length===1, 'throw after death');
     g.state='paused'; g.toMenu();
     i.fallback = previous.fallback; g.sound.ready = previous.ready;
-    return {counts,poses};
+    return {counts,poses,deviations};
   });
 }

@@ -21,6 +21,10 @@ export async function checkProgress(page) {
     g.input.fallback=true; g.start();
     g.player.cash=1725; g.player.armor=53.25; g.weapons.inv.ar.mag=11;
     g.stats.kills=1; g.stats.damageTaken=16.75; g.enemies.list[0].alive=false;
+    const spawn=g.player.body.pos;
+    g.loot.drop(spawn.x,spawn.y,spawn.z);
+    g.loot.items[0].type='cash';
+    g.loot.items[0].cash=275;
     g.elapsed=27.25;
     g.player.body.pos.copy(g.manifest.target); g.manifest.update();
     g.player.body.pos.copy(g.rescue.people[1].pos); g.rescue.guide();
@@ -37,6 +41,9 @@ export async function checkProgress(page) {
   });
   assert.deepEqual(first.hidden,[true,true,true,true,false]);
   assert.equal(first.run.stage.elapsed,27.25);
+  assert.equal(first.run.stage.supplies.length,1);
+  assert.equal(first.run.stage.supplies[0].cash,275);
+  assert.ok(!('pose' in first.run.stage.supplies[0]));
 
   await reload();
   for (const [width,height] of [[320,568],[667,375],[1280,720]]) {
@@ -66,6 +73,21 @@ export async function checkProgress(page) {
   });
   assert.deepEqual(restored,['souk',1,1725,53.25,11,27.25,1,16.75,false,true,true,false,false]);
 
+  const supplies=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT, rows=[];
+    const read=()=>[g.player.cash,g.loot.snapshot(),g.loot.models.cases.cash.count,g.replay.tape.drops[0]?.start];
+    rows.push(read());
+    g.resume();
+    g.player.body.pos.copy(g.loot.items[0]);
+    g.loot.update();g.loot.update();
+    rows.push(read());
+    g.pause();g.retryLevel();g.pause();
+    rows.push(read());
+    return rows;
+  });
+  const snapshot=[1725,first.run.stage.supplies,1,0];
+  assert.deepEqual(supplies,[snapshot,[2000,[],0,0],snapshot]);
+
   // A fresh page has only the starting district. A cancelled or failed download
   // must preserve the payout and must never pull the player into the wrong mode.
   const payout=await page.evaluate(()=>{
@@ -76,6 +98,7 @@ export async function checkProgress(page) {
   assert.deepEqual(payout.run.medals,[3]);
   assert.equal(payout.run.level,2);
   assert.equal(payout.run.completed,2);
+  assert.equal(payout.run.stage,null);
   await reload();
   assert.deepEqual(await page.evaluate(()=>MIDNIGHT_PORT.maps.filter(Boolean).map(m=>m.key)),['souk']);
   const summit=/\/cs\/summit\.glb(?:\.gz)?$/;
@@ -96,11 +119,11 @@ export async function checkProgress(page) {
   await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');
   assert.deepEqual(await page.evaluate(()=>{
     const g=MIDNIGHT_PORT;
-    const before=[g.level,g.map.key,g.rescue.locked,g.player.cash,g.weapons.inv.ar.mag,g.medals.slice(),g.completed];
+    const before=[g.level,g.map.key,g.rescue.locked,g.player.cash,g.weapons.inv.ar.mag,g.medals.slice(),g.completed,g.loot.items.length];
     g.player.body.pos.copy(g.rescue.relay.position); g.rescue.guide(); g.rescue.interact();
     g.pause(); g.toMenu();
     return before;
-  }),[2,'summit',true,payout.cash,30,[3],2]);
+  }),[2,'summit',true,payout.cash,30,[3],2,0]);
   await reload();
   await page.locator('#btn-continue').click();
   await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');

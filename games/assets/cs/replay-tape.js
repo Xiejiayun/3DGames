@@ -101,6 +101,7 @@ export class ReplayTape extends ReplayTrack {
   start(g) {
     this.clear();
     this.recording=true;
+    for(const item of g.loot?.items || []) this.drop(0,item);
     // Pose nodes in the same traversal order as their playback clones.
     this.roots=[g.camera,g.weapons.root,...g.enemies.list.map(e=>e.group),...g.signal.allies.map(e=>e.group)];
     if(g.rescueMode) this.roots.push(g.rescue.group);

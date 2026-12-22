@@ -25,7 +25,7 @@ import { KeyBindings } from '../games/assets/cs/keys.js';
 import { PAD, PadState, standardDevice } from '../games/assets/cs/pad-state.js';
 import { drawHeight, placeLabel, TacticalPlot } from '../games/assets/cs/tactical-map.js';
 import { canCollect, nearestSupply } from '../games/assets/cs/supplies.js';
-import { supportPose } from '../games/assets/cs/supply-cases.js';
+import { supportPose, checkpointSupplies } from '../games/assets/cs/supply-cases.js';
 import { playerShot } from '../games/assets/cs/cover-shot.js';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
@@ -99,6 +99,29 @@ test('cases near landings stay on one supported plane and on the original side o
       assert.equal(Math.sign(item.x),Math.sign(x));
     }
   }
+});
+
+test('checkpoints restore settled cases on their own floor and ignore stale or invalid records',()=>{
+  const world=new PhysicsWorld(), map={world,bounds:{minX:-9,minZ:-9,maxX:9,maxZ:9}};
+  world.addBox(-8,-1,-8,8,0,8,{ground:true});
+  world.addRamp(-3,-3,3,3,0,0,2.6,0,1,{});
+  world.addBox(4,3,4,7,3.6,7);
+  const saved={type:'cash',cash:275,x:0,y:1.3,z:0,yaw:2.7};
+  const lower={...saved,type:'ammo',x:5,y:0,z:5}, upper={...lower,type:'armor',y:3.6};
+  const restore=supplies=>checkpointSupplies({cleared:[0,1,2],supplies},map);
+  const items=restore([saved,lower,upper]);
+  assert.equal(items.length,3);
+  for(const [i,record] of [saved,lower,upper].entries()) {
+    const {x,y,z,yaw}=record;
+    assert.deepEqual(items[i],{...record,...supportPose(world,x,y,z,yaw)});
+  }
+  for(const list of [undefined,null,{},[saved,saved,saved,saved]]) assert.deepEqual(restore(list),[]);
+  for(const change of [{type:'other'},{type:'constructor'},{type:['ammo']},{x:9},{z:Infinity},
+    {x:-8.7,y:0},{y:2},{yaw:-.1},{yaw:NaN},{cash:0},{cash:160},{cash:425},{cash:'250'}]) {
+    assert.deepEqual(restore([null,{...saved,...change},upper]),[items[2]]);
+  }
+  world.addBox(4,0,4,7,2,7);
+  assert.deepEqual(restore([lower,upper]),[items[2]]);
 });
 
 test('low funds mark only a useful supply, including vertical distance',()=>{

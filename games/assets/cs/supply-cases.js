@@ -88,7 +88,28 @@ function landing(world,x,y,z,yaw) {
   const tilt=new T.Quaternion().setFromUnitVectors(up,n);
   const pose=new T.Matrix4().makeRotationFromQuaternion(tilt)
     .multiply(new T.Matrix4().makeRotationY(yaw)).setPosition(x,h+.003,z);
-  return {x,y:h,z,pose};
+  return {x,y:h,z,yaw,pose};
+}
+
+// A campaign checkpoint only needs the settled position and the original
+// roll. Rebuild the transform from current terrain, never from saved matrices.
+// An old or damaged list must not make the rest of the mission unplayable.
+export function checkpointSupplies(stage,map) {
+  const records=stage?.supplies, items=[];
+  if(!Array.isArray(records) || records.length>stage.cleared.length) return items;
+  const {world,bounds}=map;
+  for(const entry of records) {
+    if(!entry) continue;
+    const {type,cash,x,y,z,yaw}=entry;
+    if(typeof type!=='string' || !Object.hasOwn(SUPPLY_COLORS,type) ||
+       !Number.isInteger(cash) || cash<150 || cash>400 || cash%25 ||
+       ![x,y,z,yaw].every(Number.isFinite) || yaw<0 || yaw>=2*Math.PI ||
+       x<=bounds.minX || x>=bounds.maxX || z<=bounds.minZ || z>=bounds.maxZ) continue;
+    const placement=landing(world,x,y,z,yaw);
+    if(!world._gcol || Math.abs(placement.y-y)>.04 || !world.bodyFree(x,placement.y,z,.0001,.36)) continue;
+    items.push({type,cash,...placement});
+  }
+  return items;
 }
 
 // A single floor probe can leave half a case hanging off a ledge or

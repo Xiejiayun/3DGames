@@ -1135,7 +1135,7 @@ import { Acoustics } from './assets/cs/acoustics.js';
 import { FootstepCues } from './assets/cs/footstep-cues.js';
 import { TacticalPlot, drawDistrict, isOverpass, drawHeight } from './assets/cs/tactical-map.js';
 import { SUPPLY_COLORS, supplyIcon, canCollect, nearestSupply } from './assets/cs/supplies.js';
-import { SupplyCases, supplyAssets, supportPose } from './assets/cs/supply-cases.js';
+import { SupplyCases, supplyAssets, supportPose, checkpointSupplies } from './assets/cs/supply-cases.js';
 import { playerShot } from './assets/cs/cover-shot.js';
 
 /* ───────────────────────────── helpers & tuning ───────────────────────────── */
@@ -7882,7 +7882,13 @@ class LootSystem {
     this.models=new SupplyCases(game.scene,supplyAssets(game,GK,this.icons));
     this.models.setLowDetail(Quality.resolve()==='low');
   }
-  reset() { this.items.length=0; this.models.sync(this.items); }
+  snapshot() {
+    return this.items.map(({type,cash,x,y,z,yaw})=>({type,cash,x,y,z,yaw}));
+  }
+  reset(stage) {
+    this.items=checkpointSupplies(stage,this.game.map);
+    this.models.sync(this.items);
+  }
   target() {
     const {player,weapons}=this.game, missing=CFG.eco.pistol-player.cash;
     if(!player.alive || missing<=0 || !weapons.outOfAmmo()) return null;
@@ -9257,6 +9263,7 @@ class Game {
       manifest: this.manifest.found, elapsed: this.elapsed, stats: { ...this.stats },
       cash: p.cash, armor: p.armor, weapons: this.weapons.snapshot(),
       cleared: this.enemies.list.filter(e=>!e.alive).map(e=>e.idx),
+      supplies: this.loot.snapshot(),
     };
     const saved = this.progress.save();
     this.ui.toast(tr(saved ? 'run.saved' : 'run.session'), 'cash');
@@ -9317,7 +9324,8 @@ class Game {
     this.time = 0; this.elapsed = stage?.elapsed || 0; this.endT = 0; this.endWin = false;
     this.deathBy = ''; this.deathType = ''; this.arrival = this.rescueMode ? 3.75 : 0;
     this.stats = stage ? { ...stage.stats } : { shots: 0, hits: 0, headshots: 0, kills: 0, damageTaken: 0 };
-    this.fx.reset(); this.grenades.reset(); this.loot.reset(); this.manifest.reset(this.signalMode ? 0 : n); this.map.resetProps(); this.enemies.reset(n,true);
+    this.fx.reset(); this.grenades.reset(); this.map.resetProps(); this.loot.reset(stage);
+    this.manifest.reset(this.signalMode ? 0 : n); this.enemies.reset(n,true);
     if (stage) for (const idx of stage.cleared) {
       const e = this.enemies.list[idx];
       e.alive = false; e.state = 'dead'; e.deadT = 11; e.group.visible = false;

@@ -1,3 +1,16 @@
+// A slow drag should move a target near the crosshair by about the
+// distance the finger travelled. In portrait, a width-only turn scale
+// can move the target over four times as far. Keep the original flick
+// speed and leave the player's sensitivity and ADS multiplier in place.
+export function touchTurn(width,height,projectionY,zoom,pixels,ms,fine) {
+  const turn=3.25/Math.min(700,Math.max(width,420));
+  if(!fine || !(ms>0)) return turn;
+  const precise=Math.min(turn,2/(Math.max(1,height)*projectionY*zoom));
+  const speed=pixels*1000/Math.min(ms,50);
+  const u=Math.min(1,Math.max(0,(speed-100)/400));
+  return precise+(turn-precise)*u*u*(3-2*u);
+}
+
 // Track each contact separately so a thumb can steer while the other looks
 // around, interacts or operates a control. Losing focus releases both thumbs.
 export class TouchPad {
@@ -12,6 +25,8 @@ export class TouchPad {
     this.slots = document.getElementById('slots');
     this.enabled = matchMedia('(pointer:coarse)').matches;
     this.aimToggle = true;
+    this.fine = true;
+    try { this.fine=localStorage.getItem('midnight-port.touchFine')!=='0'; } catch {}
     this.hand = 'right';
     try { if (localStorage.getItem('midnight-port.touchFire') === 'left') this.hand = 'left'; } catch {}
     document.documentElement.classList.toggle('left-fire',this.hand==='left');
@@ -128,7 +143,7 @@ export class TouchPad {
       return;
     }
     if ([...this.contacts.values()].some(c => c.action === action)) return;
-    const contact = { action, target, x:e.clientX, y:e.clientY };
+    const contact = { action, target, x:e.clientX, y:e.clientY, at:e.timeStamp };
     this.contacts.set(e.pointerId,contact);
     target.setPointerCapture(e.pointerId);
     target.classList.add('pressed');
@@ -171,10 +186,12 @@ export class TouchPad {
       if (dy < -18) this.showSlots(c);
       if (c.open) this.pointSlot(e.clientX,e.clientY);
     } else if (c.action === 'look' || c.action === 'action' || c.action === 'aim') {
-      const scale = 3.25 / (this.sensitivity * Math.min(700, Math.max(innerWidth,420)));
+      const g=this.input.game,camera=g.camera;
+      const scale=touchTurn(innerWidth,innerHeight,camera.projectionMatrix.elements[5],
+        camera.fov/g.viewSettings.fov,Math.hypot(dx,dy),e.timeStamp-c.at,this.fine)/this.sensitivity;
       this.input.mdx += dx*scale;
       this.input.mdy += dy*scale;
-      c.x = e.clientX; c.y = e.clientY;
+      c.x = e.clientX; c.y = e.clientY; c.at=e.timeStamp;
     }
   }
 

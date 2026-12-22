@@ -198,6 +198,16 @@ export async function checkTouch(page) {
       const i=MIDNIGHT_PORT.input;
       return [i.touch.aimToggle,i.adsToggle,localStorage.getItem('midnight-port.touchAimToggle')];
     }),[false,false,'0']);
+    assert.ok(await page.locator('#fine-label').evaluate(label=>
+      label.textContent===MIDNIGHT_PORT.translate('set.fineDrag') &&
+      label.textContent!==MIDNIGHT_PORT.translate('set.fine')));
+    for(const value of ['0','1']) {
+      await tap('#set-fine [data-fine="'+value+'"]');
+      assert.deepEqual(await page.evaluate(()=>[
+        MIDNIGHT_PORT.input.touch.fine,localStorage.getItem('midnight-port.touchFine'),
+        document.querySelector('#set-fine [aria-pressed=true]').dataset.fine,
+      ]),[value==='1',value,value]);
+    }
     await tap('#set-hand [data-hand="left"]');
     assert.deepEqual(await page.evaluate(()=>{
       const i=MIDNIGHT_PORT.input;

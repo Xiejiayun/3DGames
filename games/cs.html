@@ -821,6 +821,11 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
           <button type="button" data-hand="left" data-i18n="set.left">Left</button>
           <button type="button" data-hand="right" data-i18n="set.right">Right</button>
         </div><span class="touch-setting"></span>
+        <span class="touch-setting" id="fine-label" data-i18n="set.fineDrag">Fine aim on slow drags</span>
+        <div class="seg touch-setting" id="set-fine" role="group" aria-labelledby="fine-label">
+          <button type="button" data-fine="1" data-i18n="set.on">On</button>
+          <button type="button" data-fine="0" data-i18n="set.off">Off</button>
+        </div><span class="touch-setting"></span>
         <span id="aim-mode" data-i18n="set.ads">Aim mode</span><div class="seg" id="set-ads" role="group" aria-labelledby="aim-mode"><button type="button" data-ads="0" data-i18n="set.hold">Hold</button><button type="button" data-ads="1" data-i18n="set.toggle">Toggle</button></div><span></span>
         <span id="vertical-look" data-i18n="set.vertical">Vertical look</span><div class="seg" id="set-invert" role="group" aria-labelledby="vertical-look"><button type="button" data-invert="0" data-i18n="set.standard">Normal</button><button type="button" data-invert="1" data-i18n="set.inverted">Inverted</button></div><span></span>
         <span id="cross-label" data-i18n="set.cross">Crosshair color</span>
@@ -2239,6 +2244,7 @@ const I18N = {
     'pad.lost': 'Controller disconnected · Reconnect or resume with another input',
     'touch.ready': 'Stick to move · Swipe to look',
     'set.fireSide': 'Fire button', 'set.left': 'Left', 'set.right': 'Right',
+    'set.fineDrag': 'Fine aim on slow drags',
     'touch.play': 'Push the stick gently to walk or fully forward to sprint while standing. Duck for silent steps. Drag Fire to aim while shooting. Hold Swap, slide to a weapon and release. Hold the prompt to interact. Tap Map to pause and plan.',
     'touch.call': 'Hold here to escort',
     'touch.link': 'Hold here to restore the relay',
@@ -2556,6 +2562,7 @@ const I18N = {
     'pad.lost': '手柄已断开，重新连接或换用其他设备后继续',
     'touch.ready': '摇杆移动 · 滑动转向',
     'set.fireSide': '开火键位置', 'set.left': '左侧', 'set.right': '右侧',
+    'set.fineDrag': '慢滑微调瞄准',
     'touch.play': '轻推摇杆慢走，站立时向前推满冲刺，下蹲时保持无声移动。滑动场景转向，也可以拖动开火键跟枪。长按「切换」滑到武器上松手。长按提示交互，点地图暂停查看路线。',
     'touch.call': '长按这里接应人质',
     'touch.link': '长按这里恢复中继',
@@ -5862,7 +5869,7 @@ class Player {
     this.eyeH = P.eyeStand; this.stepOff = 0; this.landDip = 0; this.tilt = 0;
     this.recoil.reset();
     this.shake = 0; this.bob = 0; this.bobAmp = 0; this.coyote = 0; this.sinceHit = 99; this.stepDist = 0;
-    this.deathT = 0; this.lookDX = 0; this.lookDY = 0; this.speed = 0;
+    this.deathT = 0; this.lookRateX = 0; this.lookRateY = 0; this.speed = 0;
     this.regen = false; this.stagger = 0; this.tiltKick = 0; this.beatT = 0; this.loud = 0; this.loudAt = -9;
     this.eye.set(s.x, s.y + P.eyeStand, s.z);
   }
@@ -5902,7 +5909,7 @@ class Player {
     return this.loud > 22 ? 3 : this.loud > 9.5 ? 2 : this.loud > 0.5 ? 1 : 0;
   }
 
-  update(dt) {
+  update(dt, dragX, dragY) {
     const g = this.game, inp = g.input, b = this.body, P = CFG.player, W = g.weapons;
     if (!this.alive) {
       this.deathT += dt;
@@ -5916,13 +5923,17 @@ class Player {
     const zoom = g.camera.fov / g.viewSettings.fov;
     const turn=inp.freeLook ? Number(inp.down('ArrowRight'))-Number(inp.down('ArrowLeft')) : 0;
     const tilt=inp.freeLook ? Number(inp.down('ArrowDown'))-Number(inp.down('ArrowUp')) : 0;
-    this.lookDX = inp.mdx + (inp.pad.turn+2.5*turn) * dt / CFG.sens;
-    const dy = inp.mdy + (inp.pad.pitch+1.6*tilt) * dt / CFG.sens;
-    this.lookDY = inp.invertY ? -dy : dy;
+    const stickX=(inp.pad.turn+2.5*turn)*dt/CFG.sens;
+    const stickY=(inp.pad.pitch+1.6*tilt)*dt/CFG.sens;
+    const sign=inp.invertY ? -1 : 1;
     // Follow the sight animation through the transition. The extra factor
     // is exactly one outside ADS, including grenade previews and sprints.
     const sens = CFG.sens * g.sensK * zoom * lerp(1, inp.aimScale, smooth(g.weapons.ads));
-    this.yaw -= this.lookDX * sens; this.pitch = clamp(this.pitch - this.lookDY * sens, -1.5, 1.5);
+    this.yaw -= (inp.mdx+stickX)*sens;
+    this.pitch = clamp(this.pitch-(inp.mdy+stickY)*sens*sign,-1.5,1.5);
+    const rate=dt>0 ? sens/dt : 0;
+    this.lookRateX=((dragX??inp.mdx)+stickX)*rate;
+    this.lookRateY=((dragY??inp.mdy)+stickY)*rate*sign;
     inp.mdx = 0; inp.mdy = 0;
 
     const f = (inp.down('KeyW') ? 1 : 0) - (inp.down('KeyS') ? 1 : 0) + inp.touch.forward + inp.pad.forward;
@@ -6675,8 +6686,9 @@ class WeaponSystem {
   pose(dt, d) {
     const g = this.game, P = g.player, mdl = this.models[this.current], grp = mdl.group, a = smooth(this.ads), sb = this.sprintBlend * (1 - a);
     const motion = g.reduceMotion.matches ? 0 : 1;
-    this.swayX = damp(this.swayX, clamp(-P.lookDX * 0.0011, -0.035, 0.035) * motion, 10, dt);
-    this.swayY = damp(this.swayY, clamp(P.lookDY * 0.0011, -0.035, 0.035) * motion, 10, dt);
+    // Metres per radian/second, calibrated to the original 60 Hz turn.
+    this.swayX = damp(this.swayX, clamp(-P.lookRateX/120, -.035, .035) * motion, 10, dt);
+    this.swayY = damp(this.swayY, clamp(P.lookRateY/120, -.035, .035) * motion, 10, dt);
     const hip = d.hip, tgt = d.ads || hip, bob = P.bob * motion, amp = P.bobAmp * (1 - a * 0.92) * motion;
     let px = lerp(hip[0], tgt[0], a), py = lerp(hip[1], tgt[1], a), pz = lerp(hip[2], tgt[2], a), rx = 0, ry = lerp(0.05, 0, a), rz = 0;
     this.idleT += dt * motion; px += Math.sin(this.idleT * 0.9) * 0.0012 * (1 - a); py += Math.sin(this.idleT * 1.7) * 0.0018 * (1 - a * 0.8);
@@ -8229,6 +8241,11 @@ class UIManager {
       game.input.touch.setHand(b.dataset.hand);
       this.syncSettings(); game.sound.ui(0);
     }));
+    document.querySelectorAll('#set-fine button').forEach(b=>b.addEventListener('click',()=>{
+      game.input.touch.fine=b.dataset.fine==='1';
+      try { localStorage.setItem('midnight-port.touchFine',b.dataset.fine); } catch {}
+      this.syncSettings(); game.sound.ui(0);
+    }));
     document.querySelectorAll('#set-ads button').forEach((b) => b.addEventListener('click', () => {
       const input=game.input, toggle=b.dataset.ads==='1', touch=input.touch.enabled;
       if (input.pad.active) input.pad.aimToggle=toggle;
@@ -8569,6 +8586,7 @@ class UIManager {
     if (g.input) {
       this.markChoice('crouch', Number(g.input.crouchHold));
       this.markChoice('hand', g.input.touch.hand);
+      this.markChoice('fine', Number(g.input.touch.fine));
       this.zoom.value=String(g.input.aimScale);
       this.$('set-zoom-val').textContent=g.input.aimScale.toFixed(2)+'×';
       this.markChoice('ads', Number(g.input.pad.active ? g.input.pad.aimToggle : g.input.touch.enabled ? g.input.touch.aimToggle : g.input.adsToggle));
@@ -9685,11 +9703,11 @@ class Game {
     this.ui.showEnd(win); this.sound.stinger(win);
   }
 
-  step(dt, elapsed = dt) {
+  step(dt, elapsed = dt, dragX, dragY) {
     // Count active play at wall-clock speed, excluding the end animation.
     if (this.endT <= 0) this.elapsed += elapsed;
     const shots = this.stats.shots;
-    this.time += dt; this.player.update(dt);
+    this.time += dt; this.player.update(dt,dragX,dragY);
     this.sound.setListener(this.camera.position.x,this.camera.position.y,this.camera.position.z,this.camera.rotation.y);
     this.weapons.update(dt); this.grenades.update(dt);
     this.player.avatar.update(dt);
@@ -9758,9 +9776,12 @@ class Game {
     // magazine before the next input. The score timer still uses real time.
     const dt = clamp(raw, 0, .125);
     const steps = Math.max(1, Math.ceil(dt / .04));
+    // Spread the display motion over substeps for the weapon only.
+    // The camera and firing ray still consume the entire drag immediately.
+    const dragX=this.input.mdx/steps,dragY=this.input.mdy/steps;
     for (let i = 0; i < steps && this.state === 'playing'; i++) {
       this.clock += dt / steps;
-      this.step(dt / steps, raw / steps);
+      this.step(dt / steps, raw / steps,dragX,dragY);
     }
     return dt;
   }

@@ -27,6 +27,7 @@ import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
 import { movePlayer, Recoil, recoverSpread } from '../games/assets/cs/handling.js';
 import { slideBody } from '../games/assets/cs/fall.js';
 import { KeyBindings } from '../games/assets/cs/keys.js';
+import { touchTurn } from '../games/assets/cs/touch.js';
 import { PAD, PadState, standardDevice } from '../games/assets/cs/pad-state.js';
 import { drawHeight, placeLabel, TacticalPlot } from '../games/assets/cs/tactical-map.js';
 import { canCollect, nearestSupply } from '../games/assets/cs/supplies.js';
@@ -1692,14 +1693,37 @@ test('jump height and drop distance agree across fast, slow and uneven frames', 
   }
 });
 
+test('fine drags follow the screen at the centre without changing fast turns',()=>{
+  const widths=[[390,844],[844,390],[320,568],[568,320],[1280,800],[768,1024]];
+  for(const [w,h] of widths) for(const fov of [84,52,25]) {
+    const lens=1/Math.tan(fov*Math.PI/360),zoom=fov/84,full=3.25/Math.min(700,Math.max(w,420));
+    for(const hz of [20,30,60,90,120,144,240]) {
+      const turn=(v,fine=true)=>touchTurn(w,h,lens,zoom,v/hz,1000/hz,fine);
+      assert.ok(Math.abs(turn(32)*zoom*lens*h/2-1)<1e-9);
+      assert.ok(turn(32)<=turn(200) && turn(200)<=turn(380) && turn(380)<=turn(800));
+      assert.equal(turn(800),full);
+      assert.equal(turn(32,false),full);
+      assert.ok(Number.isFinite(touchTurn(w,h,lens,zoom,1,0,true)));
+    }
+  }
+});
+
 test('slow frames preserve active play time, bound stalls and stop at the result', () => {
   const method = html.slice(html.indexOf('  advancePlay(raw) {'), html.indexOf('  frame(now) {'));
   const game = vm.runInNewContext('({'+method+'})', {clamp:(x,a,b)=>Math.max(a,Math.min(x,b))});
+  game.input={mdx:0,mdy:0};
   for (const fps of [8,10,15,24,30,60,144]) {
-    let elapsed=0;
+    let elapsed=0,x=0,y=0;
     game.state='playing'; game.clock=0;
-    game.step=(dt,wall)=>{ assert.ok(dt<=.04); elapsed+=wall; };
-    for (let i=0;i<fps;i++) game.advancePlay(1/fps);
+    game.step=(dt,wall,dx,dy)=>{
+      assert.ok(dt<=.04); elapsed+=wall;x+=dx;y+=dy;
+      game.input.mdx=game.input.mdy=0;
+    };
+    for (let i=0;i<fps;i++) {
+      game.input.mdx=120/fps;game.input.mdy=-75/fps;
+      game.advancePlay(1/fps);
+    }
+    assert.ok(Math.abs(x-120)<1e-8 && Math.abs(y+75)<1e-8);
     assert.ok(Math.abs(game.clock-1)<1e-8 && Math.abs(elapsed-1)<1e-8);
     game.advancePlay(2);
     assert.ok(Math.abs(game.clock-1.125)<1e-8 && Math.abs(elapsed-3)<1e-8);

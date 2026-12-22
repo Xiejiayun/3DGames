@@ -23,7 +23,7 @@ import { checkActorDetail } from './check-cs-detail.mjs';
 import { checkActorShadows } from './check-cs-shadows.mjs';
 import { checkRoundReplay, checkCloseShot, checkBlastReplay, checkSignalReplay, checkReplayHighlights } from './check-cs-replay.mjs';
 import { checkFullscreen, checkFreeLook } from './check-cs-screen.mjs';
-import { checkMotion, checkContact, checkIdleRendering } from './check-cs-motion.mjs';
+import { checkMotion, checkTurnSway, checkContact, checkIdleRendering } from './check-cs-motion.mjs';
 import { checkKeys } from './check-cs-keys.mjs';
 import { checkGamepad } from './check-cs-pad.mjs';
 import { checkPlayerPose } from './check-cs-player.mjs';
@@ -93,6 +93,7 @@ try {
   report.recoveryTimer = await checkRecoveryTimer(page);
   report.throws = await checkThrows(page);
   report.motion = await checkMotion(page);
+  report.turnSway = await checkTurnSway(page);
   report.contact = await checkContact(page);
   report.idle = await checkIdleRendering(page);
   report.backup = await checkBackup(page);

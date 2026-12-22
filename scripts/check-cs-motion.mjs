@@ -78,6 +78,53 @@ export async function checkMotion(page) {
   return {bursts:trials.flat().length,maximum};
 }
 
+// Use the same physical turn for a pointer and an analog stick.
+// Only the display pose is averaged across catch-up steps. The first
+// shot of a slow frame must already see the complete pointer movement.
+export async function checkTurnSway(page) {
+  const result=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,p=g.player,w=g.weapons,i=g.input;
+    const {mode,sensK}=g,ai=g.enemies.update,fire=w.fireGun,ready=g.sound.ready;
+    const invert=i.invertY,motion=g.reduceMotion.mode;
+    const rows=[];
+    try {
+      g.setMode('classic');g.beginLevel(1,'new');g.state='playing';
+      g.sensK=1;i.invertY=false;g.sound.ready=false;
+      g.enemies.update=()=>{};
+      for(const pad of [false,true]) for(const hz of [8,20,30,60,90,120,144,240]) {
+        i.release();p.yaw=p.pitch=0;w.resetTransient();p.applyCamera();
+        for(let n=0;n<hz;n++) {
+          if(pad) { i.pad.turn=.7;i.pad.pitch=.3; }
+          else { i.mdx=.7/hz/.0022;i.mdy=.3/hz/.0022; }
+          g.advancePlay(1/hz);
+        }
+        const row={yaw:p.yaw,pitch:p.pitch,x:w.swayX,y:w.swayY};
+        i.release();g.advancePlay(.125);g.advancePlay(.125);
+        row.rest=w.swayX;
+        rows.push(row);
+      }
+      const still=g.reduceMotion.matches;
+      let yawAtFire;
+      w.fireGun=()=>{ yawAtFire=p.yaw; };
+      p.yaw=0;i.mdx=100;i.firePressed=true;g.advancePlay(.125);
+      g.reduceMotion.mode='reduced';w.resetTransient();i.mdx=35;g.advancePlay(1/60);
+      return {rows,still,yawAtFire,quiet:w.swayX};
+    } finally {
+      g.sensK=sensK;i.invertY=invert;g.reduceMotion.mode=motion;
+      g.enemies.update=ai;w.fireGun=fire;g.sound.ready=ready;
+      g.pause();g.toMenu();g.setMode(mode);
+    }
+  });
+  const ref=result.rows[0];
+  for(const row of result.rows) for(const key of Object.keys(ref))
+    assert.ok(Math.abs(row[key]-ref[key])<1e-7,key+' '+JSON.stringify(row));
+  assert.ok(Math.abs(ref.yaw+.7)<1e-7 && Math.abs(ref.pitch+.3)<1e-7);
+  if(!result.still) assert.ok(ref.x<-.005 && ref.y>.002 && Math.abs(ref.rest)<.001);
+  assert.ok(Math.abs(result.yawAtFire+.22)<1e-7);
+  assert.equal(result.quiet,0);
+  return {runs:result.rows.length,ref,yawAtFire:result.yawAtFire};
+}
+
 // A held sprint used to carry the camera through the target before the
 // knife reached its strike frame. Check normal and diagonal approaches.
 export async function checkContact(page) {

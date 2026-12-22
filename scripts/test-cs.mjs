@@ -11,7 +11,7 @@ import { PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Cases } from '../games/assets/cs/cases.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
-import { blastWarnings } from '../games/assets/cs/blast-warnings.js';
+import { blastWarnings, blastExposure, blastFlash } from '../games/assets/cs/blast-warnings.js';
 import { ReplayTape } from '../games/assets/cs/replay-tape.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
@@ -452,6 +452,50 @@ test('smoke preparation is lazy and cannot hide a cloud that appears before idle
     if(idle) globalThis.requestIdleCallback=idle;
     else delete globalThis.requestIdleCallback;
   }
+});
+
+test('blast exposure follows stance, corners, floors and the actual point of detonation',()=>{
+  const world=new PhysicsWorld(),body={pos:new Vector3(),radius:.36,height:1.8};
+  const from=(x=0,y=.11,z=-4,k=0)=>blastExposure(world,x,y,z,body,k);
+  assert.equal(from(),1);
+  const wall=world.addBox(-3,0,-1.05,3,.95,-.8);
+  assert.ok(from()>0 && from()<1);
+  body.height=1.74;
+  assert.equal(from(0,.11,-4,1),0);
+  body.height=1.15;
+  assert.equal(from(),0);
+  body.height=1.8;
+  wall.maxY=3;
+  assert.equal(from(),0);
+  wall.maxX=.03;
+  assert.equal(from(),1/8);
+  wall.noRay=true;
+  world.addBox(-5,2,-5,5,2.25,5);
+  assert.equal(from(0,2.36,0),0);
+  body.pos.y=2.25;
+  assert.equal(from(0,1.9,0),0);
+  assert.equal(from(0,2.36,-4),1);
+});
+
+test('blast flash falls off across the view and warnings distinguish stable cover from a bounce',()=>{
+  const eye=new Vector3(0,1.64,0),forward=new Vector3(0,0,-1);
+  const flash=(x,y,z)=>blastFlash(eye,forward,x,y,z);
+  assert.ok(flash(0,1.64,-4)>flash(4,1.64,0));
+  assert.equal(flash(0,1.64,4),0);
+  assert.equal(flash(0,1.64,-16),0);
+  assert.equal(flash(0,1.64,0),.75);
+  const w=new PhysicsWorld(),body={pos:new Vector3(),radius:.36,height:1.8};
+  const gr={type:'frag',x:0,y:.11,z:-4,fuse:.25,rest:true};
+  const drum={x:0,y:.45,z:-2,fuse:.71,col:w.addBox(-.3,0,-2.3,.3,.9,-1.7)};
+  const warnings=(frags,drums)=>blastWarnings(frags,drums,eye,0,124,1,w,body);
+  assert.equal(warnings([],[drum])[0].covered,false);
+  w.addBox(-2,0,-3.1,2,3,-3);
+  assert.equal(warnings([gr],[])[0].covered,true);
+  assert.equal(warnings([{...gr,rest:false}],[])[0].covered,false);
+  const [merged]=warnings([gr],[drum]);
+  assert.ok(merged.drum && !merged.covered && merged.count===2);
+  w.addBox(-2,0,-1.2,2,3,-1);
+  assert.equal(warnings([],[drum])[0].covered,true);
 });
 
 test('blast warnings merge adjacent bearings, preserve urgency, and count only live hazards',()=>{

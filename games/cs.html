@@ -225,7 +225,9 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 .ni.hot{--warn:#ff6557}
 .ni.hot .ic{box-shadow:0 0 0 1px #ff6557,0 0 0 3px #4e111699}
 .ni.hot .ic::before{background:#381319}
-.ni.drum .frag-icon,.ni:not(.drum) .drum-icon{display:none}
+.ni.covered{--warn:#99b9cb}
+.ni.drum .frag-icon,.ni:not(.drum) .drum-icon,.ni:not(.covered) .shield-icon,
+.ni.covered .frag-icon,.ni.covered .drum-icon{display:none}
 #subs{position:absolute;left:50%;bottom:13%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px}
 .sub{padding:4px 12px;font-size:13px;white-space:nowrap;background:var(--c-panel-strong);border-left:2px solid var(--c-danger);
   opacity:1;transition:opacity .5s ease}
@@ -1005,7 +1007,7 @@ import { PlayerPose } from './assets/cs/player-pose.js';
 import { movePlayer, Recoil, recoverSpread } from './assets/cs/handling.js';
 import { CameraSettings } from './assets/cs/camera-settings.js';
 import { Reticle } from './assets/cs/reticle.js';
-import { BLAST, BlastIndicators } from './assets/cs/blast-warnings.js';
+import { BLAST, BlastIndicators, blastExposure, blastFlash } from './assets/cs/blast-warnings.js';
 import { ClassicSearch } from './assets/cs/search.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
 import { ActorShadows } from './assets/cs/actor-shadows.js';
@@ -4163,10 +4165,10 @@ class PhysicsWorld {
     return best;
   }
 
-  lineClear(ax, ay, az, bx, by, bz) {
+  lineClear(ax, ay, az, bx, by, bz, skipCol) {
     const dx = bx - ax, dy = by - ay, dz = bz - az, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (d < 0.05) return true;
-    return this.raycast(ax, ay, az, dx / d, dy / d, dz / d, d - 0.04) < 0;
+    return this.raycast(ax, ay, az, dx / d, dy / d, dz / d, d - 0.04, skipCol) < 0;
   }
 
   sphereContact(px, py, pz, r, result = this.contact) {
@@ -4960,12 +4962,16 @@ class MapBuilder {
     if (d.hp <= 0) d.fuse = Math.min(d.fuse, 0.14);
   }
   blastDrums(x, y, z, r, foe) {
-    for (const d of this.drums) { if (d.done || Math.abs(y - d.y) > 3 || Math.hypot(d.x - x, d.z - z) > r) continue; this.hitDrum(d, 100, foe); }
+    for (const d of this.drums) {
+      if (d.done || Math.abs(y - d.y) > 3 || Math.hypot(d.x - x, d.z - z) > r) continue;
+      if (this.world.lineClear(x,y,z,d.x,d.y,d.z,d.col)) this.hitDrum(d,100,foe);
+    }
   }
   explodeDrum(d) {
     const g = this.game; d.done = true; d.fuse = 0; d.col.maxY = 0.42; this.paintDrums();
-    g.fx.explosion(d.x, 0.5, d.z, d.col); g.sound.explosion(this.tmp.set(d.x, 0.5, d.z), true);
-    g.grenades.blast(d.x, 0.5, d.z, { rp: BLAST.drum.radius, dp: 95, re: 8.5, de: 190, foe: d.foe, label: tr('feed.drum') });
+    const y=BLAST.drum.height;
+    g.fx.explosion(d.x, y, d.z, d.col); g.sound.explosion(this.tmp.set(d.x, y, d.z), true);
+    g.grenades.blast(d.x, y, d.z, { rp: BLAST.drum.radius, dp: 95, re: 8.5, de: 190, foe: d.foe, label: tr('feed.drum') });
   }
   tick(dt) {
     const fx = this.game.fx;
@@ -6553,23 +6559,30 @@ class GrenadeSystem {
   blast(x, y, z, o) {
     const g = this.game, W = g.world, P = g.player;
     const pc = P.chest(_v1), dx = pc.x - x, dy = pc.y - y, dz = pc.z - z, d = Math.hypot(dx, dy, dz), R = o.rp;
-    P.shake = Math.max(P.shake, clamp(1.3 - d / 42, 0, 1.15));
-    if (d < 16) g.ui.whiteout(clamp(1 - d / 16, 0, 1) * 0.75);
-    if (d < R && P.alive) {
-      const los = W.lineClear(x, y + 0.35, z, pc.x, pc.y, pc.z), k = 1 - d / R, il = d > 0.01 ? 1 / d : 0, push = 15 * k * (los ? 1 : 0.3);
-      P.body.vel.x += dx * il * push; P.body.vel.z += dz * il * push; P.body.vel.y += 5.5 * k * (los ? 1 : 0.3);
+    const active = P.alive && !(P.shield>0), eye=P.eye;
+    const exposure = active && d < R ? blastExposure(W,x,y,z,P.body) : 0;
+    const visible = active && d < 34 && W.lineClear(x,y,z,eye.x,eye.y,eye.z);
+    P.shake = Math.max(P.shake, clamp(1.3 - d / 26, 0, 1.15) * (visible ? 1 : .18 + .82 * exposure));
+    if (visible && d < 17 && !this.blocks(x,y,z,eye.x,eye.y,eye.z))
+      g.ui.whiteout(blastFlash(eye,g.camera.getWorldDirection(_v3),x,y,z));
+    if (exposure) {
+      const k = 1 - d / R, il = d > 0.01 ? 1 / d : 0, push = 15 * k * exposure;
+      P.body.vel.x += dx * il * push; P.body.vel.z += dz * il * push; P.body.vel.y += 5.5 * k * exposure;
       if (P.body.vel.y > 0.5) P.body.onGround = false;
-      if (los && k > 0.25) g.sound.ring(clamp((k - 0.25) / 0.5, 0.2, 1));
-      P.takeDamage(o.dp * Math.pow(k, 1.25) * (los ? 1 : 0.2), 'explosion', _v2.set(x, y, z), o.foe ? o.foe.name : '', o.label);
+      if (k * exposure > 0.25) g.sound.ring(clamp((k * exposure - 0.25) / 0.5, 0.2, 1));
+      P.takeDamage(o.dp * Math.pow(k, 1.25) * exposure, 'explosion', _v2.set(x, y, z), o.foe ? o.foe.name : '', o.label);
     }
     const RE = o.re;
     for (const e of g.enemies.list) {
-      if (!e.alive) continue;
-      const ex = e.body.pos.x - x, ey = e.body.pos.y + 1.0 - y, ez = e.body.pos.z - z, ed = Math.hypot(ex, ey, ez);
+      if (!e.alive || e.shield>0) continue;
+      const ex = e.body.pos.x - x, ey = e.body.pos.y + 1.0 - .26*e.kneelK - y, ez = e.body.pos.z - z, ed = Math.hypot(ex, ey, ez);
       if (ed >= RE) continue;
-      const los = W.lineClear(x, y + 0.35, z, e.body.pos.x, e.body.pos.y + 1.0, e.body.pos.z), k = 1 - ed / RE, il = ed > 0.01 ? 1 / ed : 0;
-      e.body.vel.x += ex * il * 11 * k; e.body.vel.z += ez * il * 11 * k; e.body.vel.y += 4 * k; e.body.onGround = false;
-      e.damage(o.de * Math.pow(k, 1.2) * (los ? 1 : 0.2) * (o.foe ? 0.5 : 1), { zone: 'body', weapon: o.label, dx: ex * il, dz: ez * il, by: o.foe ? o.foe.name : '' });
+      const exposed=blastExposure(W,x,y,z,e.body,e.kneelK);
+      if (!exposed) continue;
+      const k = 1 - ed / RE, il = ed > 0.01 ? 1 / ed : 0, push = k * exposed;
+      e.body.vel.x += ex * il * 11 * push; e.body.vel.z += ez * il * 11 * push; e.body.vel.y += 4 * push;
+      if (e.body.vel.y > .5) e.body.onGround = false;
+      e.damage(o.de * Math.pow(k, 1.2) * exposed * (o.foe ? 0.5 : 1), { zone: 'body', weapon: o.label, dx: ex * il, dz: ez * il, by: o.foe ? o.foe.name : '' });
     }
     g.map.blastDrums(x, y, z, RE * 0.5, o.foe);
     g.enemies.hearNoise(_v2.set(x, y, z), 55, 'blast');

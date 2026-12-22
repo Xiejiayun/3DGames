@@ -1,3 +1,78 @@
+export async function checkBlasts(page) {
+  return page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT,p=g.player,{mode}=g,ready=g.sound.ready;
+    const check=(ok,name)=>{if(!ok) throw Error('Blast · '+name);};
+    await Promise.all(g.maps.map((_,i)=>g.loadMap(i)));
+    g.setMode('classic');
+    g.sound.ready=false;
+    g.beginLevel(1,'new');g.state='playing';
+    const {world,map}=g,{drums}=map,actor=g.enemies.list[0];
+    for(const e of g.enemies.list) e.alive=e===actor;
+    try {
+      map.drums=[];
+      const probe=(scene,origin,target,stance='stand')=>{
+        g.world=scene;
+        p.reset(false);
+        p.body.pos.set(...target);p.yaw=stance==='back'?Math.PI:0;
+        if(stance==='crouch') {p.crouch();p.eyeH=1;}
+        actor.body.pos.copy(p.body.pos);actor.body.vel.set(0,0,0);
+        actor.hp=300;actor.kneelK=Number(p.crouching);
+        p.shield=actor.shield=Number(stance==='shield');
+        p.applyCamera();g.ui.whiteK=0;
+        const gr=g.grenades.spawn('frag',...origin,0,0,0);
+        gr.rest=true;gr.fuse=.01;
+        g.ui.blasts.update(g);
+        const marker=document.querySelector('.ni.on');
+        check(marker,'missing warning');
+        const covered=marker.classList.contains('covered');
+        check(marker.classList.contains('hot')!==covered,'warning emphasis');
+        g.grenades.update(.02);
+        return {loss:100-p.health,bump:p.body.vel.length(),bot:300-actor.hp,
+          botBump:actor.body.vel.length(),flash:g.ui.whiteK,covered};
+      };
+      const safe=s=>![s.loss,s.bump,s.bot,s.botBump,s.flash].some(v=>v!==0);
+      const decks=[];
+      for(const m of g.maps) for(const c of m.overpasses) {
+        const x=(c.minX+c.maxX)/2,z=(c.minZ+c.maxZ)/2;
+        for(const [from,to] of [[c.maxY,0],[0,c.maxY]]) {
+          const s=probe(m.world,[x,from+.11,z],[x,to,z]);
+          check(safe(s)&&s.covered,m.key+' deck '+from+' to '+to);
+          decks.push([m.key,from,to]);
+        }
+      }
+      check(decks.length===8,'all four decks');
+      const scene=map.world=new world.constructor();
+      const test=stance=>probe(scene,[0,.11,-4],[0,0,0],stance);
+      const open=test(),back=test('back'),shield=test('shield');
+      check(open.loss>60 && open.bump>8 && open.bot>120 && open.botBump>6 &&
+        open.flash>.5 && !open.covered,'open range');
+      check(back.loss===open.loss && !back.flash,'look away');
+      check(safe(shield) && !shield.covered,'spawn shield');
+      const wall=scene.addBox(-4,0,-1.05,4,.95,-.8);
+      const partial=test(),duck=test('crouch');
+      check(partial.loss>0 && partial.loss<open.loss && partial.bump<open.bump &&
+        partial.bot>0 && partial.bot<open.bot && partial.botBump<open.botBump && !partial.covered,'low wall');
+      check(safe(duck)&&duck.covered,'duck');
+      wall.maxY=2.3;
+      check(safe(test()),'solid wall');
+      const col=scene.addBox(-.3,0,-.3,.3,.9,.3);
+      const drum=col.drum={x:0,y:.45,z:0,col,hot:true,fuse:0,hp:60};
+      map.drums.push(drum);
+      map.blastDrums(0,.11,-4,6);
+      check(!drum.fuse && drum.hp===60,'chain through wall');
+      wall.noRay=true;
+      map.blastDrums(0,.11,-4,6);
+      check(drum.fuse>0 && drum.fuse<.2,'chain blocked by target');
+      return {decks,open,partial,duck,back,shield};
+    } finally {
+      map.drums=drums;
+      g.world=map.world=world;
+      g.state='paused';g.toMenu();g.setMode(mode);
+      g.sound.ready=ready;
+    }
+  });
+}
+
 // Simulate input transitions between animation frames and trace against the
 // actual articulated models. Keep the browser's real collision world and HUD.
 export async function checkCoverShots(page) {
@@ -252,7 +327,7 @@ export async function checkCombat(page) {
     g.grenades.reset();
     const drum=g.map.drums.find(d=>d.hot);
     if(drum) {
-      p.eye.set(drum.x,drum.y+1,drum.z+4);
+      p.body.pos.set(drum.x,0,drum.z+.95);p.applyCamera();
       g.map.hitDrum(drum,5);
       g.ui.blasts.update(g);
       check(markers().length===1 && hot.classList.contains('drum') && progress()===1,'armed fuel drum');

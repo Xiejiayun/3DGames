@@ -1,11 +1,29 @@
 export const BLAST={
   frag:{fuse:3,radius:9.5,warning:13},
-  drum:{fuse:2.3,radius:8,warning:10},
+  drum:{fuse:2.3,radius:8,warning:10,height:.5},
 };
+
+// Sample from the actual blast origin, including when it rests against
+// a wall. Weight the torso twice and probe both sides of a door frame.
+export function blastExposure(world,x,y,z,body,kneel=0,skipCol) {
+  const p=body.pos,h=body.height-.42*kneel;
+  const dx=p.x-x,dz=p.z-z;
+  const scale=body.radius*.65/Math.max(.01,Math.hypot(dx,dz));
+  const clear=(height,side=0)=>world.lineClear(x,y,z,
+    p.x+side*dz*scale,p.y+h*height,p.z-side*dx*scale,skipCol);
+  return (clear(.92)+clear(.76,-1)+clear(.76,1)+2*clear(.62)+2*clear(.42)+clear(.17))/8;
+}
+
+export function blastFlash(eye,forward,x,y,z) {
+  const dx=x-eye.x,dy=y-eye.y,dz=z-eye.z,d=Math.hypot(dx,dy,dz);
+  if(d>=16) return 0;
+  const facing=d<.1?1:(dx*forward.x+dy*forward.y+dz*forward.z)/d;
+  return .75*(1-d/16)*Math.max(0,Math.min(1,(facing+.15)/.95));
+}
 
 // Armed fuel drums and grenades share the same directional display. Use
 // the live object for bearing and time left, even while it is bouncing.
-export function blastWarnings(grenades,drums,eye,yaw,radius,scale=1) {
+export function blastWarnings(grenades,drums,eye,yaw,radius,scale=1,world,body) {
   const sources=[];
   function consider(obj,drum) {
     if(obj.dead || obj.done || !(obj.fuse>0)) return;
@@ -13,7 +31,11 @@ export function blastWarnings(grenades,drums,eye,yaw,radius,scale=1) {
     const distance=Math.hypot(dx,obj.y-eye.y,dz);
     const type=drum?BLAST.drum:BLAST.frag;
     if(distance>type.warning) return;
-    sources.push({angle:Math.atan2(dx,-dz)+yaw,distance,drum,fuse:obj.fuse,
+    // A moving grenade can still roll round the corner. Only mark
+    // stationary threats as screened, and never hide a live fuse.
+    const covered=!!world && (drum || !!obj.rest) &&
+      !blastExposure(world,obj.x,drum?type.height:obj.y,obj.z,body,0,obj.col);
+    sources.push({angle:Math.atan2(dx,-dz)+yaw,distance,drum,fuse:obj.fuse,covered,
       close:distance<=type.radius,count:1});
   }
   for(const g of grenades) if(g.type==='frag') consider(g,false);
@@ -21,7 +43,7 @@ export function blastWarnings(grenades,drums,eye,yaw,radius,scale=1) {
   if(sources.length<2) return sources;
   // Keep the most urgent arrow at its true bearing. Merge neighbours by
   // screen distance so markers across the -pi/pi seam group as well.
-  sources.sort((a,b)=>b.close-a.close || a.fuse-b.fuse || a.distance-b.distance);
+  sources.sort((a,b)=>a.covered-b.covered || b.close-a.close || a.fuse-b.fuse || a.distance-b.distance);
   const result=[];
   for(const s of sources) {
     const near=result.find(r=>2*radius*Math.abs(Math.sin((s.angle-r.angle)/2))<68*scale);
@@ -33,6 +55,7 @@ export function blastWarnings(grenades,drums,eye,yaw,radius,scale=1) {
 
 const symbols=`<div class="ar"></div><div class="in"><div class="ic">
   <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path class="shield-icon" fill="none" stroke="currentColor" stroke-width="2.5" d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM8 12l3 3 5-6"/>
     <path class="frag-icon" fill="currentColor" d="M9 2h6v3h-2v2.1a7 7 0 1 1-4 0V5H9V2zm8 2h4v2h-2v4h-2V4z"/>
     <path class="drum-icon" stroke="currentColor" stroke-width="2" fill="none" d="M5 2h14v20H5zM3 8h18M3 16h18M9 5h6"/>
   </svg><b></b></div><span class="count" hidden></span></div>`;
@@ -61,14 +84,14 @@ export class BlastIndicators {
     const scale=compact ? .84 : 1;
     const reserved=innerWidth<430 ? 184 : 136;
     const radius=Math.max(43,Math.min(124,innerWidth*.23,innerHeight*.22,innerHeight*.5-reserved));
-    const list=blastWarnings(g.grenades.list,g.map.drums,p.eye,p.yaw,radius,scale);
+    const list=blastWarnings(g.grenades.list,g.map.drums,p.eye,p.yaw,radius,scale,g.world,p.body);
     // Never move a held button. While interacting, put the indicators
     // in a row above the sight and rotate only their direction arrows.
     const row=g.rescueMode && !this.prompt.classList.contains('hidden');
     if(row) list.sort((a,b)=>Math.sin(a.angle)-Math.sin(b.angle));
     this.clear(list.length);
     for(let i=0;i<list.length;i++) {
-      const {angle,distance,drum,fuse,count}=list[i], slot=this.slots[i];
+      const {angle,distance,drum,fuse,count,covered}=list[i], slot=this.slots[i];
       const {el,inner,txt}=slot;
       const turn=Math.min(1,fuse/(drum?BLAST.drum.fuse:BLAST.frag.fuse));
       const a=angle.toFixed(3);
@@ -83,7 +106,8 @@ export class BlastIndicators {
       slot.count.hidden=count<2;
       if(count>1 && slot.count.textContent!=='×'+count) slot.count.textContent='×'+count;
       el.classList.toggle('drum',drum);
-      el.classList.toggle('hot',fuse<=1);
+      el.classList.toggle('covered',covered);
+      el.classList.toggle('hot',!covered && fuse<=1);
       if(i>=this.shown) el.classList.add('on');
     }
     this.shown=list.length;

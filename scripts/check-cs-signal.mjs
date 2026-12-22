@@ -13,12 +13,23 @@ export async function checkSignal(page) {
     const press = code => {
       for (const event of ['keydown','keyup']) document.dispatchEvent(new KeyboardEvent(event,{code}));
     };
-    const paths=[], games=[];
+    const paths=[], games=[], cues=[];
+    const originalCue=g.sound.beacon;
     const oldBest=JSON.stringify(g.best);
     let seed=305;
     try {
       Math.random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
       i.fallback=true; g.sound.ready=false; g.sound.init=()=>{};
+      g.sound.beacon=event=>cues.push(event);
+      // Isolate short contested periods from the random bot runs. A brief
+      // change inside the cooldown must not queue obsolete sounds.
+      m.round.advance(.1,true,false,true); m.cues();
+      m.round.advance(.1,true,true,false); m.cues();
+      m.round.advance(.8,true,true,false); m.cues();
+      m.round.advance(.8,false,true,false); m.cues();
+      m.round.advance(35.3,false,false,false); m.cues(); m.cues();
+      check(cues.join(',')==='home,contested,away,count','beacon cues and cooldown');
+      m.stop();
       document.querySelector('[data-mode="signal"]').click();
       for (const map of g.maps) {
         await g.setSite(map.key);
@@ -102,11 +113,13 @@ export async function checkSignal(page) {
       g.setFaction('ct'); await g.setSite('pier'); g.setMode('classic');
     } finally {
       Math.random=original.random;
+      g.sound.beacon=originalCue;
       i.fallback=original.fallback; g.sound.ready=original.audio; g.sound.init=original.init;
     }
-    return {games,paths};
+    return {games,paths,cues:Object.fromEntries([...new Set(cues)].map(event=>[event,cues.filter(x=>x===event).length]))};
   });
   assert.equal(result.games.length,6);
+  for(const event of ['home','away','contested','count']) assert.ok(result.cues[event]>0,event);
   for(let i=0;i<result.paths.length;i+=2) {
     result.paths[i].forEach((length,j)=>{
       assert.ok(Math.abs(length-result.paths[i+1][j])<3,'unbalanced initial path length');

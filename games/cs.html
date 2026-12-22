@@ -609,7 +609,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
     </div>
     <div class="settings">
       <label for="set-sens" data-i18n="set.sens">Mouse sensitivity</label><input type="range" id="set-sens" min="0.25" max="4" step="0.01" value="1"><span class="val" id="set-sens-val">1.00×</span>
-      <label for="set-vol" data-i18n="set.vol">Volume</label><input type="range" id="set-vol" min="0" max="100" step="5" value="80"><span class="val" id="set-vol-val">80%</span>
+      <label for="set-vol" data-i18n="set.vol">Volume</label><input type="range" id="set-vol" min="0" max="100" step="5" value="80"><button type="button" class="audio-toggle val" id="set-vol-val">80%</button>
       <span data-i18n="set.lang">Language</span><div class="lang" id="lang-pause"><button type="button" data-lang="zh">中文</button><button type="button" data-lang="en">English</button></div><span></span>
       <span data-i18n="set.bars">Enemy health bars</span><div class="seg" id="set-bars"><button type="button" data-bars="1" data-i18n="set.on">On</button><button type="button" data-bars="0" data-i18n="set.off">Off</button></div><span></span>
       <span data-i18n="set.crouch">Crouch</span><div class="seg" id="set-crouch"><button type="button" data-crouch="0" data-i18n="set.toggle">Toggle</button><button type="button" data-crouch="1" data-i18n="set.hold">Hold</button></div><span></span>
@@ -653,6 +653,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
     <div class="start-content">
       <div class="start-top">
         <a class="return-home" href="../index.html" aria-label="3DGames">← 3DGames</a>
+        <button type="button" class="audio-toggle" id="start-audio" data-i18n="msg.unmuted">Sound on</button>
         <div class="lang" id="lang-start"><button type="button" data-lang="zh">中文</button><button type="button" data-lang="en">English</button></div>
       </div>
       <header class="mast">
@@ -886,7 +887,12 @@ class SoundManager {
     this.stepFlip = false;
     this.muted = false;
     this.volume = 0.8;
-    try { const v = parseFloat(window.localStorage.getItem('midnight-port.vol')); if (v >= 0 && v <= 1) this.volume = v; } catch (err) { /* storage blocked */ }
+    this.background=document.hidden;
+    try {
+      const v = parseFloat(localStorage.getItem('midnight-port.vol'));
+      if (v>0 && v<=1) this.volume=v;
+      this.muted=v===0 || localStorage.getItem('midnight-port.muted')==='1';
+    } catch { /* storage blocked */ }
     this.lastFoeShot = -1;
     this.lastFoeStep = -1;
   }
@@ -899,7 +905,7 @@ class SoundManager {
       const ctx = new AC();
       this.ctx = ctx;
       this.master = ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : this.volume;
+      this.applyVolume();
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -16; comp.knee.value = 20; comp.ratio.value = 8;
       comp.attack.value = 0.002; comp.release.value = 0.22;
@@ -922,22 +928,53 @@ class SoundManager {
   }
 
   resume() {
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (this.background || document.hidden) return;
+    if (this.ctx && ['suspended','interrupted'].includes(this.ctx.state)) {
       const p = this.ctx.resume();
       if (p && p.catch) p.catch(() => {});
     }
   }
 
+  applyVolume() {
+    if (!this.master) return;
+    const gain=this.master.gain, now=this.ctx.currentTime;
+    gain.cancelScheduledValues(now);
+    if (this.muted || this.background) gain.setValueAtTime(0,now);
+    else gain.setTargetAtTime(this.volume,now,.015);
+  }
+
+  setBackground(hidden) {
+    this.background=hidden;
+    clearTimeout(this.suspendTimer);
+    if (!this.ctx) return;
+    this.applyVolume();
+    if (!hidden) { this.resume(); return; }
+    // Let in-flight effects expire silently before stopping ambient loops.
+    this.suspendTimer=setTimeout(()=>{
+      if (!this.background || this.ctx.state!=='running') return;
+      this.ctx.suspend().then(()=>this.resume(),()=>{});
+    },1200);
+  }
+
+  saveAudio() {
+    this.applyVolume();
+    try {
+      localStorage.setItem('midnight-port.vol',String(this.volume));
+      localStorage.setItem('midnight-port.muted',this.muted?'1':'0');
+    } catch { /* the current page still honors the preference */ }
+  }
+
   toggleMute() {
     this.muted = !this.muted;
-    if (this.master) this.master.gain.value = this.muted ? 0 : this.volume;
+    this.saveAudio();
     return this.muted;
   }
 
   setVolume(v) {
-    this.volume = clamp(v, 0, 1);
-    if (this.master && !this.muted) this.master.gain.value = this.volume;
-    try { window.localStorage.setItem('midnight-port.vol', String(this.volume)); } catch (err) { /* storage blocked */ }
+    if (!Number.isFinite(v)) return;
+    this.muted=v<=0;
+    if (!this.muted) this.volume=clamp(v,0,1);
+    this.saveAudio();
   }
 
   setListener(x, y, z, yaw) {
@@ -1309,6 +1346,17 @@ class SoundManager {
     if (kill) {
       this._osc(bus, { t: t + 0.055, dur: 0.12, type: 'sine', f0: 1320, f1: 880, peak: 0.24 });
       this._osc(bus, { t: t + 0.055, dur: 0.1, type: 'triangle', f0: 440, f1: 220, peak: 0.26 });
+    }
+  }
+
+  beacon(event) {
+    if (!this.ready || this.muted || this.background) return;
+    const notes={home:[523,784],away:[440,294],contested:[392,392],count:[880]};
+    const t=this.ctx.currentTime, bus=this._bus(null,.05);
+    const short=event==='count' || event==='contested';
+    for (const [i,f0] of notes[event].entries()) {
+      this._osc(bus,{t:t+i*(short ? .09:.125),f0,dur:short ? .082:.21,attack:.008,
+        type:short?'sine':'triangle',peak:event==='count' ? .085 : .12});
     }
   }
 
@@ -4888,9 +4936,17 @@ class Input {
     d.addEventListener('wheel', (e) => this.wheel(e), { passive: true });
     d.addEventListener('pointerlockchange', () => this.lockChange());
     d.addEventListener('pointerlockerror', () => this.lockError());
-    const suspend = () => { this.release(); this.game.pendingPlay = false; this.game.pause(); };
+    const suspend = () => {
+      this.release(); this.game.pendingPlay = false; this.game.pause();
+      this.game.sound.setBackground(true);
+    };
+    const focus = () => { if (!document.hidden) this.game.sound.setBackground(false); };
     window.addEventListener('blur', suspend);
-    document.addEventListener('visibilitychange', () => { if (document.hidden) suspend(); });
+    window.addEventListener('focus',focus);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) suspend();
+      else if (document.hasFocus()) focus();
+    });
   }
 
   down(code) { return this.keys.has(code); }
@@ -4912,6 +4968,9 @@ class Input {
     const g = this.game, code = codeOf(e);
     const typing = e.target && e.target.tagName === 'INPUT';
     const inGame = g.state === 'playing' || g.state === 'resuming';
+    if (code==='KeyM' && !typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      g.ui.toggleAudio(); return;
+    }
     if (inGame && !typing && (code === 'Space' || code === 'Tab' || code.startsWith('Arrow'))) e.preventDefault();
     if (g.state === 'shop') {
       if (e.repeat) return;
@@ -4962,7 +5021,6 @@ class Input {
       case 'Space': this.jumpBuf = 0.14; break;
       case 'BracketLeft': g.adjustSensitivity(1 / 1.12); break;
       case 'BracketRight': g.adjustSensitivity(1.12); break;
-      case 'KeyM': g.ui.message(tr(g.sound.toggleMute() ? 'msg.muted' : 'msg.unmuted'), 1.2); break;
       case 'Escape': if (this.fallback || this.touch.enabled) g.pause(); break;
       default: break;
     }
@@ -7115,6 +7173,7 @@ class UIManager {
     }));
     document.querySelectorAll('.lang button').forEach((b) => b.addEventListener('click', () => { this.setLang(b.dataset.lang, true); game.sound.ui(1); }));
     this.sens = $('set-sens'); this.vol = $('set-vol');
+    for (const button of document.querySelectorAll('.audio-toggle')) button.addEventListener('click',()=>this.toggleAudio());
     this.sens.addEventListener('input', () => game.setSensitivity(parseFloat(this.sens.value), true));
     this.vol.addEventListener('input', () => { game.sound.setVolume(parseFloat(this.vol.value) / 100); this.syncSettings(); });
     this.cache = {}; this.timed = []; this.dmgFlash = 0; this.whiteK = 0; this.msgT = 0; this.gap = 8; this.helpKey = '';
@@ -7366,10 +7425,30 @@ class UIManager {
     this.cache = {};
   }
 
+  toggleAudio() {
+    const g=this.game, muted=g.sound.toggleMute();
+    if (!muted) { g.sound.init(); g.sound.ui(1); }
+    this.syncAudio();
+    if (g.state==='playing') this.message(tr(muted?'msg.muted':'msg.unmuted'),1.2);
+  }
+
+  syncAudio() {
+    const {muted,volume}=this.game.sound;
+    const label=tr(muted?'msg.muted':'msg.unmuted');
+    this.vol.value=String(muted?0:Math.round(volume*100));
+    this.$('set-vol-val').textContent=this.vol.value+'%';
+    this.$('start-audio').textContent=label;
+    for (const button of document.querySelectorAll('.audio-toggle')) {
+      button.setAttribute('aria-pressed',String(muted));
+      button.setAttribute('aria-label',tr('k.mute'));
+      button.title=label+' · M';
+    }
+  }
+
   syncSettings() {
     const g = this.game;
     this.sens.value = String(g.sensK); this.$('set-sens-val').textContent = g.sensK.toFixed(2) + '×';
-    this.vol.value = String(Math.round(g.sound.volume * 100)); this.$('set-vol-val').textContent = Math.round(g.sound.volume * 100) + '%';
+    this.syncAudio();
     this.markChoice('bars', Number(this.showBars));
     if (g.input) {
       this.markChoice('crouch', Number(g.input.crouchHold));

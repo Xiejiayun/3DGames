@@ -47,6 +47,7 @@ export class SignalMatch {
     this.path=[]; this.respawn=0; this.follow=false;
     this.deaths=0; this.shots=0; this.rewards=0;
     this.notice=''; this.noticeT=0;
+    this.heard='neutral'; this.cueAt=0; this.counted=0;
   }
 
   start(create) {
@@ -119,6 +120,25 @@ export class SignalMatch {
     this.repath=.3;
   }
 
+  cues() {
+    const r=this.round;
+    if(r.winner) return;
+    const seconds=Math.ceil(r.left-1e-8);
+    if(seconds>0 && seconds<=3 && seconds!==this.counted) {
+      this.counted=seconds;
+      this.game.sound.beacon('count');
+      this.cueAt=Math.max(this.cueAt,r.elapsed+.24);
+    }
+    // Several players can cross the edge within one frame. Announce the
+    // current owner after the cooldown rather than queuing stale changes.
+    if(this.heard===r.owner || r.elapsed<this.cueAt) return;
+    this.heard=r.owner;
+    if(r.owner!=='neutral') {
+      this.game.sound.beacon(r.owner);
+      this.cueAt=r.elapsed+.75;
+    }
+  }
+
   tick(dt) {
     const g=this.game, hero=g.player, r=this.round;
     this.noticeT-=dt;
@@ -146,9 +166,11 @@ export class SignalMatch {
         this.guide();
         this.notice=r.overtime?'signal.overtime':'signal.moved';
         this.noticeT=2.35;
+        this.heard='neutral'; this.counted=0; this.cueAt=r.elapsed+.55;
         g.sound.pickup();
       }
     }
+    this.cues();
     if (r.personal>=(this.rewards+1)*5) {
       this.rewards++;
       hero.addCash(150);

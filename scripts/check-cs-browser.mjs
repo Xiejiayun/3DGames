@@ -12,6 +12,7 @@ import { checkSignal } from './check-cs-signal.mjs';
 import { checkProgress } from './check-cs-progress.mjs';
 import { checkGait } from './check-cs-gait.mjs';
 import { checkSearch } from './check-cs-search.mjs';
+import { checkAudio } from './check-cs-audio.mjs';
 
 // Run after building the self-hosted Three.js bundle.
 const pw = process.env.PLAYWRIGHT_MODULE
@@ -298,6 +299,7 @@ try {
     await page.waitForFunction(key => key === 'main' ? !MIDNIGHT_PORT.contextLost : MIDNIGHT_PORT.ui.showcase.ok, key);
   }
   report.progress = await checkProgress(page);
+  report.audio = await checkAudio(page);
   assert.deepEqual(errors, []);
   report.errors = errors; report.passed = true;
   await writeFile(join(output, 'report.json'), JSON.stringify(report, null, 2));

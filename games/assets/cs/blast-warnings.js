@@ -88,6 +88,7 @@ export class BlastIndicators {
     // Never move a held button. While interacting, put the indicators
     // in a row above the sight and rotate only their direction arrows.
     const row=g.rescueMode && !this.prompt.classList.contains('hidden');
+    if(!row && list.length===1 && list[0].covered) g.hint('blastCover');
     if(row) list.sort((a,b)=>Math.sin(a.angle)-Math.sin(b.angle));
     this.clear(list.length);
     for(let i=0;i<list.length;i++) {

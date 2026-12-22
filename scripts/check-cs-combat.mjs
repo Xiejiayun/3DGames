@@ -41,6 +41,7 @@ export async function checkBlasts(page) {
         }
       }
       check(decks.length===8,'all four decks');
+      check(g.hints.blastCover && g.ui.el.tip.textContent===g.translate('hint.blastCover'),'cover hint');
       const scene=map.world=new world.constructor();
       const test=stance=>probe(scene,[0,.11,-4],[0,0,0],stance);
       const open=test(),back=test('back'),shield=test('shield');

@@ -64,7 +64,77 @@ export async function checkPerception(page) {
     }
   });
   for (const [key,passed] of Object.entries(result)) assert.ok(passed,key);
-  return {...result,cover:await checkCover(page)};
+  return {...result,cover:await checkCover(page),blasts:await checkBlastPerception(page)};
+}
+
+async function checkBlastPerception(page) {
+  const result=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,p=g.player,{mode}=g,out=[];
+    for(const mission of ['classic','rescue']) {
+      g.setMode(mission);
+      for(const kind of ['hidden','known','low','wall','deck','relay','mixed']) {
+        g.beginLevel(1,'new');g.state='playing';
+        const {world,map}=g,{drums}=map;
+        try {
+          map.drums=[];
+          const w=g.world=new world.constructor();
+          w.addBox(-40,-1,-40,40,0,40,{ground:true});
+          w.addBox(-12,0,-9,12,3,-8);
+          const [guard,mate]=g.enemies.list;
+          for(const a of g.enemies.list) {
+            a.alive=a===guard || a===mate;
+            a.guard=a.sees=a.hasLast=a.alerted=false;
+            a.yaw=0;a.hp=250;
+          }
+          guard.body.pos.set(0,0,0);mate.body.pos.set(4,0,0);
+          p.body.pos.set(0,0,-14);p.applyCamera();
+          const grenade=g.grenades.spawn('frag',0,1.6,-14,0,0,0);
+          // The throw came from behind a wall. Move before detonation.
+          Object.assign(grenade,{rest:true,landed:true,y:.11,z:-4,fuse:1.25});
+          p.body.pos.set(5,0,-13);p.applyCamera();
+          if(kind==='wall') w.addBox(-6,0,-1.1,6,2.5,-.8);
+          if(kind==='deck' || kind==='mixed') {
+            w.addBox(-6,2,-6,6,2.4,6);
+            grenade.y=2.51;
+          }
+          if(kind==='mixed') {
+            const next=g.grenades.spawn('frag',0,.11,-3,0,0,0);
+            next.landed=next.rest=true;
+          }
+          if(kind==='relay') w.addBox(1.4,0,-6,2.1,3,2);
+          if(kind==='low') w.addBox(-5,0,-1.05,5,.95,-.8);
+          if(kind==='known') {
+            guard.alerted=guard.hasLast=true;
+            guard.last.set(-8,0,-10);guard.lostT=1;
+          }
+          g.enemies.scanThreats();
+          if(guard.threat) {guard.startEvade();guard.think(1/30);}
+          const noticed=!!guard.threat,shared=!!mate.threat;
+          const expected=guard.threat===g.grenades.list.at(-1);
+          const before=guard.hasLast,duck=guard.kneel;
+          g.grenades.explode(grenade);
+          out.push({mission,kind,noticed,shared,expected,before,duck,
+            x:guard.last.x,z:guard.last.z,hasLast:guard.hasLast});
+        } finally {
+          g.world=world;map.drums=drums;g.state='paused';g.toMenu();
+        }
+      }
+    }
+    g.setMode(mode);
+    return out;
+  });
+  for(const r of result) {
+    const notice=!['wall','deck'].includes(r.kind);
+    assert.equal(r.noticed,notice,JSON.stringify(r));
+    if(notice) assert.ok(r.expected,JSON.stringify(r));
+    assert.equal(r.before,r.kind==='known',JSON.stringify(r));
+    assert.ok(r.hasLast,JSON.stringify(r));
+    if(r.kind==='known') assert.deepEqual([r.x,r.z],[-8,-10]);
+    else assert.ok(Math.hypot(r.x,r.z+4)<1,JSON.stringify(r));
+    if(r.kind==='low') assert.ok(r.duck,JSON.stringify(r));
+    if(r.kind==='relay') assert.ok(!r.shared,JSON.stringify(r));
+  }
+  return result;
 }
 
 async function checkCover(page) {

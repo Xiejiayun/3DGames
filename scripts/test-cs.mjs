@@ -341,6 +341,23 @@ test('spatial sound respects floors, muzzle height and cover without replacing t
   assert.equal(sound.sample(w,ears,null).vol,1);
 });
 
+test('a near miss follows the closest point on the open shot segment',()=>{
+  const a=new Acoustics(), ear={x:0,y:1.5,z:0,yaw:0};
+  const pass=(x,y,z,end=30)=>a.nearMiss(ear,x,y,z,0,0,1,end);
+  assert.equal(pass(.5,1.5,-10,9.99),null); // front cover
+  assert.equal(pass(.5,1.5,-10,10),null);
+  assert.equal(pass(.5,1.5,.2),null);
+  assert.equal(pass(1.41,1.5,-10),null);
+  assert.equal(pass(1,2.5,-10),null);
+  assert.equal(a.sample(null,ear,pass(0,2.5,-10)).pan,0);
+  for(const side of [-1,1]) {
+    const at=a.nearMiss(ear,-3*side,1.5,-5,.6*side,0,.8,10);
+    assert.ok(Math.abs(at.x-.48*side)<1e-8 && Math.abs(at.z+.36)<1e-8);
+    assert.ok(a.sample(null,ear,at).pan*side>.6);
+    assert.ok(a.sample(null,{...ear,yaw:Math.PI},at).pan*side<-.6);
+  }
+});
+
 function caseRange() {
   const world=new PhysicsWorld(),events=[];
   const cases=new Cases(new Scene(),null);
@@ -977,6 +994,7 @@ test('replay cues use the recorded position once per pass and cut delayed sounds
       master:{disconnect(){cuts++;}},
       setListener(x,y,z,yaw){this.yaw=yaw;},
       shot(id,pos){heard.push([id,pos?.x,this.yaw]);},
+      whiz(pos){heard.push(['whiz',pos.x,this.yaw]);},
       footstep({pos,mat}){heard.push([mat,pos?.x,this.yaw]);},
     })},
   };
@@ -989,6 +1007,8 @@ test('replay cues use the recorded position once per pass and cut delayed sounds
   game.sound.capture('step',null,'metal',1);
   game.player.body.pos.x=10;
   game.time=.6; game.sound.capture('shot',null,'pistol');
+  game.time=.8; game.sound.capture('whiz',source);
+  source.x=30;
   tape.recording=false;
   audio.seek(0);
   audio.advance(0,view,false);
@@ -1012,6 +1032,9 @@ test('replay cues use the recorded position once per pass and cut delayed sounds
   game.sound.background=true;
   audio.advance(.6,view,false);
   assert.equal(heard.length,3);
+  game.sound.background=false;
+  audio.advance(.8,view,true);
+  assert.deepEqual(heard.at(-1),['whiz',20,Math.PI]);
   tape.clear(true);
   assert.equal(tape.sounds.length,0);
 });

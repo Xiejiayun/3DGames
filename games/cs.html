@@ -1624,9 +1624,19 @@ class SoundManager {
     }
   }
 
-  whiz(pan) {
-    if (!this.ready) return;
-    const t = this.ctx.currentTime, bus = this._bus({ vol: 1, pan: clamp(pan, -1, 1), lp: 20000 });
+  flyby(ox,oy,oz,dx,dy,dz,length) {
+    const point=this.acoustics.nearMiss(this.listener,ox,oy,oz,dx,dy,dz,length);
+    if(point) this.whiz(point);
+  }
+
+  whiz(point) {
+    const sp=this._sp(point);
+    if(sp.cover) return;
+    this.capture?.('whiz',point);
+    if (!this.ready || this.muted) return;
+    // A replay can move the listener several metres from the original pass.
+    sp.vol*=1/(1+1.5*sp.dist*sp.dist);
+    const t=this.ctx.currentTime, bus=this._bus(sp);
     this._nz(bus, { t, dur: 0.11, type: 'bandpass', f0: rand(3200, 5200), f1: rand(900, 1500), q: 5, peak: 0.34, attack: 0.012 });
   }
 
@@ -7006,8 +7016,7 @@ class Enemy {
       P.takeDamage(dmg, 'bullet', b.pos, this.name, this.role==='sniper' ? WEAPONS.sniper.short : RIFLES[this.ai.rifle].short);
     } else {
       if (tW >= 0 && tW < 150) { g.fx.impact(ox + dx * tW, oy + dy * tW, oz + dz * tW, wnx, wny, wnz, wcol); if (wcol && wcol.drum) g.map.hitDrum(wcol.drum, 30, this); }
-      const miss = distPointSeg(P.eye.x, P.eye.y, P.eye.z, ox, oy, oz, ox + dx * end, oy + dy * end, oz + dz * end);
-      if (miss < 1.4) g.sound.whiz((ox - P.eye.x) * Math.cos(P.yaw) - (oz - P.eye.z) * Math.sin(P.yaw) > 0 ? 0.6 : -0.6);
+      if (P.alive) g.sound.flyby(ox,oy,oz,dx,dy,dz,end);
     }
     g.fx.tracer(mx, my, mz, ox + dx * end, oy + dy * end, oz + dz * end, this.role === 'sniper' ? 0xff6b5a : 0xffb070, this.role === 'sniper' ? 0.04 : 0.026);
     g.fx.puff({ x: mx, y: my, z: mz, life: 0.07, s0: 0.5, s1: 0.95, a: 1, add: true, glow: true, color: 0xffc27a, fin: 0, fout: 0.8 });

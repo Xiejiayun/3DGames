@@ -33,7 +33,26 @@ export async function checkSpatialSound(page) {
     world.addBox(-3,0,-6,3,3,-5,{mat:'concrete'});
     world.addBox(-3,4,-3,3,4.5,3);
     const wall=await render(0,1.5,-10), deck=await render(0,11.5,0);
-    return {front,back,left,right,above,wall,deck};
+    const flyby=async (x,y,yaw=0,block='')=>{
+      const s=new g.sound.constructor(), ctx=s.ctx=new OfflineAudioContext(2,9600,48000);
+      s.world=new g.world.constructor();
+      if(block==='short') s.world.addBox(-2,0,-.35,2,3,-.25);
+      if(block==='side') s.world.addBox(.25,0,-2,.35,3,2);
+      s.master=ctx.destination;
+      s.white=s._noise(.36);
+      s.ready=true; s.muted=false;
+      s.setListener(0,1.5,0,yaw);
+      const cues=[];
+      s.capture=(kind,point)=>cues.push([kind,point.x]);
+      const hit=s.world.raycast(x,y,-10,0,0,1,20);
+      s.flyby(x,y,-10,0,0,1,hit<0?20:hit);
+      const buffer=await ctx.startRendering();
+      const energy=channel=>buffer.getChannelData(channel).reduce((a,v)=>a+v*v,0);
+      return {left:energy(0),right:energy(1),cues};
+    };
+    const passes=await Promise.all([flyby(.7,1.5),flyby(.7,1.5,Math.PI),flyby(0,2.3),
+      flyby(.7,1.5,0,'short'),flyby(.7,1.5,0,'side'),flyby(1.5,1.5)]);
+    return {front,back,left,right,above,wall,deck,passes};
   });
   const {front,back,left,right,above,wall,deck}=result;
   assert.ok(front.left>.05 && Math.abs(front.left-front.right)<1e-5);
@@ -43,6 +62,11 @@ export async function checkSpatialSound(page) {
     assert.ok(blocked.left>clear.left*.2 && blocked.left<clear.left*.6);
     assert.ok(blocked.high<clear.high*.12);
   }
+  const [side,turned,over,...silent]=result.passes;
+  assert.ok(side.right>side.left*5 && turned.left>turned.right*5);
+  assert.deepEqual(side.cues,[['whiz',.7]]);
+  assert.ok(over.left>0 && Math.abs(over.left-over.right)<1e-7);
+  for(const miss of silent) assert.deepEqual(miss,{left:0,right:0,cues:[]});
   return result;
 }
 

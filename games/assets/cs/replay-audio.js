@@ -41,6 +41,7 @@ export class ReplayAudio {
       const source=cue.local && !following ? null : cue;
       switch(cue.kind) {
         case 'shot': fx.shot(cue.value,source); break;
+        case 'whiz': fx.whiz(cue); break;
         case 'step': fx.footstep({pos:source,mat:cue.value,k:cue.amount}); break;
         case 'land': fx.land(cue.amount,cue.value); break;
         case 'reload': fx.reloadClick(cue.value,source); break;

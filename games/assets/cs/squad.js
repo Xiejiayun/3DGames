@@ -397,6 +397,7 @@ export class Squad {
       if (victim===hero) hero.takeDamage(damage,'bullet',p,e.name);
       else victim.damage(damage,{by:e.name,weapon:e.faction==='ct'?'M4A1':'AK-47',dx,dz,zone:hit.zone});
     }
+    if (e.team==='away' && victim!==hero && hero.alive) g.sound.flyby(x,y,z,dx,dy,dz,dist);
     const color=e.team==='home'?0x8edfff:0xff9864;
     const {x:mx,y:my,z:mz}=e.shotMuzzle(x,y,z);
     g.fx.tracer(mx,my,mz,end.x,end.y,end.z,color,.026);

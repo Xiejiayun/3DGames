@@ -33,6 +33,16 @@ export class Acoustics {
     return {vol:fall*gain,pan,lp:clamp(lowpass,850,19000),dist:d,cover,gain};
   }
 
+  // Use the perpendicular projection onto the actual segment. A shot
+  // stopped by cover short of the listener is an impact, not a flyby.
+  nearMiss(listener,ox,oy,oz,dx,dy,dz,length) {
+    const t=(listener.x-ox)*dx+(listener.y-oy)*dy+(listener.z-oz)*dz;
+    if(t<=0 || t>=length) return null;
+    const x=ox+dx*t, y=oy+dy*t, z=oz+dz*t;
+    if((x-listener.x)**2+(y-listener.y)**2+(z-listener.z)**2>=1.4*1.4) return null;
+    return {x,y,z};
+  }
+
   step(world,listener,pos,strength) {
     const s=this.sample(world,listener,pos,16,.12);
     const fall=clamp(1-s.dist/(10+19*strength),0,1);

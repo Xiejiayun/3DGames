@@ -111,9 +111,29 @@ export async function checkTouch(page) {
     await tap('#squad-order');
     await page.waitForFunction(()=>!MIDNIGHT_PORT.signal.follow);
     await tap('[data-pad="pause"]');
+    await page.locator('#pause').waitFor({state:'visible'});
+    await tap('#set-ads [data-ads="0"]');
+    assert.deepEqual(await page.evaluate(()=>{
+      const i=MIDNIGHT_PORT.input;
+      return [i.touch.aimToggle,i.adsToggle,localStorage.getItem('midnight-port.touchAimToggle')];
+    }),[false,false,'0']);
+    await tap('#btn-resume');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');
+    const aim=await center('[data-pad="aim"]');
+    const yaw=await page.evaluate(()=>MIDNIGHT_PORT.player.yaw);
+    await send('touchStart',aim);
+    await page.waitForFunction(()=>MIDNIGHT_PORT.weapons.ads>.9);
+    await send('touchMove',{...aim,x:aim.x-38});
+    await page.waitForFunction(start=>Math.abs(MIDNIGHT_PORT.player.yaw-start)>.05,yaw);
+    await send('touchEnd');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.weapons.ads===0);
+    await send('touchStart',aim);
+    await send('touchCancel');
+    assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.input.ads || MIDNIGHT_PORT.input.touch.aim.classList.contains('pressed')),false);
+    await tap('[data-pad="pause"]');
     await tap('#btn-menu');
     await page.locator('#start').waitFor({state:'visible'});
-    return {walk,multitouch:true,map:true,destinations:true,orders:true,throwGuide:true};
+    return {walk,multitouch:true,map:true,destinations:true,orders:true,throwGuide:true,dragAim:true};
   } finally {
     await enable(false);
     await cdp.detach();

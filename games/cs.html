@@ -608,12 +608,14 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
       <a class="btn ghost" href="../index.html" style="text-decoration:none" aria-label="Home">⌂</a>
     </div>
     <div class="settings">
-      <label for="set-sens" data-i18n="set.sens">Mouse sensitivity</label><input type="range" id="set-sens" min="0.25" max="4" step="0.01" value="1"><span class="val" id="set-sens-val">1.00×</span>
+      <label for="set-sens" data-i18n="set.sens">Look sensitivity</label><input type="range" id="set-sens" min="0.25" max="4" step="0.01" value="1"><span class="val" id="set-sens-val">1.00×</span>
+      <label for="set-zoom" data-i18n="set.zoom">Aim multiplier</label><input type="range" id="set-zoom" min="0.25" max="2" step="0.05" value="1"><span class="val" id="set-zoom-val">1.00×</span>
       <label for="set-vol" data-i18n="set.vol">Volume</label><input type="range" id="set-vol" min="0" max="100" step="5" value="80"><button type="button" class="audio-toggle val" id="set-vol-val">80%</button>
       <span data-i18n="set.lang">Language</span><div class="lang" id="lang-pause"><button type="button" data-lang="zh">中文</button><button type="button" data-lang="en">English</button></div><span></span>
       <span data-i18n="set.bars">Enemy health bars</span><div class="seg" id="set-bars"><button type="button" data-bars="1" data-i18n="set.on">On</button><button type="button" data-bars="0" data-i18n="set.off">Off</button></div><span></span>
       <span data-i18n="set.crouch">Crouch</span><div class="seg" id="set-crouch"><button type="button" data-crouch="0" data-i18n="set.toggle">Toggle</button><button type="button" data-crouch="1" data-i18n="set.hold">Hold</button></div><span></span>
-      <span data-i18n="set.ads">Aim (RMB)</span><div class="seg" id="set-ads"><button type="button" data-ads="0" data-i18n="set.hold">Hold</button><button type="button" data-ads="1" data-i18n="set.toggle">Toggle</button></div><span></span>
+      <span id="aim-mode" data-i18n="set.ads">Aim mode</span><div class="seg" id="set-ads" role="group" aria-labelledby="aim-mode"><button type="button" data-ads="0" data-i18n="set.hold">Hold</button><button type="button" data-ads="1" data-i18n="set.toggle">Toggle</button></div><span></span>
+      <span id="vertical-look" data-i18n="set.vertical">Vertical look</span><div class="seg" id="set-invert" role="group" aria-labelledby="vertical-look"><button type="button" data-invert="0" data-i18n="set.standard">Normal</button><button type="button" data-invert="1" data-i18n="set.inverted">Inverted</button></div><span></span>
       <span data-i18n="set.cross">Crosshair</span><div class="seg" id="set-cross"><button type="button" data-cross="#eef3f8" data-i18n="col.white">White</button><button type="button" data-cross="#72f0a4" data-i18n="col.green">Green</button><button type="button" data-cross="#6fd6ff" data-i18n="col.cyan">Cyan</button><button type="button" data-cross="#ffb23e" data-i18n="col.amber">Amber</button></div><span></span>
       <span data-i18n="set.qual">Graphics</span><div class="seg" id="set-qual"><button type="button" data-qual="auto" data-i18n="qual.auto">Auto</button><button type="button" data-qual="high" data-i18n="qual.high">High</button><button type="button" data-qual="med" data-i18n="qual.med">Med</button><button type="button" data-qual="low" data-i18n="qual.low">Low (CPU)</button></div><span></span>
       <span data-i18n="set.diff">Difficulty</span><span class="txt" id="set-diff-val"></span><span></span>
@@ -1833,9 +1835,10 @@ const I18N = {
     'shop.bought': 'Purchased: {name}  −{price}',
     'stat.dmg': 'Damage', 'stat.rate': 'Fire rate', 'stat.acc': 'Accuracy', 'stat.mob': 'Mobility',
     'stat.absorb': 'Bullet damage absorbed', 'stat.blast': 'Blast radius', 'stat.power': 'Blast damage', 'stat.cover': 'Smoke cover', 'stat.dur': 'Duration',
-    'pause.title': 'Paused', 'set.sens': 'Mouse sensitivity', 'set.vol': 'Volume', 'set.lang': 'Language',
+    'pause.title': 'Paused', 'set.sens': 'Look sensitivity', 'set.zoom': 'Aim multiplier', 'set.vol': 'Volume', 'set.lang': 'Language',
+    'set.vertical': 'Vertical look', 'set.standard': 'Normal', 'set.inverted': 'Inverted',
     'set.bars': 'Enemy health bars', 'set.on': 'On', 'set.off': 'Off', 'set.diff': 'Difficulty',
-    'set.crouch': 'Crouch', 'set.ads': 'Aim (RMB)', 'set.toggle': 'Toggle', 'set.hold': 'Hold', 'set.cross': 'Crosshair',
+    'set.crouch': 'Crouch', 'set.ads': 'Aim mode', 'set.toggle': 'Toggle', 'set.hold': 'Hold', 'set.cross': 'Crosshair',
     'set.qual': 'Graphics', 'qual.auto': 'Auto', 'qual.high': 'High', 'qual.med': 'Med', 'qual.low': 'Low',
     'qual.swHint': 'Software rendering · Low quality selected',
     'col.white': 'White', 'col.green': 'Green', 'col.cyan': 'Cyan', 'col.amber': 'Amber',
@@ -2099,7 +2102,8 @@ const I18N = {
     'shop.bought': '已购买：{name}  −{price}',
     'stat.dmg': '伤害', 'stat.rate': '射速', 'stat.acc': '精准度', 'stat.mob': '机动性',
     'stat.absorb': '子弹伤害吸收', 'stat.blast': '爆炸范围', 'stat.power': '爆炸伤害', 'stat.cover': '烟雾范围', 'stat.dur': '持续时间',
-    'pause.title': '已暂停', 'set.sens': '鼠标灵敏度', 'set.vol': '音量', 'set.lang': '语言',
+    'pause.title': '已暂停', 'set.sens': '转向灵敏度', 'set.zoom': '开镜灵敏度倍率', 'set.vol': '音量', 'set.lang': '语言',
+    'set.vertical': '垂直视角', 'set.standard': '正常', 'set.inverted': '反转',
     'set.bars': '敌人血条', 'set.on': '开', 'set.off': '关', 'set.diff': '难度',
     'set.crouch': '下蹲方式', 'set.ads': '开镜方式', 'set.toggle': '切换', 'set.hold': '按住', 'set.cross': '准星颜色',
     'set.qual': '画质模式', 'qual.auto': '自动', 'qual.high': '高', 'qual.med': '中', 'qual.low': '低',
@@ -4921,9 +4925,13 @@ class Input {
     this.mdx = 0; this.mdy = 0;
     this.fire = false; this.firePressed = false; this.ads = false;
     this.crouchHold = false; this.adsToggle = false;
+    this.invertY = false; this.aimScale = 1;
     try {
       this.crouchHold = window.localStorage.getItem('midnight-port.crouchHold') === '1';
       this.adsToggle = window.localStorage.getItem('midnight-port.adsToggle') === '1';
+      this.invertY = window.localStorage.getItem('midnight-port.invertY') === '1';
+      const aim = Number(window.localStorage.getItem('midnight-port.aimScale'));
+      if (aim >= .25 && aim <= 2) this.aimScale = aim;
     } catch (err) { /* storage blocked */ }
     this.jumpBuf = 0; this.locked = false; this.wheelAt = -1; this.fallback = false; this.everLocked = false;
     this.touch = new TouchPad(this, CFG.sens);
@@ -5132,9 +5140,11 @@ class Player {
       this.applyCamera(dt); return;
     }
     const zoom = g.camera.fov / CFG.fov;
-    this.lookDX = inp.mdx; this.lookDY = inp.mdy;
-    const sens = CFG.sens * g.sensK * zoom;
-    this.yaw -= inp.mdx * sens; this.pitch = clamp(this.pitch - inp.mdy * sens, -1.5, 1.5);
+    this.lookDX = inp.mdx; this.lookDY = inp.invertY ? -inp.mdy : inp.mdy;
+    // Follow the sight animation through the transition. The extra factor
+    // is exactly one outside ADS, including grenade previews and sprints.
+    const sens = CFG.sens * g.sensK * zoom * lerp(1, inp.aimScale, smooth(g.weapons.ads));
+    this.yaw -= this.lookDX * sens; this.pitch = clamp(this.pitch - this.lookDY * sens, -1.5, 1.5);
     inp.mdx = 0; inp.mdy = 0;
 
     const f = (inp.down('KeyW') ? 1 : 0) - (inp.down('KeyS') ? 1 : 0) + inp.touch.forward;
@@ -7156,8 +7166,16 @@ class UIManager {
       this.syncSettings(); game.sound.ui(0);
     }));
     document.querySelectorAll('#set-ads button').forEach((b) => b.addEventListener('click', () => {
-      game.input.adsToggle = b.dataset.ads === '1'; game.input.ads = false;
-      try { window.localStorage.setItem('midnight-port.adsToggle', game.input.adsToggle ? '1' : '0'); } catch (err) { /* storage blocked */ }
+      const input=game.input, toggle=b.dataset.ads==='1', touch=input.touch.enabled;
+      if (touch) input.touch.aimToggle=toggle;
+      else input.adsToggle=toggle;
+      input.touch.setAim(false);
+      try { localStorage.setItem(touch?'midnight-port.touchAimToggle':'midnight-port.adsToggle',b.dataset.ads); } catch {}
+      this.syncSettings(); game.sound.ui(0);
+    }));
+    document.querySelectorAll('#set-invert button').forEach((b) => b.addEventListener('click', () => {
+      game.input.invertY=b.dataset.invert==='1';
+      try { localStorage.setItem('midnight-port.invertY',b.dataset.invert); } catch {}
       this.syncSettings(); game.sound.ui(0);
     }));
     this.crossColor = '#eef3f8';
@@ -7176,6 +7194,12 @@ class UIManager {
     this.sens = $('set-sens'); this.vol = $('set-vol');
     for (const button of document.querySelectorAll('.audio-toggle')) button.addEventListener('click',()=>this.toggleAudio());
     this.sens.addEventListener('input', () => game.setSensitivity(parseFloat(this.sens.value), true));
+    this.zoom = $('set-zoom');
+    this.zoom.addEventListener('input', () => {
+      game.input.aimScale=this.zoom.valueAsNumber;
+      try { localStorage.setItem('midnight-port.aimScale',this.zoom.value); } catch {}
+      this.syncSettings();
+    });
     this.vol.addEventListener('input', () => { game.sound.setVolume(parseFloat(this.vol.value) / 100); this.syncSettings(); });
     this.cache = {}; this.timed = []; this.dmgFlash = 0; this.whiteK = 0; this.msgT = 0; this.gap = 8; this.helpKey = '';
     this.ghost = 1; this.tipT = 0; this.aimT = 0; this.radarT = 0; this.showBars = true;
@@ -7453,7 +7477,10 @@ class UIManager {
     this.markChoice('bars', Number(this.showBars));
     if (g.input) {
       this.markChoice('crouch', Number(g.input.crouchHold));
-      this.markChoice('ads', Number(g.input.adsToggle));
+      this.zoom.value=String(g.input.aimScale);
+      this.$('set-zoom-val').textContent=g.input.aimScale.toFixed(2)+'×';
+      this.markChoice('ads', Number(g.input.touch.enabled ? g.input.touch.aimToggle : g.input.adsToggle));
+      this.markChoice('invert', Number(g.input.invertY));
     }
     this.markChoice('cross', this.crossColor);
     this.markChoice('qual', Quality.pref);

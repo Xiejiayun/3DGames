@@ -10,6 +10,8 @@ export class TouchPad {
     this.aim = document.querySelector('[data-pad="aim"]');
     this.slots = document.getElementById('slots');
     this.enabled = matchMedia('(pointer:coarse)').matches;
+    this.aimToggle = true;
+    try { this.aimToggle = localStorage.getItem('midnight-port.touchAimToggle') !== '0'; } catch {}
     this.reset();
     document.documentElement.classList.toggle('touch-mode', this.enabled);
     document.addEventListener('pointerdown', e => this.press(e));
@@ -99,7 +101,7 @@ export class TouchPad {
     e.preventDefault();
     g.sound.resume();
     if (action === 'order') { g.signal.command(); return; }
-    if (action === 'aim') {
+    if (action === 'aim' && this.aimToggle) {
       this.setAim(!i.ads);
       return;
     }
@@ -117,6 +119,7 @@ export class TouchPad {
         this.move(e);
         break;
       }
+      case 'aim': this.setAim(true); break;
       case 'use': i.keys.add('KeyE'); break;
       case 'jump': i.jumpBuf = .14; break;
       case 'duck':
@@ -146,7 +149,7 @@ export class TouchPad {
     } else if (c.action === 'next') {
       if (dy < -18) this.showSlots(c);
       if (c.open) this.pointSlot(e.clientX,e.clientY);
-    } else if (c.action === 'look' || c.action === 'action') {
+    } else if (c.action === 'look' || c.action === 'action' || c.action === 'aim') {
       const scale = 3.25 / (this.sensitivity * Math.min(700, Math.max(innerWidth,420)));
       this.input.mdx += dx*scale;
       this.input.mdy += dy*scale;
@@ -173,7 +176,15 @@ export class TouchPad {
       this.stick.classList.remove('sprint');
       this.knob.style.transform = '';
     }
-    if (c.action === 'action') this.input.fire = false;
+    if (c.action === 'aim') this.setAim(false);
+    if (c.action === 'action') {
+      this.input.fire = false;
+      if (!end) {
+        this.input.firePressed = false;
+        this.input.game.weapons.fireBuf = 0;
+      }
+    }
+    if (c.action === 'jump' && !end) this.input.jumpBuf = 0;
     if (c.action === 'duck') this.input.keyUp({code:'KeyC'});
     if (c.action === 'use') this.input.keys.delete('KeyE');
   }

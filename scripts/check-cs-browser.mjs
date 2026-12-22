@@ -14,6 +14,7 @@ import { checkGait } from './check-cs-gait.mjs';
 import { checkSearch } from './check-cs-search.mjs';
 import { checkAudio } from './check-cs-audio.mjs';
 import { checkActorDetail } from './check-cs-detail.mjs';
+import { checkAim } from './check-cs-aim.mjs';
 
 // Run after building the self-hosted Three.js bundle.
 const pw = process.env.PLAYWRIGHT_MODULE
@@ -302,6 +303,7 @@ try {
   }
   report.progress = await checkProgress(page);
   report.audio = await checkAudio(page);
+  report.aim = await checkAim(page);
   assert.deepEqual(errors, []);
   report.errors = errors; report.passed = true;
   await writeFile(join(output, 'report.json'), JSON.stringify(report, null, 2));

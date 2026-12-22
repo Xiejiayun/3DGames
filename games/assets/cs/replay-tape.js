@@ -29,6 +29,57 @@ function storePose(node,data,i) {
   data[i+10]=+node.visible;
 }
 
+// Most local transforms are constant. Store the changed Float32 values
+// against the start of this round. Each frame remains independently
+// seekable even after the ring wraps underneath a saved highlight.
+class PoseStorage {
+  constructor(nodes) {
+    const n=nodes.length*width;
+    this.base=new Float32Array(n);
+    for(let i=0;i<nodes.length;i++) storePose(nodes[i],this.base,i*width);
+    this.left=new Float32Array(n);
+    this.right=new Float32Array(n);
+    this.indices=n<=65536 ? new Uint16Array(n) : new Uint32Array(n);
+    this.limit=Math.floor(this.base.byteLength/(this.base.BYTES_PER_ELEMENT+this.indices.BYTES_PER_ELEMENT));
+  }
+
+  record(frame,nodes) {
+    const {base,left,indices}=this;
+    for(let i=0;i<nodes.length;i++) storePose(nodes[i],left,i*width);
+    let count=0;
+    for(let i=0;i<base.length;i++) {
+      if(!Object.is(left[i],base[i])) indices[count++]=i;
+    }
+    // A densely animated rig can be smaller without the indices.
+    if(count>this.limit) {
+      if(frame.data?.length!==base.length) frame.data=new Float32Array(base.length);
+      frame.indices=null;
+      frame.data.set(left);
+      return;
+    }
+    // Leave room for short-lived changes such as a blink or a reload.
+    if(frame.indices?.constructor!==indices.constructor ||
+       frame.data.length<count || frame.data.length>this.limit) {
+      const size=Math.min(this.limit,Math.ceil((count*1.1+1)/32)*32);
+      frame.data=new Float32Array(size);
+      frame.indices=new indices.constructor(size);
+    }
+    frame.used=count;
+    for(let j=0;j<count;j++) {
+      const index=indices[j];
+      frame.indices[j]=index;
+      frame.data[j]=left[index];
+    }
+  }
+
+  read(frame,buffer) {
+    if(!frame.indices) return frame.data;
+    buffer.set(this.base);
+    for(let j=0;j<frame.used;j++) buffer[frame.indices[j]]=frame.data[j];
+    return buffer;
+  }
+}
+
 function pose(node,a,b,t,i) {
   const j=i+10;
   node.visible=!!a[j];
@@ -68,7 +119,11 @@ class ReplayTrack {
     }
     const a=this.at(lo), b=this.at(Math.min(lo+1,this.count-1));
     const t=a===b || a.life!==b.life || a.alive!==b.alive ? 0 : Math.max(0,(time-a.time)/(b.time-a.time));
-    for(let i=0;i<targets.length;i++) pose(targets[i],a.data,b.data,t,i*width);
+    const poses=this.poses;
+    // Supply both orientations even at t=0. Three's slerp can take a
+    // different normalization path when its two inputs are identical.
+    const left=poses.read(a,poses.left),right=a===b ? left : poses.read(b,poses.right);
+    for(let i=0;i<targets.length;i++) pose(targets[i],left,right,t,i*width);
     return {a,b,t,time};
   }
 
@@ -98,6 +153,7 @@ export class ReplayTape extends ReplayTrack {
     this.sounds=[];
     this.surfaces={decals:[],scorches:[]};
     this.roots=[];
+    this.poses=null;
     this.hero=null;
     this.nodes=[];
     this.head=this.count=this.next=0;
@@ -115,6 +171,7 @@ export class ReplayTape extends ReplayTrack {
     this.hero=g.player.avatar.update(0).root;
     this.roots.push(this.hero);
     for(const root of this.roots) root.traverse(node=>this.nodes.push(node));
+    this.poses=new PoseStorage(this.nodes);
   }
 
   event(time,kind,detail) {
@@ -184,6 +241,7 @@ export class ReplayTape extends ReplayTrack {
       if(best && (kills<best.kills || (kills===best.kills && damage<=best.damage))) continue;
 
       const clip=new ReplayTrack();
+      clip.poses=this.poses;
       const from=first.time-lead, until=last+tail;
       for(let i=0;i<this.count;i++) {
         const frame=this.at(i);
@@ -220,9 +278,7 @@ export class ReplayTape extends ReplayTrack {
       this.head=(this.head+1)%capacity;
       this.count=Math.min(this.count+1,capacity);
     }
-    const n=this.nodes.length*width;
-    if(!frame.data || frame.data.length<n) frame.data=new Float32Array(n);
-    for(let i=0;i<this.nodes.length;i++) storePose(this.nodes[i],frame.data,i*width);
+    this.poses.record(frame,this.nodes);
     // The actor root supplies heading and position. Capture the aim pitch
     // separately from the swaying weapon. A zero eye height marks a fallen actor.
     const foes=g.enemies.list;

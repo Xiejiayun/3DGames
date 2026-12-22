@@ -2006,6 +2006,69 @@ test('the strongest exchange survives repeated wraps without pinning the whole m
   assert.equal(tape.exchanges.length,0);
 });
 
+function poseBytes(tape) {
+  const work=Object.values(tape.poses).reduce((n,v)=>n+(v.byteLength||0),0);
+  return tape.frames.reduce((n,f)=>n+f.data.byteLength+(f.indices?.byteLength||0),work);
+}
+
+test('replay seeks restore unchanged joints, dense motion and exact Float32 orientations',()=>{
+  const tape=new ReplayTape(),camera=new Scene(),rig=new Scene(),hero=new Scene();
+  const g={camera,weapons:{root:rig,scopeK:0,vmFlash:{intensity:0}},
+    player:{alive:true,health:100,body:{height:1.8},avatar:{update:()=>({root:hero})}},
+    signal:{allies:[]},enemies:{list:[]},manifest:{group:new Scene()},map:{drums:[]},
+    grenades:{clouds:[],list:[]}};
+  for(let i=0;i<80;i++) rig.add(new Scene());
+  const joint=rig.children[0];
+  joint.position.set(1,2,3);
+  tape.start(g);
+  const copies=tape.nodes.map(o=>o.clone(false)),copy=copies[tape.nodes.indexOf(joint)];
+  for(let i=0;i<=500;i++) {
+    g.time=i/20;
+    if(i===270) {
+      for(const part of rig.children) {
+        part.position.set(1.5,2.5,2.75);
+        part.quaternion.set(.5,.5,.5,.5);
+        part.scale.set(2,3,4);
+      }
+    } else if(i===271) {
+      for(const part of rig.children) {
+        part.position.set(0,0,0);
+        part.quaternion.identity();
+        part.scale.setScalar(1);
+      }
+      joint.position.set(1,2,3);
+    }
+    joint.visible=i!==360;
+    if(i===480) joint.rotation.x=-.62;
+    if(i===481) joint.rotation.x=0;
+    tape.record(g);
+  }
+  assert.ok(poseBytes(tape)<tape.count*tape.nodes.length*11*4*.1);
+  const rotation=new Quaternion().setFromAxisAngle(new Vector3(1,0,0),-.62);
+  const exact=new Quaternion().fromArray(new Float32Array(rotation.toArray()));
+  const expected=new Quaternion().slerpQuaternions(exact,new Quaternion(),0);
+  for(const seconds of [24,13.5,18,13,24,25,13.5,25,18,13]) {
+    tape.sample(seconds-tape.startTime,copies);
+    assert.equal(copy.visible,seconds!==18);
+    if(!copy.visible) continue;
+    const dense=seconds===13.5;
+    assert.deepEqual(copy.position.toArray(),dense?[1.5,2.5,2.75]:[1,2,3]);
+    assert.deepEqual(copy.scale.toArray(),dense?[2,3,4]:[1,1,1]);
+    assert.deepEqual(copy.quaternion.toArray(),dense?[.5,.5,.5,.5]:seconds===24?expected.toArray():[0,0,0,1]);
+  }
+  tape.sample(13.525-tape.startTime,copies);
+  assert.ok(copy.position.distanceTo(new Vector3(1.25,2.25,2.875))<1e-8);
+  // Reuse the ring with a new base, overwriting the dense frame with a sparse one.
+  joint.position.x=7;
+  tape.start(g);
+  for(let i=0;i<=30;i++) { g.time=i/20;tape.record(g); }
+  tape.sample(27/20,copies);
+  assert.equal(copy.position.x,7);
+  tape.clear(true);
+  assert.equal(tape.poses,null);
+  assert.equal(tape.frames.length,0);
+});
+
 test('replay buffer wraps at twelve seconds, interpolates a pose and cuts respawns', () => {
   const tape=new ReplayTape(), camera=new Scene(), gear=new Scene(), actor=new Scene(), marker=new Scene();
   const hero=new Scene();
@@ -2023,7 +2086,7 @@ test('replay buffer wraps at twelve seconds, interpolates a pose and cuts respaw
     tape.sound(g.time,'step',actor.position,false,'wood',1);
     tape.record(g);
   }
-  const bytes=tape.frames.reduce((sum,frame)=>sum+frame.data.byteLength,0);
+  const bytes=poseBytes(tape);
   assert.equal(tape.duration,12);
   assert.equal(tape.startTime,12);
   assert.ok(tape.events.length<=252);
@@ -2051,7 +2114,7 @@ test('replay buffer wraps at twelve seconds, interpolates a pose and cuts respaw
   assert.equal(tape.duration,0);
   assert.equal(tape.events.length,0);
   assert.equal(tape.sounds.length,0);
-  assert.equal(tape.frames.reduce((s,f)=>s+f.data.byteLength,0),bytes);
+  assert.equal(poseBytes(tape),bytes);
 });
 
 test('narrow viewmodel FOV preserves horizontal framing', () => {

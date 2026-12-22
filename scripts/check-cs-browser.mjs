@@ -24,6 +24,7 @@ import { checkPlayerPose } from './check-cs-player.mjs';
 import { checkAim, checkCameraSettings } from './check-cs-aim.mjs';
 import { checkSmoke } from './check-cs-smoke.mjs';
 import { checkHandling } from './check-cs-handling.mjs';
+import { checkPerception } from './check-cs-perception.mjs';
 import { checkBackup } from './check-cs-backup.mjs';
 import { checkWeather } from './check-cs-weather.mjs';
 import { checkMarks } from './check-cs-marks.mjs';
@@ -62,6 +63,7 @@ try {
   report.playerPose = await checkPlayerPose(page);
   report.smoke = await checkSmoke(page);
   report.handling = await checkHandling(page);
+  report.perception = await checkPerception(page);
   report.rescue = await checkRescue(page);
   report.gait = await checkGait(page);
   report.search = await checkSearch(page);

@@ -69,6 +69,35 @@ test('signal hearing turns a guard toward a past sound without granting sight', 
   squad.acquire(guard); assert.equal(guard.target,null);
 });
 
+test('signal sight loses targets behind the guard and still respects cover at contact', () => {
+  const {game,squad,guard,rival}=signalRange();
+  for (const yaw of [0,Math.PI/4,-Math.PI/2,Math.PI,7.5]) {
+    guard.yaw=yaw;
+    const place=(forward,side=0)=>{
+      const c=Math.cos(yaw), s=Math.sin(yaw);
+      rival.body.pos.set(side*c-forward*s,0,-forward*c-side*s);
+      squad.acquire(guard);
+      return guard.target;
+    };
+    assert.equal(place(-2),null);
+    assert.equal(place(0,8),null);
+    assert.equal(place(8),rival);
+    assert.equal(place(0,8),rival);
+    assert.equal(place(-8),null);
+    assert.equal(place(0,2),rival);
+    assert.equal(place(-2),null);
+    assert.equal(place(-.8),rival);
+    game.grenades.blocks=()=>true;
+    assert.equal(place(-.8),null);
+    game.grenades.blocks=()=>false;
+  }
+  guard.yaw=0;
+  rival.body.pos.set(0,0,.8);
+  game.world.addBox(-1,0,.35,1,2,.45);
+  squad.acquire(guard);
+  assert.equal(guard.target,null);
+});
+
 test('signal defenders change lanes inside the beacon and respect follow orders', () => {
   const {game,match,squad,guard,mate,rival}=signalRange();
   squad.acquire(guard);

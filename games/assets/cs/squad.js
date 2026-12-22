@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { route } from './rescue.js';
 import { atBeacon, SIGNAL_ROUTES, SIGNAL } from './signal-rules.js';
+import { inView, clearView } from './perception.js';
 
 const angle = (x,z) => Math.atan2(-x,-z);
 const delta = (a,b) => Math.atan2(Math.sin(a-b),Math.cos(a-b));
@@ -24,8 +25,7 @@ export function signalSpawn(map, faction, leg=0, slot=0) {
 function clearShot(g,from,to,a=from.body.pos) {
   const b=to.body.pos;
   const eye=a.y+1.45-from.kneelK*.34, y=b.y+targetEye(to);
-  return g.world.lineClear(a.x,eye,a.z,b.x,y,b.z) &&
-    !g.grenades.blocks(a.x,eye,a.z,b.x,y,b.z);
+  return clearView(g,a.x,eye,a.z,b.x,y,b.z);
 }
 
 // Each bot has an independent destination on the rim so a pair of allies
@@ -163,9 +163,7 @@ export class Squad {
     for (const t of team) {
       if (!t.alive || t.shield>0) continue;
       const p=e.body.pos,q=t.body.pos, d=q.distanceTo(p);
-      if (d>=46) continue;
-      const dx=q.x-p.x,dz=q.z-p.z;
-      if (d>3.5 && e.target!==t && -dx*Math.sin(e.yaw)-dz*Math.cos(e.yaw)<.42*Math.hypot(dx,dz)) continue;
+      if (d>=46 || !inView(e,q,d,.42,e.target===t)) continue;
       const next=d-(e.target===t?5:0)-(atBeacon(q,m.point)?7:0)+(this.blocked(e,t)?14:0);
       if (next<score && clearShot(this.game,e,t)) {
         best=t; score=next;

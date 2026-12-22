@@ -851,6 +851,7 @@ import { RoundReplay } from './assets/cs/replay.js';
 import { FullscreenControls } from './assets/cs/fullscreen.js';
 import { KeyBindings, KeyEditor } from './assets/cs/keys.js';
 import { SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
+import { inView, clearView } from './assets/cs/perception.js';
 import { SupportArm, clipMuzzle } from './assets/cs/weapon-pose.js';
 import { PierRain } from './assets/cs/weather.js';
 import { SurfaceMarks } from './assets/cs/surface-marks.js';
@@ -899,7 +900,7 @@ const CFG = {
   noise: { walk: 8, sprint: 17, jump: 6, land: 9, hardLand: 20, reload: 7, clink: 12, metal: 1.25 },
   eco: { kill: 300, armor: 400, ar: 600, sniper: 1000, frag: 200, smoke: 150, maxFrag: 4, maxSmoke: 3 },
   ai: {
-    hp: 100, regenDelay: 5, regenRate: 10, retreatHp: 45, viewDist: 78, idleViewDist: 40, fovCos: Math.cos(62 * DEG),
+    hp: 100, heavyHp: 140, regenDelay: 5, regenRate: 10, retreatHp: 45, viewDist: 78, idleViewDist: 40, fovCos: Math.cos(62 * DEG),
     speed: { patrol: 1.9, check: 2.6, search: 3.7, fight: 2.8, push: 4.2, run: 5.6, flee: 6.3 },
   },
   cont: { L40: 12.2, L20: 6.1, W: 2.44, H: 2.6 },
@@ -2006,7 +2007,7 @@ const I18N = {
     'help.lose.text': 'Your HP reaches 0 → retry the mission',
     'help.eco.text': 'Kill +{kill} · loot boxes give cash, ammo or armor · {bindB} opens the buy menu',
     'help.tips.text': 'Headshots & backstabs hit hardest · bullets penetrate wood crates · smoke blocks enemy sight · red fuel drums explode when shot',
-    'help.rules.text': 'You and every hostile: 100 HP, regenerating {s} s after the last hit · sprinting, landing and reloading make noise, crouch-walking is silent · a drop of more than {h} m hurts · hostiles run from grenades and throw their own',
+    'help.rules.text': 'You have {hp} HP and heal after {s} s without damage · heavies have {heavy} HP · crouch for a silent approach · sprinting, landing and reloading make noise · falls over {h} m hurt · enemies dodge and throw grenades',
     'help.release': 'Paused · Scroll or use ↑ ↓ · Release Tab to resume',
   },
   zh: {
@@ -2294,7 +2295,7 @@ const I18N = {
     'help.lose.text': '生命值归零 → 可重新挑战本关',
     'help.eco.text': '击杀 +{kill} · 补给箱提供资金、弹药或护甲 · 按 {bindB} 打开购买菜单',
     'help.tips.text': '爆头与背刺伤害最高 · 子弹可穿透木箱 · 烟雾可遮挡敌人视线 · 红色油桶被击中会爆炸',
-    'help.rules.text': '你和敌人都是 100 点生命，停止受伤 {s} 秒后回血 · 冲刺、落地、换弹都有声音，下蹲移动无声 · 从 {h} 米以上跌落会摔伤 · 敌人会躲手雷，也会扔手雷',
+    'help.rules.text': '你有 {hp} 点生命，停止受伤 {s} 秒后回血 · 重装敌人有 {heavy} 点生命 · 冲刺、落地、换弹都有声音，蹲行可从背后无声接近 · 从 {h} 米以上跌落会摔伤 · 敌人会躲手雷，也会扔手雷',
     'help.release': '游戏已暂停 · 滚轮或 ↑ ↓ 翻阅 · 松开 Tab 继续',
   },
 };
@@ -5894,8 +5895,9 @@ class WeaponSystem {
       best = e; bd = dist;
     }
     if (best) {
-      // true backstab: attacking from behind (dot > 0.35 between attack direction and enemy's forward vector)
-      const back = F.x * -Math.sin(best.yaw) + F.z * -Math.cos(best.yaw) > 0.35;
+      // Use the attacker's position. Looking diagonally from the side is not a backstab.
+      const p = g.player.body.pos, q = best.body.pos, dx = p.x - q.x, dz = p.z - q.z;
+      const back = dx * Math.sin(best.yaw) + dz * Math.cos(best.yaw) > .35 * Math.hypot(dx, dz);
       const silent = back && !best.alerted;
       g.stats.shots++; g.stats.hits++;
       g.fx.blood(best.body.pos.x, best.body.pos.y + 1.25, best.body.pos.z, F.x, F.y, F.z);
@@ -6282,7 +6284,7 @@ class Enemy {
     };
     this.home = { x: cfg.x, y: cfg.y || 0, z: cfg.z, yaw: cfg.yaw || 0, drop: !!cfg.drop };
     this.lv = ai.tune;
-    this.hp = this.maxHp = this.role === 'heavy' ? 140 : CFG.ai.hp;
+    this.hp = this.maxHp = this.role === 'heavy' ? CFG.ai.heavyHp : CFG.ai.hp;
     this.speedMult = this.role === 'rusher' ? 1.18 : this.role === 'heavy' ? 0.88 : 1;
     this.alive = true; this.state = this.guard ? 'guard' : 'patrol';
     this.yaw = cfg.yaw || 0; this.faceYaw = this.yaw; this.aimPitch = 0;
@@ -6339,18 +6341,12 @@ class Enemy {
     let vis = false;
     if (P.alive) {
       const ex = b.pos.x, ey = b.pos.y + 1.62 - this.kneelK * 0.42, ez = b.pos.z;
-      const tx = P.eye.x, ty = P.eye.y - 0.06, tz = P.eye.z;
-      const dx = tx - ex, dy = ty - ey, dz = tz - ez, dist = Math.hypot(dx, dy, dz);
+      const pb = P.body, dist = pb.pos.distanceTo(b.pos);
       let maxD = (this.alerted ? CFG.ai.viewDist : CFG.ai.idleViewDist * this.lv.view) * (this.role === 'sniper' ? 1.25 : 1);
       if (!this.alerted && P.crouching) maxD *= 0.7;
-      if (dist < maxD) {
-        const h = Math.max(0.001, Math.hypot(dx, dz));
-        const dot = (dx * -Math.sin(this.yaw) + dz * -Math.cos(this.yaw)) / h;
-        if (dot > CFG.ai.fovCos || dist < 3.5 || (this.alerted && this.state === 'combat')) {
-          const pb = P.body;
-          vis = g.world.lineClear(ex, ey, ez, tx, ty, tz) || g.world.lineClear(ex, ey, ez, pb.pos.x, pb.pos.y + pb.height * 0.5, pb.pos.z);
-          if (vis && g.grenades.blocks(ex, ey, ez, tx, ty, tz)) vis = false;
-        }
+      if (dist < maxD && inView(this, pb.pos, dist, CFG.ai.fovCos, this.sees)) {
+        vis = clearView(g, ex, ey, ez, P.eye.x, P.eye.y - 0.06, P.eye.z) ||
+          clearView(g, ex, ey, ez, pb.pos.x, pb.pos.y + pb.height * 0.5, pb.pos.z);
       }
     }
     if (vis) {
@@ -6433,18 +6429,19 @@ class Enemy {
   }
 
   pickCover(far) {
-    const g = this.game, P = g.player, b = this.body;
-    const dNow = Math.hypot(P.body.pos.x - b.pos.x, P.body.pos.z - b.pos.z);
+    const g = this.game, b = this.body, target = this.sees ? g.player.body.pos : this.last;
+    const eyeY = this.sees ? g.player.eye.y : target.y + 1.5;
+    const dNow = Math.hypot(target.x - b.pos.x, target.z - b.pos.z);
     let best = null, bs = 1e9;
     for (const c of this.ai.coverPoints) {
       const d = Math.hypot(c.x - b.pos.x, c.z - b.pos.z);
       if (d > (far ? 24 : 17) || d < 1) continue;
-      const dp = Math.hypot(c.x - P.body.pos.x, c.z - P.body.pos.z);
+      const dp = Math.hypot(c.x - target.x, c.z - target.z);
       if (dp < (far ? 11 : 7)) continue;
       if (far && dp < dNow - 1) continue;
       const score = d + (far ? Math.max(0, 22 - dp) * 0.4 : Math.abs(dp - this.prefRange) * 0.25) + Math.random() * 2;
       if (score >= bs) continue;
-      if (g.world.lineClear(c.x, 1.5, c.z, P.eye.x, P.eye.y, P.eye.z)) continue;
+      if (g.world.lineClear(c.x, 1.5, c.z, target.x, eyeY, target.z)) continue;
       best = c; bs = score;
     }
     if (!best) return false;
@@ -6626,7 +6623,8 @@ class Enemy {
   think(dt) {
     const g = this.game, P = g.player, b = this.body, S = CFG.ai.speed, A = this.ai;
     this.moveX = 0; this.moveZ = 0; this.kneel = false;
-    const toX = P.body.pos.x - b.pos.x, toZ = P.body.pos.z - b.pos.z, distP = Math.max(0.01, Math.hypot(toX, toZ));
+    const target = this.sees ? P.body.pos : this.last;
+    const toX = target.x - b.pos.x, toZ = target.z - b.pos.z, distP = Math.max(0.01, Math.hypot(toX, toZ));
     if (this.state === 'evade') { this.evade(dt); return; }
     if (this.throwT > 0) { this.faceYaw = yawTo(this.last.x - b.pos.x, this.last.z - b.pos.z); this.reloadTick(dt); return; }
     if (this.guard) { this.thinkGuard(dt, toX, toZ); return; }
@@ -6666,8 +6664,7 @@ class Enemy {
           if ((this.hp < 70 || this.reloadT > 0 || this.flinch > 0.45 || Math.random() < 0.25) && this.pickCover(false)) { this.state = 'cover'; break; }
           this.coverCool = rand(1.5, 3);
         }
-        const tx = this.sees ? toX : this.last.x - b.pos.x, tz = this.sees ? toZ : this.last.z - b.pos.z;
-        this.faceYaw = yawTo(tx, tz);
+        this.faceYaw = yawTo(toX, toZ);
         if (this.role === 'rusher' && this.smokes > 0 && distP > 14 && this.sees) this.tryThrow(true);
         else if ((!this.sees && this.lostT > 1.3) || (this.sees && A.campT > 7)) this.tryThrow(false);
         this.planT -= dt;
@@ -6688,7 +6685,10 @@ class Enemy {
           if (this.reloadT <= 0 && this.mag < this.magMax * 0.5) this.startReload();
           if (this.sees) this.fire(dt); else this.reloadTick(dt);
           if (this.waitT <= 0 && this.reloadT <= 0) {
-            if (!this.sees && this.lostT > 1.3 && this.frags > 0 && A.nadeCool <= 0 && this.tryT <= 0) { this.tryThrow(false); this.waitT = 1.2; break; }
+            // Stay put only while a throw is actually being solved. Rejected
+            // throws must not keep restarting the wait behind cover.
+            if (!this.sees && this.lostT > 1.3) this.tryThrow();
+            if (this.job) break;
             this.state = 'combat'; this.plan = null; this.planT = 0; this.peekT = 2.4; this.coverCool = rand(5, 9); this.path = null;
           }
         }
@@ -7083,13 +7083,13 @@ class EnemyAI {
     }
   }
   witness(victim) {
-    const W = this.game.world, v = victim.body.pos;
+    const v = victim.body.pos;
     for (const e of this.list) {
       if (!e.alive || e === victim || e.alerted) continue;
       const p = e.body.pos, dx = v.x - p.x, dz = v.z - p.z, d = Math.hypot(dx, dz);
       if (d > 26 || d < 0.01) continue;
       if ((dx * -Math.sin(e.yaw) + dz * -Math.cos(e.yaw)) / d < 0.25) continue;
-      if (!W.lineClear(p.x, p.y + 1.6, p.z, v.x, v.y + 0.9, v.z)) continue;
+      if (!clearView(this.game, p.x, p.y + 1.62 - e.kneelK * .42, p.z, v.x, v.y + .9, v.z)) continue;
       e.alerted = true; e.last.copy(v); e.hasLast = true; e.lostT = Math.min(e.lostT, 2.5); this.say(e, 'c.down', true);
     }
   }
@@ -7117,7 +7117,7 @@ class EnemyAI {
     if (e.team!=='home') g.ui.steps.hear(g,p,spatial);
   }
   scanThreats() {
-    const g = this.game, W = g.world, T = this.threats; T.length = 0;
+    const g = this.game, T = this.threats; T.length = 0;
     for (const gr of g.grenades.list) if (gr.type === 'frag' && !gr.dead && !gr.done) { g.grenades.predict(gr); T.push(gr); }
     for (const d of g.map.drums) if (d.fuse > 0 && !d.done) T.push(d);
     if (!T.length) return;
@@ -7130,7 +7130,7 @@ class EnemyAI {
         if (!noticed) {
           const ey = p.y + 1.6 - e.kneelK * 0.42, dx = th.x - p.x, dz = th.z - p.z, d = Math.max(0.01, Math.hypot(dx, dz));
           const front = (dx * -Math.sin(e.yaw) + dz * -Math.cos(e.yaw)) / d > 0.15 || d < 3;
-          noticed = front && W.lineClear(p.x, ey, p.z, th.x, th.y + 0.1, th.z) && !g.grenades.blocks(p.x, ey, p.z, th.x, th.y + 0.1, th.z);
+          noticed = front && clearView(g, p.x, ey, p.z, th.x, th.y + 0.1, th.z);
         }
         if (noticed) { e.notice(th, false); break; }
       }
@@ -7594,8 +7594,7 @@ class UIManager {
       for (const e of g.enemies.list) {
         if (!e.alive || e.hpShow <= 0) continue;
         const p = e.body.pos, hy = p.y + 1.66 - e.kneelK * 0.42;
-        if (probe) e.seen = g.world.lineClear(o.x, o.y, o.z, p.x, hy, p.z) &&
-          !g.grenades.blocks(o.x, o.y, o.z, p.x, hy, p.z);
+        if (probe) e.seen = clearView(g, o.x, o.y, o.z, p.x, hy, p.z);
         if (!e.seen || n >= this.fbs.length) continue;
         v.set(p.x, hy + 0.32, p.z).project(cam);
         if (v.z > 1 || v.z < -1 || Math.abs(v.x) > 1.02 || Math.abs(v.y) > 1.02) continue;
@@ -7886,7 +7885,7 @@ class UIManager {
       row(tr('guide.here'),g.zone(g.player.body.pos)+' · '+tr('guide.sweep')) +
       row(tr('manifest.label'), g.manifest.brief()) +
       row(tr('help.win'), tr('help.win.text')) + row(tr('help.lose'), tr('help.lose.text')) +
-      row(tr('help.rules'), tr('help.rules.text', { s: Difficulty.def.regen, h: CFG.fall.safe })) +
+      row(tr('help.rules'), tr('help.rules.text', { hp: CFG.player.maxHp, heavy: CFG.ai.heavyHp, s: Difficulty.def.regen, h: CFG.fall.safe })) +
       row(tr('help.eco'), tr('help.eco.text', { kill: money(CFG.eco.kill) })) + row(tr('help.tips'), tr('help.tips.text'));
   }
 

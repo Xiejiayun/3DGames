@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { test } from 'node:test';
 import { atBeacon, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
 import { RANGE, rangeSpawn, RangeRound } from '../games/assets/cs/range-rules.js';
-import { shotGroup, pickShot } from '../games/assets/cs/range-report.js';
+import { shotGroup, pickShot, shotOffsets } from '../games/assets/cs/range-report.js';
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
 import { SMOKE, SmokeVolumes, smokeDepth, smokeDensity, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { ThrowGuide } from '../games/assets/cs/throw-guide.js';
@@ -148,6 +148,16 @@ test('shot group filters guns and excludes unrelated targets from the plot and m
   assert.deepEqual(shotGroup(samples,'ar').marks.map(m=>m.kind),['bulls','outer']);
   assert.equal(shotGroup(samples,'pistol').info.mean,'—');
   assert.equal(shotGroup(samples,'sniper').marks.length,0);
+});
+
+test('practice separates the crosshair offset from shot drift on the same target plane',()=>{
+  const aim={side:-.03,height:.04};
+  const point={side:.03,height:-.04};
+  assert.deepEqual(shotOffsets({aim,point}),{aim:.05,shift:.1});
+  assert.deepEqual(shotOffsets({aim,point:aim}),{aim:.05,shift:0});
+  assert.deepEqual(shotOffsets({aim,point:null}),{aim:.05,shift:null});
+  assert.deepEqual(shotOffsets({aim:null,point}),{aim:null,shift:null});
+  assert.deepEqual(shotOffsets({}),{aim:null,shift:null});
 });
 
 test('practice marks select visible shots without mixing filters, including coincident hits',()=>{

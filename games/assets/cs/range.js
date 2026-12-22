@@ -7,6 +7,7 @@ export class ShootingRange {
   constructor(game) {
     this.game=game;
     this.screen=new Vector3();
+    this.sight=new Vector3();
     this.records={};
     try {
       const saved=JSON.parse(localStorage.getItem('midnight-port.range'));
@@ -64,11 +65,19 @@ export class ShootingRange {
       hit=null;
     }
     const dark=!!hit && hit.lane!==r.active;
-    const point=dark ? null : hit || r.project(r.targets[r.active],x,y,z,vx,vy,vz,limit);
+    // Capture the sight before recoil, the target handoff and the next
+    // slide update. Only actual rays that reached this plane get a mark.
+    const targetAtShot=r.targets[r.active],dir=g.camera.getWorldDirection(this.sight);
+    const aim=r.project(targetAtShot,x,y,z,dir.x,dir.y,dir.z,420);
+    const point=dark || frame ? null : hit || r.project(targetAtShot,x,y,z,vx,vy,vz,limit);
     const lane=r.active,shot=this.samples.length,value=r.shoot(hit);
     const result=value===3 ? 'range.center' : value ? 'range.outer' :
       dark ? 'range.dark' : frame ? 'range.frame' : 'range.miss';
-    this.samples.push({slot:g.weapons.current,point,dark,value,lane,at:r.elapsed,result});
+    const {player:p,weapons:w}=g;
+    const stance=!p.body.onGround ? 'air' : p.speed>.5 ? p.crouching ? 'slow' : 'move' : p.crouching ? 'crouch' : 'stand';
+    const view=w.ads>=.999 ? 'ads' : w.ads<=.001 ? 'hip' : 'transition';
+    const burst=w.current==='ar' ? w.burst+1 : 0;
+    this.samples.push({slot:w.current,point,aim,stance,view,burst,dark,value,lane,at:r.elapsed,result});
     g.replay.tape.event(g.time,value?'hit':'miss',{
       shot,value,points:r.points,result,range:hit ? Math.round(hit.t) : null,
     });

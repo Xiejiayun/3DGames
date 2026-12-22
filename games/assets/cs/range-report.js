@@ -45,7 +45,52 @@ export function pickShot(marks,x,y,width,current) {
   return at<0 ? group.find(m=>m.d===best).shot : group[(at+1)%group.length].shot;
 }
 
-function draw(canvas,marks,current) {
+// Compare two rays against the same target plane at trigger time. A
+// blocked shot has no comparable impact on that plane.
+export function shotOffsets({aim,point}) {
+  return {
+    aim:aim ? Math.hypot(aim.side,aim.height) : null,
+    shift:aim && point ? Math.hypot(aim.side-point.side,aim.height-point.height) : null,
+  };
+}
+
+function lengthLabel(m) {
+  if(m==null) return '—';
+  if(m>=1) return m.toFixed(m>=10?1:2)+' m';
+  if(m>1e-6 && m<.001) return '<1 mm';
+  if(m>=.001 && m<.1) return Math.round(m*1000)+' mm';
+  return Math.round(m*100)+' cm';
+}
+
+function showAim(ctx,aim,selected) {
+  if(!aim || Math.hypot(aim.side,aim.height)>radius) return;
+  const x=aim.side*pixelsPerMeter,y=-aim.height*pixelsPerMeter;
+  const dx=selected ? selected.side*pixelsPerMeter-x : 0;
+  const dy=selected ? -selected.height*pixelsPerMeter-y : 0;
+  const length=Math.hypot(dx,dy);
+  ctx.save();
+  ctx.translate(x,y);
+  if(length>35) {
+    ctx.beginPath();
+    ctx.moveTo(dx*15/length,dy*15/length);
+    ctx.lineTo(dx*(1-16/length),dy*(1-16/length));
+    ctx.strokeStyle='#061421';ctx.lineWidth=5;ctx.stroke();
+    ctx.setLineDash([6,5]);ctx.strokeStyle='#91ffcd';ctx.lineWidth=3;ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  // Keep the middle of a near-perfect hit visible between the four ticks.
+  const inner=selected && length<15 ? 9 : 3;
+  ctx.beginPath();
+  for(let i=0;i<4;i++) {
+    ctx.moveTo(inner,0);ctx.lineTo(16,0);
+    ctx.rotate(Math.PI/2);
+  }
+  ctx.lineWidth=7;ctx.strokeStyle='#071a23';ctx.stroke();
+  ctx.lineWidth=4;ctx.strokeStyle='#91ffcd';ctx.stroke();
+  ctx.restore();
+}
+
+function draw(canvas,marks,current,aim) {
   const ctx=canvas.getContext('2d'), half=canvas.width/2, scale=pixelsPerMeter;
   ctx.setTransform(1,0,0,1,half,half);
   ctx.clearRect(-half,-half,2*half,2*half);
@@ -84,6 +129,7 @@ function draw(canvas,marks,current) {
     ctx.strokeStyle='#051421';ctx.lineWidth=6;ctx.stroke();
     ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.stroke();
   }
+  showAim(ctx,aim,selected);
 }
 
 export function renderGroup(board,samples,tr,replay,selection) {
@@ -100,6 +146,14 @@ export function renderGroup(board,samples,tr,replay,selection) {
   details.setAttribute('aria-live','polite');
   const caption=create('p'), readout=create('div','shot-readout'), nav=create('div','shot-nav');
   readout.setAttribute('role','status');
+  const measures=create('section','shot-measures');
+  const stats={};
+  for(const key of ['aim','shift']) {
+    const row=create('div'),label=create('span'),number=stats[key]=create('b');
+    label.textContent=tr('group.'+key);
+    row.append(label,number);
+    measures.append(row);
+  }
   const prev=create('button','shot-prev'), next=create('button','shot-next'), review=create('button','shot-review');
   for(const button of [prev,review,next]) button.type='button';
   prev.setAttribute('aria-label',tr('group.prev'));
@@ -115,12 +169,21 @@ export function renderGroup(board,samples,tr,replay,selection) {
   function inspect(shot) {
     selection.shot=shot;
     const s=samples[shot], values={n:shot+1};
-    draw(canvas,group.marks,shot);
+    draw(canvas,group.marks,shot,s.aim);
+    const offsets=shotOffsets(s);
+    stats.aim.textContent=lengthLabel(offsets.aim);
+    stats.shift.textContent=lengthLabel(offsets.shift);
     const text=create('span'), result=create('b');
     text.textContent=[s.at.toFixed(2)+'s',tr('slot.'+s.slot),tr('group.plate',{n:s.lane+1})].join(' · ');
     result.textContent=tr(s.result);
     result.style.color=s.value===3 ? colors.bulls : s.value ? colors.outer : colors.miss;
     readout.replaceChildren(text,result);
+    if(s.stance) {
+      const context=create('small');
+      context.textContent=[tr('group.'+s.stance),tr('group.'+s.view),
+        s.burst && tr('group.burst',{n:s.burst})].filter(Boolean).join(' · ');
+      readout.append(context);
+    }
     const focused=document.activeElement===review;
     review.disabled=!targets.has(shot);
     review.textContent=tr(review.disabled?'group.noClip':'group.review',values);
@@ -169,6 +232,7 @@ export function renderGroup(board,samples,tr,replay,selection) {
       label.append(tr('group.'+key));number.textContent=String(info[key]);
       row.append(label,number);details.append(row);
     }
+    details.append(measures);
     caption.textContent=[tr('range.plot'),info.hidden && tr('range.hidden',info),
       shots.length>1 && tr('group.pick')].filter(Boolean).join(' ');
   }

@@ -53,6 +53,9 @@ export async function checkRange(page) {
             }
           shoot(round.targets[round.active]);
           check(round.points===3 && round.bulls===1 && round.active===1,'opening shot');
+          const first=range.samples[0];
+          check(Math.hypot(first.aim.side,first.aim.height)<.001 && first.view==='ads' &&
+            first.burst===1 && first.stance==='stand','opening sight line');
           const stock=w.inv.ar.reserve;
           w.reload();advance(64);
           check(!w.reloading && w.inv.ar.mag===30 && w.inv.ar.reserve===stock,'reserve changed');
@@ -101,12 +104,18 @@ export async function checkRange(page) {
           board.querySelector('[data-gun="pistol"]').click();
           check(board.querySelector('.shot-stats strong').textContent===g.translate('st.shots',{shots:2,hits:1}),'gun filter');
           check(range.samples.filter(s=>s.dark).length===1 && range.samples[1].point.side>.2,'group coordinates');
+          check(Math.abs(range.samples[1].aim.side-.36)<.02 && !range.samples[1].burst,'aim before recoil');
           const find=selector=>board.querySelector(selector);
           const selected=()=>find('.shot-review');
           find('.shot-next').click();
           check(selected().dataset.shot==='1' && find('.shot-readout').textContent.includes(g.translate('range.outer')),'wrap by weapon');
+          const measures=()=>Array.from(board.querySelectorAll('.shot-measures b'),b=>b.textContent);
+          const [offset,shift]=measures();
+          check(offset && offset!=='—' && shift && shift!=='—' &&
+            find('.shot-readout small').textContent.includes(g.translate('group.ads')),'sight readout');
           find('.shot-prev').click();
           check(selected().dataset.shot==='2' && !selected().disabled,'missing dark plate link');
+          check(!range.samples[2].point && measures()[1]==='—','drift through inactive plate');
           selected().click();
           check(g.state==='replay' && !replay.playing && replay.selected?.shot===2,'review shot');
           replay.update(performance.now(),'low');
@@ -152,6 +161,7 @@ export async function checkRange(page) {
           const t=range.round.targets[range.round.active];
           shoot({x:t.x+dx*.13,y:.6,z:t.z+dz*.13});
           check(range.round.started && !range.round.points && !g.stats.hits && range.samples[0].result==='range.frame','post scored');
+          check(!range.samples[0].point,'mark through steel frame');
           g.pause();g.toMenu();
           check(!range.field.root.visible && !range.round && !replay.tape.nodes.length,'range leaked');
         }

@@ -430,6 +430,37 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(3,1fr)}
   .touch-mode #subs,.touch-mode #toasts{display:none}
 }
 
+/* A compact roster only when the map or the debrief is open. */
+.match-board{margin-bottom:16px;text-align:left;letter-spacing:normal}
+.match-board table{width:100%;border-collapse:collapse;font:600 13px/1.25 var(--mono);font-variant-numeric:tabular-nums}
+.match-board th,.match-board td{text-align:right;padding:6px 7px;white-space:nowrap}
+.match-board thead th{font-size:12px;line-height:1.2;color:#b6c4d4;border-bottom:1px solid var(--c-line)}
+.match-board th:first-child{text-align:left}
+.match-board tbody{--team:#83dfec}
+.match-board tbody[data-team="away"]{--team:#ffac95;border-top:4px solid #0b131e}
+.match-board tbody tr{background:#ffffff06}
+.match-board tbody tr+tr{border-top:1px solid var(--c-line-soft)}
+.match-board tr.local{color:#fff;background:#3381973d;box-shadow:inset 3px 0 var(--team)}
+.match-board th span{display:inline-block;width:2.1em;color:var(--team);font-size:11px}
+.match-board td:last-child{position:relative;color:var(--team);width:22%}
+.match-board td:last-child::after{content:"";position:absolute;height:2px;right:5px;bottom:1px;
+  background:var(--team);width:calc(var(--held)*.85);opacity:.72}
+#end.show-board :is(.stats,.end-note,.end-next){display:none}
+#end:has(#btn-board:not([hidden])) .btn{letter-spacing:.085em;padding-inline:20px}
+#btn-board[aria-expanded="true"]{border-color:var(--c-cool);color:var(--c-cool)}
+@media(max-width:820px),(max-height:520px){
+  .match-board{margin-bottom:9px}
+  .match-board table{font-size:12px}
+  .match-board th,.match-board td{padding:4px}
+  .match-board thead th{font-size:11px}
+  #end:has(#btn-board:not([hidden])) .btn{padding-inline:10px;letter-spacing:0}
+}
+@media(max-width:420px){
+  .match-board th,.match-board td{padding:5px 2px}
+  .match-board th span{width:1.7em;margin-left:3px}
+  #end:has(#btn-board:not([hidden])) .btn-row{gap:5px}
+  #end:has(#btn-board:not([hidden])) .btn{font-size:12px;padding:11px 7px}
+}
 /* The signal scoreboard takes the place of the mission and manifest rows. */
 #signal-score,#squad-order,#signal-call,.signaling #objective>.obj-top,
 .signaling #objective>#manifest,.signaling #enemy-count,.signaling #status-row{display:none}
@@ -468,6 +499,9 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(3,1fr)}
 }
 @media(max-height:360px){
   .touch-mode .signaling #squad-order{top:calc(var(--edge) + var(--radar-size) + 19px);min-height:34px}
+  #end.show-board #end-eyebrow{display:none}
+  #end.show-board .end-panel{padding-block:8px}
+  #end.show-board .match-board{margin-bottom:4px}
 }
 @media(max-height:520px) and (orientation:landscape){
   .end-panel{padding:12px 18px}

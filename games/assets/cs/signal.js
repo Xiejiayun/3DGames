@@ -3,6 +3,7 @@ import { lengthFrom, route } from './rescue.js';
 import { atBeacon, SIGNAL, SIGNAL_ROUTES, SignalRound } from './signal-rules.js';
 import { SignalField, TINT, letter, plotSignal } from './signal-field.js';
 import { Squad, signalSpawn } from './squad.js';
+import { SignalBoard } from './signal-board.js';
 
 const storageKey = 'midnight-port.signal.v1';
 
@@ -43,6 +44,7 @@ export class SignalMatch {
     this.allies.length=0;
     this.squad.actors.length=0;
     this.squad.home=[];
+    this.board=null;
     this.round=new SignalRound();
     this.path=[]; this.respawn=0; this.follow=false;
     this.deaths=0; this.shots=0; this.rewards=0;
@@ -57,6 +59,7 @@ export class SignalMatch {
     this.active=this.field.root.visible=true;
     this.field.place(this.point,0);
     this.squad.deploy(create);
+    this.board=new SignalBoard(g.player,this.allies,g.enemies.list);
     this.protect();
     this.guide();
     this.field.update(this);
@@ -92,24 +95,27 @@ export class SignalMatch {
     g.sound.ui(1);
   }
 
-  heroDown(by) {
+  heroDown(by,weapon) {
     const g=this.game;
     this.respawn=SIGNAL.respawn;
+    this.board.down(g.player,by,this.round.elapsed);
     this.deaths++;
     g.input.release();
     this.noticeT=0;
-    g.ui.killFeed(by,g.translate('you'),g.faction==='ct'?'AK-47':'M4A1','',false);
+    g.ui.killFeed(by,g.translate('you'),weapon,'',false);
     for (const e of this.allies) e.repathT=0;
   }
 
   down(e,info) {
-    const g=this.game, mine=!info.by && e.team==='away';
+    const g=this.game;
+    const killer=this.board.down(e,info.by,this.round.elapsed,info.self);
+    const mine=killer===g.player;
     e.respawn=SIGNAL.respawn;
     if (mine) {
       g.stats.kills++;
       g.player.addCash(300);
     }
-    g.ui.killFeed(mine?g.translate('you'):info.by,e.name,info.weapon||'',
+    g.ui.killFeed(mine?g.translate('you'):info.by||e.name,e.name,info.weapon||'',
       info.zone==='head'?g.translate('feed.headshot'):'',e.team==='away');
   }
 
@@ -156,10 +162,14 @@ export class SignalMatch {
     const pos=hero.body.pos;
     while (this.path.length>1 && pos.distanceTo(this.path[0])<.65) this.path.shift();
 
-    const inside=e=>e.alive && e.body.onGround && e.shield<=0 && atBeacon(e.body.pos,this.point);
     for (let left=dt;left>1e-7 && !r.winner;) {
+      const beacon=this.point;
+      const inside=e=>e.alive && e.body.onGround && e.shield<=0 && atBeacon(e.body.pos,beacon);
       const leg=r.leg, overtime=r.overtime, personal=inside(hero);
-      left-=r.advance(left,personal||this.allies.some(inside),g.enemies.list.some(inside),personal);
+      const home=personal||this.allies.some(inside), away=g.enemies.list.some(inside);
+      const step=r.advance(left,home,away,personal);
+      if(home!==away) this.board.hold(home?'home':'away',step,inside);
+      left-=step;
       if (leg!==r.leg || overtime!==r.overtime) {
         this.field.place(this.point,r.leg);
         this.squad.changePoint();

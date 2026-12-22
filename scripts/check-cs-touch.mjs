@@ -130,10 +130,34 @@ export async function checkTouch(page) {
     await send('touchStart',aim);
     await send('touchCancel');
     assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.input.ads || MIDNIGHT_PORT.input.touch.aim.classList.contains('pressed')),false);
+    await tap('[data-pad="map"]');
+    await page.locator('#help-board tbody tr.local').waitFor({state:'visible'});
+    await tap('#touch-back');
+    await page.evaluate(()=>{
+      const g=MIDNIGHT_PORT;
+      g.signal.round.held.home=60;
+      g.signal.round.winner='home';
+      g.finish();
+    });
+    await tap('#btn-board');
+    for(const [width,height] of [[568,320],[320,568],[844,390]]) {
+      await page.setViewportSize({width,height});
+      assert.ok(await page.evaluate(()=>{
+        const panel=document.querySelector('.end-panel'), board=document.querySelector('#end-board');
+        const bounds=document.querySelector('#btn-board').getBoundingClientRect();
+        return !board.hidden && panel.scrollWidth<=panel.clientWidth+1 && panel.scrollHeight<=panel.clientHeight+1 &&
+          bounds.bottom<=innerHeight && board.querySelectorAll('tbody tr').length===6 &&
+          Array.from(board.querySelectorAll('th,td')).every(cell=>cell.scrollWidth<=cell.clientWidth+1);
+      }), 'Team results at '+width+'x'+height);
+    }
+    await tap('#btn-board');
+    await page.locator('.end-panel .stats').waitFor({state:'visible'});
+    await tap('#btn-next');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.signal.active && MIDNIGHT_PORT.state==='playing');
     await tap('[data-pad="pause"]');
     await tap('#btn-menu');
     await page.locator('#start').waitFor({state:'visible'});
-    return {walk,multitouch:true,map:true,destinations:true,orders:true,throwGuide:true,dragAim:true};
+    return {walk,multitouch:true,map:true,destinations:true,orders:true,throwGuide:true,dragAim:true,roster:true};
   } finally {
     await enable(false);
     await cdp.detach();

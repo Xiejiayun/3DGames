@@ -58,6 +58,7 @@ export async function checkSignal(page) {
           check(!m.follow,'attack ignored');
           i.keyDown({code:'Tab',preventDefault(){}}); g.ui.update(.016);
           check(!document.querySelector('#route-sheet').hidden && document.querySelectorAll('#help-mission li').length===3,'missing signal itinerary');
+          check(document.querySelectorAll('#help-board tbody tr').length===6,'missing team roster');
           i.keyUp({code:'Tab'});
           const hp=p.health;
           p.takeDamage(200,'bullet',null,'test');
@@ -101,9 +102,26 @@ export async function checkSignal(page) {
           check(r.winner && ['won','dead'].includes(g.state) && visited.size>=2,'match did not finish');
           check(document.querySelector('#end-sub').textContent===g.translate('signal.result',r),'result mismatch');
           check(g.stats.shots>0 && Math.max(r.home,r.away)>0,'inactive match');
+          const mine=m.board.rows.get(p);
+          check(mine.kills===g.stats.kills && mine.deaths===m.deaths,'personal tally mismatch');
+          check(Math.abs(mine.held-r.personal)<1e-5,'defender time mismatch');
+          const players=Array.from(m.board.rows.values());
+          for(const team of ['home','away']){
+            const side=players.filter(row=>row.team===team);
+            const rivals=players.filter(row=>row.team!==team);
+            const sum=(rows,key)=>rows.reduce((a,row)=>a+row[key],0);
+            check(sum(side,'kills')<=sum(rivals,'deaths'),'duplicate kill credit');
+            check(sum(side,'held')+.0001>=r.held[team]-(r.overtime?1:0),'uncounted defender');
+          }
+          document.querySelector('#btn-board').click();
+          check(document.querySelectorAll('#end-board tbody tr').length===6 && !document.querySelector('#end-board').hidden,'result roster missing');
+          check(+document.querySelector('#end-board tr.local td').textContent===g.stats.kills,'wrong player');
+          document.querySelector('#btn-board').click();
+          check(document.querySelector('#end-board').hidden,'did not restore match summary');
           games.push({key:map.key,faction,score:[r.home,r.away],seconds:Math.round(r.elapsed),returns:m.deaths});
           g.endPrimary();
           check(g.state==='playing' && m.active && m.round.elapsed===0 && !m.deaths && m.allies.length===2,'bad rematch');
+          check(Array.from(m.board.rows.values()).every(row=>!row.kills&&!row.assists&&!row.deaths&&!row.held),'stale roster');
           const actors=m.allies.slice();
           g.pause(); g.toMenu();
           check(!m.field.root.visible && !m.allies.length && actors.every(e=>!e.group.parent),'squad leaked into lobby');

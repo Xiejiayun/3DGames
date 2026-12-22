@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { atBeacon, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
 import { smokeDepth, smokeBlocks } from '../games/assets/cs/smoke.js';
+import { SignalBoard } from '../games/assets/cs/signal-board.js';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
 const physics = html.slice(html.indexOf('class PhysicsWorld {'), html.indexOf('const CONT_DEFS ='));
@@ -20,6 +21,28 @@ const Grenades=vm.runInNewContext(
   html.slice(html.indexOf('class GrenadeSystem {'),html.indexOf('class Enemy {'))+'\nGrenadeSystem',
   {CFG:{waterY:-2.6}},
 );
+
+test('signal credit survives respawn without carrying damage into a new life', () => {
+  const hero={}, make=(name,team)=>({name,team,faction:team==='home'?'ct':'t'});
+  const a=make('A','home'), b=make('B','home'), c=make('C','away'), d=make('D','away'), e=make('E','away');
+  const board=new SignalBoard(hero,[a,b],[c,d,e]);
+  const row=actor=>board.rows.get(actor);
+  board.hit(c,'A',16,1); board.hit(c,'A',7,4); board.hit(c,'B',19,4);
+  assert.equal(board.down(c,'',7),hero);
+  assert.equal(row(a).assists,1); assert.equal(row(b).assists,0);
+  board.hit(c,'B',2,7.1);
+  board.down(c,'',8);
+  assert.equal(row(b).assists,0); assert.equal(row(a).assists,1);
+  board.hit(c,'',20,8); board.down(c,'A',14.1);
+  assert.equal(row(hero).assists,0);
+  board.hit(hero,'C',22,8); board.down(hero,'D',10);
+  assert.equal(row(c).assists,1); assert.equal(row(d).kills,1);
+  board.down(c,'',15,true);
+  assert.equal(row(c).deaths,4); assert.equal(row(hero).kills,2);
+  board.hold('home',.25,p=>p!==b);
+  board.hold('away',1,p=>p===c);
+  assert.deepEqual([hero,a,b,c,d,e].map(p=>row(p).held),[.25,.25,0,1,0,0]);
+});
 
 test('smoke integrates only the visible line segment and combines overlapping clouds', () => {
   const c={x:2,cy:1,z:-3,r:5.8};

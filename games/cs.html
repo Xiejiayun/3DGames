@@ -557,7 +557,10 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
 <!-- ───────── Tab: keys + mission status ───────── -->
 <div id="help" class="hidden">
   <div class="glass help-panel">
-    <div><h3 data-i18n="help.title">Controls</h3><p class="touch-directions" data-i18n="touch.play"></p><div class="keylist" id="help-keys"></div></div>
+    <div>
+      <div id="help-board" class="match-board" hidden></div>
+      <h3 data-i18n="help.title">Controls</h3><p class="touch-directions" data-i18n="touch.play"></p><div class="keylist" id="help-keys"></div>
+    </div>
     <div class="mission-summary"><h3 data-i18n="help.mission">Mission status</h3>
       <canvas id="route-sheet" width="800" hidden></canvas>
       <div id="guide-options" role="group" hidden></div>
@@ -632,6 +635,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
     <div class="eyebrow" id="end-eyebrow"></div>
     <h1 id="end-title">Mission Failed</h1>
     <div class="end-sub" id="end-sub"></div>
+    <div id="end-board" class="match-board" hidden></div>
     <div id="medals" hidden><b id="end-stars"></b><span id="end-progress"></span></div>
     <div class="stats">
       <div class="stat"><div class="v" id="st-kills">0</div><div class="lbl" data-i18n="st.kills">Eliminations</div></div>
@@ -645,6 +649,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
     <div class="end-next" id="end-next" role="status"></div>
     <div class="btn-row">
       <button type="button" class="btn" id="btn-next">Retry mission</button>
+      <button type="button" class="btn ghost" id="btn-board" aria-controls="end-board" aria-expanded="false" hidden></button>
       <button type="button" class="btn ghost" id="btn-end-restart" hidden data-i18n="btn.retry">Restart mission</button>
       <button type="button" class="btn ghost" id="btn-end-menu" data-i18n="btn.menu">Main menu</button>
     </div>
@@ -1629,6 +1634,10 @@ const I18N = {
     'signal.home': 'Holding', 'signal.away': 'Rivals scoring',
     'signal.win': 'Beacon secured', 'signal.loss': 'Signal lost', 'signal.draw': 'Stalemate',
     'signal.result': 'Your squad {home} – {away} Rivals',
+    'signal.board': 'Team stats', 'signal.personal': 'My stats',
+    'board.squad': 'Player', 'board.kills': 'Kills', 'board.assists': 'Ast', 'board.deaths': 'Deaths', 'board.held': 'Held',
+    'board.home': 'Your squad', 'board.away': 'Rivals',
+    'board.rule': 'Assist with 20 damage in the 6s before a teammate scores a kill.',
     'signal.stats': 'On point {seconds}s · {deaths} deaths · ${cash} earned on point',
     'signal.replay': 'Play again',
     'site.pier': 'Pier 7',
@@ -1897,6 +1906,10 @@ const I18N = {
     'signal.home': '我方占领', 'signal.away': '对方占领',
     'signal.win': '争夺胜利', 'signal.loss': '信标失守', 'signal.draw': '平局',
     'signal.result': '我方 {home} – {away} 对方',
+    'signal.board': '队伍战绩', 'signal.personal': '个人战绩',
+    'board.squad': '队员', 'board.kills': '击倒', 'board.assists': '助攻', 'board.deaths': '阵亡', 'board.held': '守点',
+    'board.home': '我方', 'board.away': '对方',
+    'board.rule': '队友击倒对手前 6 秒内，累计造成至少 20 点伤害记一次助攻。',
     'signal.stats': '个人守点 {seconds} 秒 · 阵亡 {deaths} 次 · 守点奖励 ${cash}',
     'signal.replay': '再来一局',
     'site.pier': '七号码头',
@@ -5273,6 +5286,7 @@ class Player {
     const k = type === 'bullet' ? P.armorAbsorb : type === 'explosion' ? 0.4 : 0;
     if (this.armor > 0 && k > 0) { const absorbed = Math.min(this.armor, dmg * k); this.armor -= absorbed; dmg -= absorbed; plated = true; }
     g.stats.damageTaken += Math.min(this.health, dmg);
+    if (g.signalMode) g.signal.board.hit(this,by,Math.min(this.health,dmg),g.signal.round.elapsed);
     this.health -= dmg; this.sinceHit = 0; this.regen = false;
     this.shake = Math.max(this.shake, type === 'bullet' ? 0.3 : 0.5);
     if (plated) g.sound.armorHit(); else g.sound.hurt();
@@ -6646,6 +6660,7 @@ class Enemy {
     if (!this.alive || this.shield>0 || amount <= 0) return false;
     const g = this.game, P = g.player, A = this.ai; info = info || {};
     const unaware = !this.alerted, mine = !info.by;
+    if (g.signalMode) g.signal.board.hit(this,info.by,Math.min(this.hp,amount),g.signal.round.elapsed,info.self);
     this.hp -= amount; this.sinceHit = 0; this.flinch = Math.min(1, this.flinch + 0.55);
     if (mine) this.hpShow = 3.2;
     if (g.signalMode) {
@@ -7223,6 +7238,7 @@ class UIManager {
     $('btn-menu').addEventListener('click', () => game.toMenu());
     $('btn-end-menu').addEventListener('click', () => game.toMenu());
     $('btn-next').addEventListener('click', () => game.endPrimary());
+    $('btn-board').addEventListener('click',()=>this.showBoard($('end-board').hidden));
     document.querySelectorAll('[data-suit]').forEach(b => b.addEventListener('click', () => game.setSuit(b.dataset.suit)));
     document.querySelectorAll('[data-site]').forEach(b => b.addEventListener('click', () => game.setSite(b.dataset.site)));
     document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => game.setMode(b.dataset.mode)));
@@ -7592,6 +7608,9 @@ class UIManager {
 
   renderHelp(down, total) {
     const g = this.game, row = (lbl, txt, big) => `<div class="mi${big ? ' big' : ''}"><span class="lbl">${lbl}</span>${txt}</div>`;
+    const board=this.$('help-board');
+    board.hidden=!g.signalMode;
+    if (g.signalMode) g.signal.board.render(board,tr);
     const sheet = this.$('route-sheet');
     sheet.hidden = false;
     if (g.rescueMode) g.rescue.guide();
@@ -7612,7 +7631,8 @@ class UIManager {
         '<ol class="itinerary">'+stops+'</ol>' +
         row(tr('help.objective'),tr('signal.brief')+' '+tr('signal.rules')) +
         row(tr('help.win'),tr('signal.tie')) +
-        row(tr('signal.command'),tr(g.input.touch.enabled?'signal.touch':'signal.pc'));
+        row(tr('signal.command'),tr(g.input.touch.enabled?'signal.touch':'signal.pc')) +
+        row(tr('board.assists'),tr('board.rule'));
       return;
     }
     if (g.rescueMode) {
@@ -7703,7 +7723,19 @@ class UIManager {
     if (ok) this.retrigger(this.showcase.canvas, 'pop'); else if (text) b.querySelector('.st').textContent = text;
   }
 
+  showBoard(open) {
+    const button=this.$('btn-board'), board=this.$('end-board');
+    button.hidden=!this.game.signalMode;
+    button.setAttribute('aria-expanded',String(open));
+    button.textContent=tr(open?'signal.personal':'signal.board');
+    board.hidden=!open;
+    this.el.end.classList.toggle('show-board',open);
+    if (open) this.game.signal.board.render(board,tr);
+    this.el.end.querySelector('.end-panel').scrollTop=0;
+  }
+
   showEnd(win) {
+    this.showBoard(false);
     this.$('btn-next').disabled = false;
     const g = this.game, s = g.stats, total = g.enemies.list.length, alive = g.enemies.aliveCount;
     const finale = g.level === (g.rescueMode ? SITES.length : LEVELS.length), next = g.level + 1, title = this.$('end-title');
@@ -8473,7 +8505,10 @@ class Game {
   onPlayerDeath(by, type, cause) {
     const fall = type === 'fall', boom = type === 'explosion';
     this.deathType = type || 'bullet'; this.deathBy = by || (fall ? tr('feed.fall') : cause || tr('feed.frag'));
-    if (this.signalMode) { this.signal.heroDown(this.deathBy); return; }
+    if (this.signalMode) {
+      this.signal.heroDown(this.deathBy, fall ? '' : boom ? cause || tr('feed.frag') : RIFLES[this.enemies.rifle].short);
+      return;
+    }
     this.ui.killFeed(this.deathBy, tr('you'), fall ? tr('feed.fall') : boom ? cause || tr('feed.frag') : RIFLES[this.enemies.rifle].short, '', false);
     this.endT = 2.0; this.endWin = false;
   }

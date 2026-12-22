@@ -148,12 +148,18 @@ export async function checkCameraSettings(page) {
     }
     w.reset();g.input.firePressed=true;g.advancePlay(.01);
     const flash=w.vmFlash.intensity;
+    g.ui.damage(12,p.yaw+.4);
+    g.ui.whiteout(.75);
+    g.ui.update(.01);
+    const dir=g.ui.el.dirs.lastChild;
+    const arc=Number(getComputedStyle(dir).opacity), white=Number(g.ui.el.flash.style.opacity);
     for(let i=0;i<28;i++)g.advancePlay(.025);
     g.pause();
-    return {settings,stable,fovs,flash};
+    return {settings,stable,fovs,flash,arc,white};
   });
   assert.deepEqual(saved.settings,[100,'reduced',true,54]);
   assert.ok(saved.stable && saved.flash>0 && saved.flash<2);
+  assert.ok(saved.arc>.6 && saved.white>0 && saved.white<.16);
   assert.ok([52,54].includes(saved.fovs[1]));
   assert.deepEqual(saved.fovs.slice(2),[60,25]);
   assert.equal(saved.fovs[0],100);

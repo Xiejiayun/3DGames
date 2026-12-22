@@ -159,6 +159,41 @@ export async function checkCombat(page) {
     p.alive = false;
     for (let k=0; k<12; k++) w.update(1/60);
     check(w.smokes===1 && g.grenades.list.length===1, 'throw after death');
+    begin();
+    const markers=()=>[...document.querySelectorAll('.ni.on')];
+    const at=(x,z,fuse)=>{
+      const grenade=g.grenades.spawn('frag',p.eye.x+x,p.eye.y,p.eye.z+z,0,0,0);
+      grenade.rest=true; grenade.fuse=fuse;
+      return grenade;
+    };
+    at(0,-5,2.8);
+    const urgent=at(.1,-4,.6);
+    at(0,6,1.5);
+    g.grenades.update(.02); g.ui.blasts.update(g);
+    const [hot,other]=markers();
+    check(markers().length===2 && hot.classList.contains('hot') && !other.classList.contains('hot'),'clustered grenade bearings');
+    check(hot.querySelector('.count').textContent==='×2' && hot.querySelector('b').textContent==='4 m','nearest fuse');
+    const progress=()=>parseFloat(hot.style.getPropertyValue('--fuse'));
+    const turn=progress(), rotation=hot.style.transform;
+    p.yaw+=.3;
+    g.grenades.update(.03); g.ui.blasts.update(g);
+    check(progress()<turn && rotation!==hot.style.transform,'turn or countdown');
+    check(g.replay.tape.sounds.some(e=>e.kind==='tick' && e.value && e.x===urgent.x),'hot fuse cue');
+    urgent.done=true; g.ui.blasts.update(g);
+    check(!hot.classList.contains('hot') && hot.querySelector('.count').hidden,'group did not separate');
+    g.grenades.reset();
+    const drum=g.map.drums.find(d=>d.hot);
+    if(drum) {
+      p.eye.set(drum.x,drum.y+1,drum.z+4);
+      g.map.hitDrum(drum,5);
+      g.ui.blasts.update(g);
+      check(markers().length===1 && hot.classList.contains('drum') && progress()===1,'armed fuel drum');
+      check(g.replay.tape.sounds.some(e=>e.kind==='drum' && e.x===drum.x),'fuel drum cue');
+      g.map.hitDrum(drum,60); g.ui.blasts.update(g);
+      check(progress()<.1 && hot.classList.contains('hot'),'shortened fuse');
+    }
+    p.alive=false; g.ui.blasts.update(g);
+    check(!markers().length,'stale warning after death');
     g.state='paused'; g.toMenu();
     i.fallback = previous.fallback; g.sound.ready = previous.ready;
     return {counts,poses,deviations,ejections};

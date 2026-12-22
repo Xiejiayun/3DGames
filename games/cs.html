@@ -194,9 +194,9 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
   background:radial-gradient(ellipse at center, transparent 42%, var(--c-blood) 135%)}
 #flash{position:absolute;left:0;top:0;right:0;bottom:0;opacity:0;background:var(--c-white-flash)}
 #dmg-dirs{position:absolute;left:50%;top:50%;width:0;height:0}
-.dd{position:absolute;left:-150px;top:-150px;width:300px;height:300px;border-radius:50%;
-  border:7px solid transparent;border-top-color:var(--c-danger);filter:blur(1.5px);opacity:0;
-  animation:dd 1.1s ease-out}
+.dd{--span:min(300px,56vmin);position:absolute;left:calc(-.5 * var(--span));top:calc(-.5 * var(--span));
+  width:var(--span);height:var(--span);border-radius:50%;border:clamp(4px,1.5vmin,7px) solid transparent;
+  border-top-color:var(--c-danger);filter:blur(1.5px);opacity:.82;animation:dd 1.1s ease-out both}
 @keyframes dd{0%{opacity:.95}100%{opacity:0}}
 
 #foe-bars{position:absolute;left:0;top:0;width:0;height:0}
@@ -207,19 +207,23 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 .fb i{display:block;width:100%;height:100%;background:var(--c-danger);transform-origin:0 50%}
 .fb.regen i{background:var(--c-ok)}
 #nade-inds{position:absolute;left:50%;top:50%;width:0;height:0}
-.ni{position:absolute;left:-17px;top:-17px;width:34px;height:34px;display:none}
+.ni{--warn:#ffc45c;position:absolute;left:-20px;top:-20px;width:40px;height:40px;display:none;
+  color:var(--warn);filter:drop-shadow(0 1px 2px #0009)}
 .ni.on{display:block}
-.ni .ar{position:absolute;left:10px;top:-13px;width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;
-  border-bottom:10px solid var(--c-accent)}
-.ni .in{position:absolute;left:-13px;top:0;width:60px;display:flex;flex-direction:column;align-items:center;gap:1px;transform-origin:30px 17px}
-.ni .ic{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--c-accent);
-  background:var(--c-panel-strong);border:2px solid var(--c-accent)}
-.ni .ic svg{width:18px;height:18px;display:block}
-.ni b{font-size:10px;font-weight:700;color:var(--c-accent);font-variant-numeric:tabular-nums}
-.ni.hot .ar{border-bottom-color:var(--c-danger)}
-.ni.hot .ic{color:var(--c-danger);border-color:var(--c-danger);animation:ni .24s linear infinite}
-.ni.hot b{color:var(--c-danger)}
-@keyframes ni{0%,100%{transform:scale(1)}50%{transform:scale(1.2)}}
+.ni .ar{position:absolute;left:13px;top:-9px;width:0;height:0;border-left:7px solid transparent;
+  border-right:7px solid transparent;border-bottom:7px solid currentColor}
+.ni .in{position:absolute;inset:0}
+.ni .ic{width:100%;height:100%;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  border-radius:50%;background:conic-gradient(currentColor var(--fuse),#394454 var(--fuse));box-shadow:0 0 0 1px #091221}
+.ni .ic::before{content:"";position:absolute;inset:3px;border-radius:50%;background:#0b1420}
+.ni .ic svg{position:relative;width:16px;height:16px}
+.ni b{position:relative;font:700 10px/11px var(--mono);letter-spacing:-.05em;color:#fff}
+.ni .count{position:absolute;top:-2px;right:-9px;padding:1px 3px;border-radius:5px;background:var(--warn);color:#101621;
+  font:700 10px/12px var(--mono);box-shadow:0 0 0 1px #091221}
+.ni.hot{--warn:#ff6557}
+.ni.hot .ic{box-shadow:0 0 0 1px #ff6557,0 0 0 3px #4e111699}
+.ni.hot .ic::before{background:#381319}
+.ni.drum .frag-icon,.ni:not(.drum) .drum-icon{display:none}
 #subs{position:absolute;left:50%;bottom:13%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px}
 .sub{padding:4px 12px;font-size:13px;white-space:nowrap;background:var(--c-panel-strong);border-left:2px solid var(--c-danger);
   opacity:1;transition:opacity .5s ease}
@@ -923,6 +927,7 @@ import { PlayerPose } from './assets/cs/player-pose.js';
 import { movePlayer, Recoil, recoverSpread } from './assets/cs/handling.js';
 import { CameraSettings } from './assets/cs/camera-settings.js';
 import { Reticle } from './assets/cs/reticle.js';
+import { BLAST, BlastIndicators } from './assets/cs/blast-warnings.js';
 import { ClassicSearch } from './assets/cs/search.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
 import { ActorShadows } from './assets/cs/actor-shadows.js';
@@ -1746,9 +1751,10 @@ class SoundManager {
     this._nz(bus, { t: t + n * 0.18 + 0.04, dur: 0.07, type: 'bandpass', f0: 2300, q: 1.5, peak: 0.07 * urgency });
   }
 
-  nadeTick(hot) {
-    if (!this.ready) return;
-    const t = this.ctx.currentTime, bus = this._bus(null);
+  nadeTick(hot,pos) {
+    this.capture?.('tick',pos,hot);
+    if (!this.ready || this.muted) return;
+    const t=this.ctx.currentTime, bus=this._bus(this._sp(pos,22));
     this._osc(bus, { t, dur: 0.04, type: 'square', f0: hot ? 2400 : 1900, peak: 0.07 });
     this._osc(bus, { t, dur: 0.05, type: 'sine', f0: hot ? 4800 : 3800, peak: 0.08 });
   }
@@ -1772,7 +1778,8 @@ class SoundManager {
   }
 
   drumFire(pos) {
-    if (!this.ready) return;
+    this.capture?.('drum',pos);
+    if (!this.ready || this.muted) return;
     const sp = this._sp(pos, 12);
     if (sp.vol < 0.03) return;
     const t = this.ctx.currentTime, bus = this._bus(sp, 0.15);
@@ -4857,7 +4864,7 @@ class MapBuilder {
   hitDrum(d, dmg, foe) {
     if (!d.hot || d.done) return;
     d.hp -= dmg;
-    if (d.fuse <= 0) { d.fuse = 2.3; d.fxT = 0; d.foe = foe || null; this.game.sound.drumFire(this.tmp.set(d.x, 0.9, d.z)); }
+    if (d.fuse <= 0) { d.fuse = BLAST.drum.fuse; d.fxT = 0; d.foe = foe || null; this.game.sound.drumFire(this.tmp.set(d.x, 0.9, d.z)); }
     if (d.hp <= 0) d.fuse = Math.min(d.fuse, 0.14);
   }
   blastDrums(x, y, z, r, foe) {
@@ -4866,7 +4873,7 @@ class MapBuilder {
   explodeDrum(d) {
     const g = this.game; d.done = true; d.fuse = 0; d.col.maxY = 0.42; this.paintDrums();
     g.fx.explosion(d.x, 0.5, d.z, d.col); g.sound.explosion(this.tmp.set(d.x, 0.5, d.z), true);
-    g.grenades.blast(d.x, 0.5, d.z, { rp: 8, dp: 95, re: 8.5, de: 190, foe: d.foe, label: tr('feed.drum') });
+    g.grenades.blast(d.x, 0.5, d.z, { rp: BLAST.drum.radius, dp: 95, re: 8.5, de: 190, foe: d.foe, label: tr('feed.drum') });
   }
   tick(dt) {
     const fx = this.game.fx;
@@ -6317,7 +6324,7 @@ class GrenadeSystem {
     let blink = null;
     if (type === 'frag') { blink = new THREE.Sprite(this.blinkMat); blink.scale.set(0.4, 0.4, 1); mesh.add(blink); }
     this.game.scene.add(mesh);
-    const gr = { type, mesh, blink, x, y, z, vx, vy, vz, fuse: 3.0, age: 0, popped: false, rest: false, dead: false, done: false, cloud: null, life: 0,
+    const gr = { type, mesh, blink, x, y, z, vx, vy, vz, fuse: BLAST.frag.fuse, age: 0, popped: false, rest: false, dead: false, done: false, cloud: null, life: 0,
       sx: rand(-9, 9), sz: rand(-9, 9), owner: owner || null, ox: x, oy: y, oz: z, landed: false, px: x, py: y, pz: z, tickT: 0 };
     this.list.push(gr); return gr;
   }
@@ -6383,7 +6390,7 @@ class GrenadeSystem {
   }
   explode(gr) {
     const g = this.game; gr.done = true; g.fx.explosion(gr.x, gr.y, gr.z); g.sound.explosion(_v4.set(gr.x, gr.y, gr.z));
-    this.blast(gr.x, gr.y, gr.z, { rp: 9.5, dp: 125, re: 10.5, de: 230, foe: gr.owner, label: tr('feed.frag') });
+    this.blast(gr.x, gr.y, gr.z, { rp: BLAST.frag.radius, dp: 125, re: 10.5, de: 230, foe: gr.owner, label: tr('feed.frag') });
   }
   blast(x, y, z, o) {
     const g = this.game, W = g.world, P = g.player;
@@ -6417,9 +6424,17 @@ class GrenadeSystem {
       gr.mesh.position.set(gr.x, gr.y, gr.z); gr.mesh.rotation.x += gr.sx * dt; gr.mesh.rotation.z += gr.sz * dt;
       let remove = gr.dead;
       if (!remove && gr.type === 'frag') {
-        gr.fuse -= dt; const hot = gr.fuse <= 1; gr.blink.visible = (gr.age * (hot ? 11 : 4)) % 1 < 0.5;
-        if (P.alive && Math.hypot(gr.x - P.eye.x, gr.y - P.eye.y, gr.z - P.eye.z) < 12) {
-          gr.tickT -= dt; if (gr.tickT <= 0) { gr.tickT = hot ? 0.12 : 0.3; g.sound.nadeTick(hot); if (gr.owner) g.hint('nade'); }
+        gr.fuse -= dt;
+        const hot = gr.fuse <= 1+1e-9;
+        gr.blink.visible = g.reduceMotion.matches || (gr.age * (hot ? 11 : 4)) % 1 < 0.5;
+        if (gr.fuse>1e-9 && P.alive && Math.hypot(gr.x - P.eye.x, gr.y - P.eye.y, gr.z - P.eye.z) < 12) {
+          gr.tickT -= dt;
+          if (hot && gr.fuse+dt>1+1e-9) gr.tickT=gr.fuse-1;
+          if (gr.tickT<=1e-9) {
+            gr.tickT+=hot ? .12 : .3;
+            g.sound.nadeTick(hot,gr);
+            if (gr.owner) g.hint('nade');
+          }
         }
         if (gr.fuse <= 1e-9) { this.explode(gr); remove = true; }
       } else if (!remove) {
@@ -7676,12 +7691,7 @@ class UIManager {
       el.className = 'fb'; track.appendChild(fill); el.appendChild(name); el.appendChild(track);
       this.el.foeBars.appendChild(el); this.fbs.push({ el, name, fill, on: false, key: '' });
     }
-    this.nis = [];
-    for (let i = 0; i < 3; i++) {
-      const el = document.createElement('div'); el.className = 'ni';
-      el.innerHTML = '<div class="ar"></div><div class="in"><div class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 2h6v3h-2v2.1a7 7 0 1 1-4 0V5H9V2zm8 2h4v2h-2v4h-2V4z"/></svg></div><b></b></div>';
-      this.el.nadeInds.appendChild(el); this.nis.push({ el, inner: el.querySelector('.in'), txt: el.querySelector('b'), on: false });
-    }
+    this.blasts = new BlastIndicators(this.el.nadeInds);
     this._v = new THREE.Vector3(); this.showcase = new Showcase(game); this.drawScope(); this.setLang(Lang.detect(), false);
   }
 
@@ -7712,7 +7722,7 @@ class UIManager {
     this.msgT = 0; this.dmgFlash = 0; this.whiteK = 0; this.tipT = 0; this.ghost = 1; this.radarT = 0; this.helpKey = '';
     this.hitT = 0; this.el.hit.style.opacity = '0';
     for (const f of this.fbs) { f.on = false; f.el.classList.remove('on'); }
-    for (const n of this.nis) { n.on = false; n.el.classList.remove('on'); }
+    this.blasts.clear();
   }
 
   hitmarker(kill, precise) {
@@ -7774,23 +7784,6 @@ class UIManager {
       }
     }
     for (let i = n; i < this.fbs.length; i++) { const f = this.fbs[i]; if (f.on) { f.on = false; f.el.classList.remove('on'); } }
-  }
-
-  nadeInds() {
-    const g = this.game, P = g.player, E = P.eye, sn = Math.sin(P.yaw), cs = Math.cos(P.yaw); let n = 0;
-    if (P.alive) {
-      for (const gr of g.grenades.list) {
-        if (gr.type !== 'frag' || gr.dead || gr.done || n >= this.nis.length) continue;
-        const dx = gr.x - E.x, dz = gr.z - E.z, d = Math.hypot(dx, gr.y - E.y, dz); if (d > 13) continue;
-        const ang = Math.atan2(dx * cs - dz * sn, -dx * sn - dz * cs), ni = this.nis[n++];
-        ni.el.style.transform = `rotate(${ang.toFixed(3)}rad) translateY(-124px)`;
-        ni.inner.style.transform = `rotate(${(-ang).toFixed(3)}rad)`;
-        ni.txt.textContent = Math.max(1, Math.round(d)) + ' m';
-        ni.el.classList.toggle('hot', gr.fuse <= 1);
-        if (!ni.on) { ni.on = true; ni.el.classList.add('on'); }
-      }
-    }
-    for (let i = n; i < this.nis.length; i++) { const ni = this.nis[i]; if (ni.on) { ni.on = false; ni.el.classList.remove('on'); } }
   }
 
   pauseNote(text) {
@@ -8402,12 +8395,15 @@ class UIManager {
     }
     if (E.dirs.childElementCount) this.style('hurtYaw', E.dirs, 'transform', 'rotate('+P.yaw.toFixed(3)+'rad)');
     this.dmgFlash = Math.max(0, this.dmgFlash - dt * 1.5);
-    const low = P.alive ? clamp((45 - P.health) / 45, 0, 1) * (0.42 + 0.12 * Math.sin(g.clock * 5.5)) : 0.85;
-    this.style('vig', E.vig, 'opacity', Math.max(this.dmgFlash, low).toFixed(2));
-    this.whiteK = Math.max(0, this.whiteK - dt * 1.7); this.style('white', E.flash, 'opacity', this.whiteK.toFixed(2));
+    const still=g.reduceMotion.matches;
+    const pulse=still ? .42 : .42 + .12*Math.sin(g.clock*5.5);
+    const low=P.alive ? clamp((45-P.health)/45,0,1)*pulse : .85;
+    this.style('vig', E.vig, 'opacity', Math.max(this.dmgFlash*(still ? .65 : 1),low).toFixed(2));
+    this.whiteK=Math.max(0,this.whiteK-dt*1.7);
+    this.style('white', E.flash, 'opacity', (this.whiteK*(still ? .2 : 1)).toFixed(2));
     if (this.msgT > 0) { this.msgT -= dt; if (this.msgT <= 0) E.msg.classList.remove('on'); }
     if (this.tipT > 0) { this.tipT -= dt; if (this.tipT <= 0) E.tip.classList.remove('on'); }
-    if (g.state === 'playing') { this.foeBars(dt); this.nadeInds(); }
+    if (g.state === 'playing') { this.foeBars(dt); this.blasts.update(g); }
     for (let i = this.timed.length - 1; i >= 0; i--) {
       const it = this.timed[i]; it.t += dt;
       if (it.t >= it.fadeAt) it.el.classList.add('out');

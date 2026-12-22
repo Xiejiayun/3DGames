@@ -42,6 +42,8 @@ export class ReplayAudio {
       switch(cue.kind) {
         case 'shot': fx.shot(cue.value,source); break;
         case 'whiz': fx.whiz(cue); break;
+        case 'tick': fx.nadeTick(cue.value,cue); break;
+        case 'drum': fx.drumFire(cue); break;
         case 'step': fx.footstep({pos:source,mat:cue.value,k:cue.amount}); break;
         case 'land': fx.land(cue.amount,cue.value); break;
         case 'reload': fx.reloadClick(cue.value,source); break;

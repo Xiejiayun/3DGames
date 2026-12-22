@@ -11,6 +11,7 @@ import { PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Cases } from '../games/assets/cs/cases.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
+import { blastWarnings } from '../games/assets/cs/blast-warnings.js';
 import { ReplayTape } from '../games/assets/cs/replay-tape.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
@@ -341,6 +342,24 @@ test('spatial sound respects floors, muzzle height and cover without replacing t
   assert.equal(sound.sample(w,ears,null).vol,1);
 });
 
+test('blast warnings merge adjacent bearings, preserve urgency, and count only live hazards',()=>{
+  const eye={x:0,y:1,z:0};
+  const frag=(x,z,fuse)=>({type:'frag',x,y:1,z,fuse});
+  const a=frag(-.1,4,1), b=frag(.1,3,.5), behind=frag(0,12.5,.2);
+  const inactive=[{...a,done:true},{...a,dead:true},{...a,type:'smoke'},frag(0,14,.1)];
+  const list=blastWarnings([a,b,behind,...inactive],[frag(3,0,.8),frag(0,-7,0)],eye,.56,124);
+  assert.equal(list.length,2);
+  assert.equal(list[0].count,3);
+  assert.equal(list[0].fuse,.5);
+  assert.equal(list[0].angle,Math.atan2(.1,-3)+.56);
+  assert.equal(list[1].drum,true);
+  assert.equal(list[1].count,1);
+  assert.equal(blastWarnings([frag(0,-5,2),frag(3,-4,2)],[],eye,0,124).length,2);
+  assert.equal(blastWarnings([frag(0,-5,2),frag(3,-4,2)],[],eye,0,60).length,1);
+  const ranked=blastWarnings([a,frag(0,-3,.1),frag(6,0,2.7),frag(-3,0,1.1)],[],eye,1,120);
+  assert.deepEqual(ranked.map(s=>s.fuse),[.1,1,1.1]);
+});
+
 test('a near miss follows the closest point on the open shot segment',()=>{
   const a=new Acoustics(), ear={x:0,y:1.5,z:0,yaw:0};
   const pass=(x,y,z,end=30)=>a.nearMiss(ear,x,y,z,0,0,1,end);
@@ -484,6 +503,29 @@ test('weather reaches the first exposed surface above an underpass or slope', ()
   assert.equal(w.skySurface(6.5,-4.5),1);
   drum.drum.done=true; drum.maxY=.42;
   assert.equal(w.skySurface(6.5,-4.5),.42);
+});
+
+test('grenade ticks stay on the fuse clock, even on uneven frames with motion reduced',()=>{
+  for(const dt of [[.04],[1/30],[1/60],[1/120],[1/240],[.04,.013,.031,.019]]) {
+    const ticks=[], grenades=Object.create(Grenades.prototype);
+    const gr={type:'frag',rest:true,x:2,y:1.5,z:1,sx:0,sz:0,age:0,fuse:3,tickT:0,
+      mesh:{position:new Vector3(),rotation:{}},blink:{}};
+    grenades.list=[gr]; grenades.clouds=[];
+    grenades.explode=()=>{};
+    grenades.game={player:{alive:true,eye:new Vector3()},scene:{remove(){}},reduceMotion:{matches:true},
+      sound:{nadeTick(hot,pos){ticks.push([pos.age,hot]);}}};
+    for(let i=0;grenades.list.length && i<750;i++) {
+      grenades.update(dt[i%dt.length]);
+      assert.equal(gr.blink.visible,true);
+    }
+    assert.ok(gr.done);
+    assert.equal(ticks.length,16);
+    for(let i=0;i<ticks.length;i++) {
+      const [time,hot]=ticks[i], expected=i<7 ? i*.3 : 2+(i-7)*.12;
+      assert.equal(hot,i>=7);
+      assert.ok(time>=expected-1e-8 && time<=expected+Math.max(...dt)+1e-8);
+    }
+  }
 });
 
 test('throws rebound on the near side of thin rails even at sprint speed', () => {

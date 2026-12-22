@@ -615,6 +615,11 @@ html:not(.touch-mode) .touch-setting{display:none}
     top:max(111px,calc(54vh - 90px));max-width:max(156px,calc(100vw - 332px))}
   .touch-mode #slots.picking .slot{min-height:40px;padding-inline:1px;font-size:11px}
 }
+@media(max-height:420px){
+  #hud #objective{padding-block:3px}
+  #hud .obj-main{margin-top:2px;font-size:12px}
+  #hud .obj-bar,#hud #manifest,#hud #obj-guide:not([hidden]){margin-top:3px}
+}
 @media(max-height:360px) and (orientation:landscape) {
   .touch-mode #interaction{top:max(61%,206px)}
 }

@@ -123,7 +123,11 @@ def lower(p):
             k.oval(0,-.025,-.095,.066,.079,.025,tint(p.armor,.89),n=12,rows=7)
             for i in range(-1,2):
                 k.box(0,-.022+.023*i,-.12,.062,.007,.007,web,bevel=.002)
-        boots(k,s,"272c32" if p.name!="Dune" else "574432")
+        # Give the sole its own pivot, 15 cm above the floor. Preserve the
+        # knee-relative coordinates of the existing boot and trouser cuff.
+        boot=p.segment("Boot"+name,(s*.095,.15,0))
+        boot.local(0,.33,0)
+        boots(boot,s,"272c32" if p.name!="Dune" else "574432")
 
 
 def palm(m,s,x,y,z,skin,gloved):

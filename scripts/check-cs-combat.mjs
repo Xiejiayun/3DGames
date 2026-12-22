@@ -58,6 +58,7 @@ export async function checkCombat(page) {
         const trace = (x,y,far=12) => a.raycast(x,y,-6,0,0,1,far)?.zone;
         check(trace(0,1.65)==='head' && trace(0,1.2)==='body' && trace(-.095,.32)==='legs', e.name+' standing');
         check(!trace(0,.32) && !trace(0,1.65,5), 'leg gap or cover ignored');
+        check(trace(.095,.052)==='legs', 'boot is not part of the leg');
         e.kneel = true; e.kneelK = 1; e.animate(0);
         check(!trace(0,1.65) && trace(0,1.29)==='head', e.name+' kneeling');
         e.kneel = false; e.kneelK = 0; e.speedNow = 5; e.walk = Math.PI/2;

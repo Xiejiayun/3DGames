@@ -10,6 +10,7 @@ import { checkTouch } from './check-cs-touch.mjs';
 import { checkStreaming } from './check-cs-streaming.mjs';
 import { checkSignal } from './check-cs-signal.mjs';
 import { checkProgress } from './check-cs-progress.mjs';
+import { checkGait } from './check-cs-gait.mjs';
 
 // Run after building the self-hosted Three.js bundle.
 const pw = process.env.PLAYWRIGHT_MODULE
@@ -36,6 +37,7 @@ try {
   assert.equal(await page.evaluate(() => MIDNIGHT_PORT.error?.message), undefined);
   report.streaming = await checkStreaming(page);
   report.rescue = await checkRescue(page);
+  report.gait = await checkGait(page);
   report.combat = await checkCombat(page);
   report.signal = await checkSignal(page);
   report.touch = await checkTouch(page);

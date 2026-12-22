@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { person } from './scenes.js';
+import { stepLength } from './gait.js';
 
 // Connect moving endpoints to the baked walk graph. A floor test is essential
 // here: a straight line can cross the gap between a terrace and a bridge.
@@ -132,13 +133,15 @@ export class Trail {
 class Guest {
   constructor(game, index) {
     this.actor=person(game.assets.cast,index?'Medic':'Pilot');
-    const contact = new T.Mesh(new T.CircleGeometry(.35,18), new T.MeshBasicMaterial({
-      color:0x051118,transparent:true,opacity:.37,depthWrite:false,
+    const contact = new T.Mesh(new T.CircleGeometry(.54,18), new T.MeshBasicMaterial({
+      map:game.shared.contact,color:0x051118,transparent:true,opacity:.65,depthWrite:false,
     }));
     contact.rotation.x=-Math.PI/2; contact.position.y=.035;
     this.actor.root.add(contact);
     this.pin=marker(game.tex,String(index+1),'#ffd067');
     this.body={pos:this.actor.root.position, vel:new T.Vector3(),radius:.29,height:1.8,onGround:true,step:.55,airStep:.2,snap:.48};
+    this.actor.gait.body=this.body;
+    this.actor.gait.shadow=contact;
     this.pos=this.body.pos; this.index=index;
     this.reset();
   }
@@ -149,14 +152,14 @@ class Guest {
     this.actor.root.visible=this.pin.visible=this.active;
     if(!at) return;
     this.pos.copy(point(at)); this.pin.position.copy(this.pos);
-    this.body.vel.set(0,0,0); this.body.onGround=true;
+    this.body.vel.set(0,0,0); this.body.onGround=true; this.body.groundCol=null;
     this.actor.root.rotation.y=Math.PI;
     this.actor.pose(0,0,0,true);
   }
 
   move(g,dt,rank) {
     const player=g.player.body.pos, here=this.pos;
-    let stride=0;
+    let stride=0,speedNow=0;
     if (this.follow) {
       this.replan-=dt;
       if(this.replan<=0 && g.player.body.onGround) {
@@ -188,15 +191,15 @@ class Guest {
       const x=here.x,z=here.z;
       g.world.moveBody(b,dt);
       const moved=Math.hypot(here.x-x,here.z-z);
-      const speedNow=moved/Math.max(dt,.001);
-      this.travel+=moved*Math.max(1.55,2.55-.1*speedNow);
+      speedNow=moved/Math.max(dt,.001);
+      this.travel+=Math.PI*moved/stepLength(speedNow);
       stride=Math.min(1,speedNow/3.2);
     } else {
       this.actor.root.rotation.y=Math.atan2(here.x-player.x,here.z-player.z);
     }
     // Don't fill the camera with the inside of a face at the interaction pin.
     this.actor.root.visible=distance(here,player)>.34;
-    this.actor.pose(this.travel,stride,g.reduceMotion.matches?0:g.time+this.index,!this.follow);
+    this.actor.pose(this.travel,stride,g.reduceMotion.matches?0:g.time+this.index,!this.follow,speedNow);
   }
 }
 

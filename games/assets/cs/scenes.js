@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { Gait } from './gait.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
@@ -127,6 +128,9 @@ export function person(cast, name) {
   const joint = key => root.getObjectByName(name + '_' + key);
   joint('Ready')?.removeFromParent();
   const legs = [joint('ThighL'), joint('ThighR')], shins = [joint('ShinL'), joint('ShinR')];
+  const boots=[joint('BootL'),joint('BootR')], hips=new T.Group();
+  hips.position.y=.92;
+  root.add(hips);
   const arms = [joint('ArmL'), joint('ArmR')], body = joint('Body'), head = joint('Head');
   const elbows = [joint('ForearmL'),joint('ForearmR')], lids=joint('Lids');
   // Convert the authored pivots to parent space, from the fingertips in.
@@ -134,8 +138,11 @@ export function person(cast, name) {
     child.position.sub(parent.position);
     parent.add(child);
   };
+  bind(joint('Waist'),hips);
   for (let j = 0; j < 2; j++) {
+    bind(boots[j],shins[j]);
     bind(shins[j],legs[j]);
+    bind(legs[j],hips);
     bind(elbows[j],arms[j]);
     bind(arms[j],body);
   }
@@ -143,12 +150,12 @@ export function person(cast, name) {
   if(lids) { bind(lids,head); lids.visible=false; }
   if(joint('Optics')) bind(joint('Optics'),head);
   bind(head,body);
-  return { root, pose(phase, stride, idle, waiting = false) {
+  const gait=new Gait(root,hips,legs,shins,boots);
+  return { root, gait, pose(phase, stride, idle, waiting = false, speed=stride*3.2) {
     const s = Math.sin(phase) * stride, breath = Math.sin(idle*1.85);
+    gait.pose(phase,speed);
     for (let j=0; j<2; j++) {
       const sign = j ? 1 : -1;
-      legs[j].rotation.x = s * sign * .57 + stride * .085;
-      shins[j].rotation.x = -Math.max(0, Math.cos(phase) * sign) * .92 * stride;
       arms[j].rotation.x = -s * sign * .46 - .085 + .018 * Math.cos(idle * 1.7 + j);
       arms[j].rotation.z = sign * (.056 + .009*breath);
       elbows[j].rotation.x = .14 + .21 * stride - .12*s*sign + .017*breath;
@@ -161,7 +168,7 @@ export function person(cast, name) {
       elbows[1].rotation.z = .8 + .32 * Math.sin(idle*3+.65);
     }
     body.rotation.y = s * -.12;
-    body.position.y = 1.02 + .004 * breath + .016 * Math.abs(s);
+    body.position.y = hips.position.y + .1 + .004 * breath;
     body.rotation.x = -.08 * stride + .012 * breath;
     body.rotation.z = .019 * Math.sin(idle*.8) - .041*s;
     head.rotation.y = .09 * Math.sin(idle*.85) + .068*s;

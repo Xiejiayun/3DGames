@@ -1,5 +1,56 @@
 import assert from 'node:assert/strict';
 
+export async function checkSupplyModels(page) {
+  const result=await page.evaluate(async()=>{
+    const T=await import('three'),g=MIDNIGHT_PORT, {loot,world,camera,weapons}=g;
+    const {models,roll}=loot;
+    const p=camera.position.clone(),q=camera.quaternion.clone(),ads=weapons.ads;
+    const scoped=weapons.isScoped,checks=[];
+    const check=(v,name)=>{if(!v) throw Error('Field supplies · '+name);checks.push(name);};
+    const face=()=>models.faceCamera(g,loot.items);
+    const drop=(type,x,z)=>{loot.roll=()=>type;loot.drop(x,0,z);};
+    const transform=new T.Matrix4(), [a,b,c]=Object.keys(models.cases);
+    try {
+      g.world=new world.constructor();
+      g.world.addBox(-20,-1,-20,20,0,20,{ground:true});
+      weapons.ads=0;weapons.isScoped=false;
+      camera.position.set(0,1.64,6);
+      for(let i=0;i<17;i++) drop([a,b,c][i%3],1.8+(i%3),-(i/3|0));
+      const solids=Object.values(models.cases);
+      check(models.shadow.count===17 && models.beam.count===17 && solids.reduce((n,m)=>n+m.count,0)===17,'largest wave');
+      for (const low of [true,false,true]) {
+        models.setLowDetail(low);
+        const {mesh,full,simple}=models.shapes[0];
+        check(mesh.geometry===(low?simple:full) && simple.attributes.position.count<full.attributes.position.count,'model detail');
+        mesh.getMatrixAt(0,transform);
+        check(loot.items[0].pose.elements.every((n,i)=>Math.abs(n-transform.elements[i])<1e-6),'same positions');
+      }
+      camera.lookAt(0,1,0);face();
+      check(models.labels.every(m=>m.visible && m.count>0),'visible labels');
+      weapons.ads=1;face();
+      check(!models.beam.visible && models.labels.every(m=>!m.visible),'clear sights');
+      weapons.ads=0;loot.reset();drop('ammo',0,0);
+      camera.lookAt(0,.82,0);face();
+      check(!models.icons.ammo.visible,'clear reticle');
+      camera.lookAt(2,1,0);face();
+      check(models.icons.ammo.visible,'off axis');
+      g.grenades.clouds.push({x:0,cy:1,z:3,r:1.6});
+      try {face();check(!models.icons.ammo.visible,'smoke');}
+      finally {g.grenades.clouds.pop();}
+      g.world.addBox(-2,0,2.9,2,3,3.1);
+      face();check(!models.icons.ammo.visible,'wall');
+      loot.reset();
+      check([...models.labels,...models.solids].every(m=>!m.visible && !m.count),'clear batches');
+      return checks;
+    } finally {
+      loot.reset();loot.roll=roll;g.world=world;
+      weapons.ads=ads;weapons.isScoped=scoped;camera.position.copy(p);camera.quaternion.copy(q);
+      camera.updateMatrixWorld();g.sceneQuality();
+    }
+  });
+  return result;
+}
+
 export async function checkFieldSupplies(page) {
   return page.evaluate(()=>{
     const g=MIDNIGHT_PORT,{loot,player:p,weapons:w,ui,mode,sound,input}=g;
@@ -26,9 +77,10 @@ export async function checkFieldSupplies(page) {
       position.copy(spot);
       const armor=box('armor',spot.x,spot.y,spot.z);
       p.armor=100;loot.update(.01);
-      check(loot.items.includes(armor) && armor.group.parent===g.scene && !loot.target(),'leave spare armor');
+      const cases=loot.models.cases.armor;
+      check(loot.items.includes(armor) && cases.visible && cases.count===1 && !loot.target(),'leave spare armor');
       p.armor=70;loot.update(.01);
-      check(p.armor===100 && !armor.group.parent && !loot.items.length,'collect damaged armor');
+      check(p.armor===100 && !cases.visible && !cases.count && !loot.items.length,'collect damaged armor');
       const ammo=box('ammo',spot.x,spot.y,spot.z);
       position.y+=3;
       loot.update(.01);w.backup();ui.update(0);

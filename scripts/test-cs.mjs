@@ -25,6 +25,7 @@ import { KeyBindings } from '../games/assets/cs/keys.js';
 import { PAD, PadState, standardDevice } from '../games/assets/cs/pad-state.js';
 import { drawHeight, placeLabel, TacticalPlot } from '../games/assets/cs/tactical-map.js';
 import { canCollect, nearestSupply } from '../games/assets/cs/supplies.js';
+import { supportPose } from '../games/assets/cs/supply-cases.js';
 import { playerShot } from '../games/assets/cs/cover-shot.js';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
@@ -53,6 +54,51 @@ test('supply pickups respect walls, elevated walkways, low steps and actual reac
   assert.ok(canCollect(w,{x:-2.5,y:0,z:0},{x:-3.5,y:.35,z:0}));
   w.addRamp(-2,3,2,6,0,0,1.5,0,1,{});
   assert.ok(canCollect(w,{x:-.6,y:.525,z:4},{x:.6,y:.975,z:4}));
+});
+
+test('field cases rest on both ramp axes without rotating the pickup point',()=>{
+  const p=new Vector3();
+  for(const axis of [0,1]) for(const direction of [-1,1]) {
+    const w=new PhysicsWorld();
+    w.addBox(-8,-1,-8,8,0,8,{ground:true});
+    const ramp=w.addRamp(-3,-3,3,3,0,0,2.6,axis,direction,{});
+    for(const yaw of [0,.5,1.5,2.8,5.2]) {
+      const item=supportPose(w,0,1.3,0,yaw);
+      assert.equal(item.y,1.3);
+      for(const x of [-.26,.26]) for(const z of [-.17,.17]) {
+        p.set(x,0,z).applyMatrix4(item.pose);
+        const clearance=p.y-w.hAt(ramp,p.x,p.z);
+        assert.ok(clearance>=0 && clearance<.01);
+      }
+    }
+    const raised=w.addBox(4,3,4,7,3.6,7);
+    assert.equal(supportPose(w,5,0,5,0).y,0);
+    assert.equal(supportPose(w,5,3.6,5,0).y,raised.maxY);
+  }
+});
+
+test('cases near landings stay on one supported plane and on the original side of cover',()=>{
+  for(const dir of [-1,1]) {
+    const w=new PhysicsWorld(),v=new Vector3();
+    w.addBox(-8,-1,-8,8,0,8,{ground:true});
+    w.addRamp(-3,-2,3,2,0,0,2.6,0,dir,{});
+    w.addBox(dir>0?3:-8,0,-2,dir>0?8:-3,2.6,2,{});
+    for(const x of [-3.1,-3,-2.96,2.96,3,3.1]) for(const yaw of [0,.51,1.3,2.8]) {
+      const y=w.groundAt(x,0,.012,3);
+      const item=supportPose(w,x,y,0,yaw);
+      assert.ok(Math.hypot(item.x-x,item.y-y,item.z)<.58);
+      for(const i of [-1,1]) for(const j of [-1,1]) {
+        v.set(i*.26,0,j*.17).applyMatrix4(item.pose);
+        const gap=v.y-w.groundAt(v.x,v.z,.0001,v.y+.55);
+        assert.ok(gap>=0 && gap<.012,JSON.stringify({x,dir,yaw,gap}));
+      }
+    }
+    w.addBox(-.025,0,4,.025,2.8,7);
+    for(const x of [-.24,.24]) {
+      const item=supportPose(w,x,0,5,0);
+      assert.equal(Math.sign(item.x),Math.sign(x));
+    }
+  }
 });
 
 test('low funds mark only a useful supply, including vertical distance',()=>{

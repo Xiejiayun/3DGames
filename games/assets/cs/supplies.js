@@ -35,10 +35,10 @@ export function supplyIcon(kind) {
 
 export function canCollect(world,p,item) {
   const dx=p.x-item.x, dz=p.z-item.z, dy=p.y-item.y;
-  // The crate floats 45 cm above the surface. Reach for its centre
-  // from torso height so low steps remain passable and walls block it.
+  // Reach from the torso to the lid. Low steps remain passable,
+  // while a wall or the floor of a walkway interrupts the pickup.
   return dx*dx+dz*dz<1.75*1.75 && dy> -1.2 && dy<2.2 &&
-    world.lineClear(p.x,p.y+.85,p.z,item.x,item.y+.45,item.z);
+    world.lineClear(p.x,p.y+.85,p.z,item.x,item.y+.26,item.z);
 }
 
 export function nearestSupply(items,p,shortfall) {

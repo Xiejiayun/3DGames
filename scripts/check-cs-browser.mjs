@@ -31,7 +31,7 @@ import { checkAim, checkSights, checkCameraSettings, checkReticle } from './chec
 import { checkSmoke } from './check-cs-smoke.mjs';
 import { checkHandling } from './check-cs-handling.mjs';
 import { checkPerception } from './check-cs-perception.mjs';
-import { checkBackup, checkFieldSupplies, checkSidearmShop } from './check-cs-backup.mjs';
+import { checkBackup, checkFieldSupplies, checkSidearmShop, checkSupplyModels } from './check-cs-backup.mjs';
 import { checkWeather } from './check-cs-weather.mjs';
 import { checkMarks } from './check-cs-marks.mjs';
 
@@ -92,6 +92,7 @@ try {
   report.backup = await checkBackup(page);
   report.sidearmShop = await checkSidearmShop(page);
   report.fieldSupplies = await checkFieldSupplies(page);
+  report.supplyModels = await checkSupplyModels(page);
   report.signalHazards = await checkSignalHazards(page);
   report.signal = await checkSignal(page);
   report.touch = await checkTouch(page);

@@ -1135,6 +1135,7 @@ import { Acoustics } from './assets/cs/acoustics.js';
 import { FootstepCues } from './assets/cs/footstep-cues.js';
 import { TacticalPlot, drawDistrict, isOverpass, drawHeight } from './assets/cs/tactical-map.js';
 import { SUPPLY_COLORS, supplyIcon, canCollect, nearestSupply } from './assets/cs/supplies.js';
+import { SupplyCases, supportPose } from './assets/cs/supply-cases.js';
 import { playerShot } from './assets/cs/cover-shot.js';
 
 /* ───────────────────────────── helpers & tuning ───────────────────────────── */
@@ -7871,28 +7872,23 @@ class DockManifest {
 class LootSystem {
   constructor(game) {
     this.game = game; this.items = [];
-    this.caseGeo = new THREE.BoxGeometry(0.54, 0.3, 0.38); this.bandGeo = new THREE.BoxGeometry(0.56, 0.05, 0.4);
-    this.latchGeo = new THREE.BoxGeometry(0.1, 0.07, 0.42); this.beamGeo = new THREE.CylinderGeometry(0.24, 0.05, 3.2, 12, 1, true).rotateX(Math.PI);
-    this.caseMat = new THREE.MeshStandardMaterial({ color: 0x1c2126, roughness: 0.55, metalness: 0.35 });
-    this.mats = {}; this.icons={};
-    for (const [k,c] of Object.entries(SUPPLY_COLORS)) {
+    this.icons={};
+    for (const k of Object.keys(SUPPLY_COLORS)) {
       const icon=this.icons[k]=supplyIcon(k);
       icon.setAttribute('aria-hidden','true');
       document.querySelector('[data-supply="'+k+'"]').prepend(icon);
-      this.mats[k] = {
-        band: new THREE.MeshBasicMaterial({ color: c }),
-        beam: new THREE.MeshBasicMaterial({ map: game.map.M.shaftTex, color: c, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
-        glow: new THREE.SpriteMaterial({ map: game.map.M.glowTex, color: c, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
-      };
     }
+    this.models=new SupplyCases(game,GK,this.icons);
+    this.models.setLowDetail(Quality.resolve()==='low');
   }
-  reset() { for (const it of this.items) this.game.scene.remove(it.group); this.items.length = 0; }
+  reset() { this.items.length=0; this.models.sync(this.items); }
   target() {
     const {player,weapons}=this.game, missing=CFG.eco.pistol-player.cash;
     if(!player.alive || missing<=0 || !weapons.outOfAmmo()) return null;
     return nearestSupply(this.items,player.body.pos,missing);
   }
   plot(plot) {
+    if(!this.items.length) return;
     const focus=this.target();
     const mark=(it,selected)=>{
       if(plot.clip && !selected) {
@@ -7916,32 +7912,27 @@ class LootSystem {
     return type;
   }
   drop(x, y, z) {
-    const g = this.game, type = this.roll(), M = this.mats[type], grp = new THREE.Group(), box = new THREE.Group();
-    const add = (geo, mat, px, py, pz) => { const m = new THREE.Mesh(geo, mat); m.position.set(px, py, pz); box.add(m); return m; };
-    add(this.caseGeo, this.caseMat, 0, 0, 0); add(this.bandGeo, M.band, 0, 0.06, 0); add(this.latchGeo, M.band, -0.16, -0.02, 0); add(this.latchGeo, M.band, 0.16, -0.02, 0);
-    grp.add(box);
-    const beam = new THREE.Mesh(this.beamGeo, M.beam); beam.position.y = 1.5; grp.add(beam);
-    const glow = new THREE.Sprite(M.glow); glow.scale.set(2.3, 2.3, 1); glow.position.y = 0.1; grp.add(glow);
-    const gy = Math.max(0, g.world.groundAt(x, z, 0.2, y + 0.6));
-    grp.position.set(x, gy + 0.45, z); g.scene.add(grp);
-    this.items.push({ type, group: grp, box, x, y: gy, z, t: Math.random() * 6, cash: randInt(6, 16) * 25 });
+    const type=this.roll();
+    const placement=supportPose(this.game.world,x,y,z,Math.random()*TAU);
+    this.items.push({type,...placement,cash:randInt(6,16)*25});
+    this.models.sync(this.items);
   }
   collect(it) {
     const g = this.game, P = g.player, W = g.weapons;
     if (it.type === 'cash') { P.addCash(it.cash); g.ui.toast(tr('loot.cash', { v: money(it.cash) }), 'cash'); }
     else if (it.type === 'ammo') { const got = W.addAmmo(); if (got.length) g.ui.toast(tr('loot.ammo', { v: got.join(' · ') }), 'ammo'); else { P.addCash(150); g.ui.toast(tr('loot.ammoSold', { v: money(150) }), 'cash'); } }
     else { const before = P.armor; P.armor = Math.min(CFG.player.maxAp, P.armor + 50); g.ui.toast(tr('loot.armor', { v: Math.round(P.armor - before) }), 'armor'); }
-    g.sound.pickup(); g.scene.remove(it.group);
+    g.sound.pickup();
   }
-  update(dt) {
+  update() {
     const P = this.game.player, p = P.body.pos;
+    const before=this.items.length;
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
-      if(!this.game.reduceMotion.matches) it.t += dt;
-      it.box.rotation.y = it.t * 1.7; it.box.position.y = Math.sin(it.t * 2.4) * 0.07; it.box.rotation.z = Math.sin(it.t * 1.3) * 0.08;
       if(it.type==='armor' && P.armor>=CFG.player.maxAp) continue;
       if (P.alive && canCollect(this.game.world,p,it)) { this.collect(it); this.items.splice(i, 1); }
     }
+    if(before!==this.items.length) this.models.sync(this.items);
   }
 }
 
@@ -9163,6 +9154,7 @@ class Game {
   sceneQuality() {
     const low = Quality.resolve() === 'low';
     this.map.setLowDetail(low);
+    this.loot?.models.setLowDetail(low);
     this.map.animateWeather?.(0,this.clock);
     if (this.fx) for (const entry of this.fx.lights) entry.light.visible = !low;
   }
@@ -9552,7 +9544,7 @@ class Game {
     }
     if (this.signalMode) this.signal.tick(dt);
     else if (this.arrival <= 0) this.enemies.update(dt);
-    this.loot.update(dt); this.manifest.update(); this.fx.update(dt);
+    this.loot.update(); this.manifest.update(); this.fx.update(dt);
     if (this.rescueMode) this.rescue.update(dt);
     else if (this.mode==='classic') this.search.update(dt);
     const eye=this.camera.position;
@@ -9662,6 +9654,7 @@ class Game {
     // Coalesce changes between frames, including rapid lobby selections.
     if (this.needsWarmUp) this.warmUp();
     this.grenades.guide.update(this);
+    this.loot.models.faceCamera(this,this.loot.items);
     for (const actor of this.enemies.list) actor.lightCone();
     r.clear();
     try {

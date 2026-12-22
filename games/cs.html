@@ -556,7 +556,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
   </nav>
   <div id="touch-stick" data-pad="move"><i></i></div>
   <div class="touch-actions">
-    <button type="button" data-pad="duck" data-i18n="touch.duck">Duck</button>
+    <button type="button" data-pad="duck" aria-pressed="false" data-i18n="touch.duck">Duck</button>
     <button type="button" data-pad="jump" data-i18n="touch.jump">Jump</button>
     <button type="button" data-pad="aim" data-i18n="touch.aim">Aim</button>
     <button type="button" data-pad="next" data-i18n="touch.next">Swap</button>
@@ -1895,7 +1895,7 @@ const I18N = {
     'touch.action': 'Fire',
     'touch.ready': 'Stick to move · Swipe to look',
     'set.fireSide': 'Fire button', 'set.left': 'Left', 'set.right': 'Right',
-    'touch.play': 'Push the stick gently to walk or fully forward to sprint. Drag Fire to aim while shooting. Hold Swap, slide to a weapon and release. Hold the prompt to interact. Tap Map to pause and plan.',
+    'touch.play': 'Push the stick gently to walk or fully forward to sprint while standing. Duck for silent steps. Drag Fire to aim while shooting. Hold Swap, slide to a weapon and release. Hold the prompt to interact. Tap Map to pause and plan.',
     'touch.call': 'Hold here to escort',
     'touch.link': 'Hold here to restore the relay',
     'touch.take': 'Hold here to collect the case',
@@ -2183,7 +2183,7 @@ const I18N = {
     'touch.action': '开火',
     'touch.ready': '摇杆移动 · 滑动转向',
     'set.fireSide': '开火键位置', 'set.left': '左侧', 'set.right': '右侧',
-    'touch.play': '轻推摇杆慢走，向前推满冲刺。滑动场景转向，也可以拖动开火键跟枪。长按「切换」滑到武器上松手。长按提示交互，点地图暂停查看路线。',
+    'touch.play': '轻推摇杆慢走，站立时向前推满冲刺，下蹲时保持无声移动。滑动场景转向，也可以拖动开火键跟枪。长按「切换」滑到武器上松手。长按提示交互，点地图暂停查看路线。',
     'touch.call': '长按这里接应人质',
     'touch.link': '长按这里恢复中继',
     'touch.take': '长按这里取走档案箱',
@@ -5359,11 +5359,11 @@ class Player {
     const wl = Math.hypot(wx, wz); if (wl > 1) { wx /= wl; wz /= wl; }
     this.moving = wl > 0;
 
-    const shift = inp.down('ShiftLeft') || inp.down('ShiftRight') || inp.touch.forward > .89;
+    const shift = inp.down('ShiftLeft') || inp.down('ShiftRight');
     if (this.crouching && inp.crouchHold && !inp.down('KeyC')) this.stand();
     if (shift && f > 0 && this.crouching && !inp.crouchHold && b.onGround) this.stand();
     this.stagger = Math.max(0, this.stagger - dt);
-    this.sprinting = shift && f > 0 && !this.crouching && W.canSprint() && this.stagger < 0.12;
+    this.sprinting = (shift || inp.touch.forward > .89) && f > 0 && !this.crouching && W.canSprint() && this.stagger < 0.12;
     let speed = this.crouching ? P.crouch : this.sprinting ? P.sprint : P.walk;
     speed *= W.mobility(); if (f < 0) speed *= 0.82;
     if (this.stagger > 0) speed *= 1 - 0.55 * clamp(this.stagger / 0.45, 0, 1);
@@ -8171,7 +8171,10 @@ class UIManager {
     const dry=W.dry(W.current) && !W.pending;
     this.text('wname', E.weapon, dry ? tr(g.input.touch.enabled?'hud.touchRestock':'hud.restock') : weaponName(W.current));
     this.cls('dry', E.weapon, 'dry', dry);
-    if (g.input.touch.enabled) this.text('touchAim',g.input.touch.aim,tr(d.kind==='nade'?'touch.arc':'touch.aim'));
+    if (g.input.touch.enabled) {
+      g.input.touch.showMovement(P);
+      this.text('touchAim',g.input.touch.aim,tr(d.kind==='nade'?'touch.arc':'touch.aim'));
+    }
     this.cls('loading', E.ammo, 'loading', W.reloading);
     if (W.reloading) this.style('loadingPct', E.ammo, '--reload', (100*W.reloadT/d.reload).toFixed(1)+'%');
     if (d.kind === 'gun') {

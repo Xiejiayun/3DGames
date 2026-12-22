@@ -412,6 +412,11 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(3,1fr)}
 #touch-stick::before{content:"⌃";position:absolute;top:3px;font-size:18px}
 #touch-stick.sprint::before{color:#ffc467;text-shadow:0 -6px 0 currentColor}
 #touch-stick.sprint i{border-color:#ffd990;background:#f3ac56a6}
+#touch-stick.quiet::before{content:"⌄";color:#8dfbe7}
+#touch-stick.quiet i{border-color:#9effed;background:#4ddcc39e}
+.touch-mode #touch-controls [data-pad="duck"][aria-pressed="true"]{
+  border-color:#8dfbe7;color:#cefff7;background-color:#0a504edb;box-shadow:inset 0 -3px 0 #8dfbe7;
+}
 .touch-tools{position:absolute;top:12px;right:max(12px,env(safe-area-inset-right));display:flex;gap:6px}
 .touch-tools button{min-width:44px;min-height:40px;border-radius:5px}
 .touch-actions{

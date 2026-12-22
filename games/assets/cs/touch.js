@@ -8,6 +8,7 @@ export class TouchPad {
     this.stick = document.getElementById('touch-stick');
     this.knob = this.stick.firstElementChild;
     this.aim = document.querySelector('[data-pad="aim"]');
+    this.duck = document.querySelector('[data-pad="duck"]');
     this.slots = document.getElementById('slots');
     this.enabled = matchMedia('(pointer:coarse)').matches;
     this.aimToggle = true;
@@ -57,6 +58,16 @@ export class TouchPad {
     this.hand=hand;
     document.documentElement.classList.toggle('left-fire',hand==='left');
     try { localStorage.setItem('midnight-port.touchFire',hand); } catch {}
+  }
+
+  showMovement(player) {
+    const crouching = player.alive && player.crouching;
+    if (crouching !== this.crouching) {
+      this.crouching = crouching;
+      this.duck.setAttribute('aria-pressed', String(crouching));
+      this.stick.classList.toggle('quiet', crouching);
+    }
+    this.stick.classList.toggle('sprint', player.alive && player.sprinting && this.forward>0);
   }
 
   setAim(active) {
@@ -156,7 +167,6 @@ export class TouchPad {
       this.strafe = dx*k;
       this.forward = -dy*k;
       this.knob.style.transform = 'translate(' + dx*k*c.radius + 'px,' + dy*k*c.radius + 'px)';
-      this.stick.classList.toggle('sprint',this.forward>.89);
     } else if (c.action === 'next') {
       if (dy < -18) this.showSlots(c);
       if (c.open) this.pointSlot(e.clientX,e.clientY);

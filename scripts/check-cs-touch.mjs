@@ -28,18 +28,35 @@ export async function checkTouch(page) {
     const start = await page.evaluate(()=>MIDNIGHT_PORT.player.yaw);
     const stick = await center('#touch-stick'), shoot = await center('[data-pad="action"]',2);
     const slow = {...stick,y:stick.y-16}, fast = {...stick,y:stick.y-42};
+    await tap('[data-pad="duck"]');
+    await send('touchStart',fast);
+    const at=await page.evaluate(()=>MIDNIGHT_PORT.time);
+    await page.waitForFunction(t=>MIDNIGHT_PORT.time-t>.65,at);
+    const quiet=await page.evaluate(()=>{
+      const {player:p,input:{touch}}=MIDNIGHT_PORT;
+      return [touch.forward>.89,p.speed>1 && p.speed<=3.21,p.crouching,!p.sprinting,
+        !p.noiseLevel(),touch.duck.getAttribute('aria-pressed')==='true',
+        touch.stick.classList.contains('quiet'),!touch.stick.classList.contains('sprint')];
+    });
+    assert.ok(quiet.every(Boolean),'full deflection should keep crouch active and silent '+quiet);
+    await send('touchEnd');
+    await tap('[data-pad="duck"]');
+    await page.waitForFunction(()=>!MIDNIGHT_PORT.player.crouching && MIDNIGHT_PORT.player.speed<.5);
     await send('touchStart',slow);
     await page.waitForFunction(()=>MIDNIGHT_PORT.player.speed>1);
     const walk = await page.evaluate(()=>MIDNIGHT_PORT.player.speed);
     assert.ok(walk<3.2,'light stick movement must stay slow');
     await send('touchMove',fast);
     await page.waitForFunction(()=>MIDNIGHT_PORT.player.sprinting);
+    assert.equal(await page.locator('[data-pad="duck"]').getAttribute('aria-pressed'),'false');
+    assert.ok(await page.locator('#touch-stick.sprint').count());
     await send('touchStart',fast,shoot);
     await send('touchMove',fast,{...shoot,x:shoot.x-40});
     await page.waitForFunction(yaw=>{
       const g=MIDNIGHT_PORT;
       return g.stats.shots>0 && Math.abs(g.player.yaw-yaw)>.04 && g.player.moving;
     },start);
+    assert.equal(await page.locator('#touch-stick.sprint').count(),0,'shooting stops the sprint indicator');
     await send('touchCancel');
     await page.waitForFunction(()=>!MIDNIGHT_PORT.input.touch.contacts.size && !MIDNIGHT_PORT.input.fire && !MIDNIGHT_PORT.player.moving);
     await tap('[data-pad="aim"]');
@@ -203,7 +220,7 @@ export async function checkTouch(page) {
     await tap('[data-pad="pause"]');
     await tap('#btn-menu');
     await page.locator('#start').waitFor({state:'visible'});
-    return {walk,multitouch:true,map:true,destinations:true,orders:true,throwGuide:true,dragAim:true,roster:true,mirrored:true,rotation:true};
+    return {walk,quiet:true,multitouch:true,map:true,destinations:true,orders:true,throwGuide:true,dragAim:true,roster:true,mirrored:true,rotation:true};
   } finally {
     await enable(false);
     await cdp.detach();

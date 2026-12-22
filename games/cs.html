@@ -1109,6 +1109,7 @@ import { SIGNAL } from './assets/cs/signal-rules.js';
 import { CampaignProgress, stageFits } from './assets/cs/progress.js';
 import { ThrowGuide } from './assets/cs/throw-guide.js';
 import { THROW, attachDigits, bindDigits, poseThrow, resetThrow } from './assets/cs/throw-pose.js';
+import { poseReload, resetReload } from './assets/cs/reload-pose.js';
 import { Gait, stepLength } from './assets/cs/gait.js';
 import { FallPose, slideBody } from './assets/cs/fall.js';
 import { CoverPose } from './assets/cs/cover-pose.js';
@@ -3970,7 +3971,9 @@ const HAND_SKINS = {
 };
 const HAND_POSES = {
   grip: { curl: [[-0.55, -0.8, -0.45], [-1.2, -1.35, -0.8], [-1.25, -1.35, -0.8], [-1.3, -1.35, -0.8]], thumb: [-0.25, -0.8, -0.55, -0.5], arm: [0.5, 0.28, 1], armLen: 0.36 },
-  cup: { curl: [[-0.95, -0.9, -0.5], [-1.0, -0.95, -0.5], [-1.0, -0.95, -0.5], [-0.95, -0.9, -0.5]], thumb: [-0.5, -0.55, -0.67, -0.35], arm: [0.5, 0.2, 1], armLen: 0.38 },
+  // Carry the sleeve past the near plane or the left edge even when
+  // a portrait view exposes the full length of the support arm.
+  cup: { curl: [[-0.95, -0.9, -0.5], [-1.0, -0.95, -0.5], [-1.0, -0.95, -0.5], [-0.95, -0.9, -0.5]], thumb: [-0.5, -0.55, -0.67, -0.35], arm: [0.5, 0.2, 1], armLen: 0.53 },
   fist: { curl: [[-1.25, -1.4, -0.9], [-1.3, -1.4, -0.9], [-1.3, -1.4, -0.9], [-1.3, -1.4, -0.9]], thumb: [-0.1, -0.85, -0.5, -0.7], arm: [0.25, 0.2, 1], armLen: 0.36 },
   hold: { articulated:true, curl: [[-0.75, -0.8, -0.5], [-0.8, -0.85, -0.5], [-0.8, -0.85, -0.5], [-0.8, -0.8, -0.5]], thumb: [-0.45, -0.6, -0.66, -0.45], arm: [0.6, 0.25, 1], armLen: 0.42 },
 };
@@ -6013,10 +6016,10 @@ const modelOf = (id) => WEAPONS[id].model || id;
 const weaponName = (id) => tr('w.' + modelOf(id));
 
 const VM_HANDS = {
-  m4: { rh: [0.031, -0.097, 0.165, -0.3], lh: { palm: [-0.012, -0.033, -0.2], yaw: 0.45 }, toMag: [-0.008, -0.135, 0.13] },
-  ak: { rh: [0.03, -0.08, 0.15, -0.3], lh: { palm: [-0.012, -0.037, -0.215], yaw: 0.45 }, toMag: [-0.008, -0.15, 0.095] },
-  sniper: { rh: [0.033, -0.118, 0.248, -0.3], lh: { palm: [-0.012, -0.055, -0.24], yaw: 0.45 }, toMag: [-0.008, -0.095, 0.165] },
-  pistol: { rh: [0.029, -0.072, 0.095, -0.3], lh: { palm: [-0.022, -0.068, 0.06], yaw: 0.72 }, toMag: [-0.005, -0.14, 0.08] },
+  m4: { rh: [0.031, -0.097, 0.165, -0.3], lh: { palm: [-0.012, -0.033, -0.2], yaw: 0.45 } },
+  ak: { rh: [0.03, -0.08, 0.15, -0.3], lh: { palm: [-0.012, -0.037, -0.215], yaw: 0.45 } },
+  sniper: { rh: [0.033, -0.118, 0.248, -0.3], lh: { palm: [-0.012, -0.055, -0.24], yaw: 0.45 } },
+  pistol: { rh: [0.029, -0.072, 0.095, -0.3], lh: { palm: [-0.022, -0.068, 0.06], yaw: 0.72 } },
   knife: { pose: 'fist', basis: [[0, 1, 0], [-0.66, 0, 0.75], [0.75, 0, 0.66]], at: [-0.045, -0.03, -0.102], hold: [0, 0, 0, -0.15, 0, -Math.PI / 2] },
   frag: { pose: 'hold', basis: [[0, 0, -1], [-1, 0, 0], [0, 1, 0]], at: [0.004, -0.046, -0.058], hold: [0, 0, 0, -0.35, 0.25, -Math.PI / 2 + 0.35] },
   smoke: { pose: 'hold', basis: [[0, 0, -1], [-1, 0, 0], [0, 1, 0]], at: [0.004, -0.046, -0.058], hold: [0, 0, 0, -0.35, 0.25, -Math.PI / 2 + 0.35] },
@@ -6138,7 +6141,7 @@ class WeaponSystem {
       const c = new THREE.Vector3(0, -0.015, -0.046).applyMatrix4(LM);
       LM.setPosition(H.lh.palm[0] - c.x, H.lh.palm[1] - c.y, H.lh.palm[2] - c.z);
       mdl.lh = grip('cup',LM);
-      mdl.toMag = H.toMag;
+      mdl.palm = new THREE.Vector3(...H.lh.palm);
       mdl.muzzle = new THREE.Object3D(); mdl.muzzle.position.set(P.muzzle[0], P.muzzle[1], P.muzzle[2]); group.add(mdl.muzzle);
       mdl.eject = new THREE.Object3D(); mdl.eject.position.set(P.eject[0], P.eject[1], P.eject[2]); group.add(mdl.eject);
       const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.flashMap, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, opacity: 0, fog: false }));
@@ -6245,10 +6248,13 @@ class WeaponSystem {
     this.pending = id;
     this.swapped = id === this.current;
     this.switchT = this.swapped ? HOLSTER_TIME+DRAW_TIME*this.drawK : HOLSTER_TIME*(1-this.drawK);
+    // Stop reload gameplay immediately, but blend out the pose as this
+    // weapon lowers. Reversing a switch must never resume a cancelled reload.
+    if(this.reloading) this.interruptedReload={at:this.triggerTime,progress:this.reloadT/WEAPONS[this.current].reload};
     this.reloading = false; this.slashT = -1; this.cycleT = -1; this.fireBuf = 0;
     if (g.input.adsToggle || g.input.touch.enabled) g.input.touch.setAim(false);
     if (g.input.pad.aimToggle) g.input.pad.aim=false;
-    this.resetMag(); g.sound.switchWeapon();
+    g.sound.switchWeapon();
   }
 
   cycle(dir) {
@@ -6259,9 +6265,10 @@ class WeaponSystem {
     }
   }
   resetMag() {
+    this.interruptedReload=null;
     for (const id of ['pistol', 'ar', 'sniper']) {
       const m = this.models[id]; if (!m) continue;
-      m.mag.position.set(0, 0, 0); m.mag.visible = true; m.lh.position.set(0, 0, 0);
+      resetReload(m);
     }
   }
   get tossing() { return this.throwT>=0 && this.throwT<THROW.returnAt; }
@@ -6467,6 +6474,8 @@ class WeaponSystem {
 
     if (this.pending) {
       this.switchT += dt;
+      if(this.interruptedReload && (this.triggerTime-this.interruptedReload.at>=HOLSTER_TIME ||
+          (!this.swapped && this.switchT>=HOLSTER_TIME) || this.switchT>=HOLSTER_TIME+DRAW_TIME)) this.resetMag();
       if (!this.swapped && this.switchT >= HOLSTER_TIME) {
         this.nextFire[this.current]=this.triggerTime+this.cool;
         this.prevWeapon = this.current;
@@ -6595,7 +6604,7 @@ class WeaponSystem {
     py += clamp(-P.body.vel.y * 0.0035, -0.03, 0.03) * (1 - a);
     if (P.crouching) { rz += 0.05 * (1 - a); py += 0.008 * (1 - a); }
     pz += this.kickZ; rx += this.kickR * (1 - a * 0.6); py += this.kickR * 0.03;
-    const lower = 1 - smooth(this.drawK); py -= lower * 0.3; rx -= lower * 0.55;
+    const lower = 1 - smooth(this.drawK);
 
     // Ease into a compact hold near cover without moving the sight line or
     // changing the input and shot timing. Shorter weapons can approach closer.
@@ -6613,16 +6622,6 @@ class WeaponSystem {
       rx-=.105*tuck; ry+=.42*tuck; rz+=.21*tuck;
     }
 
-    if (this.reloading && mdl.mag) {
-      const k = this.reloadT / d.reload, md = mdl.def.magDrop, tm = mdl.toMag;
-      const tilt = smooth(k / 0.12) * (1 - smooth((k - 0.84) / 0.16));
-      px -= 0.03 * tilt; py -= 0.035 * tilt; rz += 0.5 * tilt; rx += 0.34 * tilt; ry += 0.12 * tilt;
-      const out = k < 0.15 ? 0 : k < 0.33 ? smooth((k - 0.15) / 0.18) : k < 0.46 ? 1 : k < 0.58 ? 1 - smooth((k - 0.46) / 0.12) : 0;
-      const reach = smooth((k - 0.04) / 0.1) * (1 - smooth((k - 0.6) / 0.14));
-      mdl.mag.position.set(md[0] * out, md[1] * out, md[2] * out); mdl.mag.visible = out < 0.97;
-      mdl.lh.position.set(tm[0] * reach + md[0] * out, tm[1] * reach + md[1] * out, tm[2] * reach + md[2] * out);
-      if (k > 0.76 && k < 0.84) pz += 0.015;
-    }
     if (mdl.bolt) mdl.bolt.position.z = mdl.def.boltTravel * this.boltK;
     if (this.current === 'knife') {
       if (this.slashT >= 0) {
@@ -6632,6 +6631,14 @@ class WeaponSystem {
       }
       rx += 0.12; ry += 0.38; rz += 0.3;
     }
+    grp.position.set(px, py, pz); grp.rotation.set(rx, ry, rz);
+    if (this.reloading && mdl.mag) poseReload(mdl,this.reloadT/d.reload,!motion);
+    else if(this.interruptedReload) {
+      const {at,progress}=this.interruptedReload;
+      poseReload(mdl,progress,!motion,1-smooth((this.triggerTime-at)/HOLSTER_TIME));
+    }
+    grp.position.y-=lower*.3;
+    grp.rotation.x-=lower*.55;
     if(this.throwType) {
       const model=this.models[this.throwType];
       if(this.showingThrow) {
@@ -6641,8 +6648,8 @@ class WeaponSystem {
       }
       if(this.tossing) {
         const drop=smooth(this.throwT/THROW.switchAt);
-        py-=.29*drop;
-        rx-=.35*drop;
+        grp.position.y-=.29*drop;
+        grp.rotation.x-=.35*drop;
       } else {
         resetThrow(model);
         this.throwType=null;
@@ -6651,13 +6658,12 @@ class WeaponSystem {
     }
     if(this.throwT>=THROW.returnAt) {
       const draw=1-smooth((this.throwT-THROW.returnAt)/(THROW.ready-THROW.returnAt));
-      py-=.22*draw;
-      rx-=.38*draw;
+      grp.position.y-=.22*draw;
+      grp.rotation.x-=.38*draw;
     }
     if(d.kind==='nade') grp.visible=this.count(this.current)>0;
 
     if (d.scoped) grp.visible = this.scopeK < 0.5;
-    grp.position.set(px, py, pz); grp.rotation.set(rx, ry, rz);
     if (d.kind==='gun') alignSight(mdl, this.reloading || this.throwT>=0 ? 0 : a*(1-lower));
   }
 }

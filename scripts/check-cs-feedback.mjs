@@ -140,28 +140,45 @@ export async function checkReloadCue(page) {
           check(active(cross) && active(ammo) && progress(cross)===0 && !start.includes('{'),id+' start');
           const mask=getComputedStyle(cross,'::after');
           check(mask.maskImage.includes('radial-gradient') && mask.backgroundImage.includes('conic-gradient'),id+' ring');
-          let last=0,checks=0;
+          const model=w.models[id], palm=model.lh.children[0], point=p.eye.clone();
+          const settled=()=>[model.lh,model.mag].every(node=>node.position.lengthSq()<1e-10 && Math.abs(node.quaternion.w)>.99999);
+          let last=0,checks=0,grip,travel=0;
           while(w.reloading && checks++<200) {
             step(1);
             if(!w.reloading) break;
             const at=progress(cross);
             check(at>last && at<1 && Math.abs(at-w.reloadProgress)<.0001,id+' progress at '+w.reloadT);
             check(Math.abs(at-parseFloat(ammo.style.getPropertyValue('--reload'))/100)<.001,id+' bar');
+            if(at>=.15 && at<=.58) {
+              // Project the physical contact point back into the moving
+              // magazine. A wrist turn must not let the palm slide off it.
+              palm.localToWorld(point.set(0,-.015,-.046));
+              model.mag.worldToLocal(point);
+              grip??=point.clone();
+              check(point.distanceTo(grip)<1e-5,id+' grip');
+              travel=Math.max(travel,model.mag.position.length());
+            }
             check(!/\b0\.0\s*(s|秒)/.test(title.textContent),id+' early ready');
             last=at;
           }
           check(st.mag>2 && st.mag+st.reserve===22 && !w.reloading && !active(cross) && !active(ammo),id+' finish');
-          rows.push({side,id,start,checks});
+          check(grip && travel>.35 && settled(),id+' exchange and return');
+          rows.push({side,id,start,checks,travel});
         }
         if(side==='ct') {g.state='paused';g.toMenu();}
       }
       w.reset();w.inv.ar.mag=0;
       step(16);
       check(w.reloading && active(cross),'automatic reload');
+      const gun=w.models.ar,angle=gun.group.quaternion.clone();
       w.select('pistol');step(1);
       check(!active(cross) && !active(ammo) && !active(title),'manual cancel');
+      check(gun.group.quaternion.angleTo(angle)<.26,'lower from current pose');
+      w.select('ar');step(16);
+      check(!w.interruptedReload && w.current==='ar' && !w.inv.ar.mag,'reverse draw');
       w.reset();w.inv.ar.mag=3;w.reload();step(20);
       const at=g.time,ready=progress(cross),bar=ammo.style.getPropertyValue('--reload');
+      const mag=gun.mag.position.clone(),hand=gun.lh.position.clone();
       w.throwNade('frag');step(6);
       const paused=g.time;
       check(!active(cross) && title.textContent===g.translate('hud.reloadPaused') &&
@@ -176,6 +193,8 @@ export async function checkReloadCue(page) {
       const replay=ui.$('replay-aim');
       const seek=t=>{g.replay.seek(t-g.replay.track.startTime);g.replay.update(performance.now(),'low');};
       seek(at);check(active(replay) && Math.abs(progress(replay)-ready)<.025,'seek loaded portion');
+      const copy=node=>g.replay.world.targets[g.replay.tape.nodes.indexOf(node)];
+      check(copy(gun.mag).position.distanceTo(mag)<.04 && copy(gun.lh).position.distanceTo(hand)<.04,'seek reload pose');
       seek(paused);check(!active(replay),'seek throw');
       seek(more);check(active(replay) && progress(replay)>ready,'seek resumed');
       return rows;

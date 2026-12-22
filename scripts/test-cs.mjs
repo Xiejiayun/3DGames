@@ -27,6 +27,7 @@ import { drawHeight, placeLabel, TacticalPlot } from '../games/assets/cs/tactica
 import { canCollect, nearestSupply } from '../games/assets/cs/supplies.js';
 import { supportPose, checkpointSupplies } from '../games/assets/cs/supply-cases.js';
 import { playerShot } from '../games/assets/cs/cover-shot.js';
+import { poseReload, resetReload } from '../games/assets/cs/reload-pose.js';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
 const physics = html.slice(html.indexOf('class PhysicsWorld {'), html.indexOf('const CONT_DEFS ='));
@@ -37,6 +38,47 @@ const { PhysicsWorld, NavGraph } = vm.runInNewContext(`
   ${physics}
   ({ PhysicsWorld, NavGraph });
 `);
+
+test('a reload is reversible and the lifted magazine clears the view during the exchange',()=>{
+  const hand=new Vector3(), point=new Vector3();
+  for(const [id,drop,z] of [['m4',.03,-.07],['ak',-.06,-.08],['pistol',.05,.04],['sniper',.02,-.075]]) {
+    const m={id,group:new Scene(),lh:new Scene(),mag:new Scene(),palm:new Vector3(-.012,-.036,-.21),
+      def:{magDrop:[0,id==='pistol'?-.24:-.3,drop]}};
+    m.group.add(m.lh,m.mag);
+    for(const still of [false,true]) {
+      const sample=(k,weight=1)=>{
+        m.group.position.set(.15,-.16,-.33);
+        m.group.rotation.set(0,.05,0);
+        poseReload(m,k,still,weight);
+        m.group.updateMatrixWorld(true);
+        return [m.group,m.mag,m.lh].map(n=>n.matrixWorld.toArray());
+      };
+      const rest=sample(0);
+      const at=sample(.2);
+      const angle=Math.abs(m.group.rotation.z);
+      assert.ok(still ? angle<.7 : angle>1);
+      hand.copy(m.palm).applyMatrix4(m.lh.matrixWorld);
+      m.mag.worldToLocal(hand);
+      for(const k of [.15,.24,.365,.39,.46,.52,.56,.58]) {
+        sample(k);
+        point.copy(m.palm).applyMatrix4(m.lh.matrixWorld);
+        assert.ok(m.mag.worldToLocal(point).distanceTo(hand)<1e-8);
+        if(k===.365 || k===.39) {
+          point.set(0,-.04,z).applyMatrix4(m.mag.matrixWorld);
+          assert.ok(point.y<point.z*.56 || point.x<point.z*.74,id+' pouch');
+        }
+      }
+      assert.deepEqual(sample(.2),at);
+      assert.deepEqual(sample(1),rest);
+      assert.deepEqual(sample(.42,0),rest);
+      sample(.37);resetReload(m);
+      for(const node of [m.mag,m.lh]) {
+        assert.ok(!node.position.lengthSq());
+        assert.equal(node.quaternion.w,1);
+      }
+    }
+  }
+});
 
 test('supply pickups respect walls, elevated walkways, low steps and actual reach',()=>{
   const w=new PhysicsWorld();

@@ -34,7 +34,7 @@ export function mimeFor(filePath) {
  */
 export function resolveSiteAsset(pathname) {
   const clean = decodeURIComponent(pathname);
-  if (/^\/games\/assets\/cs\/[\w-]+\.glb\.gz$/.test(clean)) return join(DIST_ROOT, clean);
+  if (/^\/games\/assets\/cs\/(?:[\w-]+\.glb\.gz|runtime-[A-Z0-9]+\.js)$/.test(clean)) return join(DIST_ROOT, clean);
   if (clean.startsWith('/vendor/')) {
     const file = resolve(VENDOR_ROOT, '.' + clean.slice('/vendor'.length));
     return file.startsWith(VENDOR_ROOT + sep) ? file : null;

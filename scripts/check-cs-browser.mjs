@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
@@ -43,7 +43,9 @@ await mkdir(output, { recursive: true });
 let assetServer, browser;
 const errors = [], report = {};
 try {
-  assetServer = await startAssetServer();
+  const release=await readFile(join(root,'dist/games/cs.html'),'utf8');
+  assert.match(release,/id="cs-runtime" src="\.\/assets\/cs\/runtime-[A-Z0-9]+\.js"/);
+  assetServer = await startAssetServer({'/games/cs.html':release});
   browser = await pw.chromium.launch({ headless: true, ...(process.env.CS_CHROME ? { executablePath: process.env.CS_CHROME } : {}), args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] });
   report.browser = browser.version();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
 import { files as ringbreakFiles } from "./package-ringbreak.mjs";
+import { buildCS } from "./build-cs.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = join(root, "dist");
@@ -56,6 +57,7 @@ const externalThree = {
 };
 
 await Promise.all([
+  buildCS(root, output, threeVersion),
   copyFile(
     join(root, "node_modules/three/examples/jsm/libs/meshopt_decoder.module.js"),
     join(output, "vendor", `three-${threeVersion}-meshopt.module.js`),
@@ -130,9 +132,12 @@ await writeFile(join(output, "_headers"), [
   "/vendor/*",
   "  Cache-Control: public, max-age=31536000, immutable",
   "",
+  "/games/assets/cs/runtime-*",
+  "  Cache-Control: public, max-age=31536000, immutable",
+  "",
   "/assets/previews/*",
   "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800",
   "",
 ].join("\n"));
 
-console.log(`Prepared ${files.length} site files + ${modelPacks} model packs + 6 Three.js ${threeVersion} vendor modules in dist/.`);
+console.log(`Prepared ${files.length} site files + 1 CS runtime + ${modelPacks} model packs + 6 Three.js ${threeVersion} vendor modules in dist/.`);

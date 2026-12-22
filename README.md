@@ -94,7 +94,7 @@
 
 可编辑工程在 [`art/cs/MidnightPort.blend`](art/cs/MidnightPort.blend)。用 Blender 5.3 在仓库根目录运行 `blender --background --factory-startup --python-exit-code 1 --python scripts/model-cs.py` 可从 `scripts/cs_blender/` 重新生成工程和四个 GLB。场景根节点携带碰撞体、坡道与任务坐标，地图和角色共用米制坐标。编辑脚本后重新生成会覆盖现有工程，请另存手工修改。日常部署直接使用已提交的 GLB。
 
-执行 `npm run build` 时会为四个模型各生成一个无损 gzip 包，同时保留原始 GLB。支持原生解压的浏览器优先下载压缩包。启动时只加载角色与选定地图，其余地图首次进入时下载。
+执行 `npm run build` 时会为四个模型各生成一个无损 gzip 包，同时保留原始 GLB。支持原生解压的浏览器优先下载压缩包。启动时只加载角色与选定地图，其余地图首次进入时下载。构建脚本还会把游戏入口与依赖合成带内容哈希的脚本，将大厅和回放样式内嵌到页面。浏览器回归直接运行构建出的页面，修改后需先重新构建。
 
 构建后可运行 `node scripts/render-cs-menu.mjs` 重建大厅缩略图。运行 `npm test` 和 `npm run test:cs:browser` 检查物理、导航、角色切换、六条任务路线、分批撤离、检查点、结算和界面。浏览器脚本使用 Playwright Chromium，也可将 `CS_CHROME` 设为本机 Chrome 可执行文件路径。
 

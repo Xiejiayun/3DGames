@@ -15,7 +15,8 @@ import { route } from '../games/assets/cs/rescue.js';
 import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
 import { teammateBlocks } from '../games/assets/cs/perception.js';
 import { clipMuzzle, flashGain } from '../games/assets/cs/weapon-pose.js';
-import { PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
+import { Object3D, PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
+import { Gait, stepLength } from '../games/assets/cs/gait.js';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Cases } from '../games/assets/cs/cases.js';
 import { movePuff, moveSpark, placePuff, riseFrom } from '../games/assets/cs/particles.js';
@@ -1806,6 +1807,76 @@ test('step clearance does not allow walking through a taller wall', () => {
   world.moveBody(body, .1);
   assert.equal(body.hitX, true);
   assert.ok(body.pos.x <= -0.26 && body.pos.x >= -.261 && body.pos.y===.3);
+});
+
+test('transferring support avoids locked knees without changing the planted foot path',()=>{
+  const pair=()=>[new Object3D(),new Object3D()];
+  const gait=new Gait(new Object3D(),new Object3D(),pair(),pair(),pair());
+  for(const speed of [1.9,3.2,4.4,6.2,9]) {
+    const dt=1/60, stride=stepLength(speed);
+    const angles=phase=>{
+      gait.pose(phase,speed);
+      return gait.legs.map(l=>l.lower.rotation.x);
+    };
+    for(let i=0;i<240;i++) {
+      const phase=i*Math.PI/120;
+      const a=angles(phase),b=angles(phase+Math.PI*speed*dt/stride);
+      for(let j=0;j<2;j++) {
+        assert.ok(a[j]<-.12 && a[j]>-Math.PI);
+        assert.ok(Math.abs(a[j]-b[j])<.43);
+      }
+    }
+    gait.pose(0,speed);
+    const forward=gait.legs[0].forward;
+    gait.pose(Math.PI*speed*dt/stride,speed);
+    assert.ok(Math.abs(forward-gait.legs[0].forward-speed*dt)<1e-6);
+  }
+});
+
+test('airborne stance tracks clearance, braces on impact and resets on respawn',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-20,-1,-20,20,0,20,{ground:true});
+  for(const hz of [20,30,60,90,144]) for(const [y,vy] of [[0,8.4],[.55,0],[4,0]]) {
+    const b={pos:new Vector3(0,y,0),vel:new Vector3(0,vy,0),radius:.36,height:1.8,
+      onGround:false,step:.55,airStep:.34,snap:.42};
+    const pair=()=>[new Object3D(),new Object3D()];
+    const gait=new Gait(new Object3D(),new Object3D(),pair(),pair(),pair());
+    gait.body=b;
+    const step=()=>{
+      world.moveBody(b,1/hz);
+      gait.advance(1/hz,0,0);gait.pose(0);
+      const knees=gait.legs.map(l=>l.lower.rotation.x);
+      gait.advance(0,0,0);gait.pose(0);
+      assert.deepEqual(gait.legs.map(l=>l.lower.rotation.x),knees);
+      for(const leg of gait.legs) {
+        assert.ok(leg.lower.rotation.x<=0 && leg.lower.rotation.x> -Math.PI);
+        assert.ok(leg.y>=.149);
+      }
+    };
+    let peak=0,before=0;
+    for(let i=0;!b.onGround && i<hz*2;i++) {
+      step();
+      if(b.onGround) break;
+      assert.ok(Math.abs(b.pos.y-b.clearance)<1e-7);
+      peak=Math.max(peak,gait.fold);
+      before=gait.fold;
+    }
+    assert.ok(b.onGround && gait.airTime===0);
+    assert.ok(before<.26 && before<peak);
+    if(vy>0) assert.ok(peak>.97);
+    let dip=0;
+    for(let i=0;i<hz*.42;i++) {
+      dip=Math.max(dip,gait.compress);
+      step();
+    }
+    if(y===4) assert.ok(dip>.134);
+    else if(y===.55) assert.ok(dip<.04);
+    else assert.ok(dip>.095 && dip<.115);
+    assert.equal(gait.compress,0);
+    assert.equal(gait.hips.position.y,.92);
+    gait.reset();
+    assert.equal(gait.lean,0);
+  }
 });
 
 test('jump height and drop distance agree across fast, slow and uneven frames', () => {

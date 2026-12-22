@@ -60,6 +60,7 @@ export class PlayerPose {
   }
 
   reset() {
+    for(const rig of this.rigs.values()) rig.gait.reset();
     this.phase=this.hip=0;
     this.fall=null;
   }
@@ -100,6 +101,7 @@ export class PlayerPose {
     m.reload=p.alive ? w.reloadProgress : 0;
     m.idle=g.reduceMotion.matches ? 0 : g.time;
     m.speed=speed;
+    if(p.alive) rig.gait.advance(dt,speed,this.phase);
     rig.root.position.copy(b.pos);
     rig.root.rotation.set(0,yaw,0);
     this.pose(rig,m,g.world);
@@ -117,7 +119,6 @@ export class PlayerPose {
     if(m.kneel) {
       // The player can use a 1.15 m opening. A standard guard kneel is too
       // tall. Sit back over both heels and keep the sights level.
-      rig.hips.position.z+=.115*m.kneel;
       rig.spine.rotation.x-=.32*m.kneel;
       rig.arms.rotation.x+=.32*m.kneel;
     }

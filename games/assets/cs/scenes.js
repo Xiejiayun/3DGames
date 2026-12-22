@@ -159,9 +159,11 @@ export function person(cast, name) {
   if(joint('Optics')) bind(joint('Optics'),head);
   bind(head,body);
   const gait=new Gait(root,hips,legs,shins,boots);
-  return { root, gait, pose(phase, stride, idle, waiting = false, speed=stride*3.2) {
+  const restX=body.position.x, restZ=body.position.z;
+  return { root, gait, pose(phase, stride, idle, waiting = false, speed=stride*3.2, cover) {
+    if(cover) stride*=.2+.8*cover.step;
     const s = Math.sin(phase) * stride, breath = Math.sin(idle*1.85);
-    gait.pose(phase,speed);
+    gait.pose(phase,speed,0,cover);
     for (let j=0; j<2; j++) {
       const sign = j ? 1 : -1;
       arms[j].rotation.x = -s * sign * .46 - .085 + .018 * Math.cos(idle * 1.7 + j);
@@ -176,8 +178,8 @@ export function person(cast, name) {
       elbows[1].rotation.z = .8 + .32 * Math.sin(idle*3+.65);
     }
     body.rotation.y = s * -.12;
-    body.position.y = hips.position.y + .1 + .004 * breath;
-    body.rotation.x = -.08 * stride + .012 * breath;
+    body.position.set(restX+hips.position.x,hips.position.y+.1+.004*breath,restZ+hips.position.z);
+    body.rotation.x = -.08 * stride + .012 * breath - gait.lean;
     body.rotation.z = .019 * Math.sin(idle*.8) - .041*s;
     head.rotation.y = .09 * Math.sin(idle*.85) + .068*s;
     head.rotation.x = .025 * Math.cos(idle*1.25) + .056 * stride;

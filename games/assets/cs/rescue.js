@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { person } from './scenes.js';
 import { stepLength } from './gait.js';
+import { CoverPose } from './cover-pose.js';
 import { ESCORT_SPEED, leaveRoom, stepAside } from './spacing.js';
 import { TacticalPlot, drawDistrict } from './tactical-map.js';
 
@@ -208,6 +209,7 @@ export class Trail {
 class Guest {
   constructor(game, index) {
     this.actor=person(game.assets.cast,index?'Medic':'Pilot');
+    this.cover=new CoverPose();
     const contact = new T.Mesh(new T.CircleGeometry(.54,18), new T.MeshBasicMaterial({
       map:game.shared.contact,color:0x051118,transparent:true,opacity:.65,depthWrite:false,
     }));
@@ -227,8 +229,9 @@ class Guest {
     this.actor.root.visible=this.pin.visible=this.active;
     if(!at) return;
     this.pos.copy(point(at)); this.pin.position.copy(this.pos);
-    this.body.vel.set(0,0,0); this.body.onGround=true; this.body.groundCol=null;
+    this.body.vel.set(0,0,0); this.body.onGround=true; this.body.groundCol=null; this.body.landed=0;
     this.actor.root.rotation.y=Math.PI;
+    this.actor.gait.reset();
     this.actor.pose(0,0,0,true);
   }
 
@@ -276,14 +279,16 @@ class Guest {
         const facing=this.actor.root.rotation, turn=Math.atan2(x-here.x,z-here.z)-facing.y;
         facing.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-16*dt));
       }
-      this.travel+=Math.PI*moved/stepLength(speedNow);
+      if(b.onGround) this.travel+=Math.PI*moved/stepLength(speedNow);
       stride=Math.min(1,speedNow/3.2);
     } else {
       this.actor.root.rotation.y=Math.atan2(here.x-player.x,here.z-player.z);
     }
     // Don't fill the camera with the inside of a face at the interaction pin.
     this.actor.root.visible=distance(here,player)>.34;
-    this.actor.pose(this.travel,stride,g.reduceMotion.matches?0:g.time+this.index,!this.follow,speedNow);
+    this.cover.measure(g.world,this.actor,this.actor.root.rotation.y);
+    this.actor.gait.advance(dt,speedNow,this.travel);
+    this.actor.pose(this.travel,stride,g.reduceMotion.matches?0:g.time+this.index,!this.follow,speedNow,this.cover);
   }
 }
 

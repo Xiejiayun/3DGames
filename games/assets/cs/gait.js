@@ -7,6 +7,13 @@ const normal=new T.Vector3(), face=new T.Vector3(0,0,1);
 
 export const stepLength = speed => .7+.174*clamp(speed-1.4,0,6.5);
 
+// Blend the two limits from below. A straight supporting knee sits at
+// the singularity of the two-bone solve and can pop when support switches.
+function blendLimit(a,b,width) {
+  const gap=Math.max(0,width-Math.abs(a-b));
+  return Math.min(a,b)-gap*gap/(4*width);
+}
+
 class Leg {
   constructor(upper,lower,boot) {
     this.upper=upper;
@@ -16,7 +23,7 @@ class Leg {
 
   // A stance foot moves back by the distance travelled by the hips. Once its
   // heel rises the toe lifts and the foot swings through to the next step.
-  place(phase,speed,kneel,left,grade,across,low,tuck,room) {
+  place(phase,speed,kneel,left,grade,across,low,tuck,room,flight) {
     const pace=Math.min(1,speed/1.3)*(.1+.9*room);
     const run=smoothstep(speed,2.6,6.1);
     const travel=stepLength(speed);
@@ -37,7 +44,20 @@ class Leg {
     this.roll=Math.atan(across*Math.cos(pitch));
     const offset=(ankle*Math.cos(toe)-.18*Math.sin(toe))/Math.cos(pitch)/Math.cos(this.roll);
     this.y=grade*forward+across*this.upper.position.x+offset+lift;
-    return this.y+Math.sqrt(Math.max(0,reach*reach-forward*forward));
+    const fold=flight.fold*(1-kneel);
+    if(fold>0) {
+      const lead=left===flight.lead, run=flight.running;
+      const angle=lead ? -.14 : -.35-.16*run;
+      const extension=(lead ? .12+.105*run : -.14-.15*run)*(.28+.72*room);
+      const ankleY=ankle*Math.cos(angle)-.18*Math.sin(angle);
+      this.forward=T.MathUtils.lerp(this.forward,extension,fold);
+      this.pitch=T.MathUtils.lerp(this.pitch,angle,fold);
+      // A high knee leads the boot, so shortening only its forward
+      // travel can still put the shin through a wall.
+      const lift=(lead ? .135+.11*run : .066+.04*run)*(.46+.54*room);
+      this.y=T.MathUtils.lerp(this.y,ankleY+lift,fold);
+    }
+    return this.y+Math.sqrt(Math.max(0,reach*reach-this.forward*this.forward));
   }
 
   solve(hip) {
@@ -57,10 +77,60 @@ export class Gait {
     this.root=root;
     this.hips=hips;
     this.legs=upper.map((joint,i)=>new Leg(joint,lower[i],boots[i]));
+    this.reset();
   }
+
+  reset() {
+    this.airTime=this.fold=this.compress=this.impact=0;
+    this.recovery=1;
+    this.takeoff=0;
+    for(const leg of this.legs) leg.forward=0;
+  }
+
+  // Advance once per movement step. Ray tests, weapon poses and the
+  // recorder can all read the same joints again without advancing time.
+  advance(dt,speed,phase) {
+    const b=this.body;
+    if(!(dt>0) || !b) return;
+    if(!b.onGround) {
+      if(!this.airTime) {
+        this.lead=this.legs[0].forward===this.legs[1].forward ?
+          Math.cos(phase)>=0 : this.legs[0].forward>this.legs[1].forward;
+        this.launchPhase=phase;
+        this.running=smoothstep(Math.hypot(b.vel.x,b.vel.z),1,6.2);
+      }
+      this.airTime+=dt;
+      const rise=smoothstep(this.airTime,0,.16);
+      const down=Math.max(0,-b.vel.y);
+      const gap=b.clearance??Infinity;
+      // Extend the feet as the ground approaches, including on a short
+      // drop. A long fall relaxes the tuck even with plenty of clearance.
+      const approach=down>0 ? smoothstep(gap,.008,.12+.16*down) : 1;
+      const curl=b.vel.y>0 ? 1-.38*smoothstep(b.vel.y,0,8.4) : 1-.59*smoothstep(down,0,11);
+      this.fold=rise*approach*curl;
+      this.travel=T.MathUtils.lerp(this.takeoff,Math.hypot(b.vel.x,b.vel.z),rise);
+      this.impact=0;
+      // Start flexing just before contact. Matching the first landing
+      // pose avoids snapping from a locked knee at high frame rates.
+      this.compress=.28*.145*smoothstep(down,2.5,11.5)*(1-approach)*rise;
+      return;
+    }
+    this.airTime=this.fold=0;
+    this.takeoff=speed;
+    if(b.landed>2.5) {
+      this.impact=.145*smoothstep(b.landed,2.5,11.5);
+      this.recovery=0;
+    } else if(this.recovery<.32) this.recovery+=dt;
+    else return;
+    const t=this.recovery;
+    this.compress=this.impact*(.28+.72*smoothstep(t,0,.065))*(1-smoothstep(t,.065,.32));
+  }
+
+  get lean() { return .065*this.fold+.58*this.compress; }
 
   pose(phase,speed=0,kneel=0,cover) {
     const {root,hips,body,shadow}=this;
+    if(this.airTime) { phase=this.launchPhase; speed=this.travel; }
     const floor=body?.onGround && body.groundCol;
     let offset=0, dx=0, dz=0;
     if(floor?.kind===1) {
@@ -80,10 +150,23 @@ export class Gait {
     // bring both feet under the hips so one heel cannot leave the room.
     const slope=Math.hypot(dx,dz);
     const tuck=cover?.tuck??0,room=cover?.step??1;
-    const hip=Math.min(.92-(this.lowStance ? .62 : .36-.18*slope)*kneel,
-      this.legs[0].place(phase,speed,kneel,true,grade,across,this.lowStance,tuck,room),
-      this.legs[1].place(phase,speed,kneel,false,grade,across,this.lowStance,tuck,room));
-    hips.position.y=hip+offset;
+    const relax=(.04*this.fold+this.compress)*(1-kneel);
+    const left=this.legs[0].place(phase,speed,kneel,true,grade,across,this.lowStance,tuck,room,this);
+    const right=this.legs[1].place(phase,speed,kneel,false,grade,across,this.lowStance,tuck,room,this);
+    const standing=.92-(this.lowStance ? .62 : .36-.18*slope)*kneel;
+    const moving=Math.min(1,speed/1.3)*(1-kneel)*(.25+.75*room)*(1-this.fold);
+    const hip=(moving>0 ? blendLimit(standing-.027*moving,
+      blendLimit(left,right,.1*moving)-.008*moving,.1*moving) : Math.min(standing,left,right))-relax;
+    // Cover and crouching shift the pelvis in root space. On a ramp the
+    // ground underneath that offset can be several centimetres higher.
+    hips.position.x=cover?.shiftX??0;
+    hips.position.z=Math.max(.115*(cover?.back??0)*kneel,cover?.shiftZ??0)+(this.lowStance ? .115*kneel : 0);
+    let correction=0;
+    if(dx || dz) {
+      const s=Math.sin(root.rotation.y),c=Math.cos(root.rotation.y);
+      correction=(dx*c-dz*s)*hips.position.x+(dx*s+dz*c)*hips.position.z;
+    }
+    hips.position.y=hip+offset+correction;
     this.legs[0].solve(hip);
     this.legs[1].solve(hip);
     if(shadow) {

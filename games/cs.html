@@ -4149,8 +4149,6 @@ function poseRig(R, p, world) {
   R.hips.rotation.y = sn * 0.07 * st * stand + hip;
   R.cover.measure(world,R,R.root.rotation.y+R.hips.rotation.y);
   R.gait.pose(p.walk,p.speed,k,R.cover);
-  R.hips.position.x=R.cover.shiftX;
-  R.hips.position.z=Math.max(.115*R.cover.back*k,R.cover.shiftZ);
   const pitch = p.pitch;
   const breath = Math.sin((p.idle || 0)*1.85) * (1-st);
   R.spine.position.y = RIG.spineY + .004 * breath;
@@ -4158,9 +4156,11 @@ function poseRig(R, p, world) {
   R.spine.rotation.set(pitch * 0.45 - p.lean * (0.16 + 0.12 * run) - p.flinch * 0.14 + p.kick * 0.03 + 0.1 * k - toss * 0.2,
     -sn * 0.09 * st * stand - hip * 0.85 + toss * 0.55, 0);
   R.head.rotation.set(pitch * 0.3 + p.lean * 0.1 - 0.06 * p.aim, (p.look || 0) - toss * 0.4, 0);
-  R.spine.rotation.x*=R.cover.lean;
+  const brace=R.gait.lean*stand*R.cover.lean;
+  R.spine.rotation.x=R.spine.rotation.x*R.cover.lean-brace;
+  R.head.rotation.x+=.45*brace;
   const armsX = lerp(-0.62, 0, p.aim) + pitch * 0.55 + p.kick * 0.05 + sn * (0.02 + 0.06 * run) * st + toss * 0.7;
-  R.arms.rotation.set(armsX,0,lerp(.1,0,p.aim));
+  R.arms.rotation.set(armsX+brace*p.aim,0,lerp(.1,0,p.aim));
   R.arms.position.z = p.kick * 0.025;
   const reload=p.reload || 0;
   const tilt=smooth(reload/.14)*(1-smooth((reload-.75)/.25));
@@ -4341,6 +4341,7 @@ class PhysicsWorld {
     } else {
       b.onGround = false;
     }
+    if (!b.onGround) b.clearance = Math.max(0,p.y-g);
     if (was && b.onGround) b.lift += p.y - prevY;
   }
 
@@ -7789,7 +7790,7 @@ class Enemy {
     if (v > 0.5) { rel = angDiff(yawTo(b.vel.x, b.vel.z), this.yaw); if (Math.abs(rel) > 1.95) { rel = angDiff(rel + Math.PI, 0); back = true; } rel = clamp(rel, -1.15, 1.15); }
     this.hipYaw = damp(this.hipYaw, rel, 10, dt);
     const stride = stepLength(v);
-    this.walk += ((v * dt) / stride) * Math.PI * (back ? -1 : 1);
+    if(b.onGround) this.walk += ((v * dt) / stride) * Math.PI * (back ? -1 : 1);
     const ph = Math.floor(this.walk / Math.PI);
     if (ph !== this.stepPh) { this.stepPh = ph; if (v > 0.9 && b.onGround) this.ai.footfall(this); }
     this.kick = Math.max(0, this.kick - dt * 9);
@@ -7806,6 +7807,7 @@ class Enemy {
     p.toss = this.throwT > 0 ? Math.sin(clamp(1 - this.throwT / 0.6, 0, 1) * Math.PI) : 0;
     this.group.position.set(b.pos.x, b.pos.y, b.pos.z); this.group.rotation.y = this.yaw;
     p.speed=v;
+    this.rig.gait.advance(dt,v,this.walk);
     CharacterKit.pose(this.rig, p, g.world);
     const dx = P.eye.x - b.pos.x, dz = P.eye.z - b.pos.z, d = Math.max(0.01, Math.hypot(dx, dz));
     const facing = clamp((dx * -Math.sin(this.yaw) + dz * -Math.cos(this.yaw)) / d, 0, 1) * (0.35 + 0.65 * this.aimK);

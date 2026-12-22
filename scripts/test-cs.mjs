@@ -1609,6 +1609,12 @@ test('attacker selection uses a bullet source inside the selected clip and ignor
   assert.equal(nearestShooter(track,3).shooter,4);
   assert.equal(nearestShooter(track,9).shooter,0);
   assert.equal(nearestShooter(track,15).shooter,2);
+  const first=hit(13,0),second=hit(13,3);
+  track.events.push(first,second);
+  assert.equal(nearestShooter(track,13),second);
+  assert.equal(nearestShooter(track,13-1e-8,first),first);
+  assert.equal(nearestShooter(track,11,first).shooter,2);
+  assert.equal(nearestShooter(track,13,{...first}),second);
 });
 
 test('attacker camera follows recorded aim, moves to eye level at a wall and skips missing actors',()=>{

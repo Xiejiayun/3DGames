@@ -209,7 +209,8 @@ export async function checkReplayHighlights(page) {
       p.yaw+=.75;
       g.input.firePressed=true;step(1);
       step(325);
-      if(!quiet) p.takeDamage(6,'bullet',target.body.pos,target.name);
+      const shooters=g.enemies.list.slice(1,3);
+      if(!quiet) for(const e of shooters) p.takeDamage(6,'bullet',e.body.pos,e.name,'AK',e);
       step(1);g.finish();
       const end=t.end, stats=JSON.stringify(g.stats), position=p.body.pos.clone();
       const inventory=()=>JSON.stringify([p.cash,p.armor,g.weapons.snapshot(),g.loot.items,g.loot.models.beam.count]);
@@ -218,7 +219,7 @@ export async function checkReplayHighlights(page) {
       r.play(false);
       const world=r.world, clip=t.highlight;
       if(!clip) throw Error('missing earlier engagement');
-      checks.noShooter=$('replay-rival').hidden && !r.rival;
+      checks.rivalOption=$('replay-rival').hidden===quiet && !r.rival;
       const select=flag=>$(flag?'replay-highlight':'replay-end').click();
       if(!quiet) {
         checks.recent=r.track===t && r.points.length===1 && !$('replay-clips').hidden &&
@@ -249,7 +250,7 @@ export async function checkReplayHighlights(page) {
       r.seek(2.75); r.update(performance.now(),'low');
       checks.end=r.track===t && r.world===world && world.tape===t && r.audio.tape===t &&
         +$('replay-scrub').max===12 && Math.cos(world.camera.rotation.y-p.yaw)>.999 &&
-        $('replay-marks').children.length===(quiet?0:1);
+        $('replay-marks').children.length===(quiet?0:2);
       checks.supplies=world.supplies!==g.loot.models && world.supplies.assets===g.loot.models.assets &&
         world.onField.length===1 && world.onField[0]===g.loot.items[0];
       select(true);r.update(performance.now(),'low');
@@ -271,8 +272,21 @@ export async function checkReplayHighlights(page) {
       checks.contact=r.track===clip && !r.playing && r.selected.kind==='kill' &&
         Math.abs(r.selected.time-r.track.startTime-r.offset)<1e-5 &&
         $('replay-event').textContent.includes(target.name);
+      r.switchTrack(false);
       r.close();
       checks.focus=document.activeElement===button() && !$('end-board').hidden && saved===inventory();
+      if(!quiet) for(const e of shooters) {
+        $('end-board').querySelector('[data-opponent="'+e.idx+'"]').click();
+        r.update(performance.now(),'low');
+        const named=$('replay-event').textContent.includes(e.name);
+        r.toggleRival();
+        checks['sameFrame'+e.idx]=named && r.orbit.shooter===e.idx;
+        r.close();
+      }
+      document.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape',repeat:true}));
+      checks.hold=!$('end-board').hidden;
+      document.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape'}));
+      checks.dismiss=$('end-board').hidden && document.activeElement===$('btn-board');
       g.toMenu();
       checks.clean=!t.highlight && !t.count && !t.frames.length && !t.drops.length &&
         !r.selected && !g.combat && !$('end-board').children.length;

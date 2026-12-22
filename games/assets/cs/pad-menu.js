@@ -114,7 +114,13 @@ export class PadMenu {
     }
     if(scene==='result') {
       if(hit&B.use) { controls('#btn-review')[0]?.click(); return; }
-      if(hit&B.reload) { controls('#btn-board')[0]?.click(); return; }
+      if(hit&B.reload) {
+        const button=controls('#btn-board')[0];
+        // Closing the report removes the focused row. Keep A on the
+        // toggle instead of letting the next poll select a new round.
+        if(button) { button.click(); this.focus(button); }
+        return;
+      }
     }
     if(hit&B.jump) {
       if(this.current?.type==='range') {

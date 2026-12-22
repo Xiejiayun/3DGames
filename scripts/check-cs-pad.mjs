@@ -201,7 +201,9 @@ export async function checkGamepad(browser, origin) {
       check(g.state==='replay' && !g.replay.playing && g.replay.selected?.opponent===Number(slot),'jump to contact');
       tap(1);
       check(g.state==='dead' && document.activeElement.dataset.opponent===slot,'return to contact');
-      tap(2);check($('end-board').hidden,'close log');
+      tap(2);check($('end-board').hidden && document.activeElement===$('btn-board'),'close log');
+      tap(0);check(g.state==='dead' && !$('end-board').hidden,'reopen log without starting a round');
+      tap(2);
       tap(3);
       check(g.state==='replay' && !$('replay-pad').hidden && !g.replay.playing,'reduced motion replay');
       tap(13);check(g.replay.orbit.shooter===0 && g.replay.orbit.enabled,'attacker view');

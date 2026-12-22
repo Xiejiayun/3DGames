@@ -78,9 +78,13 @@ export class RoundReplay {
 
   toggleFollow() { this.view(!!this.rival || !this.orbit.enabled); }
 
+  attacker() {
+    return nearestShooter(this.track,this.track.startTime+this.offset,this.selected);
+  }
+
   toggleRival() {
     if(this.rival) return this.view(false);
-    const hit=nearestShooter(this.track,this.track.startTime+this.offset);
+    const hit=this.attacker();
     if(!hit) return;
     this.view(true,hit);
   }
@@ -153,7 +157,7 @@ export class RoundReplay {
       marks.appendChild(mark);
     }
     this.seek(this.positions[Number(highlight)]);
-    const hit=nearestShooter(tape,tape.startTime+this.offset);
+    const hit=this.attacker();
     this.rivalButton.hidden=!hit;
     $('replay-tools').hidden=!hit && !this.tape.highlight;
     if(this.rival) this.view(!!hit,hit);
@@ -238,7 +242,7 @@ export class RoundReplay {
     // Free scrubbing stays with the same person. Only an explicit jump
     // to a different shooter's hit can move the camera to that shooter.
     if(this.rival) {
-      const hit=nearestShooter(this.track,this.track.startTime+i);
+      const hit=this.attacker();
       if(hit && Math.abs(hit.time-this.track.startTime-i)<.001 && hit.shooter!==this.rival.shooter)
         this.view(true,hit);
     }

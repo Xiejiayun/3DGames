@@ -8,12 +8,15 @@ const from=new Quaternion(), to=new Quaternion();
 
 // Names can repeat. Only an actual incoming round identifies an actor
 // slot, and clip boundaries may exclude events held in the circular buffer.
-export function nearestShooter(track,time) {
+export function nearestShooter(track,time,preferred=null) {
   const start=track.startTime,end=track.end;
   let selected=null,distance=Infinity;
   for(const e of track.events) {
     if(e.time<start || e.time>end || e.kind!=='hurt' || !Number.isInteger(e.shooter) || e.shooter<0) continue;
     const d=Math.abs(e.time-time);
+    // Two attackers can fire in one simulation step. At the bookmarked
+    // instant, follow the shot from the selected report row.
+    if(e===preferred && d<1e-6) return e;
     if(d<=distance) { selected=e;distance=d; }
   }
   return selected;

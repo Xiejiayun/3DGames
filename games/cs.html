@@ -5593,7 +5593,11 @@ class Input {
       this.release(); this.game.pendingPlay = false; this.game.pause();
       this.game.sound.setBackground(true);
     };
-    const focus = () => { if (!document.hidden) this.game.sound.setBackground(false); };
+    const focus = () => {
+      if (document.hidden) return;
+      this.game.sound.setBackground(false);
+      this.game.dirty = true;
+    };
     window.addEventListener('blur', suspend);
     window.addEventListener('focus',focus);
     document.addEventListener('visibilitychange', () => {
@@ -5661,6 +5665,12 @@ class Input {
         return;
       }
       if (e.repeat && (raw==='Enter' || raw==='Space')) e.preventDefault();
+      if (result && raw==='Escape' && !e.repeat && !g.ui.$('end-board').hidden) {
+        e.preventDefault();
+        g.ui.showBoard(false);
+        g.ui.$('btn-board').focus({preventScroll:true});
+        return;
+      }
       if (result && ['ArrowUp','ArrowDown','PageUp','PageDown'].includes(raw)) {
         e.preventDefault();
         const body=g.ui.el.end.querySelector('.end-body');
@@ -8017,6 +8027,7 @@ class Showcase {
       this.canvas.addEventListener('webglcontextrestored', () => {
         if (this.envTex) this.envTex.userData.target.dispose();
         this.envTex = null; this.ok = true; this.setQuality(); this.thumbs();
+        if (game.state === 'shop') game.ui.refreshPreview();
       });
     } catch (err) { this.ok = false; this.canvas.classList.add('hidden'); }
   }
@@ -8033,6 +8044,7 @@ class Showcase {
     if (!this.ok || !SHOW_VIEW[id]) return;
     for (const k of Object.keys(this.models)) this.models[k].visible = false;
     this.model(id).visible = true; if (this.current !== id) this.time = 0; this.current = id;
+    this.redraw = true;
     const b = this.model(id).userData.previewBounds, dist = previewDistance(b.radius, b.halfY, this.aspect, crop || this.aspect), angle = Math.atan(0.17);
     this.camera.position.set(0, dist * Math.sin(angle), dist * Math.cos(angle)); this.camera.lookAt(0, 0, 0);
   }
@@ -8045,7 +8057,15 @@ class Showcase {
     if (this.current) this.render(this.pivot.rotation.y);
   }
   render(angle) { if (!this.ok || this.renderer.getContext().isContextLost()) return; this.pivot.rotation.y = angle; this.renderer.render(this.scene, this.camera); }
-  update(dt) { if (!this.ok || !this.current) return; this.time += dt; const v = SHOW_VIEW[this.current]; this.render(v.gun ? -Math.PI / 2 + Math.sin(this.time * 0.75) * 0.8 : v.a0 + this.time * 0.9); }
+  update(dt) {
+    if (!this.ok || !this.current) return;
+    const still = this.game.reduceMotion.matches;
+    if (still && !this.redraw && this.time === 0) return;
+    this.redraw = false;
+    this.time = still ? 0 : this.time + dt;
+    const v = SHOW_VIEW[this.current];
+    this.render(v.gun ? -Math.PI / 2 + Math.sin(this.time * 0.75) * 0.8 : v.a0 + this.time * 0.9);
+  }
   snapshot(id, target) {
     if (!this.ok || !target || !target.getContext) return; const ctx = target.getContext('2d'); if (!ctx) return;
     const w = target.width, h = target.height, crop = w / h, keep = this.current, time = this.time, angle = this.pivot.rotation.y;
@@ -9568,6 +9588,7 @@ class Game {
     this.replay.tape.record(this,true);
     const win = this.signalMode ? this.signal.round.winner === 'home' : this.endWin && this.player.alive;
     this.state = win ? 'won' : 'dead'; this.input.release();
+    this.dirty = true;
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
     if (this.signalMode) {
       this.lastBonus=0;
@@ -9694,17 +9715,19 @@ class Game {
       this.dirty=true;
     }
     if (this.state === 'replay') { this.replay.update(now,Quality.resolve()); return; }
-    if (this.state === 'menu' && this.still && !this.dirty) return;
+    // Keep the final view under the scorecard. Poll the pad above even
+    // while idle, and repaint on resize, focus, or return from replay.
+    const result = this.state === 'dead' || this.state === 'won';
+    if (!this.dirty && (result || (this.state === 'menu' && this.still))) return;
     const cap = this.state === 'playing' ? Quality.cfg().fpsCap : 30;
     const raw = this.frameDelta(now, cap);
     if (raw < 0) return;
     const help = this.state === 'playing' && this.input.down('Tab');
-    const frozen = help || this.state === 'shop' || this.state === 'paused';
+    const frozen = result || help || this.state === 'shop' || this.state === 'paused';
     const active = this.state === 'playing' && !help;
     const dt = active ? this.advancePlay(raw) : clamp(raw, 0, .05);
     if (!frozen && !active) this.clock += dt;
     if (this.state === 'menu') this.menuCamera();
-    else if (!active && (this.state === 'dead' || this.state === 'won')) this.fx.update(dt);
     else if (this.state === 'resuming') { this.resumeT += dt; if (this.resumeT > 1.2) this.pause(); }
     else if (this.state === 'shop') this.ui.showcase.update(dt);
     if (!frozen) { this.map.update(dt, this.clock); this.fx.updateRain(dt); }

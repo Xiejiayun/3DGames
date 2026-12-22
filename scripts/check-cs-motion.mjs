@@ -77,3 +77,67 @@ export async function checkMotion(page) {
   assert.ok(maximum<1e-7,'Control timing drift: '+maximum);
   return {bursts:trials.flat().length,maximum};
 }
+
+// Drive the same frame loop at a synthetic 50 Hz without queuing extra
+// animation callbacks. Count draws after transitions, not wall time.
+export async function checkIdleRendering(page) {
+  const report=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,s=g.ui.showcase,pad=g.input.pad;
+    const mode=g.mode,motion=g.reduceMotion.mode,fallback=g.input.fallback;
+    const render=g.render, shop=s.render, poll=pad.poll, request=window.requestAnimationFrame;
+    let now=performance.now(),draws=0,previews=0,polls=0;
+    const tick=n=>{while(n--) g.frame(now+=20);};
+    const checks=[];
+    const check=(condition,name)=>{
+      if(!condition) throw Error('Idle rendering · '+name);
+      checks.push(name);
+    };
+    try {
+      window.requestAnimationFrame=()=>0;
+      pad.poll=()=>polls++;
+      g.render=function(){draws++;render.call(this);};
+      s.render=function(angle){previews++;shop.call(this,angle);};
+      g.setMode('classic');
+      g.input.fallback=true;
+      g.reduceMotion.mode='reduced';
+      for(const win of [false,true]) {
+        g.beginLevel(1,'new');g.beginPlay();
+        g.advancePlay(.05);tick(1);
+        g.openShop();tick(5);
+        const model=s.current;
+        previews=0;
+        tick(30);
+        check(!previews && s.time===0,'still shop');
+        g.ui.selectShop(model==='frag'?'pistol':'frag');
+        tick(30);
+        check(previews===1 && s.current!==model && s.models[s.current].visible,'changed item');
+        g.closeShop();
+        for(let i=0;i<16;i++) g.advancePlay(.05);
+        g.endWin=win;g.finish();tick(5);
+        const time=g.time,clock=g.clock;
+        draws=polls=0;
+        tick(50);
+        check(!draws && polls===50 && g.clock===clock && g.time===time,'idle '+g.state);
+        g.resize();tick(25);
+        check(draws===1 && !g.dirty,'resize');
+        g.replay.open();tick(5);
+        check(g.state==='replay' && !g.replay.playing,'review');
+        g.replay.close();tick(25);
+        check(draws===2 && g.clock===clock && g.time===time,'restore scene once');
+        window.dispatchEvent(new Event('focus'));tick(15);
+        check(draws===3 && !g.dirty && g.state===(win?'won':'dead'),'refocus');
+        g.toMenu();
+      }
+      return checks;
+    } finally {
+      window.requestAnimationFrame=request;
+      g.render=render;s.render=shop;pad.poll=poll;
+      g.last=-1;
+      g.input.fallback=fallback;
+      g.reduceMotion.mode=motion;
+      g.setMode(mode);
+    }
+  });
+  assert.equal(report.length,14);
+  return report;
+}

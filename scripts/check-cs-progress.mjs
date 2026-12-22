@@ -78,8 +78,8 @@ export async function checkProgress(page) {
   assert.equal(payout.run.completed,2);
   await reload();
   assert.deepEqual(await page.evaluate(()=>MIDNIGHT_PORT.maps.filter(Boolean).map(m=>m.key)),['souk']);
-  const summit='**/cs/summit.glb';
-  await page.route(summit,route=>route.fulfill({status:503,body:'offline'}),{times:1});
+  const summit=/\/cs\/summit\.glb(?:\.gz)?$/;
+  await page.route(summit,route=>route.fulfill({status:503,body:'offline'}),{times:2});
   await page.locator('#btn-continue').click();
   await page.waitForFunction(()=>MIDNIGHT_PORT.runError);
   assert.ok(await page.locator('#btn-continue').isEnabled());

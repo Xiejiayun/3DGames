@@ -5,6 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>MIDNIGHT PORT — Tactical FPS · 午夜港口</title>
+<script type="importmap">
+{ "imports": {
+  "three": "../vendor/three-0.186.1.module.js",
+  "three/addons/loaders/GLTFLoader.js": "../vendor/three-0.186.1-gltf.module.js",
+  "three/addons/libs/meshopt_decoder.module.js": "../vendor/three-0.186.1-meshopt.module.js"
+} }
+</script>
+<link rel="modulepreload" href="./assets/cs/scenes.js">
+<script type="module" async>
+import { startDownloads } from './assets/cs/model-files.js';
+startDownloads();
+</script>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23060a12'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%236fd6ff' stroke-width='3.5'/%3E%3Cpath d='M32 7v11M32 46v11M7 32h11M46 32h11' stroke='%23ffb23e' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='4.5' fill='%23ff5a4d'/%3E%3C/svg%3E">
 <style>
 :root{
@@ -453,13 +465,6 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
 }
 </style>
 <link rel="stylesheet" href="./assets/cs/lobby.css">
-<script type="importmap">
-{ "imports": {
-  "three": "../vendor/three-0.186.1.module.js",
-  "three/addons/loaders/GLTFLoader.js": "../vendor/three-0.186.1-gltf.module.js",
-  "three/addons/libs/meshopt_decoder.module.js": "../vendor/three-0.186.1-meshopt.module.js"
-} }
-</script>
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="Midnight Port game viewport"></canvas>
@@ -750,6 +755,7 @@ setTimeout(() => {
 <script type="module">
 /* Midnight Port · Three.js, Blender scenes, custom AABB physics and Web Audio */
 import * as THREE from 'three';
+import { deployment } from './assets/cs/model-files.js';
 import { SITES, SUITS, blink, FittingRoom, loadScenes, loadSite, detailSurfaces, districtQuality, buildDistrict, placeStructures, populate, animateLocation } from './assets/cs/scenes.js';
 import { Rescue, missionFor } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
@@ -8742,8 +8748,7 @@ class Game {
   try {
     Lang.set(Lang.detect(), false);
     applyI18n();
-    let pref = {};
-    try { pref = JSON.parse(localStorage.getItem('midnight-port.deployment')) || {}; } catch {}
+    const pref = deployment();
     const assets = await loadScenes(pref.site, (n, total) => {
       status.textContent = tr('boot.models', { n, total });
     });

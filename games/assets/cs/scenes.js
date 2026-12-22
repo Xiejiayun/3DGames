@@ -2,8 +2,9 @@ import * as T from 'three';
 import { Gait } from './gait.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { SITES, modelBytes } from './model-files.js';
 
-export const SITES = ['pier', 'souk', 'summit'];
+export { SITES };
 export const SUITS = { ct: ['Osprey', 'Rime'], t: ['Ember', 'Dune'] };
 
 // Project each smooth garment in its rest pose. Switching projection axes
@@ -70,7 +71,8 @@ export function detailSurfaces(cast, tf) {
 async function loadRoot(key) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const url = new URL(key + '.glb', import.meta.url);
-  const {scene} = await loader.loadAsync(url.href);
+  const bytes=await modelBytes(key);
+  const {scene} = bytes ? await loader.parseAsync(bytes,new URL('.',url).href) : await loader.loadAsync(url.href);
   const root = scene.getObjectByName(key + 'Root');
   if (!root) throw new Error(key + ' · missing scene root');
   return root;

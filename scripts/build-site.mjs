@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
 import { files as ringbreakFiles } from "./package-ringbreak.mjs";
 
@@ -32,10 +33,15 @@ const files = await collectFiles();
 // Publish site pages, game previews, and shared self-hosted Three.js vendor bundles.
 await rm(output, { recursive: true, force: true });
 await mkdir(join(output, "vendor"), { recursive: true });
+let modelPacks = 0;
 for (const file of files) {
   const destination = join(output, file);
   await mkdir(dirname(destination), { recursive: true });
   await copyFile(join(root, file), destination);
+  if (file.startsWith("games/assets/cs/") && file.endsWith(".glb")) {
+    await writeFile(destination + ".gz", gzipSync(await readFile(destination), { level: 9 }));
+    modelPacks++;
+  }
 }
 
 const threeOut = join(output, "vendor", `three-${threeVersion}.module.js`);
@@ -129,4 +135,4 @@ await writeFile(join(output, "_headers"), [
   "",
 ].join("\n"));
 
-console.log(`Prepared ${files.length} site files + 6 Three.js ${threeVersion} vendor modules in dist/.`);
+console.log(`Prepared ${files.length} site files + ${modelPacks} model packs + 6 Three.js ${threeVersion} vendor modules in dist/.`);

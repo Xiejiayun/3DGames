@@ -13,6 +13,7 @@ const MIME = {
   '.mjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.glb': 'model/gltf-binary',
+  '.gz': 'application/gzip',
   '.webp': 'image/webp',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
@@ -24,10 +25,11 @@ export function mimeFor(filePath) {
 }
 
 /**
- * Resolve a local request path under /vendor/ from dist/vendor, or fallback to REPO_ROOT.
+ * Serve built vendor modules and compressed models from dist, other files from source.
  */
 export function resolveSiteAsset(pathname) {
   const clean = decodeURIComponent(pathname);
+  if (/^\/games\/assets\/cs\/[\w-]+\.glb\.gz$/.test(clean)) return join(DIST_ROOT, clean);
   if (clean.startsWith('/vendor/')) {
     const file = resolve(VENDOR_ROOT, '.' + clean.slice('/vendor'.length));
     return file.startsWith(VENDOR_ROOT + sep) ? file : null;

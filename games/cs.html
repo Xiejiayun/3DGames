@@ -6884,7 +6884,7 @@ class EnemyAI {
   }
 
   hearNoise(pos, radius, kind = 'step') {
-    if (this.game.signalMode) return;
+    if (this.game.signalMode) return this.game.signal.squad.hear('home',pos,radius,kind);
     const W = this.game.world, r0 = radius * this.tune.hear, big = kind === 'shot' || kind === 'blast';
     if (!(r0 > 0)) return;
     for (const e of this.list) {
@@ -6933,6 +6933,7 @@ class EnemyAI {
   }
   footfall(e) {
     const g = this.game, p = e.body.pos, E = g.player.eye;
+    if (g.signalMode) g.signal.squad.hear(e.team,p,e.speedNow>4.4?CFG.noise.sprint:CFG.noise.walk,'step');
     if (Math.hypot(p.x - E.x, p.y - E.y, p.z - E.z) > 30) return;
     const v = e.speedNow;
     g.sound.footstep({ mat:g.map.footMaterial(e.body), k: v > 3.3 ? 0.95 : v > 2.3 ? 0.68 : 0.55, pos: p, muffled: !g.world.lineClear(E.x, E.y, E.z, p.x, p.y + 1.0, p.z) });

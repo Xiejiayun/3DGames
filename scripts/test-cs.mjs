@@ -6,6 +6,8 @@ import { atBeacon, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.j
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
 import { smokeDepth, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
+import { Squad } from '../games/assets/cs/squad.js';
+import { Vector3 } from 'three';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
 const physics = html.slice(html.indexOf('class PhysicsWorld {'), html.indexOf('const CONT_DEFS ='));
@@ -21,6 +23,103 @@ const Grenades=vm.runInNewContext(
   html.slice(html.indexOf('class GrenadeSystem {'),html.indexOf('class Enemy {'))+'\nGrenadeSystem',
   {CFG:{waterY:-2.6}},
 );
+
+function signalRange() {
+  const world=new PhysicsWorld();
+  world.addBox(-30,-1,-30,30,0,30,{ground:true});
+  const game={time:5,world,grenades:{blocks:()=>false}};
+  const match={game,point:new Vector3(),active:true};
+  const squad=new Squad(match);
+  const actor=(team,z)=>({
+    team,alive:true,yaw:0,kneelK:0,shield:0,slot:1,goal:new Vector3(),rating:{reaction:.35},
+    body:{pos:new Vector3(0,0,z),radius:.34,height:1.74,onGround:true},
+  });
+  const guard=actor('home',0), mate=actor('home',-2), rival=actor('away',-10);
+  squad.home=[guard,mate]; squad.away=[rival]; squad.actors=[guard,mate,rival];
+  return {game,match,squad,guard,mate,rival};
+}
+
+test('signal hearing turns a guard toward a past sound without granting sight', () => {
+  const {game,squad,guard,rival}=signalRange();
+  guard.yaw=Math.PI;
+  squad.acquire(guard);
+  assert.equal(guard.target,null);
+  squad.hear('home',rival.body.pos,46,'shot');
+  assert.equal(guard.listenUntil,undefined);
+  squad.hear('away',rival.body.pos,8,'step');
+  assert.equal(guard.listenUntil,undefined);
+  squad.hear('away',rival.body.pos,46,'shot');
+  assert.ok(guard.listenUntil>game.time);
+  assert.equal(guard.target,null);
+  rival.body.pos.x=7;
+  assert.ok(Math.abs(guard.listenYaw)<1e-6);
+  guard.yaw=guard.listenYaw;
+  game.grenades.blocks=()=>true;
+  squad.acquire(guard); assert.equal(guard.target,null);
+  game.grenades.blocks=()=>false;
+  squad.acquire(guard); assert.equal(guard.target,rival);
+  game.world.addBox(-10,0,-5,10,3,-4);
+  squad.acquire(guard); assert.equal(guard.target,null);
+});
+
+test('signal defenders change lanes inside the beacon and respect follow orders', () => {
+  const {game,match,squad,guard,mate,rival}=signalRange();
+  squad.acquire(guard);
+  assert.ok(squad.blocked(guard,rival));
+  mate.body.pos.y=3;
+  assert.ok(!squad.blocked(guard,rival));
+  mate.body.pos.y=0; mate.alive=false;
+  assert.ok(!squad.blocked(guard,rival));
+  mate.alive=true;
+  match.follow=true;
+  squad.reposition(guard); assert.equal(guard.goal.length(),0);
+  match.follow=false;
+  game.world.addBox(.55,0,-1,2,2,1);
+  squad.reposition(guard);
+  assert.ok(guard.goal.x<0 && atBeacon(guard.goal,match.point));
+  assert.ok(!squad.blocked(guard,rival,guard.goal));
+  assert.equal(guard.path[0],guard.goal);
+});
+
+test('a teammate entering the line of fire interrupts a burst before consuming ammunition', () => {
+  const {game,match,squad,guard,mate,rival}=signalRange();
+  game.player=mate;
+  match.follow=true;
+  Object.assign(guard,{hp:100,maxHp:100,sinceHit:0,hpShow:0,flinch:0,senseT:1,shotT:0,
+    react:0,mag:30,burst:2,reloadT:0,sees:true,target:rival,animate(){},reloadTick(){}});
+  squad.move=()=>{};
+  squad.shoot=e=>{ e.mag--; e.burst--; };
+  squad.tick(guard,1/30);
+  assert.equal(guard.mag,30);
+  assert.equal(guard.burst,2);
+  mate.body.pos.x=1;
+  squad.tick(guard,1/30);
+  assert.equal(guard.mag,29);
+  assert.equal(guard.burst,1);
+});
+
+test('a stationary player at a junction cannot pin an advancing signal ally', () => {
+  for (const narrow of [false,true]) {
+    const {game,match,squad,guard,mate}=signalRange();
+    game.player=mate;
+    if (narrow) for (const x of [-1.1,.65]) game.world.addBox(x,0,-10,x+.45,3,1);
+    match.point.z=-10;
+    guard.goal=match.point;
+    guard.path=[{x:0,y:0,z:-2},guard.goal]; guard.repathT=10;
+    guard.group={}; guard.stuckT=0;
+    Object.assign(guard.body,{vel:new Vector3(),step:.55,airStep:.2,snap:.45});
+    const p=guard.body.pos;
+    let nearest=Infinity;
+    for (let i=0;i<42;i++) {
+      game.time+=1/30;
+      squad.move(guard,1/30);
+      nearest=Math.min(nearest,p.distanceTo(mate.body.pos));
+      assert.ok(game.world.bodyFree(p.x,p.y,p.z,.34,1.74));
+    }
+    assert.ok(p.z<-4,'teammate stopped at the player');
+    if (!narrow) assert.ok(nearest>.75,'ignored open space beside player');
+  }
+});
 
 test('signal credit survives respawn without carrying damage into a new life', () => {
   const hero={}, make=(name,team)=>({name,team,faction:team==='home'?'ct':'t'});

@@ -21,8 +21,8 @@ export function signalSpawn(map, faction, leg=0, slot=0) {
   return {x,y:0,z:z+offset,yaw:angle(target[0]-x,target[1]-z-offset)};
 }
 
-function clearShot(g,from,to) {
-  const a=from.body.pos, b=to.body.pos;
+function clearShot(g,from,to,a=from.body.pos) {
+  const b=to.body.pos;
   const eye=a.y+1.45-from.kneelK*.34, y=b.y+targetEye(to);
   return g.world.lineClear(a.x,eye,a.z,b.x,y,b.z) &&
     !g.grenades.blocks(a.x,eye,a.z,b.x,y,b.z);
@@ -90,6 +90,7 @@ export class Squad {
       target:null,sees:false,senseT:0,react:0,alerted:false,kneel:false,kneelK:0,
       yaw:s.yaw,faceYaw:s.yaw,aimPitch:0,look:0,aimK:0,hipYaw:0,burst:0,kick:0,
       mag:e.magMax,reloadT:0,shotT:0,speedNow:0,path:[],repathT:0,stuckT:0,
+      listenUntil:0,listenYaw:s.yaw,listenStrength:0,shiftAt:0,passAt:0,pass:null,
     });
     b.pos.set(s.x,s.y,s.z); b.vel.set(0,0,0); b.onGround=true; b.groundCol=null;
     e.group.rotation.set(0,s.yaw,0);
@@ -100,15 +101,74 @@ export class Squad {
     e.animate(0);
   }
 
+  // A sound is a direction at the instant it was heard. It never reveals a
+  // moving target, grants sight through smoke or authorizes a shot.
+  hear(team,source,radius,kind) {
+    if (!this.match.active || !(radius>0)) return;
+    const g=this.game, loud=kind==='shot'||kind==='blast';
+    for (const e of this.actors) {
+      if (e.team===team || !e.alive || e.sees) continue;
+      const p=e.body.pos, dx=source.x-p.x, dz=source.z-p.z;
+      const d=Math.hypot(dx,(source.y-p.y)*1.4,dz);
+      if (d>radius || (!loud && d>radius*.65 &&
+          !g.world.lineClear(p.x,p.y+1.45,p.z,source.x,source.y+1,source.z))) continue;
+      const strength=(loud?2:1)-d/radius;
+      if (e.listenUntil>g.time && strength+.08<e.listenStrength) continue;
+      e.listenYaw=angle(dx,dz);
+      e.listenUntil=g.time+(loud?.86:.54);
+      e.listenStrength=strength;
+    }
+  }
+
+  blocked(e,target,origin=e.body.pos) {
+    const t=target.body.pos, dx=t.x-origin.x, dz=t.z-origin.z;
+    const span=dx*dx+dz*dz;
+    if (span<.001) return false;
+    const eye=origin.y+1.45-e.kneelK*.34;
+    for (const mate of e.team==='home'?this.home:this.away) {
+      if (mate===e || !mate.alive) continue;
+      const b=mate.body, p=b.pos, x=p.x-origin.x, z=p.z-origin.z;
+      const k=(x*dx+z*dz)/span;
+      if (k<=0 || k>=1 || (x-dx*k)**2+(z-dz*k)**2>(b.radius+.05)**2) continue;
+      const y=eye+k*(t.y+targetEye(target)-eye);
+      if (y>=p.y && y<=p.y+b.height+.12-(mate.kneelK||0)*.34) return true;
+    }
+    return false;
+  }
+
+  // Defenders can change firing lanes without abandoning the objective.
+  // Moving attackers and ordered followers wait for the lane to clear.
+  reposition(e) {
+    const {game:g,match:m}=this, p=e.body.pos;
+    if (e.shiftAt>g.time || !e.body.onGround || !atBeacon(p,m.point) ||
+        (e.team==='home' && m.follow) || p.distanceTo(e.goal)>.65) return;
+    e.shiftAt=g.time+.65;
+    const team=e.team==='home'?this.home:this.away;
+    const q=e.target.body.pos, a=angle(q.x-p.x,q.z-p.z);
+    for (const step of [1.16,-1.16,1.75,-1.75]) {
+      const side=e.slot===2?-step:step;
+      const spot=p.clone();
+      spot.x+=Math.cos(a)*side; spot.z-=Math.sin(a)*side;
+      if (!atBeacon(spot,m.point) || team.some(f=>f!==e && f.alive && f.body.pos.distanceTo(spot)<1) ||
+          this.blocked(e,e.target,spot) || !clearShot(g,e,e.target,spot) ||
+          !g.world.walkableLink(p,spot,e.body.radius,e.body.height)) continue;
+      e.goal=spot; e.path=[spot]; e.repathT=1;
+      break;
+    }
+  }
+
   acquire(e) {
     const m=this.match;
-    let best=null, score=45;
+    let best=null, score=Infinity;
     const team=e.team==='home' ? this.away : this.home;
     for (const t of team) {
       if (!t.alive || t.shield>0) continue;
-      const d=t.body.pos.distanceTo(e.body.pos);
-      const next=d-(e.target===t?5:0)-(atBeacon(t.body.pos,m.point)?7:0);
-      if (next<score && d<46 && clearShot(this.game,e,t)) {
+      const p=e.body.pos,q=t.body.pos, d=q.distanceTo(p);
+      if (d>=46) continue;
+      const dx=q.x-p.x,dz=q.z-p.z;
+      if (d>3.5 && e.target!==t && -dx*Math.sin(e.yaw)-dz*Math.cos(e.yaw)<.42*Math.hypot(dx,dz)) continue;
+      const next=d-(e.target===t?5:0)-(atBeacon(q,m.point)?7:0)+(this.blocked(e,t)?14:0);
+      if (next<score && clearShot(this.game,e,t)) {
         best=t; score=next;
       }
     }
@@ -117,7 +177,38 @@ export class Squad {
       e.react=e.rating.reaction*(.8+Math.random()*.5);
     }
     e.sees=!!best;
+    if (best) e.listenUntil=0;
     e.state=best?'combat':'patrol';
+  }
+
+  // A teammate can stop on a graph junction or reinforcement pad. Direct
+  // repulsion alone can cancel all forward motion on a straight approach.
+  passPlayer(e) {
+    const g=this.game, hero=g.player, b=e.body, p=b.pos, h=hero.body.pos, wp=e.path[0];
+    if (!hero.alive || !b.onGround || !hero.body.onGround || e.passAt>g.time ||
+        e.pass===wp || p.distanceToSquared(h)>2.6**2) return;
+    const dx=wp.x-p.x,dz=wp.z-p.z, len=Math.hypot(dx,dz);
+    if (len<.01) return;
+    const ahead=((h.x-p.x)*dx+(h.z-p.z)*dz)/len;
+    const lateral=((h.x-p.x)*dz-(h.z-p.z)*dx)/len;
+    if (ahead<0 || ahead>len+.4 || Math.abs(lateral)>.85) return;
+    e.passAt=g.time+.22;
+    const skip=e.path.length>1 && h.distanceTo(wp)<.95;
+    const next=skip ? e.path[1] : wp;
+    const preferred=Math.abs(lateral)>.04 ? -Math.sign(lateral) : e.slot===1?1:-1;
+    for (const side of [preferred,-preferred]) {
+      const spot=h.clone();
+      spot.x+=side*1.2*dz/len;
+      spot.z-=side*1.2*dx/len;
+      spot.y=g.world.groundAt(spot.x,spot.z,b.radius,h.y+b.step);
+      if (Math.abs(spot.y-h.y)>b.step ||
+          !g.world.walkableLink(p,spot,b.radius,b.height) ||
+          !g.world.walkableLink(spot,next,b.radius,b.height)) continue;
+      if (skip) e.path.shift();
+      e.pass=spot;
+      e.path.unshift(spot);
+      break;
+    }
   }
 
   move(e,dt) {
@@ -130,10 +221,12 @@ export class Squad {
       e.path=route(g.map,p,destination.clone(),b.radius);
     }
     while (e.path.length && p.distanceTo(e.path[0])<.32) e.path.shift();
-    const wp=e.path[0];
     const onPoint=atBeacon(p,m.point);
     const near=follow ? p.distanceTo(destination)<(1.85+e.slot*.56) && clearShot(g,e,hero)
-      : onPoint && p.distanceTo(destination)<.53;
+      : onPoint && (p.distanceTo(destination)<.53 ||
+        (e.team==='home' && hero.alive && hero.body.pos.distanceTo(destination)<1.2 && p.distanceTo(destination)<1.7));
+    if (e.team==='home' && !follow && !near && e.path.length) this.passPlayer(e);
+    const wp=e.path[0];
     let vx=0, vz=0;
     if (wp && !near) {
       const dx=wp.x-p.x, dz=wp.z-p.z, gap=Math.hypot(dx,dz);
@@ -147,7 +240,9 @@ export class Squad {
       const q=other.body.pos, dx=p.x-q.x, dz=p.z-q.z, d=Math.hypot(dx,dz);
       const limit=other===hero ? 1.55 : .94;
       if (d<limit && Math.abs(p.y-q.y)<1.2 && d>.001) {
-        const push=(limit-d)*4/d;
+        // Allow passage through a narrow choke with no supported detour.
+        const force=other===hero && wp && !near ? Math.min(2.6,(limit-d)*4) : (limit-d)*4;
+        const push=force/d;
         vx+=dx*push; vz+=dz*push;
       }
     }
@@ -160,7 +255,8 @@ export class Squad {
       if (e.stuckT>.45) { e.repathT=0; e.stuckT=0; }
     } else e.stuckT=0;
     if (!e.sees) {
-      if (e.speedNow>.4) e.faceYaw=angle(vx,vz);
+      if (e.listenUntil>g.time) e.faceYaw=e.listenYaw;
+      else if (e.speedNow>.4) e.faceYaw=angle(vx,vz);
       else if (follow) e.faceYaw=hero.yaw;
       else {
         const spawn=signalSpawn(g.map,e.faction==='ct'?'t':'ct',m.round.leg);
@@ -207,6 +303,7 @@ export class Squad {
     g.fx.tracer(mx,my,mz,end.x,end.y,end.z,color,.026);
     g.fx.puff({x:mx,y:my,z:mz,life:.07,s0:.43,s1:.84,a:1,add:true,glow:true,color,fin:0,fout:.82});
     g.sound.shot(e.faction==='ct'?'m4':'ak',p);
+    this.hear(e.team,p,e.faction==='ct'?46:50,'shot');
     e.lastFire=g.time; e.kick=1; e.mag--; e.burst--;
     e.shotOrigin.copy(p);
     e.shotT=e.burst>0?.12:.54+Math.random()*.52;
@@ -237,9 +334,12 @@ export class Squad {
       e.aimPitch=Math.atan2(q.y+targetEye(e.target)-p.y-1.45,Math.max(.2,Math.hypot(q.x-p.x,q.z-p.z)));
       if (e.react<=0 && e.shotT<=0 && e.reloadT<=0 && e.mag>0 &&
           Math.abs(delta(e.faceYaw,e.yaw))<.23 && clearShot(this.game,e,e.target)) {
-        e.shield=0;
-        if (!e.burst) e.burst=3+Math.floor(Math.random()*2);
-        this.shoot(e);
+        if (this.blocked(e,e.target)) this.reposition(e);
+        else {
+          e.shield=0;
+          if (!e.burst) e.burst=3+Math.floor(Math.random()*2);
+          this.shoot(e);
+        }
       }
     } else e.aimPitch*=Math.exp(-dt*8);
     e.yaw=turnTowards(e.yaw,e.faceYaw,dt*6.5);

@@ -28,7 +28,7 @@ import { movePlayer, Recoil, recoverSpread } from '../games/assets/cs/handling.j
 import { slideBody } from '../games/assets/cs/fall.js';
 import { KeyBindings } from '../games/assets/cs/keys.js';
 import { touchTurn } from '../games/assets/cs/touch.js';
-import { PAD, PadState, standardDevice } from '../games/assets/cs/pad-state.js';
+import { PAD, PadState, standardDevice, DEFAULT_ZONES, RestSample, stickZones } from '../games/assets/cs/pad-state.js';
 import { drawHeight, placeLabel, TacticalPlot } from '../games/assets/cs/tactical-map.js';
 import { canCollect, nearestSupply } from '../games/assets/cs/supplies.js';
 import { supportPose, checkpointSupplies } from '../games/assets/cs/supply-cases.js';
@@ -266,6 +266,40 @@ test('player shots cross one crate or one thin panel and stop at the next contac
   const path=playerShot(world,actors,{x:0,y:1,z:0},0,0,-1,true,100);
   assert.equal(path.surface.col,beam);
   assert.ok(!path.target && !path.exit);
+});
+
+test('stick calibration uses radial rest values and leaves healthy controls unchanged',()=>{
+  assert.deepEqual(stickZones({move:1,look:70}),DEFAULT_ZONES);
+  assert.deepEqual(stickZones({move:'24',look:12}),{move:17,look:12});
+  const axes=[.12,-.16,.13,0];
+  for(const hz of [8,20,30,60,144,240]){
+    const sample=new RestSample(),before=stickZones();
+    for(let n=0;n<hz;n++) assert.equal(sample.read(axes,1000*n/hz,before),null);
+    const zones=sample.read(axes,1000,before);
+    assert.deepEqual(zones,{move:23,look:15});
+    assert.deepEqual(before,DEFAULT_ZONES);
+    const s=new PadState(zones);
+    s.read({axes,buttons:[]});
+    assert.equal(Math.hypot(s.move.x,s.move.y,s.look.x,s.look.y),0);
+    s.read({axes:[.6,-.8,0,-1],buttons:[]});
+    assert.ok(Math.abs(s.move.x-.6)<1e-7 && Math.abs(s.move.y+.8)<1e-7);
+    assert.equal(s.look.y,-1);
+    const stable=new RestSample();
+    for(let n=0;n<10;n++) stable.read(axes,n*100,zones);
+    assert.deepEqual(stable.read(axes,1000,zones),zones);
+  }
+});
+
+test('an interrupted or unstable rest sample cannot set a dead zone',()=>{
+  for(const [next,ms] of [[[0,0,0,0],300],[[.4,0,0,0],100],[[.1,0,0,0],100],
+    [[0,0,.3,-.23],100],[[NaN,0,0,0],100],[[0,0,0,Infinity],100],[[0,0],100]]){
+    const sample=new RestSample();
+    assert.equal(sample.read([0,0,0,0],0,DEFAULT_ZONES),null);
+    assert.equal(sample.read(next,ms,DEFAULT_ZONES),false);
+  }
+  const sample=new RestSample();
+  for(let n=0;n<10;n++) sample.read([0,0,.37,0],n*100,DEFAULT_ZONES);
+  assert.deepEqual(sample.read([0,0,.37,0],1000,DEFAULT_ZONES),{move:17,look:40});
 });
 
 test('Standard controller sticks rescale clear of drift and cap diagonal motion',()=>{

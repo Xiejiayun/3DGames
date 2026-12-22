@@ -801,6 +801,20 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
         <label for="set-fov" data-i18n="set.fov">Vertical FOV</label>
         <input type="range" id="set-fov" min="66" max="100" step="1" value="84">
         <button type="button" class="val" id="set-fov-val">84°</button>
+        <section id="stick-settings" aria-labelledby="stick-heading" hidden>
+          <div class="stick-header">
+            <b id="stick-heading" data-i18n="stick.title">Stick dead zones</b>
+            <button type="button" id="stick-measure" aria-describedby="stick-status">Calibrate</button>
+            <button type="button" id="stick-reset" data-i18n="stick.reset">Reset</button>
+          </div>
+          <p id="stick-status" role="status"></p>
+          <label for="stick-move" data-i18n="stick.move">Left · Move</label>
+          <input type="range" id="stick-move" min="5" max="40" value="17">
+          <output id="stick-move-val" for="stick-move">17%</output>
+          <label for="stick-look" data-i18n="stick.look">Right · Look</label>
+          <input type="range" id="stick-look" min="5" max="40" value="15">
+          <output id="stick-look-val" for="stick-look">15%</output>
+        </section>
         <label for="set-vol" data-i18n="set.vol">Volume</label><input type="range" id="set-vol" min="0" max="100" step="5" value="80"><button type="button" class="audio-toggle val" id="set-vol-val">80%</button>
         <span id="step-label" data-i18n="set.steps">Footstep cues</span>
         <div class="seg" id="set-steps" role="group" aria-labelledby="step-label">
@@ -2245,6 +2259,13 @@ const I18N = {
     'touch.ready': 'Stick to move · Swipe to look',
     'set.fireSide': 'Fire button', 'set.left': 'Left', 'set.right': 'Right',
     'set.fineDrag': 'Fine aim on slow drags',
+    'stick.title': 'Stick dead zones', 'stick.move': 'Left · Move', 'stick.look': 'Right · Look',
+    'stick.measure': 'Calibrate', 'stick.reset': 'Reset', 'stick.cancel': 'Cancel',
+    'stick.hint': 'If you drift, release both sticks and select Calibrate.',
+    'stick.rest': 'Leave both sticks centred for one second…',
+    'stick.retry': 'The sticks moved too far. Release them and try again.',
+    'stick.adjusted': 'Adjusted the dead zones to compensate for drift.',
+    'stick.stable': 'Both sticks are centred. No adjustment needed.',
     'touch.play': 'Push the stick gently to walk or fully forward to sprint while standing. Duck for silent steps. Drag Fire to aim while shooting. Hold Swap, slide to a weapon and release. Hold the prompt to interact. Tap Map to pause and plan.',
     'touch.call': 'Hold here to escort',
     'touch.link': 'Hold here to restore the relay',
@@ -2563,6 +2584,13 @@ const I18N = {
     'touch.ready': '摇杆移动 · 滑动转向',
     'set.fireSide': '开火键位置', 'set.left': '左侧', 'set.right': '右侧',
     'set.fineDrag': '慢滑微调瞄准',
+    'stick.title': '摇杆死区', 'stick.move': '左摇杆 · 移动', 'stick.look': '右摇杆 · 视角',
+    'stick.measure': '校准', 'stick.reset': '恢复默认', 'stick.cancel': '取消',
+    'stick.hint': '角色或准星自己移动时，松开两根摇杆，选择「校准」。',
+    'stick.rest': '请松开两根摇杆，保持一秒…',
+    'stick.retry': '摇杆偏移过大，请松开摇杆后重试。',
+    'stick.adjusted': '已调高发生漂移的摇杆死区。',
+    'stick.stable': '两根摇杆均已回中，无需调整。',
     'touch.play': '轻推摇杆慢走，站立时向前推满冲刺，下蹲时保持无声移动。滑动场景转向，也可以拖动开火键跟枪。长按「切换」滑到武器上松手。长按提示交互，点地图暂停查看路线。',
     'touch.call': '长按这里接应人质',
     'touch.link': '长按这里恢复中继',
@@ -8587,6 +8615,7 @@ class UIManager {
       this.markChoice('crouch', Number(g.input.crouchHold));
       this.markChoice('hand', g.input.touch.hand);
       this.markChoice('fine', Number(g.input.touch.fine));
+      g.input.pad.sticks.sync();
       this.zoom.value=String(g.input.aimScale);
       this.$('set-zoom-val').textContent=g.input.aimScale.toFixed(2)+'×';
       this.markChoice('ads', Number(g.input.pad.active ? g.input.pad.aimToggle : g.input.touch.enabled ? g.input.touch.aimToggle : g.input.adsToggle));

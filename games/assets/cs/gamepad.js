@@ -1,5 +1,6 @@
 import { PAD as B, PadState, standardDevice } from './pad-state.js';
 import { PadMenu } from './pad-menu.js';
+import { StickSettings } from './stick-settings.js';
 
 export const PAD_LABELS={KeyC:'B', KeyE:'Y', KeyR:'X', KeyQ:'R3', KeyB:'↑', KeyG:'←', KeyV:'→'};
 export const PAD_LEGEND=[
@@ -57,7 +58,8 @@ export class GamepadInput {
     this.input=input;
     this.game=input.game;
     this.menu=new PadMenu();
-    this.state=new PadState();
+    this.sticks=new StickSettings(this.game);
+    this.state=new PadState(this.sticks.zones);
     this.index=-1;
     this.active=false;
     this.suspended=!document.hasFocus();
@@ -74,16 +76,18 @@ export class GamepadInput {
     document.addEventListener('pointerdown',switchBack,true);
     document.addEventListener('keydown',switchBack,true);
     document.addEventListener('wheel',switchBack,{capture:true,passive:true});
-    window.addEventListener('blur',()=>{this.suspended=this.waitForNeutral=true;});
+    window.addEventListener('blur',()=>{this.suspended=this.waitForNeutral=true;this.sticks.cancel();});
     window.addEventListener('focus',()=>{this.suspended=false;this.scanAt=0;});
     document.addEventListener('visibilitychange',()=>{
       this.suspended=document.hidden || !document.hasFocus();
+      this.sticks.cancel();
       this.waitForNeutral=true;
       this.scanAt=0;
     });
   }
 
   release() {
+    if(this.game.state!=='paused') this.sticks.cancel();
     this.state.reset();
     this.map=this.aim=this.fire=this.sprint=this.interact=this.duck=false;
     this.forward=this.strafe=this.turn=this.pitch=0;
@@ -110,19 +114,22 @@ export class GamepadInput {
 
   disconnect() {
     this.index=-1;
+    this.sticks.connect(false);
     if(this.active) {
       const g=this.game;
       this.setActive(false);
       if(g.state==='replay') g.replay.suspend();
+      else if(g.state==='paused') g.ui.pauseNote(g.translate('pad.lost'));
       else g.pause(g.translate('pad.lost'));
     }
-    this.state=new PadState();
+    this.state=new PadState(this.sticks.zones);
     this.waitForNeutral=false;
     this.scanAt=0;
   }
 
   poll(now) {
     if(this.suspended || document.hidden || this.game.editor.dialog.open) {
+      this.sticks.cancel();
       this.waitForNeutral=true;
       return;
     }
@@ -147,10 +154,13 @@ export class GamepadInput {
       }
       if(!pad) {this.waitForNeutral=false;return;}
       this.index=pad.index;
+      this.sticks.connect(true);
     }
     const g=this.game, s=this.state;
     const dt=Math.max(0,Math.min(.06,(now-this.last)/1000));
     this.last=now;
+    if(this.waitForNeutral) this.sticks.cancel();
+    else this.sticks.poll(pad.axes,now);
     s.read(pad);
     if(this.waitForNeutral) {
       this.waitForNeutral=false;

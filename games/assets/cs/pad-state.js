@@ -19,8 +19,46 @@ function stick(out,x,y,dead,curve) {
   out.x=x*k; out.y=y*k;
 }
 
-export class PadState {
+// Percentages describe radial travel. The default response stays the same
+// until a player explicitly changes a slider or measures a resting stick.
+export const DEFAULT_ZONES=Object.freeze({move:17,look:15});
+
+export function stickZones(saved) {
+  const valid=(n,fallback)=>Number.isInteger(n) && n>=5 && n<=40 ? n : fallback;
+  return {move:valid(saved?.move,DEFAULT_ZONES.move),look:valid(saved?.look,DEFAULT_ZONES.look)};
+}
+
+// Observe a second of uninterrupted rest. A brief nudge, a suspended tab
+// or an invalid value must never overwrite either of the player's settings.
+export class RestSample {
   constructor() {
+    this.count=0;
+    this.move=this.look=0;
+  }
+
+  read(axes,now,previous) {
+    const [x,y,u,v]=axes;
+    if(![x,y,u,v,now].every(Number.isFinite)) return false;
+    const move=Math.hypot(x,y),look=Math.hypot(u,v);
+    if(move>.37 || look>.37) return false;
+    if(!this.count) {
+      this.x=x;this.y=y;this.u=u;this.v=v;this.start=now;
+    } else if(now<this.last || now-this.last>250 ||
+        Math.hypot(x-this.x,y-this.y)>.06 || Math.hypot(u-this.u,v-this.v)>.06) return false;
+    this.last=now;
+    this.count++;
+    this.move=Math.max(this.move,move);
+    this.look=Math.max(this.look,look);
+    if(now-this.start<1000) return null;
+    if(this.count<6) return false;
+    const adjust=(peak,zone)=>peak>zone/100 ? Math.min(40,Math.ceil(100*peak-1e-6)+3) : zone;
+    return {move:adjust(this.move,previous.move),look:adjust(this.look,previous.look)};
+  }
+}
+
+export class PadState {
+  constructor(zones=DEFAULT_ZONES) {
+    this.zones=zones;
     this.move={x:0,y:0};
     this.look={x:0,y:0};
     this.raw=this.held=this.pressed=this.blocked=this.center=0;
@@ -56,8 +94,8 @@ export class PadState {
     this.blocked&=next;
     this.held=next&~this.blocked;
     this.pressed=this.held&~before;
-    stick(this.move,axes[0],axes[1],.17,0);
-    stick(this.look,axes[2],axes[3],.15,.82);
+    stick(this.move,axes[0],axes[1],this.zones.move/100,0);
+    stick(this.look,axes[2],axes[3],this.zones.look/100,.82);
     if(this.center&left) {
       if(!this.move.x && !this.move.y) this.center&=~left;
       this.move.x=this.move.y=0;

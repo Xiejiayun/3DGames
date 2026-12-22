@@ -422,7 +422,7 @@ export class ReplayTape extends ReplayTrack {
     })) : null;
     frame.dim=!!frame.flames && g.reduceMotion.matches;
     frame.clouds=g.grenades.clouds.length
-      ? g.grenades.clouds.map(({x,cy,z,r,age})=>({x,cy,z,r,age})) : null;
+      ? g.grenades.clouds.map(({x,cy,z,r,age,space})=>({x,cy,z,r,age,space})) : null;
     frame.items=g.grenades.list.length ? g.grenades.list.map(({mesh,type,fuse,rest,blink})=>{
       const data=new Float32Array(width);
       storePose(mesh,data,0);

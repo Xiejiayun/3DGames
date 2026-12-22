@@ -6,7 +6,7 @@ import { atBeacon, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.j
 import { RANGE, rangeSpawn, RangeRound } from '../games/assets/cs/range-rules.js';
 import { shotGroup, pickShot } from '../games/assets/cs/range-report.js';
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
-import { SMOKE, SmokeVolumes, smokeDepth, smokeBlocks } from '../games/assets/cs/smoke.js';
+import { SMOKE, SmokeVolumes, smokeDepth, smokeDensity, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { ThrowGuide } from '../games/assets/cs/throw-guide.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { CombatReport, reviewContacts } from '../games/assets/cs/combat-report.js';
@@ -940,6 +940,99 @@ test('smoke integrates only the visible line segment and combines overlapping cl
     }
     assert.ok(Math.abs(depth-1.32*sum*Math.hypot(dx,dy,dz)/1000)<.00005);
   }
+});
+
+test('smoke respects sealed corners, thin decks and the open space above a low obstacle',()=>{
+  const smoke=new SmokeVolumes(new Scene());
+  const c={x:-.12,y:.085,cy:2.385,z:-.12,r:5.8,age:4};
+  const w=new PhysicsWorld();
+  const fit=()=>smoke.update([c],'low',false,w);
+  const along=(x,y)=>smokeDepth(c,x,y,-8,x,y,8);
+  w.addBox(-20,-5,-20,20,0,20,{ground:true});
+  w.addBox(-.01,0,-20,.01,12,20,{noRay:true});
+  fit();
+  const open=along(1,1.6);
+  assert.ok(open>5 && !c.space && !smoke.masks.length);
+  const wall=w.addBox(-.01,0,-20,.01,12,0);
+  const turn=w.addBox(-20,0,-.01,0,12,.01);
+  fit();
+  assert.equal(along(1,1.6),0);
+  assert.ok(along(-.5,1.6)>3);
+  const initial=c.space, map=smoke.masks[0], version=map.version;
+  c.r=5;
+  c.age+=.1;
+  smoke.update([c],'high',true,w);
+  assert.equal(map.version,version);
+  assert.equal(initial,c.space);
+  const recorded={...c};
+  c.r=5.8;
+  wall.maxY=turn.maxY=.8;
+  fit();
+  assert.ok(along(1,1.6)>5);
+  assert.equal(smokeDepth(recorded,1,1.6,-8,1,1.6,8),0);
+  assert.notEqual(initial,c.space);
+  assert.equal(smoke.masks[0],map);
+  assert.equal(map.image.data,c.space.data);
+  smoke.update([recorded],'med',true);
+  assert.equal(map.image.data,initial.data);
+  w.addBox(-20,2.6,-20,20,2.64,20);
+  fit();
+  assert.equal(along(1,3.2),0);
+  assert.ok(along(1,1.6)>5);
+  c.y=2.725;c.cy=c.y+2.3;
+  fit();
+  assert.equal(along(1,2.25),0);
+  assert.ok(along(1,4)>5);
+  let released=0;
+  map.addEventListener('dispose',()=>released++);
+  smoke.update([]);
+  assert.equal(smoke.pool[0].visible,false);
+  smoke.dispose();
+  assert.equal(released,1);
+});
+
+test('tactical smoke follows eye height and a rolling source can reuse identical coverage',()=>{
+  const smoke=new SmokeVolumes(new Scene()), w=new PhysicsWorld();
+  w.addBox(-20,-3,-20,20,0,20,{ground:true});
+  w.addBox(.2,0,-20,3.8,1.35,20);
+  const c={x:-.6,y:.085,cy:2.385,z:0,r:5.8,age:5};
+  smoke.update([c],'high',false,w);
+  const first=c.space, version=smoke.masks[0].version;
+  assert.equal(smokeDensity(c,2,1,0),0);
+  assert.ok(smokeDensity(c,2,1.64,0)>.5);
+  assert.ok(smokeDensity(c,-1,1,0)>.5);
+  assert.equal(smokeDensity(c,-1,7,0),0);
+  assert.equal(smokeDensity({...c,r:0},-.6,2.385,0),0);
+  c.z=2;
+  smoke.update([c],'med',false,w);
+  assert.equal(first.z,0);
+  assert.equal(c.space.z,2);
+  assert.equal(first.data,c.space.data);
+  assert.equal(smoke.masks[0].version,version);
+  assert.ok(smokeDensity(c,-.6,2.385,2)>.99);
+  smoke.dispose();
+});
+
+test('smoke flows around ramps and doorways and gives both observers the same visibility',()=>{
+  const smoke=new SmokeVolumes(new Scene());
+  const w=new PhysicsWorld();
+  const c={x:-.8,y:.085,cy:2.385,z:0,r:5.8,age:3};
+  w.addBox(-20,-3,-20,20,0,20,{ground:true});
+  w.addBox(-.1,0,-20,.1,9,-.65);
+  w.addBox(-.1,0,.65,.1,9,20);
+  w.addRamp(.5,-8,5,8,0,0,4.5,0,1);
+  smoke.update([c],'med',false,w);
+  assert.ok(smokeBlocks([c],1,1.6,-5,1,1.6,5));
+  assert.equal(smokeDepth(c,3.5,1,-4,3.5,1,4),0);
+  assert.ok(smokeDepth(c,3.5,3.8,-4,3.5,3.8,4)>.5);
+  for(let i=0;i<320;i++) {
+    const a=[5*Math.cos(i*.24),1.5+i%3,7*Math.sin(i*.17)];
+    const b=[-4*Math.sin(i*.1),1.6-i%2,-6*Math.cos(i*.32)];
+    const depth=smokeDepth(c,...a,...b);
+    assert.ok(depth>=0 && depth<=smokeDepth({...c,space:null},...a,...b)+1e-9);
+    assert.ok(Math.abs(depth-smokeDepth(c,...b,...a))<1e-8);
+  }
+  smoke.dispose();
 });
 
 test('spatial sound respects floors, muzzle height and cover without replacing the shot hit', () => {

@@ -1,3 +1,5 @@
+import { smokeDensity } from './smoke.js';
+
 // The same district image backs the rotating radar and the north-up map.
 // Keep suspended decks separate so a street under a bridge stays legible.
 export function isOverpass(c) {
@@ -5,7 +7,35 @@ export function isOverpass(c) {
     c.maxX-c.minX>3 && c.maxZ-c.minZ>3;
 }
 
-export function drawDistrict(ctx,map,height) {
+// Both maps show the smoke at eye level. Cache an unrotated slice so
+// turning the radar or opening the route sheet only changes the transform.
+const slices=new WeakMap(), pixels=40;
+function smokeSlice(cloud,eyeY) {
+  let layer=slices.get(cloud);
+  if(!layer) {
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=pixels;
+    const ctx=canvas.getContext('2d'), image=ctx.createImageData(pixels,pixels);
+    for(let i=0;i<image.data.length;i+=4) {
+      image.data[i]=196; image.data[i+1]=207; image.data[i+2]=220;
+    }
+    layer={canvas,ctx,image};
+    slices.set(cloud,layer);
+  }
+  const {x,z,r,space,cy}=cloud;
+  if(layer.r===r && layer.x===x && layer.z===z && layer.cy===cy && layer.space===space &&
+      Math.abs(layer.eyeY-eyeY)<.05) return layer.canvas;
+  const step=2*r/pixels, data=layer.image.data;
+  for(let row=0,i=3;row<pixels;row++) for(let col=0;col<pixels;col++,i+=4) {
+    const density=smokeDensity(cloud,x-r+(col+.5)*step,eyeY,z-r+(row+.5)*step);
+    data[i]=Math.min(146,density*320);
+  }
+  layer.ctx.putImageData(layer.image,0,0);
+  Object.assign(layer,{x,z,r,space,cy,eyeY});
+  return layer.canvas;
+}
+
+export function drawDistrict(ctx,map,height,clouds,eyeY) {
   ctx.drawImage(map.mapCanvas,0,0);
   const s=map.mapScale, origin=map.mapOrigin;
   ctx.save();
@@ -23,6 +53,11 @@ export function drawDistrict(ctx,map,height) {
     ctx.strokeRect(x,y,w,h);
   }
   ctx.restore();
+  if(clouds) for(const cloud of clouds) {
+    const r=cloud.r;
+    if(r<.01 || Math.abs(cloud.cy-eyeY)>r) continue;
+    ctx.drawImage(smokeSlice(cloud,eyeY),(cloud.x-r-origin.x)*s,(cloud.z-r-origin.z)*s,2*r*s,2*r*s);
+  }
 }
 
 export function drawHeight(ctx,x,y,r,delta,color,size=1,opacity=1) {

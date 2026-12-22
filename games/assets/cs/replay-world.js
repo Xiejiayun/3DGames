@@ -122,9 +122,7 @@ export class ReplayWorld {
     g.map.paintDrums();
     g.renderer.shadowMap.needsUpdate=true;
     for(const resource of this.disposables) resource.dispose();
-    for(const geo of this.smoke.geometries.values()) geo.dispose();
-    for(const mesh of this.smoke.pool) mesh.material.dispose();
-    this.smoke.noise?.dispose();
+    this.smoke.dispose();
   }
 
   line(i) {

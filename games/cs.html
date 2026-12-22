@@ -7083,7 +7083,7 @@ class GrenadeSystem {
       c.r = SMOKE.radius * grow * fade; c.cy = c.y + Math.min(2.3, c.r * 0.5);
       if (c.age >= c.life) this.clouds.splice(i, 1);
     }
-    this.smoke.update(this.clouds,Quality.resolve(),g.reduceMotion.matches);
+    this.smoke.update(this.clouds,Quality.resolve(),g.reduceMotion.matches,g.world);
   }
 }
 
@@ -9129,13 +9129,12 @@ class UIManager {
     ctx.fillStyle = 'rgba(5,10,17,0.5)'; ctx.fillRect(0, 0, S, S);
     ctx.save(); ctx.translate(c, c); ctx.rotate(yaw); const sc = k / map.mapScale; ctx.scale(sc, sc);
     ctx.translate(-(px-map.mapOrigin.x)*map.mapScale, -(pz-map.mapOrigin.z)*map.mapScale);
-    drawDistrict(ctx,map,p.y);
+    drawDistrict(ctx,map,p.y,g.grenades.clouds,P.eye.y);
     ctx.restore();
     const toR = (wx, wz, out) => { const dx = wx - px, dz = wz - pz; out.x = c + (dx * cs - dz * sn) * k; out.y = c + (dx * sn + dz * cs) * k; return out; };
     const q = this._q || (this._q = { x: 0, y: 0 });
     const plot=new TacticalPlot(ctx,(x,z)=>toR(x,z,{}),p,{c,range:c-24});
     if (g.mode==='classic') g.search.draw(plot,k);
-    for (const cl of g.grenades.clouds) { toR(cl.x, cl.z, q); ctx.fillStyle = 'rgba(190,198,206,0.42)'; ctx.beginPath(); ctx.arc(q.x, q.y, Math.max(2, cl.r * k), 0, TAU); ctx.fill(); }
     g.loot.plot(plot);
     for (const e of g.enemies.list) {
       if (!e.alive) continue; const age = g.time - e.lastFire; if (age > 2.8) continue;
@@ -9978,7 +9977,7 @@ class Game {
     const q = Quality.cfg(), r = this.renderer;
     this.tex.setAnisotropy(Math.min(q.aniso, r.capabilities.getMaxAnisotropy()));
     this.fx.updateRain(0);
-    this.grenades.smoke.update(this.grenades.clouds,Quality.resolve(),this.reduceMotion.matches);
+    this.grenades.smoke.update(this.grenades.clouds,Quality.resolve(),this.reduceMotion.matches,this.world);
     this.sceneQuality();
     r.shadowMap.enabled = r.shadowMap.needsUpdate = q.shadows;
     if (!q.shadows) this.actorShadows.release();

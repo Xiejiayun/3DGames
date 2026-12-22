@@ -19,12 +19,12 @@ export async function checkSmoke(page) {
       for(let i=0;i<data.length;i+=4) sum+=data[i+1];
       return sum/16;
     };
-    const sample=(x=0,z=14,end=-15)=>{
-      camera.position.set(x,1.6,z);
+    const sample=(x=0,z=14,end=-15,y=1.6)=>{
+      camera.position.set(x,y,z);
       panel.position.z=end;
       const black=draw(0), white=draw(1);
       return {contrast:Math.round((white-black)*100/255),draws:r.info.render.calls-1,
-        blocked:grenades.blocks(x,1.6,z,x,1.6,end)};
+        blocked:grenades.blocks(x,y,z,x,y,end)};
     };
     const results={}, smoke=grenades.smoke;
     try {
@@ -51,13 +51,34 @@ export async function checkSmoke(page) {
       grenades.update(5); results.overlap=sample();
       grenades.reset(); results.reset=sample();
       results.reused=prepared===first && first===pool[0] && pool.length===2;
+      // Only the physics scene contains these walls. Any lost contrast
+      // on the other side must therefore come from the smoke itself.
+      const check=(name,build,x,y,points)=>{
+        const w=grenades.game.world=new g.world.constructor();
+        w.addBox(-30,-6,-30,30,0,30,{ground:true});
+        build(w);
+        grenades.reset();
+        grenades.pop({x,y,z:0});
+        grenades.update(5);
+        for(const quality of ['low','med','high']) {
+          smoke.update(grenades.clouds,quality,false);
+          results[name+quality]=points.map(([x,y])=>sample(x,10,-10,y));
+        }
+      };
+      check('wall',w=>w.addBox(-.02,0,-12,.02,10,12),-.11,.085,[[-1,1.6],[1,1.6]]);
+      const deck=w=>w.addBox(-12,2.6,-12,12,2.68,12);
+      check('below',deck,0,.085,[[0,1.6],[0,3.4]]);
+      check('above',deck,0,2.765,[[0,4.3],[0,2]]);
+      check('door',w=>{
+        w.addBox(-.2,0,-12,.2,10,-1);
+        w.addBox(-.2,0,1,.2,10,12);
+      },-1,.085,[[1,1.6]]);
+      check('crate',w=>w.addBox(-.3,0,-12,.3,.8,12),-.6,.085,[[1,1.6]]);
       return results;
     } finally {
       r.setRenderTarget(previous);
       target.dispose(); panel.geometry.dispose(); panel.material.dispose();
-      for(const geo of grenades.smoke.geometries.values()) geo.dispose();
-      for(const mesh of grenades.smoke.pool) mesh.material.dispose();
-      grenades.smoke.noise?.dispose();
+      smoke.dispose();
     }
   });
   const clear={contrast:100,draws:0,blocked:false};
@@ -67,6 +88,11 @@ export async function checkSmoke(page) {
       assert.ok(item.blocked && item.contrast<8 && item.draws===1,JSON.stringify({quality,item}));
     assert.ok(!edge.blocked && edge.contrast>25 && edge.contrast<92,JSON.stringify({quality,edge}));
     for(const item of [front,beside,report.early]) assert.ok(!item.blocked && item.contrast>=99,JSON.stringify(item));
+    for(const name of ['wall','below','above','door','crate']) {
+      const [obscured,visible]=report[name+quality];
+      assert.ok(obscured.blocked && obscured.contrast<10 && obscured.draws===1,JSON.stringify({name,quality,obscured}));
+      if(visible) assert.ok(!visible.blocked && visible.contrast>=99 && visible.draws===1,JSON.stringify({name,quality,visible}));
+    }
   }
   assert.ok(report.overlap.blocked && report.overlap.contrast<5 && report.overlap.draws===2);
   assert.ok(!report.clearing.blocked && report.clearing.contrast>30);

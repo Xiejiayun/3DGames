@@ -633,7 +633,9 @@ export class Rescue {
     canvas.height=Math.round((map.bounds.maxZ+8-map.mapOrigin.z)*map.mapScale*s);
     const scale=Math.min(canvas.clientWidth/canvas.width,canvas.clientHeight/canvas.height);
     const pos=player.body.pos;
-    ctx.save(); ctx.scale(s,s); drawDistrict(ctx,map,pos.y); ctx.restore();
+    ctx.save(); ctx.scale(s,s);
+    drawDistrict(ctx,map,pos.y,this.game.grenades.clouds,player.eye.y);
+    ctx.restore();
     const project=(x,z)=>({x:(x-map.mapOrigin.x)*s*map.mapScale,y:(z-map.mapOrigin.z)*s*map.mapScale});
     const plot=new TacticalPlot(ctx,project,pos,null,scale), k=plot.size;
     this.sheetPins=[];

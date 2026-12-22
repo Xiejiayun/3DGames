@@ -17,6 +17,49 @@ export async function checkSignal(page) {
     const originalCue=g.sound.beacon;
     const oldBest=JSON.stringify(g.best);
     let seed=305;
+    // Isolate regrouping from random engagements. Walk the real slopes
+    // from each reinforcement point, then check both lines of fire.
+    const formations=[];
+    const regroup=()=>{
+      const previous=seed;
+      m.command();
+      for(let leg=0;leg<3;leg++) {
+        const pos=p.body.pos, spawn=signalSpawn(g.map,g.faction,leg);
+        m.round.leg=leg;m.squad.changePoint();
+        for(const e of m.allies) m.squad.respawn(e);
+        pos.set(spawn.x,spawn.y,spawn.z);
+        p.body.vel.set(0,0,0);p.body.onGround=true;
+        m.protect();
+        const path=route(g.map,pos,m.point);
+        let stopped=0, maxGap=0;
+        for(let n=0;n<30*30 && stopped<65;n++) {
+          const dt=1/30;
+          i.keys.clear();
+          while(path.length>1 && pos.distanceTo(path[0])<.42) path.shift();
+          if(pos.distanceTo(m.point)<.42 || stopped) stopped++;
+          else {
+            p.yaw=-Math.atan2(path[0].x-pos.x,pos.z-path[0].z);
+            i.keys.add('KeyW');i.keys.add('ShiftLeft');
+          }
+          g.time+=dt;p.update(dt);
+          for(const e of m.allies) {
+            m.squad.move(e,dt);
+            const b=e.body,q=b.pos;
+            maxGap=Math.max(maxGap,q.distanceTo(pos));
+            check(q.y>-1 && g.world.bodyFree(q.x,q.y,q.z,b.radius,b.height),'regroup footing');
+          }
+        }
+        const ahead=pos.clone();
+        ahead.x-=Math.sin(p.yaw)*12;ahead.z-=Math.cos(p.yaw)*12;
+        const [a,b]=m.allies.map(e=>e.body.pos);
+        const side=q=>(q.x-pos.x)*Math.cos(p.yaw)-(q.z-pos.z)*Math.sin(p.yaw);
+        check(stopped===65 && side(a)*side(b)<-.5 && maxGap<8,'regroup spacing');
+        check(m.allies.every(e=>atBeacon(e.body.pos,m.point) && !m.squad.blocked(e,{body:{pos:ahead}})),
+          'regroup shooting lane');
+        formations.push({width:+a.distanceTo(b).toFixed(2),maxGap:+maxGap.toFixed(2)});
+      }
+      m.command();i.keys.clear();seed=previous;
+    };
     try {
       Math.random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
       i.fallback=true; g.sound.ready=false; g.sound.init=()=>{};
@@ -123,6 +166,7 @@ export async function checkSignal(page) {
           check(g.state==='playing' && m.active && m.round.elapsed===0 && !m.deaths && m.allies.length===2,'bad rematch');
           check(Array.from(m.board.rows.values()).every(row=>!row.kills&&!row.assists&&!row.deaths&&!row.held),'stale roster');
           const actors=m.allies.slice();
+          regroup();
           g.pause(); g.toMenu();
           check(!m.field.root.visible && !m.allies.length && actors.every(e=>!e.group.parent),'squad leaked into lobby');
         }
@@ -134,9 +178,10 @@ export async function checkSignal(page) {
       g.sound.beacon=originalCue;
       i.fallback=original.fallback; g.sound.ready=original.audio; g.sound.init=original.init;
     }
-    return {games,paths,cues:Object.fromEntries([...new Set(cues)].map(event=>[event,cues.filter(x=>x===event).length]))};
+    return {games,paths,formations,cues:Object.fromEntries([...new Set(cues)].map(event=>[event,cues.filter(x=>x===event).length]))};
   });
   assert.equal(result.games.length,6);
+  assert.equal(result.formations.length,18);
   for(const event of ['home','away','contested','count']) assert.ok(result.cues[event]>0,event);
   for(let i=0;i<result.paths.length;i+=2) {
     result.paths[i].forEach((length,j)=>{

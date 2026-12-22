@@ -192,6 +192,56 @@ test('a teammate entering the line of fire interrupts a burst before consuming a
   assert.equal(guard.burst,1);
 });
 
+test('ordered teammates cover opposite sides, keep their lane on a turn and queue at bottlenecks',()=>{
+  for(const narrow of [false,true]) {
+    const {game,match,squad,guard,mate:player,rival}=signalRange();
+    game.player=player;game.map={world:game.world,nav:{nodes:[]}};
+    player.body.pos.set(0,0,0);player.speed=0;
+    match.follow=true;
+    const other={...guard,slot:2,body:{...guard.body,pos:new Vector3()}};
+    const allies=match.allies=[guard,other];
+    squad.home=[player,...allies];squad.actors=allies;
+    if(narrow) for(const x of [-1.1,.65]) game.world.addBox(x,0,-8,x+.45,3,8);
+    let min=Infinity;
+    for(const e of allies) {
+      Object.assign(e,{group:{},passAt:0,stuckT:0,pass:null});
+      Object.assign(e.body,{vel:new Vector3(),step:.55,airStep:.2,snap:.45});
+      if(narrow) e.body.pos.set(0,0,e.slot===1?-2:2);
+      else e.body.pos.set(e.slot===1?-1:1,0,2.4);
+    }
+    squad.changePoint();
+    const step=()=>{
+      game.time+=1/30;
+      for(const e of allies) {
+        squad.move(e,1/30);
+        const {pos:q,radius,height}=e.body;
+        min=Math.min(min,q.distanceTo(player.body.pos));
+        assert.ok(game.world.bodyFree(q.x,q.y,q.z,radius,height));
+      }
+    };
+    for(let i=0;i<60;i++) step();
+    const [left,right]=allies.map(e=>e.body.pos);
+    if(narrow) {
+      assert.ok(left.z<0 && right.z>0,'hold the near side when the player blocks the path');
+      player.body.pos.z=-5;
+      for(let i=0;i<60;i++) step();
+      assert.ok(left.z< -2 && right.z< -1,'follow once the player has moved');
+    } else {
+      assert.ok(left.x< -1 && right.x>1);
+      assert.ok(allies.every(e=>!squad.blocked(e,rival) && atBeacon(e.body.pos,match.point)));
+      const before=left.clone();
+      player.yaw=.2;
+      for(let i=0;i<20;i++) step();
+      assert.equal(before.distanceTo(left),0,'a small aim correction should not move the squad');
+      player.yaw=Math.PI;
+      for(let i=0;i<60;i++) step();
+      assert.ok(left.x< -1 && right.x>1 && left.z<0 && right.z<0);
+      assert.ok(allies.every(e=>e.speedNow<.1));
+    }
+    assert.ok(min>.72,'do not pass through the player');
+  }
+});
+
 test('a stationary player at a junction cannot pin an advancing signal ally', () => {
   for (const narrow of [false,true]) {
     const {game,match,squad,guard,mate}=signalRange();

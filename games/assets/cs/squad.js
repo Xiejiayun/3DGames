@@ -9,6 +9,8 @@ const clamp = T.MathUtils.clamp;
 const jitter = () => Math.random()+Math.random()+Math.random()-1.5;
 const turnTowards = (a,b,step) => a+clamp(delta(b,a),-step,step);
 const targetEye = actor => actor.crouching ? .86 : 1.24-(actor.kneelK||0)*.34;
+// Lateral distance and distance behind the leader in metres.
+const offsets=[[1.72,1.1],[1.65,.15],[1.19,1.38],[.85,1.56],[1.6,-.67],[.95,-1.4],[0,1.8]];
 const skill = {
   easy:   {reaction:.49, spread:.035, damage:16},
   normal: {reaction:.38, spread:.030, damage:18},
@@ -20,6 +22,14 @@ export function signalSpawn(map, faction, leg=0, slot=0) {
   const [x,z]=faction==='ct' ? west : east;
   const offset=[0,1.45,-1.45][slot];
   return {x,y:0,z:z+offset,yaw:angle(target[0]-x,target[1]-z-offset)};
+}
+
+// Check both legs of a detour. Merely keeping the waypoint clear still
+// lets a short diagonal cut across the player's position.
+function clearsPlayer(a,b,h) {
+  const x=b.x-a.x, z=b.z-a.z;
+  const u=clamp(((h.x-a.x)*x+(h.z-a.z)*z)/Math.max(.001,x*x+z*z),0,1);
+  return (h.x-a.x-u*x)**2+(h.z-a.z-u*z)**2>=.88**2;
 }
 
 function clearShot(g,from,to,a=from.body.pos) {
@@ -73,6 +83,7 @@ export class Squad {
   }
 
   changePoint() {
+    this.heading=this.firstSide=null;
     for (const e of this.actors) {
       e.goal=stationOffset(this.match,e);
       e.repathT=0;
@@ -89,7 +100,7 @@ export class Squad {
       target:null,sees:false,senseT:0,react:0,alerted:false,kneel:false,kneelK:0,
       yaw:s.yaw,faceYaw:s.yaw,aimPitch:0,look:0,aimK:0,hipYaw:0,burst:0,kick:0,
       mag:e.magMax,reloadT:0,shotT:0,speedNow:0,path:[],repathT:0,stuckT:0,
-      listenUntil:0,listenYaw:s.yaw,listenStrength:0,shiftAt:0,passAt:0,pass:null,
+      listenUntil:0,listenYaw:s.yaw,listenStrength:0,shiftAt:0,passAt:0,pass:null,wing:null,
     });
     b.pos.set(s.x,s.y,s.z); b.vel.set(0,0,0); b.onGround=true; b.groundCol=null;
     e.group.rotation.set(0,s.yaw,0);
@@ -208,26 +219,110 @@ export class Squad {
     }
   }
 
+  // Give regrouping allies separate shoulders. Choose sides together so
+  // turning around swaps their roles instead of making them cross the player.
+  regroup(e) {
+    const g=this.game, hero=g.player, h=hero.body.pos, b=e.body;
+    if(this.heading==null || Math.abs(delta(hero.yaw,this.heading))>.48) {
+      this.heading=hero.yaw;
+      const [first,second]=this.match.allies;
+      const a=first.body.pos, b=second.body.pos;
+      const gap=(a.x-b.x)*Math.cos(this.heading)-(a.z-b.z)*Math.sin(this.heading);
+      if(first.alive && second.alive && Math.abs(gap)>.4) this.firstSide=Math.sign(gap);
+    }
+    const side=(e.slot===1?1:-1)*(this.firstSide||1);
+    const s=Math.sin(this.heading), c=Math.cos(this.heading);
+    const onPoint=atBeacon(h,this.match.point);
+    const spot=h.clone();
+    let fallback=null;
+    // Require a supported path all the way from the leader. Fall back
+    // to a single file in narrow passages.
+    for(const [across,back] of offsets) {
+      const behind=across ? back : back+(e.slot-1)*1.12;
+      spot.x=h.x+side*across*c+behind*s;
+      spot.z=h.z-side*across*s+behind*c;
+      spot.y=g.world.groundAt(spot.x,spot.z,b.radius,h.y+1.15);
+      if(Math.abs(spot.y-h.y)>1.15 || !g.world.walkableLink(h,spot,b.radius,b.height)) continue;
+      if(!onPoint || atBeacon(spot,this.match.point)) return spot;
+      fallback??=spot.clone();
+    }
+    return fallback;
+  }
+
+  // The nearest navigation junction can be directly under the player.
+  // Try the shorter side first, then a second supported turn around the
+  // player if the direct path cuts a corner or crosses the line of fire.
+  supportPath(e,goal) {
+    const g=this.game, h=g.player.body.pos, b=e.body, p=b.pos;
+    const walk=(a,c)=>g.world.walkableLink(a,c,b.radius,b.height);
+    const free=(a,c)=>clearsPlayer(a,c,h) && walk(a,c);
+    if(p.distanceToSquared(goal)<.38**2) return [];
+    if(free(p,goal)) return [goal];
+    const near=[], far=[];
+    const dx=goal.x-p.x, dz=goal.z-p.z;
+    const sign=(h.x-p.x)*dz-(h.z-p.z)*dx>0?-1:1;
+    const normal=Math.atan2(dx,dz)+sign*Math.PI*.5;
+    for(const reach of [1.28,1.05,1.62]) for(const offset of [0,1,-1,2,-2,3,-3,4,-4,5,-5,6]) {
+      const a=normal+offset*Math.PI/6;
+      const v=h.clone();
+      v.x+=reach*Math.sin(a);
+      v.z+=reach*Math.cos(a);
+      v.y=g.world.groundAt(v.x,v.z,b.radius,h.y+.85);
+      if(Math.abs(v.y-h.y)>.85 || !g.world.bodyFree(v.x,v.y,v.z,b.radius,b.height)) continue;
+      const start=free(p,v), end=free(v,goal);
+      if(start && end) return [v,goal];
+      if(start) near.push(v);
+      else if(end) far.push(v);
+    }
+    for(const a of near) for(const exit of far) if(free(a,exit)) return [a,exit,goal];
+    // There may be no space to pass on a ramp. Approach the leader
+    // from this side and wait for room instead of crossing their body.
+    if(walk(p,h)) {
+      const len=Math.hypot(p.x-h.x,p.z-h.z);
+      if(len>2.5) {
+        const hold=goal.copy(h).lerp(p,2.12/len);
+        hold.y=g.world.groundAt(hold.x,hold.z,b.radius,hold.y+b.step);
+        if(walk(p,hold)) return [hold];
+      }
+      goal.copy(p);
+      return [];
+    }
+    return route(g.map,p,goal,b.radius);
+  }
+
   move(e,dt) {
     const m=this.match, g=this.game, b=e.body, p=b.pos, hero=g.player;
     const follow=e.team==='home' && m.follow && hero.alive;
-    const destination=follow?hero.body.pos:e.goal;
+    const range=follow?p.distanceTo(hero.body.pos):0;
     e.repathT-=dt;
     if (e.repathT<=0 && b.onGround && (!follow || hero.body.onGround)) {
-      e.repathT=(follow?.38:1.2)+Math.random()*.16;
-      e.path=route(g.map,p,destination.clone(),b.radius);
+      const close=follow && range<7;
+      const spot=close ? this.regroup(e) : null;
+      e.repathT=close && hero.speed>.5 ? .14 : (follow?.38:1.2)+Math.random()*.16;
+      if(spot) {
+        // Preserve a turn already in progress across minor aim changes.
+        if(!e.wing || e.wing.distanceToSquared(spot)>.18**2 || (!e.path.length && p.distanceTo(spot)>.38)) {
+          e.path=this.supportPath(e,spot);
+          e.wing=spot;
+        }
+      } else {
+        e.wing=null;
+        e.path=route(g.map,p,(follow?hero.body.pos:e.goal).clone(),b.radius);
+      }
     }
-    while (e.path.length && p.distanceTo(e.path[0])<.32) e.path.shift();
+    while (e.path.length && p.distanceTo(e.path[0])<(e.wing && e.path.length>1 ? .095 : .32)) e.path.shift();
     const onPoint=atBeacon(p,m.point);
-    const near=follow ? p.distanceTo(destination)<(1.85+e.slot*.56) && clearShot(g,e,hero)
-      : onPoint && (p.distanceTo(destination)<.53 ||
-        (e.team==='home' && hero.alive && hero.body.pos.distanceTo(destination)<1.2 && p.distanceTo(destination)<1.7));
-    if (e.team==='home' && !follow && !near && e.path.length) this.passPlayer(e);
+    const near=follow ? (e.wing ? p.distanceTo(e.wing)<.38 : range<2.2 && clearShot(g,e,hero))
+      : onPoint && (p.distanceTo(e.goal)<.53 ||
+        (e.team==='home' && hero.alive && hero.body.pos.distanceTo(e.goal)<1.2 && p.distanceTo(e.goal)<1.7));
+    if(e.team==='home' && !follow && !near && e.path.length) this.passPlayer(e);
     const wp=e.path[0];
     let vx=0, vz=0;
     if (wp && !near) {
       const dx=wp.x-p.x, dz=wp.z-p.z, gap=Math.hypot(dx,dz);
-      const pace=follow && p.distanceTo(destination)>8 ? 8 : e.sees ? 3.65 : 5.75;
+      let pace=e.sees ? 3.65 : 5.75;
+      if(follow && range>8) pace=8;
+      else if(follow && !e.sees) pace=Math.max(pace,Math.min(9,(hero.speed||0)+.55));
       const speed=Math.min(pace,gap/Math.max(.001,dt));
       if (gap>.025) { vx=dx*speed/gap; vz=dz*speed/gap; }
     }
@@ -235,10 +330,18 @@ export class Squad {
     for (const other of e.team==='home'?this.home:this.away) {
       if (other===e || !other.alive) continue;
       const q=other.body.pos, dx=p.x-q.x, dz=p.z-q.z, d=Math.hypot(dx,dz);
-      const limit=other===hero ? 1.55 : .94;
+      const limit=other===hero ? (e.wing ? 1.02 : 1.55) : .94;
       if (d<limit && Math.abs(p.y-q.y)<1.2 && d>.001) {
         // Allow passage through a narrow choke with no supported detour.
-        const force=other===hero && wp && !near ? Math.min(2.6,(limit-d)*4) : (limit-d)*4;
+        let force=(limit-d)*4;
+        if(other===hero && wp && !near) force=Math.min(2.6,force);
+        else if(e.wing && other!==hero && dt>0) {
+          // These two actors are advanced sequentially. Only trim the
+          // component heading into the other body; keep tangential motion.
+          const radial=(vx*dx+vz*dz)/d;
+          const gap=Math.max(0,d-b.radius-other.body.radius);
+          force=Math.max(force,-gap/dt-radial);
+        }
         const push=force/d;
         vx+=dx*push; vz+=dz*push;
       }
@@ -249,7 +352,7 @@ export class Squad {
     e.speedNow=Math.hypot(p.x-x,p.z-z)/Math.max(dt,.0001);
     if (!near && e.speedNow<.25) {
       e.stuckT+=dt;
-      if (e.stuckT>.45) { e.repathT=0; e.stuckT=0; }
+      if (e.stuckT>.45) { e.wing=null; e.repathT=0; e.stuckT=0; }
     } else e.stuckT=0;
     if (!e.sees) {
       if (e.listenUntil>g.time) e.faceYaw=e.listenYaw;

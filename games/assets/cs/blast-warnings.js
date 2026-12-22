@@ -1,3 +1,5 @@
+import { smokeDepth } from './smoke.js';
+
 export const BLAST={
   frag:{fuse:3,radius:9.5,actorRadius:10.5,warning:13},
   drum:{fuse:2.3,radius:8,actorRadius:8.5,warning:10,height:.5},
@@ -19,6 +21,18 @@ export function blastFlash(eye,forward,x,y,z) {
   if(d>=16) return 0;
   const facing=d<.1?1:(dx*forward.x+dy*forward.y+dz*forward.z)/d;
   return .75*(1-d/16)*Math.max(0,Math.min(1,(facing+.15)/.95));
+}
+
+// The fireball and its unshadowed point light share one visibility test.
+// Use the viewer's actual position, including a moving replay camera.
+// Damage, impulse and warning bearings are independent of this adjustment.
+export function blastGlow(world,eye,origin,clouds,still) {
+  const {x,y,z}=origin;
+  if(!world.lineClear(x,y,z,eye.x,eye.y,eye.z)) return 0;
+  const range=Math.min(1,Math.hypot(x-eye.x,y-eye.y,z-eye.z)/6);
+  let gain=still ? .035+.11*range : .25+.75*range;
+  if(clouds) for(const cloud of clouds) gain*=Math.exp(-smokeDepth(cloud,x,y,z,eye.x,eye.y,eye.z));
+  return gain;
 }
 
 // Armed fuel drums and grenades share the same directional display. Use

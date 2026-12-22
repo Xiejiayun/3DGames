@@ -240,6 +240,59 @@ export async function checkCloseShot(page) {
   return data;
 }
 
+export async function checkBlastReplay(page) {
+  const data=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,p=g.player,r=g.replay,tape=r.tape;
+    const {mode,world,map}=g,motion=g.reduceMotion.mode;
+    try {
+      g.setMode('classic');g.beginLevel(1,'new');g.state='playing';
+      g.ui.hide('start');g.ui.show('hud');
+      // The first blast is visible to the camera. A wall to its left
+      // hides the second until the shoulder camera orbits past the edge.
+      const w=g.world=map.world=new world.constructor();
+      w.addBox(-1.2,0,-3,-1,3,1);
+      p.body.pos.set(0,0,0);p.yaw=p.pitch=0;p.applyCamera();p.avatar.update(0);
+      for(let i=0;i<=22;i++){
+        g.time=i/20;
+        if(i===6) {
+          g.fx.explosion(0,.1,-2);
+          g.fx.explosion(-2,.1,-1);
+        }
+        if(i===8) g.grenades.clouds.push({x:0,cy:.9,z:-1,r:2,age:1});
+        if(i===10) g.grenades.clouds.length=0;
+        tape.record(g);
+      }
+      g.finish();r.open();
+      const sample=time=>{
+        r.seek(time);r.update(performance.now(),'low');
+        return r.world.blasts.filter(m=>m.visible).map(m=>m.material.opacity);
+      };
+      g.reduceMotion.mode='system';
+      const normal=sample(.32);
+      g.reduceMotion.mode='reduced';
+      const soft=sample(.32),smoke=sample(.42),expired=sample(.81),rewound=sample(.32);
+      r.view(true);
+      const behind=sample(.32);
+      // Rotate left far enough to clear the wall's back corner.
+      r.orbit.yaw=-.4;
+      const orbit=sample(.32);
+      return {normal,soft,smoke,expired,rewound,behind,orbit,following:r.world.following};
+    } finally {
+      g.reduceMotion.mode=motion;r.close();
+      g.world=map.world=world;g.pause();g.toMenu();g.setMode(mode);
+    }
+  });
+  assert.equal(data.normal.length,1);
+  assert.equal(data.soft.length,1);
+  assert.ok(data.soft[0]>0 && data.soft[0]<.15 && data.soft[0]<=data.normal[0]);
+  assert.ok(data.smoke[0]<data.soft[0]*.25);
+  assert.deepEqual(data.expired,[]);
+  assert.deepEqual(data.rewound,data.soft);
+  assert.equal(data.behind.length,1);
+  assert.ok(data.following && data.orbit.length===2,JSON.stringify(data));
+  return data;
+}
+
 export async function checkReplayHighlights(page) {
   const result=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT,r=g.replay,t=r.tape,$=id=>document.getElementById(id);

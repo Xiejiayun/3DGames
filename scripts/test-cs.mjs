@@ -16,8 +16,9 @@ import { clipMuzzle, flashGain } from '../games/assets/cs/weapon-pose.js';
 import { PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Cases } from '../games/assets/cs/cases.js';
+import { movePuff, moveSpark, placePuff, riseFrom } from '../games/assets/cs/particles.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
-import { blastWarnings, blastExposure, blastFlash } from '../games/assets/cs/blast-warnings.js';
+import { blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
 import { recentDamage } from '../games/assets/cs/damage-cues.js';
 import { displayedHealth, recover, recoverActor } from '../games/assets/cs/vitals.js';
 import { ReplayTape, nearestShooter } from '../games/assets/cs/replay-tape.js';
@@ -867,6 +868,71 @@ test('blast exposure follows stance, corners, floors and the actual point of det
   body.pos.y=2.25;
   assert.equal(from(0,1.9,0),0);
   assert.equal(from(0,2.36,-4),1);
+});
+
+test('sparks sweep thin faces at all frame rates and keep the weapon hit intact',()=>{
+  const w=new PhysicsWorld();
+  w.addBox(-.02,0,-5,0,6,5);
+  w.addBox(-8,3,-8,8,3.03,8);
+  w.hit.t=7;
+  for(const hz of [20,25,30,60,90,120,144,240]) {
+    const p=new Float32Array([.08,3.5,0]),v=new Float32Array([-26,0,0]);
+    for(let i=0;i<hz;i++) {
+      moveSpark(w,p,v,0,16,1/hz);
+      if(i===0) assert.ok(Math.abs(v[0]-9.1)<.001,'first bounce retains 35% of normal speed');
+      assert.ok(p[0]>0 && p[1]>3.03 && v[0]>=0,hz+' Hz at '+i);
+    }
+  }
+  // The unrounded endpoint is just above the deck. In the Float32
+  // buffer it would lie inside, skipping the downward collision forever.
+  const pos=new Float32Array([2,3.030578,0]);
+  const vel=new Float32Array([0,(3.03000002-pos[1])*60+8/60,0]);
+  moveSpark(w,pos,vel,0,16,1/60);
+  assert.ok(pos[1]>3.03 && vel[1]>0);
+  assert.equal(w.hit.t,7);
+});
+
+test('fire and smoke start inside the room and slide along ceilings and ramps',()=>{
+  const w=new PhysicsWorld(),source=new Vector3(.5,1.9,0);
+  const roof=w.addBox(-10,2,-10,10,2.02,10);
+  w.addBox(-.02,0,-5,0,2,5);
+  const point=new Vector3(-2,2.6,1);
+  placePuff(w,source,point);
+  assert.ok(point.x>0 && point.y<2);
+  assert.ok(riseFrom(w,source,.6)<2);
+  const smoke={vx:-1,vy:2,vz:1},z=point.z;
+  for(let i=0;i<60;i++) {
+    smoke.vy+=.01;
+    movePuff(w,point,smoke,1/60);
+    assert.ok(point.y<2 && point.x>0);
+  }
+  assert.ok(point.z>z+.95);
+  roof.noRay=true;
+  assert.equal(riseFrom(w,source,.6),2.5);
+  const ramp=w.addRamp(1,-2,5,2,0,0,2,0,1);
+  const p=new Float32Array([2,.55,0]),v=new Float32Array([4,-8,0]);
+  moveSpark(w,p,v,0,16,.04);
+  assert.ok(p[1]>w.hAt(ramp,p[0],p[2]) && v[1]>0 && v[0]<0);
+});
+
+test('blast glow respects camera distance, reduced motion, cover and smoke without changing exposure',()=>{
+  const w=new PhysicsWorld(),eye=new Vector3(0,1.6,0);
+  const body={pos:new Vector3(),radius:.36,height:1.8};
+  const origin={x:0,y:.1,z:-8};
+  const gain=(still=false,clouds=[])=>blastGlow(w,eye,origin,clouds,still);
+  assert.equal(gain(),1);
+  assert.ok(gain(true)>0 && gain(true)<.15);
+  origin.z=-2;
+  assert.ok(gain()>0 && gain()<.6);
+  const cloud={x:0,cy:1,z:-1,r:2};
+  assert.ok(gain(false,[cloud])<gain()*.2);
+  assert.ok(gain(true,[cloud,cloud])<gain(true,[cloud]));
+  assert.equal(blastExposure(w,origin.x,origin.y,origin.z,body),1);
+  w.addBox(-2,0,-1.1,2,3,-1);
+  assert.equal(gain(),0);
+  assert.equal(gain(true),0);
+  eye.z=-1.5;
+  assert.ok(gain()>0,'a camera on the other side can see the detonation');
 });
 
 test('blast flash falls off across the view and warnings distinguish stable cover from a bounce',()=>{

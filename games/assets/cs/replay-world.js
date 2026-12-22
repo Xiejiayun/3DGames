@@ -3,6 +3,8 @@ import { SmokeVolumes, smokeBlocks } from './smoke.js';
 import { ReplayCamera } from './replay-camera.js';
 import { SupplyCases } from './supply-cases.js';
 import { flashGain, STILL_FLASH } from './weapon-pose.js';
+import { blastGlow } from './blast-warnings.js';
+import { riseFrom } from './particles.js';
 
 const axis=new T.Vector3(0,0,1), delta=new T.Vector3();
 const lens=new T.Vector3(), observer=new T.Vector3(), forward=new T.Vector3();
@@ -141,11 +143,13 @@ export class ReplayWorld {
       if(age<0) continue;
       if(age>.5) break;
       if(e.kind==='blast') {
+        const gain=blastGlow(this.collision,this.view.position,e,frame.a.clouds,this.game.reduceMotion.matches);
+        if(!gain) continue;
         const glow=this.blast(b++);
         glow.visible=true;
-        glow.position.set(e.x,e.y+.5,e.z);
-        glow.scale.setScalar(2+14*Math.sqrt(age));
-        glow.material.opacity=1-age*2;
+        glow.position.set(e.x,riseFrom(this.collision,e,.5),e.z);
+        glow.scale.setScalar(2+14*Math.sqrt(age*gain));
+        glow.material.opacity=gain*(1-age*2);
       }
       if(e.kind!=='line') continue;
       const barrel=this.following && e.barrel;

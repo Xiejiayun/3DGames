@@ -8118,6 +8118,7 @@ class Game {
     this.vmScene.environment = this.envTex;
     this.fitting.scene.environment = this.envTex;
     this.menuCamera();
+    this.warmed = new Set();
     this.warmUp(); this.ui.refreshStart(); this.ui.refreshMission(); this.ui.syncSettings();
 
     this.contextLost = false;
@@ -8131,6 +8132,7 @@ class Game {
       // Render targets lose their pixels even though ordinary canvas textures recover.
       if (this.envTex) this.envTex.userData.target.dispose();
       this.envTex = null; this.contextLost = false; this.last = -1;
+      this.warmed.clear();
       this.setQuality(Quality.pref); this.warmUp(); this.dirty = true;
       this.ui.siteStatus();
     });
@@ -8139,7 +8141,20 @@ class Game {
     this._frame = (now) => this.frame(now); requestAnimationFrame(this._frame);
   }
 
-  warmUp() { try { this.renderer.compile(this.scene, this.camera); this.renderer.compile(this.vmScene, this.vmCamera); } catch (err) { /* optional */ } }
+  warmUp() {
+    // Submit programs together before the first draw asks the driver for
+    // their status. The districts have different light counts. Medium and
+    // high share their shader variants, while low swaps materials and lights.
+    this.needsWarmUp = false;
+    const key = this.map.key + (Quality.resolve() === 'low' ? ':low' : ':lit');
+    if (this.warmed.has(key)) return;
+    try {
+      this.renderer.compile(this.scene, this.camera);
+      this.renderer.compile(this.vmScene, this.vmCamera);
+      this.renderer.compile(this.fitting.scene, this.fitting.camera);
+      this.warmed.add(key);
+    } catch { /* The renderer can also compile on first use. */ }
+  }
 
   get actorName() { return this.styles[this.faction]; }
   get difficulty() { return Difficulty.current; }
@@ -8214,6 +8229,7 @@ class Game {
       this.scene.background = new THREE.Color(this.map.background);
       this.scene.fog = this.map.fog;
       this.renderer.shadowMap.needsUpdate = Quality.cfg().shadows;
+      this.needsWarmUp = true;
     }
     this.sceneQuality();
     this.fx?.updateRain(0);
@@ -8620,6 +8636,7 @@ class Game {
       this.vmScene.environment = null;
     }
     this.fitting.scene.environment = this.scene.environment;
+    this.needsWarmUp = true;
     this.resetPerformance();
     this.ui.showcase.setQuality(); this.ui.showcase.needsThumbs = true;
     this.ui.syncSettings();
@@ -8673,6 +8690,8 @@ class Game {
   render() {
     const r = this.renderer;
     if (r.getContext().isContextLost()) return;
+    // Coalesce changes between frames, including rapid lobby selections.
+    if (this.needsWarmUp) this.warmUp();
     this.grenades.guide.update(this);
     for (const actor of this.enemies.list) actor.lightCone();
     r.clear();

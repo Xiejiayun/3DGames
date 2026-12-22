@@ -308,6 +308,7 @@ try {
     await page.waitForFunction(key => key === 'main' ? MIDNIGHT_PORT.contextLost : !MIDNIGHT_PORT.ui.showcase.ok, key);
     await page.evaluate(() => qaContext.restoreContext());
     await page.waitForFunction(key => key === 'main' ? !MIDNIGHT_PORT.contextLost : MIDNIGHT_PORT.ui.showcase.ok, key);
+    if (key === 'main') assert.equal(await page.evaluate(() => MIDNIGHT_PORT.warmed.size), 1);
   }
   report.progress = await checkProgress(page);
   report.audio = await checkAudio(page);

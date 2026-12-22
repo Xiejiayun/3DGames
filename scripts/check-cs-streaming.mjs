@@ -59,5 +59,26 @@ export async function checkStreaming(page) {
   assert.equal(requests,1);
   await page.unroute(summit);
   assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.map.key),'pier');
-  return {initial,attempts,requests};
+  const batches=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT, r=g.renderer, compile=r.compile, batches=[];
+    const names=new Map([[g.scene,'world'],[g.vmScene,'gear'],[g.fitting.scene,'lobby']]);
+    r.compile=function(scene,...args) {
+      batches.push([g.map.key,names.get(scene)]);
+      return compile.call(this,scene,...args);
+    };
+    try {
+      // Several settings and a cancelled selection can share a single frame.
+      g.setQuality('med'); g.activateMap(2); g.activateMap(0);
+      g.render(); g.render();
+      g.setQuality('high'); g.render();
+      g.setQuality('low'); g.render();
+      g.setQuality('med'); g.render();
+    } finally {
+      r.compile=compile;
+      g.setQuality('low');
+    }
+    return batches;
+  });
+  assert.deepEqual(batches,[['pier','world'],['pier','gear'],['pier','lobby']]);
+  return {initial,attempts,requests,batches};
 }

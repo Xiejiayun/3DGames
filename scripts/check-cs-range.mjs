@@ -11,7 +11,7 @@ export async function checkRange(page) {
     const records=campaign(),best=JSON.stringify(g.best);
     const advance=n=>{for(let j=0;j<n;j++) g.step(.04);};
     const games=[];
-    let seeks=0,lines=0;
+    let seeks=0,lines=0,shotLinks=0;
     i.fallback=true;
     g.sound.init=()=>{};g.sound.ready=false;
     try {
@@ -70,9 +70,15 @@ export async function checkRange(page) {
           check(g.stats.shots===4 && g.stats.hits===3 && round.bulls===2 && round.points===7,'shot accounting');
           const review=side==='ct' && difficulty==='normal';
           if(review) {
-            advance(445);
+            // A miss between the old exchange and the last 12 seconds
+            // belongs to the report, but must not link to either clip.
+            advance(210);
+            const next=round.targets[round.active];
+            shoot({...next,y:next.y+1.2});
+            check(range.samples[4]?.result==='range.miss' && !round.streak,'off plate');
+            advance(235);
             shoot(round.targets[round.active]);
-            check(round.points===10 && round.streak===2,'late hit');
+            check(round.points===10 && round.streak===1,'late hit');
             while(round.remaining>.041) g.step(.04);
           }
           // No late shot, even if a frame arrives after the deadline.
@@ -87,6 +93,30 @@ export async function checkRange(page) {
           board.querySelector('[data-gun="pistol"]').click();
           check(board.querySelector('.shot-stats strong').textContent===g.translate('st.shots',{shots:2,hits:1}),'gun filter');
           check(range.samples.filter(s=>s.dark).length===1 && range.samples[1].point.side>.2,'group coordinates');
+          const find=selector=>board.querySelector(selector);
+          const selected=()=>find('.shot-review');
+          find('.shot-next').click();
+          check(selected().dataset.shot==='1' && find('.shot-readout').textContent.includes(g.translate('range.outer')),'wrap by weapon');
+          find('.shot-prev').click();
+          check(selected().dataset.shot==='2' && !selected().disabled,'missing dark plate link');
+          selected().click();
+          check(g.state==='replay' && !replay.playing && replay.selected?.shot===2,'review shot');
+          replay.update(performance.now(),'low');
+          check(ui.$('replay-event').textContent.includes(g.translate('range.dark')) &&
+            ui.$('replay-vitals').textContent===g.translate('range.score',{points:4}) &&
+            !!ui.$('replay-marks').querySelector('.miss'),'dark plate replay');
+          replay.close();
+          check(!board.hidden && selected().dataset.shot==='2' && selected()===document.activeElement &&
+            find('[data-gun="pistol"]').getAttribute('aria-pressed')==='true','return to filtered shot');
+          shotLinks++;
+          if(review) {
+            find('[data-gun="sniper"]').click();
+            check(!selected().disabled && selected().dataset.shot==='5','last shot');
+            find('.shot-prev').click();
+            check(selected().disabled && selected().dataset.shot==='4','expired clip');
+            selected().click();
+            check(g.state==='won','linked unavailable shot');
+          }
           ui.$('btn-board').click();
           games.push([map.key,side,difficulty,round.points]);
           if(review) {
@@ -111,7 +141,7 @@ export async function checkRange(page) {
           w.select('sniper');advance(12);i.ads=true;advance(9);
           const t=range.round.targets[range.round.active];
           shoot({x:t.x+dx*.13,y:.6,z:t.z+dz*.13});
-          check(range.round.started && !range.round.points && !g.stats.hits && !range.samples[0].dark,'post scored');
+          check(range.round.started && !range.round.points && !g.stats.hits && range.samples[0].result==='range.frame','post scored');
           g.pause();g.toMenu();
           check(!range.field.root.visible && !range.round && !replay.tape.nodes.length,'range leaked');
         }
@@ -129,10 +159,11 @@ export async function checkRange(page) {
       g.setMode(mode);g.setFaction(faction);g.setDifficulty(difficulty);await g.setSite(site);
       g.sound.init=init;g.sound.ready=ready;i.fallback=fallback;
     }
-    return {games,seeks,lines};
+    return {games,seeks,lines,shotLinks};
   });
   assert.equal(result.games.length,18);
   assert.equal(result.lines,2160);
+  assert.equal(result.shotLinks,18);
   assert.ok(result.seeks>=6);
   return result;
 }

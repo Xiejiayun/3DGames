@@ -1,3 +1,5 @@
+import { reviewTargets } from './replay-tape.js';
+
 // Store only per-opponent totals at checkpoints. The links below are
 // derived from the two clips that are actually playable on this device.
 const total=()=>({dealt:0,taken:0,hits:0,wounds:0});
@@ -21,17 +23,7 @@ function validReport(data,stage,size) {
 }
 
 export function reviewContacts(tape) {
-  const targets=new Map();
-  if(tape.recording || tape.duration<.5) return targets;
-  for(const track of [tape.highlight,tape]) {
-    if(!track) continue;
-    for(const event of track.events) {
-      if(!Number.isInteger(event.opponent) || event.time<track.startTime || event.time>track.end) continue;
-      const last=targets.get(event.opponent);
-      if(!last || event.time>=last.event.time) targets.set(event.opponent,{event,track});
-    }
-  }
-  return targets;
+  return reviewTargets(tape,'opponent');
 }
 
 export class CombatReport {

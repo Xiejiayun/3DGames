@@ -8,7 +8,7 @@ import { TINT, signalClock, signalControl } from './signal-field.js';
 const $=id=>document.getElementById(id);
 const label=t=>t.toFixed(1)+'s';
 const isContact=e=>e.kind==='hit' || e.kind==='kill' || e.kind==='hurt';
-const isBookmark=e=>isContact(e) || e.kind==='objective';
+const isBookmark=e=>isContact(e) || e.kind==='miss' || e.kind==='objective';
 
 export class RoundReplay {
   constructor(game) {
@@ -190,9 +190,9 @@ export class RoundReplay {
     let button=$('btn-review');
     if(this.selected) {
       g.ui.showBoard(true);
-      const slot=this.selected.opponent;
+      const selector=g.rangeMode ? '.shot-review' : '[data-opponent="'+this.selected.opponent+'"]';
       this.selected=null;
-      button=$('end-board').querySelector('[data-opponent="'+slot+'"]') || $('btn-board');
+      button=$('end-board').querySelector(selector) || $('btn-board');
     }
     if(g.input.pad.active) g.input.pad.menu.enter('result',button);
     else {
@@ -339,12 +339,12 @@ export class RoundReplay {
     const note=$('replay-event');
     note.dataset.objective=String(recent?.kind==='objective');
     if(g.rangeMode) {
-      // A hit may fall between two recorded poses. Its bookmark should
-      // show the score awarded on that shot even before the next sample.
+      // Score the exact shot even if its bookmark falls between poses.
       const points=recent && recent.time>a.time ? recent.points : a.rangePoints;
       $('replay-vitals').textContent=tr('range.score',{points});
-      note.dataset.incoming='false';
-      note.textContent=recent ? tr(recent.value===3?'range.center':'range.outer')+' · '+recent.range+' m' : '';
+      note.dataset.incoming=String(recent?.kind==='miss');
+      note.textContent=recent ? tr('group.shot',{n:recent.shot+1})+' · '+tr(recent.result)+
+        (recent.range!=null?' · '+recent.range+' m':'') : '';
       return;
     }
     $('replay-vitals').textContent=(this.rival && follow ? tr('you')+' · ' : '')+(hp??a.hp)+' HP';

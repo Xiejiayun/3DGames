@@ -22,6 +22,23 @@ export function nearestShooter(track,time,preferred=null) {
   return selected;
 }
 
+// Reports link only to events retained in a playable clip. The end of
+// the round wins ties so adjacent late shots stay on the same timeline.
+export function reviewTargets(tape,key) {
+  const targets=new Map();
+  if(tape.recording || tape.duration<.5) return targets;
+  for(const track of [tape.highlight,tape]) {
+    if(!track) continue;
+    for(const event of track.events) {
+      const id=event[key];
+      if(!Number.isInteger(id) || event.time<track.startTime || event.time>track.end) continue;
+      const last=targets.get(id);
+      if(!last || event.time>=last.event.time) targets.set(id,{event,track});
+    }
+  }
+  return targets;
+}
+
 function storePose(node,data,i) {
   node.position.toArray(data,i);
   node.quaternion.toArray(data,i+3);

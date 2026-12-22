@@ -27,6 +27,7 @@ export class ShootingRange {
     const g=this.game;
     this.round=new RangeRound(g.map.key,g.difficulty);
     this.samples=[];
+    this.selection={slot:'',shot:null};
     this.field??=new RangeField(g);
     this.field.reset(g.map.key,this.round);
     this.record=false;
@@ -37,6 +38,7 @@ export class ShootingRange {
     if(this.field) this.field.root.visible=false;
     this.round=null;
     this.samples=null;
+    this.selection=null;
   }
 
   tick(elapsed) {
@@ -55,28 +57,33 @@ export class ShootingRange {
 
   shot(hit,{x,y,z},vx,vy,vz,limit) {
     const g=this.game, r=this.round;
-    if(hit?.normal) {
+    const frame=!!hit?.normal;
+    if(frame) {
       const {point:p,normal:n}=hit;
       g.fx.impact(p.x,p.y,p.z,n.x,n.y,n.z,{mat:'metal'},false);
       hit=null;
     }
     const dark=!!hit && hit.lane!==r.active;
     const point=dark ? null : hit || r.project(r.targets[r.active],x,y,z,vx,vy,vz,limit);
-    const value=r.shoot(hit);
-    this.samples.push({slot:g.weapons.current,point,dark,value});
+    const lane=r.active,shot=this.samples.length,value=r.shoot(hit);
+    const result=value===3 ? 'range.center' : value ? 'range.outer' :
+      dark ? 'range.dark' : frame ? 'range.frame' : 'range.miss';
+    this.samples.push({slot:g.weapons.current,point,dark,value,lane,at:r.elapsed,result});
+    g.replay.tape.event(g.time,value?'hit':'miss',{
+      shot,value,points:r.points,result,range:hit ? Math.round(hit.t) : null,
+    });
     if(!hit) { this.noticeUntil=0; return; }
     const {dx,dz}=r.line, target=r.targets[hit.lane];
     g.fx.impact(target.x-dz*hit.side,target.y+hit.height,target.z+dx*hit.side,
       -dx,0,-dz,{mat:'metal'},false);
     this.field.strike(hit,r.elapsed);
     this.field.update(r);
-    this.notice=value===3 ? 'range.center' : value ? 'range.outer' : 'range.dark';
+    this.notice=result;
     this.noticeUntil=r.elapsed+.62;
     if(!value) return;
     g.stats.hits++;
     g.ui.hitmarker(false,hit.bull);
     g.sound.hitmarker(false,hit.bull);
-    g.replay.tape.event(g.time,'hit',{value,points:r.points,range:Math.round(hit.t)});
   }
 
   finish() {
@@ -132,7 +139,7 @@ export class ShootingRange {
     brief.appendChild(badge);
   }
 
-  report(board) { renderGroup(board,this.samples,this.game.translate); }
+  report(board) { renderGroup(board,this.samples,this.game.translate,this.game.replay,this.selection); }
 
   result(ui) {
     const g=this.game, tr=g.translate, r=this.round;

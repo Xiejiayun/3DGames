@@ -253,11 +253,23 @@ export async function checkTouch(page) {
     });
     await send('touchCancel');
     await checkBearings();
+    await page.setViewportSize({width:384,height:300});
+    await page.waitForFunction(()=>{
+      const stick=document.getElementById('touch-stick').getBoundingClientRect();
+      return document.querySelector('.touch-tools').getBoundingClientRect().bottom<stick.top;
+    });
     await send('touchStart',await center('[data-pad="next"]'));
     await page.locator('#slots.picking').waitFor({state:'visible'});
+    assert.ok(await page.evaluate(()=>{
+      const slots=document.getElementById('slots').getBoundingClientRect();
+      const tools=document.querySelector('.touch-tools').getBoundingClientRect();
+      return slots.bottom<tools.top && !document.getElementById('objective').offsetHeight;
+    }),'held picker leaves both thumbs clear');
     await send('touchMove',await center('[data-slot="pistol"]'));
     await send('touchEnd');
     await page.waitForFunction(()=>MIDNIGHT_PORT.weapons.current==='pistol');
+    await page.locator('#objective').waitFor({state:'visible'});
+    await page.setViewportSize({width:320,height:480});
     await tap('[data-pad="pause"]');
     await page.locator('#pause').waitFor({state:'visible'});
     assert.equal(await page.locator('#pause-options').evaluate(el=>el.scrollTop),0);

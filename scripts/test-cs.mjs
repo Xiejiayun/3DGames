@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { test } from 'node:test';
 import { atBeacon, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
 import { RANGE, rangeSpawn, RangeRound } from '../games/assets/cs/range-rules.js';
-import { shotGroup } from '../games/assets/cs/range-report.js';
+import { shotGroup, pickShot } from '../games/assets/cs/range-report.js';
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
 import { SMOKE, SmokeVolumes, smokeDepth, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { ThrowGuide } from '../games/assets/cs/throw-guide.js';
@@ -25,7 +25,7 @@ import { Acoustics } from '../games/assets/cs/acoustics.js';
 import { blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
 import { recentDamage } from '../games/assets/cs/damage-cues.js';
 import { displayedHealth, recover, recoverActor } from '../games/assets/cs/vitals.js';
-import { ReplayTape, nearestShooter } from '../games/assets/cs/replay-tape.js';
+import { ReplayTape, reviewTargets, nearestShooter } from '../games/assets/cs/replay-tape.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
 import { movePlayer, Recoil, recoverSpread } from '../games/assets/cs/handling.js';
@@ -146,6 +146,43 @@ test('shot group filters guns and excludes unrelated targets from the plot and m
   assert.deepEqual(shotGroup(samples,'ar').marks.map(m=>m.kind),['bulls','outer']);
   assert.equal(shotGroup(samples,'pistol').info.mean,'—');
   assert.equal(shotGroup(samples,'sniper').marks.length,0);
+});
+
+test('practice marks select visible shots without mixing filters, including coincident hits',()=>{
+  const data=[
+    {slot:'ar',point:{side:.50,height:.2},value:1},
+    {slot:'pistol',point:{side:.1,height:0},value:3},
+    {slot:'ar',dark:true,point:null,value:0},
+    {slot:'ar',point:{side:1,height:0},value:0},
+    {slot:'ar',point:{side:.503,height:.199},value:1},
+    {slot:'ar',point:{side:-.76,height:-.08},value:0},
+  ];
+  const {marks,shots}=shotGroup(data,'ar');
+  assert.deepEqual(shots,[0,2,3,4,5]);
+  assert.deepEqual(marks.map(m=>m.shot),[0,4,5]);
+  for(const width of [116,155,182,228,480]) {
+    const at=(s,h,last)=>pickShot(marks,s*width*224/432,-h*width*224/432,width,last);
+    assert.equal(at(.5,.2),0);
+    assert.equal(at(.5,.2,0),4);
+    assert.equal(at(.5,.2,4),0);
+    assert.equal(at(-.76,-.08),5);
+    assert.equal(at(0,0),undefined);
+  }
+  assert.equal(pickShot([],0,0,175),undefined);
+  assert.equal(pickShot(marks,0,0,0),undefined);
+});
+
+test('shot review links only retained shots and picks the end clip on overlap',()=>{
+  const old={time:1,shot:0,kind:'miss'},overlap={time:4,shot:1,kind:'hit'};
+  const recent={time:8,shot:3,kind:'miss'};
+  const tape={startTime:4,end:8,duration:4,events:[{time:3.99,shot:2},overlap,recent],
+    highlight:{startTime:1,end:4,events:[old,overlap,{time:4.01,shot:4}]}};
+  const links=reviewTargets(tape,'shot');
+  assert.deepEqual([...links.keys()],[0,1,3]);
+  assert.equal(links.get(0).track,tape.highlight);
+  assert.equal(links.get(1).track,tape);
+  assert.equal(links.get(3).event,recent);
+  assert.equal(reviewTargets(tape,'opponent').size,0);
 });
 
 test('a reload is reversible and the lifted magazine clears the view during the exchange',()=>{

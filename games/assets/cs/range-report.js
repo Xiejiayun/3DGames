@@ -1,13 +1,15 @@
 import { RANGE } from './range-rules.js';
+import { reviewTargets } from './replay-tape.js';
 
 const radius=.9, colors={bulls:'#ffd270',outer:'#87eaff',miss:'#ff968c'};
 
 export function shotGroup(samples,slot) {
-  const marks=[];
+  const marks=[],shots=[];
   const info={shots:0,hits:0,bulls:0,outer:0,miss:0,dark:0,hidden:0};
   let distance=0;
-  for(const s of samples) {
+  for(const [shot,s] of samples.entries()) {
     if(slot && s.slot!==slot) continue;
+    shots.push(shot);
     ++info.shots;
     const kind=s.value===3 ? 'bulls' : s.value ? 'outer' : 'miss';
     ++info[kind];
@@ -16,15 +18,35 @@ export function shotGroup(samples,slot) {
     const {side,height}=s.point;
     const error=Math.hypot(side,height);
     if(s.value) { distance+=error; ++info.hits; }
-    if(error<=radius) marks.push({side,height,kind});
+    if(error<=radius) marks.push({side,height,kind,shot});
   }
   info.hidden=info.shots-marks.length;
   info.mean=info.hits ? Math.round(100*distance/info.hits)+' cm' : '—';
-  return {info,marks};
+  return {info,marks,shots};
 }
 
-function draw(canvas,marks) {
-  const ctx=canvas.getContext('2d'), half=canvas.width/2, scale=(half-16)/radius;
+// The same scale drives rendering and picking. Prefer the nearest point.
+// Repeated taps on indistinguishable marks cycle through their shot numbers.
+const extent=480, pixelsPerMeter=(extent/2-16)/radius;
+export function pickShot(marks,x,y,width,current) {
+  if(!width) return;
+  const scale=width/extent*pixelsPerMeter;
+  let best=Infinity;
+  const near=[];
+  for(const m of marks) {
+    const d=Math.hypot(x-scale*m.side,y+scale*m.height);
+    if(d>16) continue;
+    best=Math.min(best,d);
+    near.push({d,shot:m.shot});
+  }
+  if(!near.length) return;
+  const group=near.filter(m=>m.d<=best+2);
+  const at=group.findIndex(m=>m.shot===current);
+  return at<0 ? group.find(m=>m.d===best).shot : group[(at+1)%group.length].shot;
+}
+
+function draw(canvas,marks,current) {
+  const ctx=canvas.getContext('2d'), half=canvas.width/2, scale=pixelsPerMeter;
   ctx.setTransform(1,0,0,1,half,half);
   ctx.clearRect(-half,-half,2*half,2*half);
   const ring=(r,color,fill)=>{
@@ -55,9 +77,16 @@ function draw(canvas,marks) {
       ctx.fill();ctx.stroke();
     }
   }
+  const selected=marks.find(m=>m.shot===current);
+  if(selected) {
+    ctx.beginPath();
+    ctx.arc(selected.side*scale,-selected.height*scale,13,0,Math.PI*2);
+    ctx.strokeStyle='#051421';ctx.lineWidth=6;ctx.stroke();
+    ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.stroke();
+  }
 }
 
-export function renderGroup(board,samples,tr) {
+export function renderGroup(board,samples,tr,replay,selection) {
   const create=(tag,cls)=>{
     const el=document.createElement(tag);
     if(cls) el.className=cls;
@@ -66,18 +95,66 @@ export function renderGroup(board,samples,tr) {
   const panel=create('section','shot-report'), filters=create('div','shot-filters');
   panel.setAttribute('aria-label',tr('range.group'));
   const body=create('div','shot-body'), canvas=create('canvas'), details=create('div','shot-stats');
-  canvas.width=canvas.height=480;
+  canvas.width=canvas.height=extent;
   canvas.setAttribute('role','img');
   details.setAttribute('aria-live','polite');
-  const caption=create('p');
+  const caption=create('p'), readout=create('div','shot-readout'), nav=create('div','shot-nav');
+  readout.setAttribute('role','status');
+  const prev=create('button','shot-prev'), next=create('button','shot-next'), review=create('button','shot-review');
+  for(const button of [prev,review,next]) button.type='button';
+  prev.setAttribute('aria-label',tr('group.prev'));
+  next.setAttribute('aria-label',tr('group.next'));
+  review.setAttribute('aria-controls','replay');
+  nav.append(prev,review,next);
   body.append(canvas,details);
-  panel.append(filters,body,caption);
+  panel.append(filters,body,readout,nav,caption);
   board.replaceChildren(panel);
 
+  const targets=reviewTargets(replay.tape,'shot');
+  let group;
+  function inspect(shot) {
+    selection.shot=shot;
+    const s=samples[shot], values={n:shot+1};
+    draw(canvas,group.marks,shot);
+    const text=create('span'), result=create('b');
+    text.textContent=[s.at.toFixed(2)+'s',tr('slot.'+s.slot),tr('group.plate',{n:s.lane+1})].join(' · ');
+    result.textContent=tr(s.result);
+    result.style.color=s.value===3 ? colors.bulls : s.value ? colors.outer : colors.miss;
+    readout.replaceChildren(text,result);
+    const focused=document.activeElement===review;
+    review.disabled=!targets.has(shot);
+    review.textContent=tr(review.disabled?'group.noClip':'group.review',values);
+    review.dataset.shot=String(shot);
+    if(focused && review.disabled) next.focus({preventScroll:true});
+  }
+
+  function move(delta) {
+    const {shots}=group;
+    inspect(shots[(shots.indexOf(selection.shot)+delta+shots.length)%shots.length]);
+  }
+  prev.addEventListener('click',()=>move(-1));
+  next.addEventListener('click',()=>move(1));
+  review.addEventListener('click',()=>{
+    const target=targets.get(selection.shot);
+    if(target) replay.open(target);
+  });
+  canvas.addEventListener('click',event=>{
+    const b=canvas.getBoundingClientRect();
+    const shot=pickShot(group.marks,event.clientX-b.left-b.width/2,event.clientY-b.top-b.height/2,b.width,selection.shot);
+    if(shot==null) return;
+    inspect(shot);
+    if(!review.disabled) review.focus({preventScroll:true});
+    else if(!next.disabled) next.focus({preventScroll:true});
+  });
+
   function select(slot) {
+    selection.slot=slot;
     for(const button of filters.children) button.setAttribute('aria-pressed',String(button.dataset.gun===slot));
-    const {info,marks}=shotGroup(samples,slot);
-    draw(canvas,marks);
+    group=shotGroup(samples,slot);
+    const {info,shots,marks}=group;
+    prev.disabled=next.disabled=shots.length<2;
+    canvas.classList.toggle('selectable',marks.length>0 && shots.length>1);
+    inspect(shots.includes(selection.shot) ? selection.shot : shots.findLast(i=>targets.has(i))??shots.at(-1));
     canvas.setAttribute('aria-label',tr('range.chart',info));
     const title=create('strong');
     title.textContent=(slots.length===1 ? tr('slot.'+slot)+' · ' : '')+tr('st.shots',info);
@@ -92,7 +169,8 @@ export function renderGroup(board,samples,tr) {
       label.append(tr('group.'+key));number.textContent=String(info[key]);
       row.append(label,number);details.append(row);
     }
-    caption.textContent=tr('range.plot')+(info.hidden?' '+tr('range.hidden',info):'');
+    caption.textContent=[tr('range.plot'),info.hidden && tr('range.hidden',info),
+      shots.length>1 && tr('group.pick')].filter(Boolean).join(' ');
   }
 
   const slots=['pistol','ar','sniper'].filter(slot=>samples.some(s=>s.slot===slot));
@@ -105,5 +183,5 @@ export function renderGroup(board,samples,tr) {
     button.addEventListener('click',()=>select(slot));
     filters.append(button);
   }
-  select(slots.length===1?slots[0]:'');
+  select(slots.length===1 ? slots[0] : selection.slot);
 }

@@ -14,7 +14,7 @@ const rows={
   ],
   shop:['.shop-item','#shop-close'],
   route:['#guide-options button','#guide-switch'],
-  result:['#btn-review','#end-board button','#btn-next,#btn-board,#btn-end-restart,#btn-end-menu'],
+  result:['#btn-review','#end-board .shot-filters button','#end-board .shot-nav button','#end-board [data-opponent]','#btn-next,#btn-board,#btn-end-restart,#btn-end-menu'],
 };
 const defaultFocus={
   menu:'#btn-continue:not([hidden]),#btn-deploy', paused:'#btn-resume', shop:'.shop-item.sel',

@@ -2116,6 +2116,10 @@ const I18N = {
     'range.hard': 'Faster plates with a longer side-to-side sweep.',
     'range.ready': 'Fire to start', 'range.streak': 'Streak ×{streak}', 'range.score': '{points} pts',
     'range.center': 'Bullseye +3', 'range.outer': 'Hit +1', 'range.dark': 'Dark plate · 0',
+    'range.miss':'Miss · 0', 'range.frame':'Stand · 0',
+    'group.shot':'Shot {n}', 'group.review':'Review shot {n}', 'group.noClip':'#{n} · No clip',
+    'group.prev':'Previous shot', 'group.next':'Next shot', 'group.plate':'Lit plate {n}',
+    'group.pick':'Select a mark or use ← → to step through shots.',
     'range.complete': 'Time’s up', 'range.record': 'New best · {points} pts', 'range.best': 'Best · {points} pts',
     'range.hits': 'Hits', 'range.bulls': 'Bullseyes', 'range.longest': 'Best streak', 'range.shots': 'Shots',
     'range.split': '{bulls} bullseyes × 3  +  {outer} outer hits × 1', 'range.again': 'Try again',
@@ -2465,6 +2469,10 @@ const I18N = {
     'range.hard': '靶盘移动更快，左右移动的距离也更长。',
     'range.ready': '开枪开始', 'range.streak': '连中 ×{streak}', 'range.score': '{points} 分',
     'range.center': '靶心 +3', 'range.outer': '命中 +1', 'range.dark': '暗靶 · 0 分',
+    'range.miss':'脱靶 · 0 分', 'range.frame':'击中支架 · 0 分',
+    'group.shot':'第 {n} 发', 'group.review':'回看第 {n} 发', 'group.noClip':'第 {n} 发 · 无录像',
+    'group.prev':'上一发', 'group.next':'下一发', 'group.plate':'{n} 号亮靶',
+    'group.pick':'点选弹着或按 ← → 逐发查看。',
     'range.complete': '试射结束', 'range.record': '新纪录 · {points} 分', 'range.best': '最佳 · {points} 分',
     'range.hits': '命中', 'range.bulls': '靶心', 'range.longest': '最多连中', 'range.shots': '开火次数',
     'range.split': '靶心 {bulls} 次 × 3  +  外圈 {outer} 次 × 1', 'range.again': '再练一次',
@@ -5822,6 +5830,17 @@ class Input {
         g.ui.showBoard(false);
         g.ui.$('btn-board').focus({preventScroll:true});
         return;
+      }
+      if (result && g.rangeMode && !e.altKey && !e.ctrlKey && !e.metaKey &&
+          (raw==='ArrowLeft' || raw==='ArrowRight')) {
+        const step=g.ui.$('end-board').querySelector(raw==='ArrowLeft'?'.shot-prev':'.shot-next');
+        if(step && !step.disabled) {
+          e.preventDefault(); step.click();
+          const review=g.ui.$('end-board').querySelector('.shot-review:enabled');
+          (review || step).focus({preventScroll:true});
+          step.scrollIntoView({block:'nearest'});
+          return;
+        }
       }
       if (result && ['ArrowUp','ArrowDown','PageUp','PageDown'].includes(raw)) {
         e.preventDefault();

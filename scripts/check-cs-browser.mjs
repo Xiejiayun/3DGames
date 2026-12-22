@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { startAssetServer } from './_test-utils.mjs';
 import { checkRescue } from './check-cs-rescue.mjs';
-import { checkCombat } from './check-cs-combat.mjs';
+import { checkCombat, checkCoverShots } from './check-cs-combat.mjs';
 import { checkThrows } from './check-cs-throws.mjs';
 import { checkTouch } from './check-cs-touch.mjs';
 import { checkStreaming } from './check-cs-streaming.mjs';
@@ -77,6 +77,7 @@ try {
   report.cover = await checkCoverPose(page);
   report.search = await checkSearch(page);
   report.combat = await checkCombat(page);
+  report.coverShots = await checkCoverShots(page);
   report.throws = await checkThrows(page);
   report.motion = await checkMotion(page);
   report.backup = await checkBackup(page);

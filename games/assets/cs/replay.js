@@ -262,6 +262,7 @@ export class RoundReplay {
     cue.hidden=dir===null;
     if(dir!==null) cue.style.transform='rotate('+dir+'rad)';
     note.dataset.incoming=String(recent?.kind==='hurt');
-    note.textContent=recent ? tr('review.'+recent.kind,recent)+(recent.range!=null?' · '+recent.range+' m':'') : '';
+    note.textContent=recent ? tr('review.'+recent.kind,recent)+(recent.range!=null?' · '+recent.range+' m':'')+
+      (recent.through?' · '+tr('review.through'):'') : '';
   }
 }

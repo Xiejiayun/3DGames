@@ -1,5 +1,73 @@
 // Simulate input transitions between animation frames and trace against the
 // actual articulated models. Keep the browser's real collision world and HUD.
+export async function checkCoverShots(page) {
+  return page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,w=g.weapons,i=g.input,p=g.player,tape=g.replay.tape;
+    const {world,mode,faction}=g, ready=g.sound.ready;
+    const check=(ok,name)=>{if(!ok) throw Error('Cover shot · '+name);};
+    const test=back=>{
+      g.beginLevel(1,'new');
+      g.state='playing';
+      const actor=g.enemies.list[0];
+      for(const e of g.enemies.list) e.alive=e===actor && back!=='drum';
+      actor.body.pos.set(0,0,-9);actor.yaw=Math.PI;actor.kneelK=0;actor.animate(0);actor.hp=100;
+      const scene=g.world=new world.constructor(), h=back==='drum'?.52:1.2;
+      p.body.pos.set(0,0,0);p.yaw=p.pitch=0;p.applyCamera();
+      g.camera.position.set(0,h,0);g.camera.lookAt(0,h,-10);g.camera.updateMatrixWorld();
+      scene.addBox(-30,-1,-30,30,0,30,{ground:true});
+      scene.addBox(-1,0,-4.3,1,2.5,-3,{mat:'wood'});
+      if(back==='wall') scene.addBox(-2,0,-7.5,2,2.5,-7,{mat:'concrete'});
+      const drum={hot:true,fuse:0,x:0,z:-7.3,hp:60};
+      if(back==='drum') {
+        const box=scene.addBox(-.3,0,-7.6,.3,.9,-7,{mat:'metal'});
+        box.drum=drum;box.round=true;
+      }
+      tape.record(g);
+      g.time=.1;i.firePressed=true;w.update(1/60);tape.record(g);
+      const lines=tape.events.filter(e=>e.kind==='line');
+      const marks=g.fx.decals.marks.map(m=>+m[0].z.toFixed(3));
+      check(lines.length===2 && lines[0].bz===-3 && lines[0].barrel &&
+        lines[1].az===-4.3 && !lines[1].barrel && lines[1].travel===4.3,'two segments');
+      check(marks[0]===-2.998 && marks[1]===-4.302,'entry and exit marks');
+      check(g.stats.shots===1 && g.stats.hits===Number(back==='actor'),'one trigger press');
+      const hit=tape.events.find(e=>e.kind==='hit');
+      check(!!hit?.through===(back==='actor') &&
+        g.ui.el.hit.classList.contains('through')===(back==='actor'),'feedback');
+      const behind=g.fx.tracers.find(t=>t.on && t.oz===-4.3);
+      check(behind && !behind.mesh.visible,'premature exit');
+      g.fx.update(.01);
+      check(behind.mesh.visible && behind.mesh.position.z < -4.3,'exit segment');
+      if(back==='wall') check(marks[2]===-6.998 && actor.hp===100,'second wall');
+      if(back==='drum') check(Math.abs(drum.hp-44.6)<.001 && drum.fuse>0,'second contact');
+      if(back==='actor') check(Math.abs(actor.hp-84.6)<.001,'reduced damage');
+      g.world=world;
+      if(back==='actor') {
+        g.time=.8;g.finish();g.replay.open();g.replay.play(false);
+        const seek=t=>{g.replay.seek(t);g.replay.update(performance.now(),'low');};
+        seek(.101);
+        const view=g.replay.world;
+        check(view.lines.filter(m=>m.visible).length===1,'early replay segment');
+        seek(.14);
+        check(view.lines.filter(m=>m.visible).length===2 && !view.blasts.some(m=>m.visible),
+          'unexpected second muzzle flash');
+        check(document.getElementById('replay-event').textContent.includes(g.translate('review.through')),'replay label');
+        g.replay.close();
+      } else g.pause();
+      g.toMenu();
+      return {end:lines[1].bz,marks};
+    };
+    try {
+      g.setMode('classic');g.setFaction('ct');g.sound.ready=false;
+      w.currentSpread=()=>0;
+      return {actor:test('actor'),wall:test('wall'),drum:test('drum')};
+    } finally {
+      delete w.currentSpread;g.world=world;g.sound.ready=ready;
+      if(g.state==='replay') g.replay.close();
+      g.pause();g.toMenu();g.setMode(mode);g.setFaction(faction);
+    }
+  });
+}
+
 export async function checkCombat(page) {
   return page.evaluate(() => {
     const g = MIDNIGHT_PORT, w = g.weapons, i = g.input, p = g.player;

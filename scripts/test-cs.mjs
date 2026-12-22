@@ -20,6 +20,17 @@ import { slideBody } from '../games/assets/cs/fall.js';
 import { KeyBindings } from '../games/assets/cs/keys.js';
 import { PAD, PadState, standardDevice } from '../games/assets/cs/pad-state.js';
 import { drawHeight, placeLabel, TacticalPlot } from '../games/assets/cs/tactical-map.js';
+import { playerShot } from '../games/assets/cs/cover-shot.js';
+
+const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
+const physics = html.slice(html.indexOf('class PhysicsWorld {'), html.indexOf('const CONT_DEFS ='));
+const { PhysicsWorld, NavGraph } = vm.runInNewContext(`
+  const CFG = { gravity: 23 };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  ${physics}
+  ({ PhysicsWorld, NavGraph });
+`);
 
 test('tactical map separates teammates at a beacon without shifting live radar bearings',()=>{
   const canvas={width:800,height:550};
@@ -47,6 +58,48 @@ test('tactical map separates teammates at a beacon without shifting live radar b
     beginPath(){},moveTo(){},lineTo(){},stroke(){}};
   for(const dy of [-4,-1.8,0,1.8,4]) drawHeight(ctx,10,10,15,dy,'blue');
   assert.deepEqual(seen,[1,-1]);
+});
+
+test('player shots cross one crate or one thin panel and stop at the next contact',()=>{
+  const actors={raycast:(x,y,z,dx,dy,dz,limit)=>limit>12 ? {t:12} : null};
+  for(const axis of [0,1,2]) for(const sign of [-1,1]) {
+    const world=new PhysicsWorld(), o={x:0,y:0,z:0}, dir=[0,0,0];
+    dir[axis]=sign;
+    const slab=(dist,depth,mat)=>{
+      const lo=[-2,-2,-2],hi=[2,2,2];
+      lo[axis]=sign===1 ? dist : -dist-depth;
+      hi[axis]=lo[axis]+depth;
+      return world.addBox(...lo,...hi,{mat});
+    };
+    const trace=scoped=>playerShot(world,actors,o,...dir,scoped,100);
+    assert.equal(trace().target.t,12);
+    const c=slab(3,.125,'metal');
+    assert.equal(trace().surface.col,c);
+    const metal=trace(true);
+    assert.equal(metal.scale,.4);
+    assert.equal(metal.exit.t,3.125);
+    assert.deepEqual([metal.exit.nx,metal.exit.ny,metal.exit.nz],dir);
+    assert.equal(metal.target.t,12);
+    c.mat='wood';
+    assert.equal(trace(false).scale,.55);
+    assert.equal(trace(true).scale,.8);
+    const wall=slab(6,1,'wood');
+    const stopped=trace(true);
+    assert.equal(stopped.target,null);
+    assert.equal(stopped.exit.col,c);
+    assert.equal(stopped.surface.col,wall);
+    assert.equal(stopped.surface.t,6);
+    const overlap=slab(3.1,1,'concrete');
+    assert.equal(trace().surface.col,c);
+    overlap.noRay=true;
+    c.ground=true;
+    assert.equal(trace(true).surface.col,c);
+  }
+  const world=new PhysicsWorld();
+  const beam=world.addBox(-.06,0,-9,.06,2,-4,{mat:'metal'});
+  const path=playerShot(world,actors,{x:0,y:1,z:0},0,0,-1,true,100);
+  assert.equal(path.surface.col,beam);
+  assert.ok(!path.target && !path.exit);
 });
 
 test('Standard controller sticks rescale clear of drift and cap diagonal motion',()=>{
@@ -103,16 +156,6 @@ test('A trigger has one rising edge and cannot cross a weapon or menu handover',
   assert.deepEqual(sample(1),[PAD.shop,PAD.shop]);
   assert.equal(s.direction,'up');
 });
-
-const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
-const physics = html.slice(html.indexOf('class PhysicsWorld {'), html.indexOf('const CONT_DEFS ='));
-const { PhysicsWorld, NavGraph } = vm.runInNewContext(`
-  const CFG = { gravity: 23 };
-  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const lerp = (a, b, t) => a + (b - a) * t;
-  ${physics}
-  ({ PhysicsWorld, NavGraph });
-`);
 
 const Grenades=vm.runInNewContext(
   html.slice(html.indexOf('class GrenadeSystem {'),html.indexOf('class Enemy {'))+'\nGrenadeSystem',

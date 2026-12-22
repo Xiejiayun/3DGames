@@ -126,7 +126,7 @@ export class ReplayWorld {
       if(e.kind!=='line') continue;
       const barrel=this.following && e.barrel;
       const x=barrel ? barrel.x : e.ax, y=barrel ? barrel.y : e.ay, z=barrel ? barrel.z : e.az;
-      if(age<.06 && (barrel || !e.barrel)) {
+      if(!e.travel && age<.06 && (barrel || !e.barrel)) {
         const glow=this.blast(b++);
         glow.visible=true;
         glow.position.set(x,y,z);
@@ -136,8 +136,9 @@ export class ReplayWorld {
       delta.set(e.bx-x,e.by-y,e.bz-z);
       const len=delta.length();
       // Keep even a close shot on screen for two 30 Hz playback frames.
-      const head=2.5+age*Math.min(340,(len+8.5)/.075), tail=Math.max(0,head-11);
-      if(tail>len || len<.01) continue;
+      const travel=e.travel||0;
+      const head=2.5+age*Math.min(340,(len+travel+8.5)/.075)-travel, tail=Math.max(0,head-11);
+      if(head<=0 || tail>len || len<.01) continue;
       const mesh=this.line(n++), tip=Math.min(len,head);
       mesh.visible=true;
       delta.normalize();
@@ -145,7 +146,7 @@ export class ReplayWorld {
       mesh.quaternion.setFromUnitVectors(axis,delta);
       mesh.scale.set(e.width,e.width,Math.max(.05,tip-tail));
       mesh.material.color.setHex(e.color);
-      if(this.muzzle && age<.06) {
+      if(this.muzzle && age<.06 && !e.travel) {
         this.muzzle.position.set(x,y,z);
         this.muzzle.intensity=100*(1-age/.06);
       }

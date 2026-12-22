@@ -5923,6 +5923,7 @@ class WeaponSystem {
     if (!d || !g.player.alive) return;
     if (d.kind === 'nade' && this.count(id) <= 0) { g.ui.message(tr('msg.noNade', { name: weaponName(id) })); g.sound.deny(); return; }
     if (d.kind !== 'nade' && !this.inv[id].owned) { g.ui.message(tr('msg.notOwned', { name: weaponName(id) })); g.sound.deny(); return; }
+    if (id==='smoke') g.grenades.prepareSmoke();
     // An explicit choice wins even on the first frame out of the shop.
     // Choosing the held weapon can also cancel a queued post-throw swap.
     this.autoSelect=null;
@@ -5972,6 +5973,7 @@ class WeaponSystem {
     const g = this.game;
     if (!g.player.alive || this.throwCool > 0 || this.pendingThrow) return;
     if (this.count(type) <= 0) { g.ui.message(tr('msg.noNade', { name: weaponName(type) })); g.sound.deny(); return; }
+    if (type==='smoke') g.grenades.prepareSmoke();
     this.fireBuf = 0;
     this.slashT=-1; this.throwType=type; this.quickThrow=type!==this.current;
     if(!this.quickThrow) {
@@ -6366,6 +6368,9 @@ class GrenadeSystem {
     this.list.length = 0; this.clouds.length = 0;
     this.smoke.update(this.clouds);
     this.guide.mesh.visible = false;
+  }
+  prepareSmoke() {
+    this.smoke.prepare(this.game.renderer,this.game.camera,Quality.resolve());
   }
   spawn(type, x, y, z, vx, vy, vz, owner) {
     const mesh = this.game.kit.worldMesh(type); mesh.scale.setScalar(THROW.scale); mesh.position.set(x, y, z);
@@ -6789,7 +6794,10 @@ class Enemy {
     if (this.throwType === 'smoke' && this.smokes <= 0) return;
     if (Math.hypot(b.pos.x - j.ox, b.pos.z - j.oz) > 1.2) return;
     this.throwV = v; this.throwT = 0.6;
-    if (this.throwType === 'smoke') this.smokes--; else this.frags--;
+    if (this.throwType === 'smoke') {
+      this.game.grenades.prepareSmoke();
+      this.smokes--;
+    } else this.frags--;
     this.burst = 0; A.nadeCool = rand(9, 14);
     if (this.throwType === 'frag') A.say(this, 'c.frag', true);
   }

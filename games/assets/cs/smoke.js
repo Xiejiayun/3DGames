@@ -48,6 +48,8 @@ function noiseVolume() {
   return map;
 }
 
+const layerCount=quality=>quality==='low'?6:quality==='med'?10:14;
+
 function slices(count) {
   const geometry=new T.BufferGeometry();
   const points=[], indices=[];
@@ -113,30 +115,54 @@ export class SmokeVolumes {
     this.pool=[];
   }
 
+  mesh(i,count) {
+    this.noise??=noiseVolume();
+    if(!this.geometries.has(count)) this.geometries.set(count,slices(count));
+    const geometry=this.geometries.get(count);
+    let mesh=this.pool[i];
+    if(!mesh) {
+      const material=new T.ShaderMaterial({
+        vertexShader,fragmentShader,transparent:true,depthWrite:false,toneMapped:false,
+        uniforms:{billows:{value:this.noise},age:{value:0},layers:{value:count}},
+      });
+      mesh=this.pool[i]=new T.Mesh(geometry,material);
+      mesh.visible=false;
+      this.scene.add(mesh);
+    }
+    mesh.geometry=geometry;
+    mesh.material.uniforms.layers.value=count;
+    return mesh;
+  }
+
+  // Queue only once a player or an opponent handles a smoke grenade.
+  // If it pops before the callback, the normal draw has already prepared
+  // the material and the callback must leave the live cloud alone.
+  prepare(renderer,camera,quality) {
+    if(this.queued || this.pool.length) return;
+    this.queued=true;
+    const warm=()=>{
+      this.queued=false;
+      if(this.pool.length || renderer.getContext().isContextLost()) return;
+      const mesh=this.mesh(0,layerCount(quality));
+      try {
+        renderer.compile(mesh,camera,this.scene);
+        renderer.initTexture(this.noise);
+      } catch { /* Let the next visible draw initialize the resources. */ }
+    };
+    if(globalThis.requestIdleCallback) requestIdleCallback(warm,{timeout:300});
+    else setTimeout(warm,0);
+  }
+
   update(clouds,quality,still) {
-    const count=quality==='low'?6:quality==='med'?10:14;
+    const count=layerCount(quality);
     let used=0;
     for(const c of clouds) {
       if(c.r<.01) continue;
-      const i=used++;
-      this.noise??=noiseVolume();
-      if(!this.geometries.has(count)) this.geometries.set(count,slices(count));
-      const geometry=this.geometries.get(count);
-      let mesh=this.pool[i];
-      if(!mesh) {
-        const material=new T.ShaderMaterial({
-          vertexShader,fragmentShader,transparent:true,depthWrite:false,toneMapped:false,
-          uniforms:{billows:{value:this.noise},age:{value:0},layers:{value:count}},
-        });
-        mesh=this.pool[i]=new T.Mesh(geometry,material);
-        this.scene.add(mesh);
-      }
+      const mesh=this.mesh(used++,count);
       mesh.visible=true;
       mesh.position.set(c.x,c.cy,c.z);
       mesh.scale.setScalar(c.r);
-      mesh.geometry=geometry;
       mesh.material.uniforms.age.value=still?0:c.age;
-      mesh.material.uniforms.layers.value=count;
     }
     for(let i=used;i<this.pool.length;i++) this.pool[i].visible=false;
   }

@@ -26,8 +26,14 @@ export async function checkSmoke(page) {
       return {contrast:Math.round((white-black)*100/255),draws:r.info.render.calls-1,
         blocked:grenades.blocks(x,1.6,z,x,1.6,end)};
     };
-    const results={};
+    const results={}, smoke=grenades.smoke;
     try {
+      const lazy=!smoke.noise && !smoke.pool.length;
+      smoke.prepare(r,camera,'low');
+      const until=performance.now()+3000;
+      while(smoke.queued && performance.now()<until) await new Promise(requestAnimationFrame);
+      const prepared=smoke.pool[0];
+      results.warm=lazy && !!smoke.noise && !!prepared && !prepared.visible;
       r.setRenderTarget(target);
       grenades.pop({x:0,y:0,z:0});
       grenades.update(.5); results.early=sample();
@@ -44,7 +50,7 @@ export async function checkSmoke(page) {
       grenades.pop({x:0,y:0,z:0}); grenades.pop({x:1,y:0,z:1});
       grenades.update(5); results.overlap=sample();
       grenades.reset(); results.reset=sample();
-      results.reused=first===pool[0] && pool.length===2;
+      results.reused=prepared===first && first===pool[0] && pool.length===2;
       return results;
     } finally {
       r.setRenderTarget(previous);
@@ -66,6 +72,7 @@ export async function checkSmoke(page) {
   assert.ok(!report.clearing.blocked && report.clearing.contrast>30);
   assert.deepEqual(report.clear,clear);
   assert.deepEqual(report.reset,clear);
+  assert.ok(report.warm);
   assert.ok(report.reused);
   return report;
 }

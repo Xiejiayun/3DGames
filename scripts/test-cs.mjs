@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { test } from 'node:test';
 import { atBeacon, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
-import { smokeDepth, smokeBlocks } from '../games/assets/cs/smoke.js';
+import { SmokeVolumes, smokeDepth, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { Squad } from '../games/assets/cs/squad.js';
 import { PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
@@ -340,6 +340,46 @@ test('spatial sound respects floors, muzzle height and cover without replacing t
   assert.equal(w.hit.col,floor); assert.equal(w.hit.t,1);
   assert.equal(sound.step(w,ears,{x:50,y:0,z:0},1).vol,0);
   assert.equal(sound.sample(w,ears,null).vol,1);
+});
+
+test('smoke preparation is lazy and cannot hide a cloud that appears before idle time',()=>{
+  const idle=globalThis.requestIdleCallback, queue=[];
+  globalThis.requestIdleCallback=cb=>queue.push(cb);
+  try {
+    const scene=new Scene(), camera=new PerspectiveCamera(), calls=[];
+    let lost=false;
+    const renderer={
+      getContext:()=>({isContextLost:()=>lost}),
+      compile:(...args)=>calls.push(args),
+      initTexture:t=>calls.push(t),
+    };
+    const s=new SmokeVolumes(scene);
+    const request=()=>s.prepare(renderer,camera,'low');
+    request();request();
+    assert.equal(s.noise,undefined);
+    assert.equal(queue.length,1);
+    lost=true;queue.shift()();
+    assert.equal(s.pool.length,0);
+    lost=false;request();queue.shift()();
+    const first=s.pool[0];
+    assert.ok(!first.visible && first.parent===scene);
+    assert.deepEqual(calls[0],[first,camera,scene]);
+    assert.equal(calls[1],s.noise);
+    const clouds=[{x:1,cy:2,z:3,r:1,age:.8}];
+    s.update(clouds,'high',false);
+    assert.equal(s.pool[0],first);
+    assert.ok(first.visible && first.material.uniforms.layers.value===14);
+    request();assert.equal(queue.length,0);
+    const race=new SmokeVolumes(scene);
+    race.prepare(renderer,camera,'low');
+    race.update(clouds,'med',false);
+    queue.shift()();
+    assert.ok(race.pool[0].visible && race.pool[0].material.uniforms.layers.value===10);
+    assert.equal(calls.length,2);
+  } finally {
+    if(idle) globalThis.requestIdleCallback=idle;
+    else delete globalThis.requestIdleCallback;
+  }
 });
 
 test('blast warnings merge adjacent bearings, preserve urgency, and count only live hazards',()=>{

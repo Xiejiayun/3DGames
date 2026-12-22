@@ -302,7 +302,7 @@ export class Squad {
     const {x:mx,y:my,z:mz}=e.shotMuzzle(x,y,z);
     g.fx.tracer(mx,my,mz,end.x,end.y,end.z,color,.026);
     g.fx.puff({x:mx,y:my,z:mz,life:.07,s0:.43,s1:.84,a:1,add:true,glow:true,color,fin:0,fout:.82});
-    g.sound.shot(e.faction==='ct'?'m4':'ak',p);
+    g.sound.shot(e.faction==='ct'?'m4':'ak',e.muzzle);
     this.hear(e.team,p,e.faction==='ct'?46:50,'shot');
     e.lastFire=g.time; e.kick=1; e.mag--; e.burst--;
     e.shotOrigin.copy(p);

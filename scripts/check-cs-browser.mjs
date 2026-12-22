@@ -13,6 +13,7 @@ import { checkProgress } from './check-cs-progress.mjs';
 import { checkGait } from './check-cs-gait.mjs';
 import { checkSearch } from './check-cs-search.mjs';
 import { checkAudio } from './check-cs-audio.mjs';
+import { checkSpatialSound, checkStepCues } from './check-cs-spatial.mjs';
 import { checkActorDetail } from './check-cs-detail.mjs';
 import { checkAim } from './check-cs-aim.mjs';
 import { checkSmoke } from './check-cs-smoke.mjs';
@@ -314,6 +315,8 @@ try {
   }
   report.progress = await checkProgress(page);
   report.audio = await checkAudio(page);
+  report.spatial = await checkSpatialSound(page);
+  report.steps = await checkStepCues(page);
   report.aim = await checkAim(page);
   assert.deepEqual(errors, []);
   report.errors = errors; report.passed = true;

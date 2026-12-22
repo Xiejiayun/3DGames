@@ -1,0 +1,43 @@
+const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));
+
+// Audio queries use their own hit record. Some sounds are triggered while
+// the weapon or grenade code is still using the last gameplay ray.
+export class Acoustics {
+  constructor() { this.hit={}; }
+
+  obstruction(world,listener,dx,dy,dz,d) {
+    if (!world || d<.16) return 0;
+    const hit=world.raycast(listener.x,listener.y,listener.z,dx/d,dy/d,dz/d,d-.075,null,this.hit);
+    if (hit<0) return 0;
+    const c=this.hit.col;
+    const thin=c.kind===0 && !c.ground && Math.min(c.maxX-c.minX,c.maxY-c.minY,c.maxZ-c.minZ)<.25;
+    if (thin) return .43;
+    if (c.mat==='wood') return .64;
+    return 1;
+  }
+
+  sample(world,listener,pos,ref=16,lift=0) {
+    if (!pos) return {vol:1,pan:0,lp:20000,dist:0,cover:0};
+    const dx=pos.x-listener.x,dy=pos.y+lift-listener.y,dz=pos.z-listener.z;
+    const d=Math.hypot(dx,dy,dz), inverse=d>.05?1/d:0;
+    const cs=Math.cos(listener.yaw), sn=Math.sin(listener.yaw);
+    const behind=clamp((dx*sn+dz*cs)*inverse,0,1);
+    const cover=this.obstruction(world,listener,dx,dy,dz,d);
+    const fall=ref/(ref+d)*clamp(1.15-d/150,0,1);
+    // Rear sources lose some brightness. Occluded sounds also lose direct
+    // energy and stereo width, so a wall does not sound like open ground.
+    const gain=(1-.1*behind)*(1-.54*cover);
+    const pan=(dx*cs-dz*sn)*inverse*.82*(1-.35*cover);
+    const air=19000*Math.exp(-d/40);
+    const lowpass=air*(1-.58*behind)/(1+5.2*cover);
+    return {vol:fall*gain,pan,lp:clamp(lowpass,850,19000),dist:d,cover,gain};
+  }
+
+  step(world,listener,pos,strength) {
+    const s=this.sample(world,listener,pos,16,.12);
+    const fall=clamp(1-s.dist/(10+19*strength),0,1);
+    s.vol=1.3*Math.pow(fall,1.6)*s.gain;
+    s.lp=Math.min(s.lp,clamp(17000*Math.exp(-s.dist/24),2600,17000));
+    return s;
+  }
+}

@@ -621,6 +621,12 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
       <label for="set-sens" data-i18n="set.sens">Look sensitivity</label><input type="range" id="set-sens" min="0.25" max="4" step="0.01" value="1"><span class="val" id="set-sens-val">1.00×</span>
       <label for="set-zoom" data-i18n="set.zoom">Aim multiplier</label><input type="range" id="set-zoom" min="0.25" max="2" step="0.05" value="1"><span class="val" id="set-zoom-val">1.00×</span>
       <label for="set-vol" data-i18n="set.vol">Volume</label><input type="range" id="set-vol" min="0" max="100" step="5" value="80"><button type="button" class="audio-toggle val" id="set-vol-val">80%</button>
+      <span id="step-label" data-i18n="set.steps">Footstep cues</span>
+      <div class="seg" id="set-steps" role="group" aria-labelledby="step-label">
+        <button type="button" data-steps="muted" data-i18n="set.ifMuted">If muted</button>
+        <button type="button" data-steps="on" data-i18n="set.on">On</button>
+        <button type="button" data-steps="off" data-i18n="set.off">Off</button>
+      </div><span></span>
       <span data-i18n="set.lang">Language</span><div class="lang" id="lang-pause"><button type="button" data-lang="zh">中文</button><button type="button" data-lang="en">English</button></div><span></span>
       <span data-i18n="set.bars">Enemy health bars</span><div class="seg" id="set-bars"><button type="button" data-bars="1" data-i18n="set.on">On</button><button type="button" data-bars="0" data-i18n="set.off">Off</button></div><span></span>
       <span data-i18n="set.crouch">Crouch</span><div class="seg" id="set-crouch"><button type="button" data-crouch="0" data-i18n="set.toggle">Toggle</button><button type="button" data-crouch="1" data-i18n="set.hold">Hold</button></div><span></span>
@@ -770,6 +776,8 @@ import { SupportArm, clipMuzzle } from './assets/cs/weapon-pose.js';
 import { PierRain } from './assets/cs/weather.js';
 import { SurfaceMarks } from './assets/cs/surface-marks.js';
 import { Cases } from './assets/cs/cases.js';
+import { Acoustics } from './assets/cs/acoustics.js';
+import { FootstepCues } from './assets/cs/footstep-cues.js';
 
 /* ───────────────────────────── helpers & tuning ───────────────────────────── */
 const TAU = Math.PI * 2;
@@ -904,6 +912,7 @@ class SoundManager {
     this.ready = false;
     this.site = 'pier';
     this.listener = { x: 0, y: 0, z: 0, yaw: 0 };
+    this.acoustics = new Acoustics();
     this.hornT = rand(14, 26);
     this.stepFlip = false;
     this.muted = false;
@@ -1032,16 +1041,8 @@ class SoundManager {
     return buf;
   }
 
-  _sp(pos, ref = 16) {
-    if (!pos) return { vol: 1, pan: 0, lp: 20000, dist: 0 };
-    const L = this.listener;
-    const dx = pos.x - L.x, dy = pos.y - L.y, dz = pos.z - L.z;
-    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    const vol = clamp(ref / (ref + d), 0, 1) * clamp(1.15 - d / 150, 0, 1);
-    const rx = Math.cos(L.yaw), rz = -Math.sin(L.yaw);
-    const pan = d > 0.05 ? clamp((dx * rx + dz * rz) / d, -1, 1) * 0.8 : 0;
-    const lp = clamp(19000 * Math.exp(-d / 40), 900, 19000);
-    return { vol, pan, lp, dist: d };
+  _sp(pos, ref = 16, lift = 0) {
+    return this.acoustics.sample(this.world,this.listener,pos,ref,lift);
   }
 
   _bus(sp, wet = 0) {
@@ -1310,7 +1311,7 @@ class SoundManager {
 
   reloadClick(kind, pos) {
     if (!this.ready) return;
-    const sp = pos ? this._sp(pos, 8) : null;
+    const sp = pos ? this._sp(pos, 8, 1.15) : null;
     if (sp && sp.vol < 0.03) return;
     const t = this.ctx.currentTime, bus = this._bus(sp, 0.06);
     const click = (at, f, peak, len = 0.035) => {
@@ -1457,21 +1458,14 @@ class SoundManager {
   }
 
   footstep(o) {
-    if (!this.ready) return;
-    const t = this.ctx.currentTime, mat = o.mat || 'concrete';
+    const mat = o.mat || 'concrete';
     const k = clamp(o.k, 0.05, 1.2) * (mat === 'metal' ? 1.15 : mat === 'wood' ? 1.35 : 1.6);
-    let sp;
+    let sp=o.pos ? this.acoustics.step(this.world,this.listener,o.pos,k) : null;
+    if (!this.ready || this.muted) return sp;
+    const t=this.ctx.currentTime;
     if (o.pos) {
-      if (t - this.lastFoeStep < 0.03) return;
-      const L = this.listener, dx = o.pos.x - L.x, dy = o.pos.y - L.y, dz = o.pos.z - L.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      const fall = clamp(1 - d / (10 + 19 * k), 0, 1);
-      if (fall < 0.03) return;
-      this.lastFoeStep = t;
-      const rx = Math.cos(L.yaw), rz = -Math.sin(L.yaw);
-      sp = {
-        vol: Math.pow(fall, 1.6) * (o.muffled ? 0.65 : 1) * 1.3, pan: d > 0.05 ? clamp((dx * rx + dz * rz) / d, -1, 1) * 0.85 : 0,
-        lp: o.muffled ? 1700 : clamp(17000 * Math.exp(-d / 24), 2600, 17000),
-      };
+      if (sp.vol<.005 || (t-this.lastFoeStep<.03 && sp.vol<this.lastStepGain*1.5)) return sp;
+      this.lastFoeStep=t; this.lastStepGain=sp.vol;
     } else {
       this.stepFlip = !this.stepFlip;
       sp = { vol: 1, pan: this.stepFlip ? 0.12 : -0.12, lp: 20000 };
@@ -1492,6 +1486,7 @@ class SoundManager {
       this._nz(bus, { t: t + 0.012, dur: 0.07, type: 'highpass', f0: 3600, q: 0.6, peak: 0.1 * k, attack: 0.012 });
     }
     if (o.k > 0.8) this._nz(bus, { t: t + 0.08, dur: 0.04, type: 'highpass', f0: 5200, q: 0.5, peak: 0.04 * k });
+    return sp;
   }
 
   land(strength, mat) {
@@ -1544,7 +1539,7 @@ class SoundManager {
 
   voice(pos, urgency = 0.7) {
     if (!this.ready) return;
-    const sp = this._sp(pos, 14);
+    const sp = this._sp(pos, 14, 1.5);
     if (sp.vol < 0.04) return;
     const t = this.ctx.currentTime, bus = this._bus(sp, 0.35), base = rand(105, 150), n = urgency > 0.9 ? 3 : 2;
     for (let i = 0; i < n; i++) {
@@ -1593,7 +1588,7 @@ class SoundManager {
 
   throwFoe(pos) {
     if (!this.ready) return;
-    const sp = this._sp(pos, 10);
+    const sp = this._sp(pos, 10, 1.35);
     if (sp.vol < 0.04) return;
     const t = this.ctx.currentTime, bus = this._bus(sp, 0.1);
     this._nz(bus, { t, dur: 0.18, type: 'bandpass', f0: 700, f1: 2600, q: 2, peak: 0.36, attack: 0.05 });
@@ -1893,6 +1888,7 @@ const I18N = {
     'pause.title': 'Paused', 'set.sens': 'Look sensitivity', 'set.zoom': 'Aim multiplier', 'set.vol': 'Volume', 'set.lang': 'Language',
     'set.vertical': 'Vertical look', 'set.standard': 'Normal', 'set.inverted': 'Inverted',
     'set.bars': 'Enemy health bars', 'set.on': 'On', 'set.off': 'Off', 'set.diff': 'Difficulty',
+    'set.steps': 'Footstep cues', 'set.ifMuted': 'If muted',
     'set.crouch': 'Crouch', 'set.ads': 'Aim mode', 'set.toggle': 'Toggle', 'set.hold': 'Hold', 'set.cross': 'Crosshair',
     'set.qual': 'Graphics', 'qual.auto': 'Auto', 'qual.high': 'High', 'qual.med': 'Med', 'qual.low': 'Low',
     'qual.swHint': 'Software rendering · Low quality selected',
@@ -2165,6 +2161,7 @@ const I18N = {
     'pause.title': '已暂停', 'set.sens': '转向灵敏度', 'set.zoom': '开镜灵敏度倍率', 'set.vol': '音量', 'set.lang': '语言',
     'set.vertical': '垂直视角', 'set.standard': '正常', 'set.inverted': '反转',
     'set.bars': '敌人血条', 'set.on': '开', 'set.off': '关', 'set.diff': '难度',
+    'set.steps': '脚步方位', 'set.ifMuted': '静音时',
     'set.crouch': '下蹲方式', 'set.ads': '开镜方式', 'set.toggle': '切换', 'set.hold': '按住', 'set.cross': '准星颜色',
     'set.qual': '画质模式', 'qual.auto': '自动', 'qual.high': '高', 'qual.med': '中', 'qual.low': '低',
     'qual.swHint': '检测到软件渲染，已自动启用低画质',
@@ -3730,10 +3727,10 @@ class PhysicsWorld {
     }
   }
 
-  raycast(ox, oy, oz, dx, dy, dz, maxDist, skipCol) {
+  raycast(ox, oy, oz, dx, dy, dz, maxDist, skipCol, result = this.hit) {
     const ex = ox + dx * maxDist, ez = oz + dz * maxDist;
     const cols = maxDist < 110 ? this._query(Math.min(ox, ex), Math.min(oz, ez), Math.max(ox, ex), Math.max(oz, ez)) : this.cols;
-    const H = this.hit;
+    const H = result;
     let best = maxDist, found = false;
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
@@ -6662,7 +6659,7 @@ class Enemy {
     g.fx.tracer(mx, my, mz, ox + dx * end, oy + dy * end, oz + dz * end, this.role === 'sniper' ? 0xff6b5a : 0xffb070, this.role === 'sniper' ? 0.04 : 0.026);
     g.fx.puff({ x: mx, y: my, z: mz, life: 0.07, s0: 0.5, s1: 0.95, a: 1, add: true, glow: true, color: 0xffc27a, fin: 0, fout: 0.8 });
     g.fx.flash(mx, my, mz, 0xffb070, 170, 0.08, 18);
-    g.sound.shot(this.role === 'sniper' ? 'sniper' : this.ai.rifle, b.pos);
+    g.sound.shot(this.role === 'sniper' ? 'sniper' : this.ai.rifle, this.muzzle);
     this.mag--; this.kick = 1; this.lastFire = g.time;
     this.shotOrigin.copy(b.pos);
   }
@@ -6925,7 +6922,8 @@ class EnemyAI {
     if (g.signalMode) g.signal.squad.hear(e.team,p,e.speedNow>4.4?CFG.noise.sprint:CFG.noise.walk,'step');
     if (Math.hypot(p.x - E.x, p.y - E.y, p.z - E.z) > 30) return;
     const v = e.speedNow;
-    g.sound.footstep({ mat:g.map.footMaterial(e.body), k: v > 3.3 ? 0.95 : v > 2.3 ? 0.68 : 0.55, pos: p, muffled: !g.world.lineClear(E.x, E.y, E.z, p.x, p.y + 1.0, p.z) });
+    const spatial=g.sound.footstep({ mat:g.map.footMaterial(e.body), k: v > 3.3 ? 0.95 : v > 2.3 ? 0.68 : 0.55, pos: p });
+    if (e.team!=='home') g.ui.steps.hear(g,p,spatial);
   }
   scanThreats() {
     const g = this.game, W = g.world, T = this.threats; T.length = 0;
@@ -7224,6 +7222,7 @@ class UIManager {
       foeBars: $('foe-bars'), nadeInds: $('nade-inds'),
     };
     this.rctx = this.el.radar.getContext('2d');
+    this.steps = new FootstepCues();
     this.helpPanel = this.el.help.querySelector('.help-panel');
     this.slots = {};
     document.querySelectorAll('.slot').forEach((s) => { this.slots[s.dataset.slot] = s; });
@@ -7255,6 +7254,10 @@ class UIManager {
     document.querySelectorAll('[data-site]').forEach(b => b.addEventListener('click', () => game.setSite(b.dataset.site)));
     document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => game.setMode(b.dataset.mode)));
     document.querySelectorAll('#diffs button').forEach((b) => b.addEventListener('click', () => game.setDifficulty(b.dataset.diff)));
+    document.querySelectorAll('#set-steps button').forEach(b=>b.addEventListener('click',()=>{
+      this.steps.set(b.dataset.steps);
+      this.syncSettings(); game.sound.ui(0);
+    }));
     document.querySelectorAll('#set-bars button').forEach((b) => b.addEventListener('click', () => {
       this.showBars = b.dataset.bars === '1';
       try { window.localStorage.setItem('midnight-port.bars', this.showBars ? '1' : '0'); } catch (err) { /* storage blocked */ }
@@ -7329,6 +7332,7 @@ class UIManager {
   retrigger(el, name) { el.classList.remove(name); void el.offsetWidth; el.classList.add(name); }
   transient(parent, el, life, fadeAt) { parent.appendChild(el); this.timed.push({ el, t: 0, life, fadeAt: fadeAt || life }); }
   clearTransient() {
+    this.steps.reset();
     for (const it of this.timed) if (it.el.parentNode) it.el.parentNode.removeChild(it.el);
     this.timed.length = 0; this.el.msg.classList.remove('on'); this.el.banner.classList.remove('show'); this.el.tip.classList.remove('on');
     this.msgT = 0; this.dmgFlash = 0; this.whiteK = 0; this.tipT = 0; this.ghost = 1; this.radarT = 0; this.helpKey = '';
@@ -7559,6 +7563,7 @@ class UIManager {
 
   syncAudio() {
     const {muted,volume}=this.game.sound;
+    if (!this.steps.enabled(this.game)) this.steps.reset();
     const label=tr(muted?'msg.muted':'msg.unmuted');
     this.vol.value=String(muted?0:Math.round(volume*100));
     this.$('set-vol-val').textContent=this.vol.value+'%';
@@ -7575,6 +7580,7 @@ class UIManager {
     this.sens.value = String(g.sensK); this.$('set-sens-val').textContent = g.sensK.toFixed(2) + '×';
     this.syncAudio();
     this.markChoice('bars', Number(this.showBars));
+    this.markChoice('steps',this.steps.mode);
     if (g.input) {
       this.markChoice('crouch', Number(g.input.crouchHold));
       this.zoom.value=String(g.input.aimScale);
@@ -7911,6 +7917,7 @@ class UIManager {
     ctx.strokeStyle = '#0b1520'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = 'rgba(238,243,248,0.85)'; ctx.font = '700 20px "Segoe UI", Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('N', c + sn * (c - 16), c - cs * (c - 16));
+    this.steps.draw(ctx,g,c,yaw);
     ctx.restore();
   }
 
@@ -8214,6 +8221,7 @@ class Game {
       this.map?.scene.removeFromParent();
       this.map = this.maps[index];
       this.world = this.map.world;
+      this.sound.world = this.world;
       this.sound.setSite(this.map.key);
       this.scene.add(this.map.scene);
       this.scene.background = new THREE.Color(this.map.background);
@@ -8578,7 +8586,9 @@ class Game {
     // Count active play at wall-clock speed, excluding the end animation.
     if (this.endT <= 0) this.elapsed += elapsed;
     const shots = this.stats.shots;
-    this.time += dt; this.player.update(dt); this.weapons.update(dt); this.grenades.update(dt);
+    this.time += dt; this.player.update(dt);
+    this.sound.setListener(this.camera.position.x,this.camera.position.y,this.camera.position.z,this.camera.rotation.y);
+    this.weapons.update(dt); this.grenades.update(dt);
     this.map.tick(dt);
     if (this.arrival > 0) {
       this.arrival = Math.min(this.arrival - dt, this.player.moving ? 1.25 : Infinity);
@@ -8589,7 +8599,6 @@ class Game {
     this.loot.update(dt); this.manifest.update(); this.fx.update(dt);
     if (this.rescueMode) this.rescue.update(dt);
     else if (this.mode==='classic') this.search.update(dt);
-    this.sound.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.player.yaw);
     const eye=this.camera.position;
     this.sound.setShelter(this.world.skySurface(eye.x,eye.z)>eye.y+.1);
     this.sound.update(dt);

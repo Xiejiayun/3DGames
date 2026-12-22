@@ -10,6 +10,7 @@ import { Squad } from '../games/assets/cs/squad.js';
 import { Quaternion, Scene, Vector3 } from 'three';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Cases } from '../games/assets/cs/cases.js';
+import { Acoustics } from '../games/assets/cs/acoustics.js';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
 const physics = html.slice(html.indexOf('class PhysicsWorld {'), html.indexOf('const CONT_DEFS ='));
@@ -169,6 +170,34 @@ test('smoke integrates only the visible line segment and combines overlapping cl
     }
     assert.ok(Math.abs(depth-1.32*sum*Math.hypot(dx,dy,dz)/1000)<.00005);
   }
+});
+
+test('spatial sound respects floors, muzzle height and cover without replacing the shot hit', () => {
+  const w=new PhysicsWorld(), sound=new Acoustics(), ears={x:0,y:1.5,z:0,yaw:0};
+  const floor=w.addBox(-20,-1,-20,20,0,20,{ground:true});
+  w.raycast(0,1,0,0,-1,0,5);
+  const sample=(x,y,z,lift=0)=>sound.sample(w,ears,{x,y,z},16,lift);
+  const front=sample(0,1.5,-10), back=sample(0,1.5,10);
+  assert.ok(front.lp>back.lp && front.vol>back.vol);
+  assert.ok(sample(-10,1.5,0).pan<-.8 && sample(10,1.5,0).pan>.8);
+  const wall=w.addBox(-3,0,-6,3,1,-5,{mat:'wood'});
+  assert.ok(sample(0,.12,-10).cover>0);
+  assert.equal(sample(0,0,-10,1.35).cover,0);
+  wall.maxY=3;
+  const wood=sample(0,1.5,-10);
+  wall.mat='concrete';
+  const concrete=sample(0,1.5,-10);
+  wall.maxZ=-5.9;
+  const sheet=sample(0,1.5,-10);
+  assert.ok(front.vol>sheet.vol && sheet.vol>wood.vol && wood.vol>concrete.vol);
+  assert.ok(front.lp>sheet.lp && sheet.lp>wood.lp && wood.lp>concrete.lp);
+  const above=sample(0,7,0);
+  w.addBox(-4,4,-4,4,4.5,4);
+  const overhead=sample(0,7,0);
+  assert.ok(overhead.lp<above.lp && overhead.vol<above.vol && overhead.pan===0);
+  assert.equal(w.hit.col,floor); assert.equal(w.hit.t,1);
+  assert.equal(sound.step(w,ears,{x:50,y:0,z:0},1).vol,0);
+  assert.equal(sound.sample(w,ears,null).vol,1);
 });
 
 function caseRange() {

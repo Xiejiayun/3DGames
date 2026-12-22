@@ -1220,6 +1220,10 @@ const CFG = {
   cont: { L40: 12.2, L20: 6.1, W: 2.44, H: 2.6 },
 };
 const FALL_V0 = Math.sqrt(2 * CFG.gravity * CFG.fall.safe);
+function landingRadius(drop) {
+  const {land,hardLand}=CFG.noise, {hard,safe}=CFG.fall;
+  return lerp(land,hardLand,clamp((drop-hard)/(safe-hard),0,1));
+}
 // Keep the weapon's horizontal framing when a desktop window becomes narrow.
 const viewmodelFov = (aspect) => 2 * Math.atan(Math.tan(CFG.vmFov * DEG / 2) * Math.max(1, (4 / 3) / aspect)) / DEG;
 
@@ -1642,10 +1646,10 @@ class SoundManager {
     this._osc(bus,{t:t+.008,dur:.055,type:'sine',f0:f*1.19,peak:level*.43});
   }
 
-  boltAction() {
-    this.capture?.('bolt');
+  boltAction(pos) {
+    this.capture?.('bolt',pos);
     if (!this.ready) return;
-    const t = this.ctx.currentTime, bus = this._bus(null, 0.08);
+    const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null, 0.08);
     const clack = (at, f, peak) => {
       this._nz(bus, { t: at, dur: 0.04, type: 'bandpass', f0: f, q: 6, peak });
       this._osc(bus, { t: at, dur: 0.03, type: 'square', f0: f * 0.5, peak: peak * 0.15 });
@@ -1692,25 +1696,26 @@ class SoundManager {
     this._nz(bus, { t: t + 0.05, dur: 1.5, type: 'lowpass', f0: 900, f1: 120, q: 0.4, peak: 0.5, buffer: this.brown });
   }
 
-  dryFire() {
+  dryFire(pos) {
+    this.capture?.('dry',pos);
     if (!this.ready) return;
-    const t = this.ctx.currentTime, bus = this._bus(null);
+    const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null);
     this._nz(bus, { t, dur: 0.03, type: 'bandpass', f0: 3600, q: 6, peak: 0.3 });
     this._osc(bus, { t, dur: 0.025, type: 'square', f0: 1500, peak: 0.07 });
   }
 
-  knife() {
-    this.capture?.('knife');
+  knife(pos) {
+    this.capture?.('knife',pos);
     if (!this.ready) return;
-    const t = this.ctx.currentTime, bus = this._bus(null);
+    const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null);
     this._nz(bus, { t, dur: 0.2, type: 'bandpass', f0: 700, f1: 3400, q: 2.2, peak: 0.42, attack: 0.05 });
     this._nz(bus, { t: t + 0.06, dur: 0.16, type: 'highpass', f0: 5200, q: 0.5, peak: 0.12, attack: 0.04 });
   }
 
-  knifeHit(metal) {
-    this.capture?.('stab',null,metal);
+  knifeHit(metal,pos) {
+    this.capture?.('stab',pos,metal);
     if (!this.ready) return;
-    const t = this.ctx.currentTime, bus = this._bus(null, 0.1);
+    const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null, 0.1);
     if (metal) {
       this._osc(bus, { t, dur: 0.22, type: 'triangle', f0: 2900, f1: 2500, peak: 0.22 });
       this._osc(bus, { t, dur: 0.18, type: 'sine', f0: 4370, peak: 0.12 });
@@ -1737,17 +1742,18 @@ class SoundManager {
     else { click(t, 2700, 0.42); this._nz(bus, { t: t + 0.02, dur: 0.09, type: 'bandpass', f0: 1300, f1: 2600, q: 2, peak: 0.16 }); click(t + 0.13, 3900, 0.5, 0.04); }
   }
 
-  switchWeapon() {
+  switchWeapon(pos) {
+    this.capture?.('switch',pos);
     if (!this.ready) return;
-    const t = this.ctx.currentTime, bus = this._bus(null);
+    const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null);
     this._nz(bus, { t, dur: 0.14, type: 'bandpass', f0: 500, f1: 1500, q: 1, peak: 0.16, attack: 0.04 });
     this._nz(bus, { t: t + 0.1, dur: 0.03, type: 'bandpass', f0: 2900, q: 6, peak: 0.2 });
   }
 
-  pin() {
-    this.capture?.('pin');
+  pin(pos) {
+    this.capture?.('pin',pos);
     if (!this.ready) return;
-    const t = this.ctx.currentTime, bus = this._bus(null);
+    const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null);
     this._osc(bus, { t, dur: 0.07, type: 'triangle', f0: 3900, f1: 5200, peak: 0.16 });
     this._nz(bus, { t, dur: 0.03, type: 'bandpass', f0: 4800, q: 8, peak: 0.26 });
     this._nz(bus, { t: t + 0.07, dur: 0.16, type: 'bandpass', f0: 600, f1: 1900, q: 1.4, peak: 0.2, attack: 0.05 });
@@ -1920,10 +1926,12 @@ class SoundManager {
     return sp;
   }
 
-  land(strength, mat) {
-    this.capture?.('land',null,mat,strength);
-    if (!this.ready) return;
-    const t = this.ctx.currentTime, bus = this._bus(null, 0.06), k = clamp(strength, 0.2, 1);
+  land(strength, mat, pos) {
+    const k=clamp(strength,.2,1);
+    this.capture?.('land',pos,mat,k);
+    const sp=pos ? this.acoustics.step(this.world,this.listener,pos,.45+.85*k) : null;
+    if(!this.ready || this.muted || (sp && sp.vol<.005)) return sp;
+    const t=this.ctx.currentTime, bus=this._bus(sp,.06);
     this._nz(bus, { t, dur: 0.16, type: 'lowpass', f0: 520, f1: 90, q: 0.9, peak: 0.75 * k, buffer: this.brown });
     this._osc(bus, { t, dur: 0.13, type: 'sine', f0: 112, f1: 46, peak: 0.45 * k });
     this._nz(bus, { t, dur: 0.05, type: 'bandpass', f0: 1500, q: 1.1, peak: 0.4 * k });
@@ -1933,6 +1941,7 @@ class SoundManager {
       this._osc(bus, { t, dur: 0.34, type: 'sine', f0: 156, f1: 138, peak: 0.34 * k });
       this._nz(bus, { t, dur: 0.06, type: 'bandpass', f0: 2300, q: 3, peak: 0.3 * k });
     } else if (mat === 'wood') this._nz(bus, { t, dur: 0.1, type: 'bandpass', f0: 380, q: 2, peak: 0.5 * k });
+    return sp;
   }
 
   _vox(dest, o) {
@@ -1950,9 +1959,10 @@ class SoundManager {
     osc.stop(t + o.dur + 0.03);
   }
 
-  crunch() {
+  crunch(pos) {
+    this.capture?.('crunch',pos);
     if (!this.ready) return;
-    const t = this.ctx.currentTime, bus = this._bus(null, 0.05);
+    const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null, 0.05);
     this._nz(bus, { t, dur: 0.05, type: 'bandpass', f0: 1100, q: 2.5, peak: 0.6 });
     this._nz(bus, { t: t + 0.03, dur: 0.04, type: 'bandpass', f0: 2600, q: 4, peak: 0.3 });
     this._osc(bus, { t, dur: 0.2, type: 'sine', f0: 90, f1: 40, peak: 0.4 });
@@ -1999,6 +2009,7 @@ class SoundManager {
   }
 
   bodyFall(pos) {
+    this.capture?.('fall',pos);
     if (!this.ready) return;
     const sp = this._sp(pos, 8);
     if (sp.vol < 0.04) return;
@@ -2029,18 +2040,18 @@ class SoundManager {
     this._osc(bus, { t: t + 0.02, dur: 0.06, type: 'triangle', f0: 3900, f1: 5000, peak: 0.1 });
   }
 
-  hurt() {
-    this.capture?.('hurt');
+  hurt(pos) {
+    this.capture?.('hurt',pos);
     if (!this.ready) return;
-    const t = this.ctx.currentTime, bus = this._bus(null);
+    const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null);
     this._nz(bus, { t, dur: 0.1, type: 'lowpass', f0: 1000, f1: 200, q: 1, peak: 0.6 });
     this._osc(bus, { t, dur: 0.14, type: 'sine', f0: 135, f1: 52, peak: 0.6 });
   }
 
-  armorHit() {
-    this.capture?.('armor');
+  armorHit(pos) {
+    this.capture?.('armor',pos);
     if (!this.ready) return;
-    const t = this.ctx.currentTime, bus = this._bus(null);
+    const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null);
     this._nz(bus, { t, dur: 0.05, type: 'bandpass', f0: 2600, q: 3, peak: 0.3 });
     this._osc(bus, { t, dur: 0.09, type: 'triangle', f0: 760, f1: 520, peak: 0.2 });
   }
@@ -4388,7 +4399,7 @@ class PhysicsWorld {
     }
   }
 
-  raycast(ox, oy, oz, dx, dy, dz, maxDist, skipCol, result = this.hit) {
+  raycast(ox, oy, oz, dx, dy, dz, maxDist, skipCol, result = this.hit, accept = null) {
     const ex = ox + dx * maxDist, ez = oz + dz * maxDist;
     const cols = maxDist < 110 ? this._query(Math.min(ox, ex), Math.min(oz, ez), Math.max(ox, ex), Math.max(oz, ez)) : this.cols;
     const H = result;
@@ -4437,7 +4448,8 @@ class PhysicsWorld {
         }
       }
       if (ax === -1) continue;
-      if (t0 < best) {
+      // A rejected surface does not shorten the remaining trace.
+      if (t0 < best && (!accept || accept(c,t0,t1))) {
         best = t0; found = true; H.col = c;
         if (ax === 3) { H.nx = snx; H.ny = sny; H.nz = snz; }
         else { H.nx = ax === 0 ? sg : 0; H.ny = ax === 1 ? sg : 0; H.nz = ax === 2 ? sg : 0; }
@@ -6048,16 +6060,16 @@ class Player {
     if (b.lift !== 0) this.stepOff = clamp(this.stepOff - b.lift, -0.7, 0.7);
     this.stepOff = damp(this.stepOff, 0, 13, dt);
     if (b.landed > 3) {
-      const F = CFG.fall, N = CFG.noise, mat = g.map.footMaterial(b), drop = (b.landed * b.landed) / (2 * CFG.gravity);
-      this.landDip = Math.min(0.3, b.landed * 0.014); g.sound.land(clamp(drop / 5, 0.2, 1), mat);
+      const F = CFG.fall, drop = (b.landed * b.landed) / (2 * CFG.gravity);
+      this.landDip = Math.min(0.3, b.landed * 0.014); this.stepDist=0; g.landing(b);
       if (drop > F.safe + 1e-6) {
         const dmg = (drop - F.safe) * F.perM; this.takeDamage(dmg, 'fall', null, '');
         this.stagger = clamp(0.35 + dmg / 60, 0.4, 1.1); this.tiltKick = (Math.random() < 0.5 ? -1 : 1) * clamp(dmg / 220, 0.03, 0.13);
         g.sound.crunch(); if (this.alive) { g.ui.toast(tr('msg.fall', { v: Math.round(dmg) }), 'warn'); g.hint('fall', { h: F.safe }); }
-        this.noise(N.hardLand, 'thud');
       } else if (drop > F.hard) {
-        this.stagger = Math.max(this.stagger, 0.2); this.noise(lerp(N.land, N.hardLand, (drop - F.hard) / (F.safe - F.hard)), 'thud');
-      } else this.noise(N.land, 'thud');
+        this.stagger = Math.max(this.stagger, 0.2);
+      }
+      this.noise(landingRadius(drop), 'thud');
     }
     this.landDip = damp(this.landDip, 0, 9, dt); this.tiltKick = damp(this.tiltKick, 0, 5, dt);
 
@@ -7057,7 +7069,7 @@ class Enemy {
     this.searchT = 0; this.lookT = 0; this.sweep = 0; this.stuckT = 0; this.sideT = 0; this.sideDir = 1;
     this.moveX = 0; this.moveZ = 0; this.speedNow = 0;
     this.sinceHit = 99; this.hpShow = 0; this.seen = false; this.sayT = 0; this.regen=false;
-    this.flinch = 0; this.lastFire = -99; this.deadT = 0; this.walk = Math.random() * 6; this.stepPh = 0; this.kick = 0;
+    this.flinch = 0; this.lastFire = -99; this.deadT = 0; this.walk = Math.random() * 6; this.stepPh = 0; this.landedAt=-1; this.kick = 0;
     this.shotOrigin=new THREE.Vector3();
     this.muzzle=new THREE.Vector3();
     this.scanPhase = Math.random() * 6; this.hipYaw = 0; this.look = 0;
@@ -7792,7 +7804,14 @@ class Enemy {
     const stride = stepLength(v);
     if(b.onGround) this.walk += ((v * dt) / stride) * Math.PI * (back ? -1 : 1);
     const ph = Math.floor(this.walk / Math.PI);
-    if (ph !== this.stepPh) { this.stepPh = ph; if (v > 0.9 && b.onGround) this.ai.footfall(this); }
+    const crossing=ph!==this.stepPh;
+    this.stepPh=ph;
+    if(dt>0 && b.onGround) {
+      if(b.landed>3) {
+        this.landedAt=g.time;
+        this.ai.footfall(this,b.landed*b.landed/(2*CFG.gravity));
+      } else if(crossing && v>.9 && g.time-this.landedAt>.12) this.ai.footfall(this);
+    }
     this.kick = Math.max(0, this.kick - dt * 9);
     const ready = this.sees || st === 'combat' || st === 'cover' || st === 'retreat' || (this.guard && this.alerted);
     const running = st === 'evade' || (v > 4.4 && !this.sees);
@@ -7948,12 +7967,16 @@ class EnemyAI {
       if (Math.hypot(e.body.pos.x - th.px, e.body.pos.z - th.pz) < 12) e.notice(th, true);
     }
   }
-  footfall(e) {
+  footfall(e,drop=0) {
     const g = this.game, p = e.body.pos, E = g.player.eye;
-    if (g.signalMode) g.signal.squad.hear(e.team,p,e.speedNow>4.4?CFG.noise.sprint:CFG.noise.walk,'step');
-    if (Math.hypot(p.x - E.x, p.y - E.y, p.z - E.z) > 30) return;
-    const v = e.speedNow;
-    const spatial=g.sound.footstep({ mat:g.map.footMaterial(e.body), k: v > 3.3 ? 0.95 : v > 2.3 ? 0.68 : 0.55, pos: p });
+    const v=e.speedNow;
+    if(g.signalMode) {
+      const radius=drop ? landingRadius(drop) : v>4.4 ? CFG.noise.sprint : CFG.noise.walk;
+      g.signal.squad.hear(e.team,p,radius,drop?'thud':'step');
+    }
+    if(!drop && Math.hypot(p.x-E.x,p.y-E.y,p.z-E.z)>30) return;
+    const spatial=drop ? g.landing(e.body)
+      : g.sound.footstep({mat:g.map.footMaterial(e.body),k:v>3.3 ? .95 : v>2.3 ? .68 : .55,pos:p});
     if (e.team!=='home') g.ui.steps.hear(g,p,spatial);
   }
   scanThreats() {
@@ -9527,6 +9550,11 @@ class Game {
     if (this.state !== 'menu' || !DIFF_ORDER.includes(id)) return;
     this.cancelContinue();
     this.sound.init(); Difficulty.set(id); this.enemies.reset(this.level); this.sound.ui(1); this.ui.refreshStart(); this.dirty = true;
+  }
+
+  landing(body) {
+    const drop=body.landed*body.landed/(2*CFG.gravity);
+    return this.sound.land(drop/5,this.map.footMaterial(body),body===this.player.body ? null : body.pos);
   }
 
   hint(key, vars) { if (this.hints[key] || this.state !== 'playing') return; this.hints[key] = true; this.ui.tip(tr('hint.' + key, vars)); }

@@ -930,6 +930,36 @@ test('spatial sound respects floors, muzzle height and cover without replacing t
   assert.equal(sound.sample(w,ears,null).vol,1);
 });
 
+test('sound uses the strongest cover in either direction without changing the nearest bullet hit',()=>{
+  const w=new PhysicsWorld(), a=new Acoustics();
+  const near={x:0,y:1.5,z:0,yaw:0}, far={...near,z:-10,yaw:Math.PI};
+  const check=(expected,x=0)=>{
+    const f=a.sample(w,{...near,x},{...far,x});
+    const r=a.sample(w,{...far,x},{...near,x});
+    assert.deepEqual([f.cover,r.cover],[expected,expected]);
+    assert.ok(Math.abs(f.vol-r.vol)<1e-8 && Math.abs(f.lp-r.lp)<1e-8);
+  };
+  w.addBox(-3,0,-6,3,3,-5,{noRay:true});
+  const rail=w.addBox(-2,1,-2.1,2,2,-2);
+  const other=w.addBox(-2,1,-8,2,2,-7.9);
+  check(.43);
+  w.addBox(-2,0,-4,2,3,-3,{mat:'wood'});
+  check(.64);
+  const left=w.addBox(-2,0,-7,-.5,3,-6,{mat:'concrete'});
+  w.addBox(.5,0,-7,2,3,-6,{mat:'concrete'});
+  assert.equal(w.raycast(-1,1.5,0,0,0,-1,10),2);
+  check(1,-1);check(1,1);check(.64);check(0,2.5);
+  assert.equal(w.hit.col,rail);assert.equal(w.hit.t,2);
+  assert.equal(w.raycast(-1,1.5,-10,0,0,1,10),2);
+  assert.equal(w.hit.col,other);
+  left.noRay=true;check(.64,-1);
+  const corner=new PhysicsWorld();
+  corner.addBox(0,0,-5,1,3,-4);
+  const u={...near,x:-5}, v={...far,x:5};
+  assert.equal(a.sample(corner,u,v).cover,0);
+  assert.equal(a.sample(corner,v,u).cover,0);
+});
+
 test('smoke preparation is lazy and cannot hide a cloud that appears before idle time',()=>{
   const idle=globalThis.requestIdleCallback, queue=[];
   globalThis.requestIdleCallback=cb=>queue.push(cb);
@@ -2191,6 +2221,32 @@ test('follow replay respects walls, ramps, overhead cover and the recorded heigh
   assert.equal(follow(Math.PI/2).position.x,before);
   assert.deepEqual(eye.position,unchanged);
   assert.deepEqual({...world.contact},lastContact);
+});
+
+test('replay distinguishes personal sounds, equipment height and world landings',()=>{
+  const tape=new ReplayTape(),events=[];
+  const channel={master:{disconnect(){}},setListener(){},
+    land(strength,mat,pos){ events.push([mat,strength,pos?.x,pos?.y]); },
+    reloadClick(stage,pos){ events.push(['reload',stage,pos?.x,pos?.y]); },
+    boltAction(pos){ events.push(['bolt',0,pos?.x,pos?.y]); },
+    bodyFall(pos){ events.push(['fall',0,pos.x,pos.y]); },
+    hitmarker(kill,head){ events.push(['marker',kill,head]); },
+  };
+  const game={time:1,player:{eye:new Vector3(5,4.6,0),body:{pos:new Vector3(5,3,0)}},
+    sound:{ready:true,muted:false,ctx:{state:'running'},playback:()=>channel}};
+  const audio=new ReplayAudio(game,tape),view={position:new Vector3(),rotation:{y:0}};
+  tape.recording=true;
+  const play=game.sound.capture;
+  play('land',null,'wet',.35);play('reload',null,2);play('bolt');
+  play('land',{x:9,y:2,z:-1},'metal',.7);play('fall',{x:10,y:2,z:-1});
+  play('marker',null,false,true);
+  game.player.eye.x=game.player.body.pos.x=-4;
+  tape.recording=false;
+  const world=[['metal',.7,9,2],['fall',0,10,2],['marker',false,true]];
+  audio.seek(1);audio.advance(1,view,false);
+  assert.deepEqual(events.splice(0),[['wet',.35,undefined,undefined],['reload',2,undefined,undefined],['bolt',0,undefined,undefined],...world]);
+  audio.seek(1);audio.advance(1,view,true);
+  assert.deepEqual(events,[['wet',.35,5,3],['reload',2,5,3],['bolt',0,5,4.6],...world]);
 });
 
 test('replay cues use the recorded position once per pass and cut delayed sounds on seek',()=>{

@@ -272,6 +272,7 @@ class Guest {
       }
       const x=here.x,z=here.z;
       g.world.moveBody(b,dt);
+      if(b.landed>3) g.landing(b);
       const moved=Math.hypot(here.x-x,here.z-z);
       speedNow=moved/Math.max(dt,.001);
       if(speedNow>.1) {

@@ -70,6 +70,77 @@ export async function checkSpatialSound(page) {
   return result;
 }
 
+export async function checkLandingAudio(page) {
+  const result=await page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT, audio=g.sound, steps=g.ui.steps;
+    const saved={mode:g.mode,muted:audio.muted,steps:steps.mode,init:audio.init,listener:{...audio.listener}};
+    audio.init=()=>{};audio.muted=true;
+    let contacts;
+    try {
+      g.setMode('signal');g.beginLevel(1,'new');g.state='playing';
+      steps.mode='muted';steps.reset();
+      audio.world=new g.world.constructor();
+      const p=g.player.body.pos, tape=g.replay.tape;
+      audio.setListener(p.x,p.y+1.64,p.z,0);
+      const simulate=(actor,side)=>{
+        const b=actor.body;
+        b.pos.set(p.x+side*3,p.y,p.z);
+        b.onGround=true;b.landed=8.4;actor.speedNow=4;
+        actor.walk=Math.PI-.01;actor.stepPh=0;
+        actor.animate(.025);
+        b.landed=0;actor.walk=Math.PI*2-.01;
+        g.time+=.03;actor.animate(.025);
+      };
+      tape.sounds.length=0;
+      simulate(g.signal.allies[0],-1);
+      const friendly=steps.cues.length;
+      simulate(g.enemies.list[0],1);
+      const opponent=steps.cues.length;
+      const positions=tape.sounds.filter(e=>e.kind==='land').map(e=>Math.round(e.x-p.x));
+      const doubled=tape.sounds.some(e=>e.kind==='step');
+      contacts={friendly,opponent,positions,doubled};
+    } finally {
+      audio.world=g.world;audio.listener=saved.listener;
+      steps.mode=saved.steps;steps.reset();
+      if(g.state==='playing') g.pause();
+      g.toMenu();g.setMode(saved.mode);audio.init=saved.init;audio.muted=saved.muted;
+      g.ui.syncAudio();
+    }
+
+    // Measure actual stereo output on an offline context, with no output
+    // to the user's device. A landing should follow the camera heading.
+    const sample=async(yaw,wall,local)=>{
+      const s=new audio.constructor(), ctx=s.ctx=new OfflineAudioContext(2,19200,48000);
+      s.world=new g.world.constructor();
+      if(wall) s.world.addBox(1,-.4,-3,1.7,4,3,{mat:'concrete'});
+      s.master=ctx.destination;s.ready=true;s.muted=false;
+      // Give the filters and panners identical noise and sample offsets.
+      // Restore the live generator before yielding to the game loop.
+      const random=Math.random;
+      let seed=71113;
+      try {
+        Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+        s.white=s._noise(.65,false);s.brown=s._noise(.65,true);
+        s.setListener(0,1.64,0,yaw);
+        s.land(.8,'metal',local?null:{x:4,y:0,z:0});
+      } finally { Math.random=random; }
+      const buffer=await ctx.startRendering();
+      const power=i=>buffer.getChannelData(i).reduce((n,v)=>n+v*v,0);
+      const left=power(0),right=power(1);
+      return {left,right,total:left+right};
+    };
+    const right=await sample(0,false,false),left=await sample(Math.PI,false,false);
+    const wall=await sample(0,true,false),local=await sample(0,false,true);
+    return {contacts,right,left,wall,local};
+  });
+  const {contacts,right,left,wall,local}=result;
+  assert.deepEqual(contacts,{friendly:0,opponent:1,positions:[-3,3],doubled:false});
+  assert.ok(right.right>right.left*5 && left.left>left.right*5);
+  assert.ok(local.total>0 && Math.abs(local.left-local.right)<1e-5);
+  assert.ok(wall.total>0 && wall.total<right.total*.55);
+  return result;
+}
+
 export async function checkStepCues(page) {
   const size=page.viewportSize();
   const problems=[];

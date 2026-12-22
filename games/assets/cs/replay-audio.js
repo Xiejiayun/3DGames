@@ -8,7 +8,10 @@ export class ReplayAudio {
     this.channel=null;
     this.sound.capture=(kind,pos,value,amount)=>{
       if(!tape.recording) return;
-      const origin=pos || (kind==='step' ? game.player.body.pos : game.player.eye);
+      // Steps and landings originate at the feet. Reload playback adds
+      // the hand height to the supplied position, as it does for other actors.
+      const base=kind==='step' || kind==='land' || kind==='reload';
+      const origin=pos || (base ? game.player.body.pos : game.player.eye);
       tape.sound(game.time,kind,origin,!pos,value,amount);
     };
   }
@@ -46,20 +49,24 @@ export class ReplayAudio {
         case 'tick': fx.nadeTick(cue.value,cue); break;
         case 'drum': fx.drumFire(cue); break;
         case 'step': fx.footstep({pos:source,mat:cue.value,k:cue.amount}); break;
-        case 'land': fx.land(cue.amount,cue.value); break;
+        case 'land': fx.land(cue.amount,cue.value,source); break;
+        case 'fall': fx.bodyFall(cue); break;
+        case 'crunch': fx.crunch(source); break;
         case 'reload': fx.reloadClick(cue.value,source); break;
         case 'blast': fx.explosion(cue,cue.value); break;
         case 'smoke': fx.smokeHiss(cue); break;
         case 'bounce': fx.bounce(cue,cue.value,cue.amount); break;
-        case 'pin': fx.pin(); break;
-        case 'knife': fx.knife(); break;
-        case 'stab': fx.knifeHit(cue.value); break;
-        case 'bolt': fx.boltAction(); break;
+        case 'pin': fx.pin(source); break;
+        case 'knife': fx.knife(source); break;
+        case 'stab': fx.knifeHit(cue.value,source); break;
+        case 'bolt': fx.boltAction(source); break;
+        case 'dry': fx.dryFire(source); break;
+        case 'switch': fx.switchWeapon(source); break;
         case 'marker': fx.hitmarker(cue.value,cue.amount); break;
         case 'pickup': fx.pickup(cue); break;
         case 'impact': fx.impact(cue,cue.value); break;
-        case 'hurt': fx.hurt(); break;
-        case 'armor': fx.armorHit(); break;
+        case 'hurt': fx.hurt(source); break;
+        case 'armor': fx.armorHit(source); break;
       }
     }
   }

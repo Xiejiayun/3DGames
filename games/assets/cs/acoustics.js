@@ -3,17 +3,24 @@ const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));
 // Audio queries use their own hit record. Some sounds are triggered while
 // the weapon or grenade code is still using the last gameplay ray.
 export class Acoustics {
-  constructor() { this.hit={}; }
+  constructor() {
+    this.hit={};
+    // Keep the strongest material on the path. A thin railing must not
+    // conceal a solid wall farther along the same ray, in either direction.
+    this.accept=(c,entry,exit)=>{
+      if (exit-Math.max(entry,.075)<1e-5) return false; // grazing a corner
+      const thin=c.kind===0 && !c.ground && Math.min(c.maxX-c.minX,c.maxY-c.minY,c.maxZ-c.minZ)<.25;
+      const weight=thin ? .43 : c.mat==='wood' ? .64 : 1;
+      this.cover=Math.max(this.cover,weight);
+      return weight===1;
+    };
+  }
 
   obstruction(world,listener,dx,dy,dz,d) {
     if (!world || d<.16) return 0;
-    const hit=world.raycast(listener.x,listener.y,listener.z,dx/d,dy/d,dz/d,d-.075,null,this.hit);
-    if (hit<0) return 0;
-    const c=this.hit.col;
-    const thin=c.kind===0 && !c.ground && Math.min(c.maxX-c.minX,c.maxY-c.minY,c.maxZ-c.minZ)<.25;
-    if (thin) return .43;
-    if (c.mat==='wood') return .64;
-    return 1;
+    this.cover=0;
+    world.raycast(listener.x,listener.y,listener.z,dx/d,dy/d,dz/d,d-.075,null,this.hit,this.accept);
+    return this.cover;
   }
 
   sample(world,listener,pos,ref=16,lift=0) {

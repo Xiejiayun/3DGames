@@ -52,12 +52,16 @@ export async function checkPerception(page) {
       out.approach=!sees(); e.hp=100;
       g.weapons.knifeStrike();
       out.silent=!e.alive && !watch.alerted && !other.alerted;
+      out.meleeOnly=g.stats.kills===1 && !g.stats.shots && !g.stats.hits;
+      g.stats.shots=4;g.stats.hits=1;
       clouds.length=0; enemies.witness(e);
       out.witness=watch.alerted && watch.hasLast && !other.alerted;
       watch.body.pos.set(0,0,0); watch.hp=100; watch.alerted=false;
       place(2,0,Math.PI/4);
       g.weapons.knifeStrike();
       out.side=watch.alive && watch.hp===25 && watch.alerted;
+      place(10,10);g.weapons.knifeStrike();
+      out.firearmStats=g.stats.shots===4 && g.stats.hits===1;
       return out;
     } finally {
       clouds.length=0; g.world=old; g.toMenu(); g.setMode(mode);

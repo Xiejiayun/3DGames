@@ -342,7 +342,14 @@ kbd{font-family:var(--mono);font-size:11px;min-width:54px;text-align:center;padd
   min-height:44px;flex-shrink:0;padding:6px 14px;font-size:12px;letter-spacing:.04em;color:var(--c-fg)}
 #shop-close:hover{border-color:var(--c-cool);color:var(--c-cool)}
 
-.end-panel{width:min(660px,100%);padding:30px 40px;text-align:center;max-height:100%;overflow:auto}
+.end-panel{width:min(660px,100%);padding:30px 40px;text-align:center;max-height:100%;overflow:hidden;display:flex;flex-direction:column}
+.end-panel>:not(.end-body){flex:none}
+.end-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--c-cool) transparent}
+.end-panel .btn-row{padding-top:5px}
+#end .btn,#end #btn-review{min-height:44px}
+#end #btn-review:focus-visible{outline-offset:-3px}
+#end:has(#btn-end-restart:not([hidden])) .btn{padding-inline:13px;letter-spacing:.06em}
+.end-panel .stat .lbl{letter-spacing:.12em}
 .end-panel h1{font-size:46px}
 .end-panel h1.win{color:var(--c-ok)} .end-panel h1.lose{color:var(--c-danger)}
 .end-sub{margin:8px 0 22px;color:var(--c-dim);font-size:12px;letter-spacing:.24em;text-transform:uppercase}
@@ -853,26 +860,28 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
 </div>
 
 <!-- ───────── End of mission ───────── -->
-<div id="end" class="overlay hidden" role="dialog" aria-labelledby="end-title">
+<div id="end" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="end-title">
   <div class="glass end-panel">
     <div class="eyebrow" id="end-eyebrow"></div>
     <h1 id="end-title">Mission Failed</h1>
-    <div class="end-summary">
-      <div class="end-sub" id="end-sub"></div>
-      <button type="button" id="btn-review" aria-controls="replay" data-i18n="review.title" hidden>Combat replay</button>
+    <div class="end-body">
+      <div class="end-summary">
+        <div class="end-sub" id="end-sub"></div>
+        <button type="button" id="btn-review" aria-controls="replay" data-i18n="review.title" hidden>Combat replay</button>
+      </div>
+      <div id="end-board" class="match-board" hidden></div>
+      <div id="medals" hidden><b id="end-stars"></b><span id="end-progress"></span></div>
+      <div class="stats">
+        <div class="stat"><div class="v" id="st-kills">0</div><div class="lbl" data-i18n="st.kills">Eliminations</div></div>
+        <div class="stat"><div class="v" id="st-hs">0</div><div class="lbl" data-i18n="st.hs">Headshots</div></div>
+        <div class="stat" role="group"><div class="v" id="st-acc">—</div><div class="lbl" data-i18n="st.acc">Gun accuracy</div></div>
+        <div class="stat"><div class="v" id="st-time">0:00</div><div class="lbl" data-i18n="st.time">Time</div></div>
+        <div class="stat"><div class="v" id="st-cash">$0</div><div class="lbl" data-i18n="st.cash">Cash</div></div>
+        <div class="stat"><div class="v" id="st-dmg">0</div><div class="lbl" data-i18n="st.dmg">Damage taken</div></div>
+      </div>
+      <div class="end-note" id="end-note"></div>
+      <div class="end-next" id="end-next" role="status"></div>
     </div>
-    <div id="end-board" class="match-board" hidden></div>
-    <div id="medals" hidden><b id="end-stars"></b><span id="end-progress"></span></div>
-    <div class="stats">
-      <div class="stat"><div class="v" id="st-kills">0</div><div class="lbl" data-i18n="st.kills">Eliminations</div></div>
-      <div class="stat"><div class="v" id="st-hs">0</div><div class="lbl" data-i18n="st.hs">Headshots</div></div>
-      <div class="stat"><div class="v" id="st-acc">0%</div><div class="lbl" data-i18n="st.acc">Accuracy</div></div>
-      <div class="stat"><div class="v" id="st-time">0:00</div><div class="lbl" data-i18n="st.time">Time</div></div>
-      <div class="stat"><div class="v" id="st-cash">$0</div><div class="lbl" data-i18n="st.cash">Cash</div></div>
-      <div class="stat"><div class="v" id="st-dmg">0</div><div class="lbl" data-i18n="st.dmg">Damage taken</div></div>
-    </div>
-    <div class="end-note" id="end-note"></div>
-    <div class="end-next" id="end-next" role="status"></div>
     <div class="btn-row">
       <button type="button" class="btn" id="btn-next">Retry mission</button>
       <button type="button" class="btn ghost" id="btn-board" aria-controls="end-board" aria-expanded="false" hidden></button>
@@ -2333,7 +2342,8 @@ const I18N = {
     'end.next': 'Next: Mission {n} — {name} · {foes} hostiles',
     'end.retryInfo': 'Retry restarts this mission with the gear and cash you had when it began.',
     'end.campaignInfo': 'All {total} missions cleared. Carry on in endless mode — the hostiles only get tougher.',
-    'st.kills': 'Eliminations', 'st.hs': 'Headshots', 'st.acc': 'Accuracy', 'st.time': 'Time', 'st.cash': 'Cash', 'st.dmg': 'HP lost',
+    'st.kills': 'Eliminations', 'st.hs': 'Headshots', 'st.acc': 'Gun accuracy', 'st.time': 'Time', 'st.cash': 'Cash', 'st.dmg': 'HP lost',
+    'st.shots': '{hits} hits from {shots} shots', 'st.noShots': 'No shots fired',
     'help.title': 'Controls', 'help.mission': 'Mission status', 'help.objective': 'Objective', 'help.win': 'Victory', 'help.lose': 'Defeat', 'help.eco': 'Economy', 'help.tips': 'Tips', 'help.rules': 'Fair fight',
     'help.obj.text': 'Eliminate all hostiles — {k} of {n} down',
     'help.win.text': 'Every hostile eliminated → next mission',
@@ -2643,7 +2653,8 @@ const I18N = {
     'end.next': '下一关：第 {n} 关 — {name} · {foes} 名敌人',
     'end.retryInfo': '重新挑战会以本关开始时的装备和资金重新开始。',
     'end.campaignInfo': '全部 {total} 关已通关！可以继续无尽模式 —— 敌人只会越来越强。',
-    'st.kills': '击杀', 'st.hs': '爆头', 'st.acc': '命中率', 'st.time': '用时', 'st.cash': '资金', 'st.dmg': '损失生命',
+    'st.kills': '击杀', 'st.hs': '爆头', 'st.acc': '枪械命中率', 'st.time': '用时', 'st.cash': '资金', 'st.dmg': '损失生命',
+    'st.shots': '开火 {shots} 发，命中 {hits} 发', 'st.noShots': '未开枪',
     'help.title': '操作按键', 'help.mission': '任务进度', 'help.objective': '目标', 'help.win': '胜利条件', 'help.lose': '失败条件', 'help.eco': '经济', 'help.tips': '提示', 'help.rules': '对等规则',
     'help.obj.text': '消灭全部敌人 —— 已击杀 {k} / {n}',
     'help.win.text': '消灭全部敌人 → 进入下一关',
@@ -5606,14 +5617,25 @@ class Input {
       g.ui.toggleAudio(); return;
     }
     if (inGame && !typing && (raw === 'Space' || raw === 'Tab' || raw.startsWith('Arrow'))) e.preventDefault();
-    if (g.state === 'shop') {
+    const result=g.state==='won' || g.state==='dead';
+    if (result || g.state==='shop') {
       if (raw==='Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        const buttons=[...g.ui.el.shop.querySelectorAll('button')], index=buttons.indexOf(document.activeElement);
+        const panel=result?g.ui.el.end:g.ui.el.shop;
+        const buttons=[...panel.querySelectorAll('button:enabled')].filter(b=>b.getClientRects().length);
+        const index=buttons.indexOf(document.activeElement);
         e.preventDefault();
-        buttons[index<0 ? 0 : (index+buttons.length+(e.shiftKey?-1:1))%buttons.length].focus();
+        buttons[index<0 ? 0 : (index+buttons.length+(e.shiftKey?-1:1))%buttons.length]?.focus();
         return;
       }
       if (e.repeat && (raw==='Enter' || raw==='Space')) e.preventDefault();
+      if (result && ['ArrowUp','ArrowDown','PageUp','PageDown'].includes(raw)) {
+        e.preventDefault();
+        const body=g.ui.el.end.querySelector('.end-body');
+        body.scrollTop+=(raw.endsWith('Down')?1:-1)*(raw.startsWith('Page')?body.clientHeight*.85:48);
+        return;
+      }
+    }
+    if (g.state === 'shop') {
       if (e.repeat) return;
       if (code === 'KeyB' || code === 'Escape') { e.preventDefault(); g.closeShop(); }
       else if (code.startsWith('Digit')) {
@@ -5636,7 +5658,7 @@ class Input {
       }
       return;
     }
-    if (g.state === 'won' || g.state === 'dead') { if (!e.repeat && !onControl && code === 'Enter') { e.preventDefault(); g.endPrimary(); } return; }
+    if (result) { if (!e.repeat && !onControl && code === 'Enter') { e.preventDefault(); g.endPrimary(); } return; }
     if (g.state !== 'playing') return;
     if (this.down('Tab')) {
       if (code === 'KeyQ') { if (!e.repeat) g.routeGuide.toggleCache(); return; }
@@ -6389,7 +6411,7 @@ class WeaponSystem {
       const p = g.player.body.pos, q = best.body.pos, dx = p.x - q.x, dz = p.z - q.z;
       const back = dx * Math.sin(best.yaw) + dz * Math.cos(best.yaw) > .35 * Math.hypot(dx, dz);
       const silent = back && !best.alerted;
-      g.stats.shots++; g.stats.hits++;
+      // Melee contributes to eliminations, never to firearm accuracy.
       g.fx.blood(best.body.pos.x, best.body.pos.y + 1.25, best.body.pos.z, F.x, F.y, F.z);
       const killed = best.damage(back ? 250 : d.dmg, { zone: 'body', weapon: tr(back ? 'feed.knifeSilent' : 'feed.knife'), dx: F.x, dz: F.z, silent });
       g.ui.hitmarker(killed, back); g.sound.knifeHit(false); g.sound.hitmarker(killed, back);
@@ -8602,7 +8624,7 @@ class UIManager {
     board.hidden=!open;
     this.el.end.classList.toggle('show-board',open);
     if (open) this.game.signal.board.render(board,tr);
-    this.el.end.querySelector('.end-panel').scrollTop=0;
+    this.el.end.querySelector('.end-body').scrollTop=0;
   }
 
   showEnd(win) {
@@ -8619,7 +8641,10 @@ class UIManager {
     this.$('end-sub').textContent = win ? tr('end.win.sub', { n: total }) : tr(g.deathType === 'fall' ? 'end.lose.fall' : 'end.lose.sub', { by: g.deathBy, n: alive, total });
     this.$('st-kills').textContent = `${s.kills} / ${total}`;
     this.$('st-hs').textContent = String(s.headshots);
-    this.$('st-acc').textContent = (s.shots ? Math.round((s.hits / s.shots) * 100) : 0) + '%';
+    const accuracy=this.$('st-acc'), counts=s.shots ? tr('st.shots',s) : tr('st.noShots');
+    accuracy.textContent=s.shots ? Math.round(s.hits*100/s.shots)+'%' : '—';
+    accuracy.parentElement.title=counts;
+    accuracy.parentElement.setAttribute('aria-label',tr('st.acc')+' · '+counts);
     this.$('st-time').textContent = formatTime(g.elapsed);
     this.$('st-cash').textContent = money(g.player.cash); this.$('st-dmg').textContent = String(Math.round(s.damageTaken));
     if (g.signalMode) {
@@ -8665,6 +8690,10 @@ class UIManager {
       this.$('end-next').textContent = tr(loading ? 'boot.site' : 'boot.nextFail', {site:tr('site.'+key)});
     }
     this.hide('hud'); this.hide('help'); this.show('end');
+    if(!document.hidden && !this.el.end.contains(document.activeElement)) {
+      const button=this.$('btn-next').disabled ? this.$('btn-end-menu') : this.$('btn-next');
+      button.focus({preventScroll:true});
+    }
   }
 
   drawScope(c = this.el.scope) {
@@ -9519,7 +9548,7 @@ class Game {
     this.map.tick(dt);
     if (this.arrival > 0) {
       this.arrival = Math.min(this.arrival - dt, this.player.moving ? 1.25 : Infinity);
-      if (this.input.fire || this.stats.shots !== shots) this.arrival = 0;
+      if (this.input.fire || this.weapons.slashT>=0 || this.stats.shots !== shots) this.arrival = 0;
     }
     if (this.signalMode) this.signal.tick(dt);
     else if (this.arrival <= 0) this.enemies.update(dt);

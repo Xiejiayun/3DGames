@@ -157,6 +157,11 @@ export async function checkRoundReplay(page) {
     document.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape'}));
     const returned=g.state===death && !replay.world && map.parent===g.scene && $('replay').hidden &&
       !g.ui.el.end.classList.contains('hidden') && document.activeElement===$('btn-review') && before===invariant();
+    const tab=shiftKey=>document.dispatchEvent(new KeyboardEvent('keydown',{code:'Tab',shiftKey,cancelable:true}));
+    tab(true);
+    const wrapped=document.activeElement===$('btn-end-menu');
+    tab(false);
+    const dialog=wrapped && document.activeElement===$('btn-review');
     $('btn-review').click();
     const resetView=!replay.orbit.enabled && replay.orbit.yaw===0 && !replay.drag && !$('replay').classList.contains('following');
     $('replay-back').click();
@@ -164,9 +169,10 @@ export async function checkRoundReplay(page) {
     g.toMenu(); g.setMode(prev);
     const reset=!tape.count && !tape.sounds.length && !replay.audio.channel && !tape.events.length && !tape.roots.length && !tape.frames.length;
     return {entered,death,scope,follow,firstPerson,relative,fallen,resetView,damage,direction,tracer,muzzle,copied,
-      synced,playingSound,muted,restored,half,suspended,step,jumps,final,unchanged,marks,returned,repeated,reset,feed};
+      synced,playingSound,muted,restored,half,suspended,step,jumps,final,unchanged,marks,returned,dialog,repeated,reset,feed};
   });
   assert.equal(result.death,'dead');
+  assert.ok(result.dialog,'Tab navigation stays in results on return from replay');
   assert.ok(result.feed.includes('AX-50'));
   assert.match(result.damage,/RAVEN.*20 HP/);
   assert.equal(result.final,'0 HP');

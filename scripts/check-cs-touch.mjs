@@ -272,8 +272,13 @@ export async function checkTouch(page) {
       await page.setViewportSize({width,height});
       assert.ok(await page.evaluate(()=>{
         const panel=document.querySelector('.end-panel'), board=document.querySelector('#end-board');
+        const body=panel.querySelector('.end-body');
         const bounds=document.querySelector('#btn-board').getBoundingClientRect();
+        body.scrollTop=body.scrollHeight;
+        const fixed=bounds.top===document.querySelector('#btn-board').getBoundingClientRect().top;
+        body.scrollTop=0;
         return !board.hidden && panel.scrollWidth<=panel.clientWidth+1 && panel.scrollHeight<=panel.clientHeight+1 &&
+          fixed && bounds.height>=44 && body.scrollWidth<=body.clientWidth+1 &&
           bounds.bottom<=innerHeight && board.querySelectorAll('tbody tr').length===6 &&
           Array.from(board.querySelectorAll('th,td')).every(cell=>cell.scrollWidth<=cell.clientWidth+1);
       }), 'Team results at '+width+'x'+height);

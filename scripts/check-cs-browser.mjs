@@ -279,9 +279,27 @@ try {
         u.setLang(lang, false);
         for (const name of ['start', 'shop', 'pause', 'end']) {
           if (name === 'shop') u.refreshShop();
-          if (name === 'end') u.showEnd(true); else u.show(name);
+          if (name === 'end') {
+            g.stats.shots=g.stats.hits=0;
+            u.showEnd(true);
+            if($('#st-acc').textContent!=='—') issues.push([lang,name,'no shots']);
+            g.stats.shots=7;g.stats.hits=2;
+            u.showEnd(true);
+            const accuracy=$('#st-acc');
+            if(accuracy.textContent!=='29%' || !accuracy.parentElement.title.includes('7'))
+              issues.push([lang,name,'accuracy']);
+          } else u.show(name);
           const panel = $(name === 'start' ? '.start-content' : '.' + name + '-panel');
           if (panel.scrollWidth > panel.clientWidth + 1) issues.push([lang, name, 'horizontal scroll']);
+          if (name === 'end') {
+            const body=$('.end-body'), next=$('#btn-next'), bounds=next.getBoundingClientRect();
+            body.scrollTop=body.scrollHeight;
+            if(body.scrollWidth>body.clientWidth+1 || bounds.height<44 ||
+                bounds.top!==next.getBoundingClientRect().top || bounds.bottom>innerHeight ||
+                document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2)!==next)
+              issues.push([lang,name,'main action hidden']);
+            body.scrollTop=0;
+          }
           if (name === 'shop') {
             const body=$('.shop-body'), close=$('#shop-close');
             const view=body.getBoundingClientRect(), before=close.getBoundingClientRect();

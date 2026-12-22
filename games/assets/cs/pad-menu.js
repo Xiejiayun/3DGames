@@ -134,7 +134,7 @@ export class PadMenu {
     this.direction=direction;
     if(state.look.y) {
       const panel=document.querySelector({menu:'.start-content',paused:'#pause-options',
-        shop:'.shop-body',result:'.end-panel',route:'.help-panel'}[scene]);
+        shop:'.shop-body',result:'.end-body',route:'.help-panel'}[scene]);
       if(panel) panel.scrollTop+=state.look.y*680*dt;
     }
   }

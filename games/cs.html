@@ -6564,6 +6564,7 @@ class WeaponSystem {
 
   fireGun(d, st, time = this.game.time) {
     const g = this.game, P = g.player, cam = g.camera, W = g.world;
+    g.replay.tape.captureShot(g.time,cam);
     const bloom = this.bloom;
     st.mag--; this.cool = 60 / d.rpm; this.sinceShot = g.time - time; g.stats.shots++;
     const F = cam.getWorldDirection(_v1), R = _v2.setFromMatrixColumn(cam.matrixWorld, 0), U = _v3.setFromMatrixColumn(cam.matrixWorld, 1);

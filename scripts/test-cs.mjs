@@ -2504,6 +2504,14 @@ test('mission bookmarks start at the restored checkpoint and include a split and
   assert.equal(tape.at(4).mission.phase,'wait');
   assert.equal(tape.at(5).mission.percent,98);
   assert.equal(tape.at(6).mission.percent,100);
+  // A shot five milliseconds after a relay must not replace its pose.
+  op.locked=true;op.taken.clear();op.atExit=false;
+  tape.start(g);record(0);
+  op.locked=false;record(.05);
+  tape.captureShot(.055,camera);record(.055);
+  assert.equal(tape.events[0].time,.05);
+  assert.equal(tape.sample(.05,[]).a.time,.05);
+  assert.equal(tape.sample(.055,[]).a.time,.055);
   tape.clear(true);assert.equal(tape.mission,null);
 });
 
@@ -2577,6 +2585,53 @@ test('the strongest exchange survives repeated wraps without pinning the whole m
   assert.equal(tape.highlight,null);
   assert.equal(tape.frames.length,0);
   assert.equal(tape.exchanges.length,0);
+});
+
+test('rapid shots retain the trigger camera, nominal clip length and respawn cuts',()=>{
+  const tape=new ReplayTape(),hero=new Scene(),camera=new PerspectiveCamera(82,16/9);
+  const g={camera,time:0,manifest:{group:new Scene()},player:{alive:true,health:100,
+    body:{height:1.8},avatar:{update:()=>({root:hero})}},
+    signalMode:true,signal:{allies:[],deaths:0,round:new SignalRound(),
+      field:{root:new Scene(),shields:[],letters:[],glow:{opacity:1,color:{getHex:()=>0}}}},
+    weapons:{root:new Scene(),vmFlash:{intensity:0}},enemies:{list:[]},
+    map:{drums:[]},grenades:{list:[],clouds:[]}};
+  tape.start(g);
+  const clone=camera.clone();
+  for(let i=0;i<=4800;i++) {
+    const time=g.time=i/200;
+    if(i===3790) g.player.alive=false;
+    if(i===3840) { g.player.alive=true;g.signal.deaths++;camera.position.x=9; }
+    camera.rotation.y=0;
+    if(g.player.alive && (i%17===6 || i===3841)) {
+      const angle=Math.sin(i);
+      camera.fov=60+i%15;
+      camera.rotation.y=angle;
+      tape.captureShot(time,camera);
+      tape.event(time,'hit',{value:1,angle,fov:camera.fov});
+      camera.fov=85;
+      camera.rotation.y+=.09;
+    }
+    tape.record(g,i===4800);
+  }
+  assert.ok(tape.frames.length<=243);
+  assert.equal(tape.duration,12);
+  assert.equal(tape.sample(19.195-tape.startTime,[clone]).a.alive,false);
+  assert.equal(clone.position.x,0);
+  assert.equal(tape.sample(19.2-tape.startTime,[clone]).a.life,1);
+  assert.equal(clone.position.x,9);
+  assert.ok(tape.highlight);
+  for(const track of [tape,tape.highlight]) {
+    let n=0;
+    for(const hit of track.events) {
+      if(hit.time<track.startTime) continue;
+      const {a}=track.sample(hit.time-track.startTime,[clone]);
+      assert.equal(a.time,hit.time);
+      assert.equal(a.fov,hit.fov);
+      assert.ok(Math.abs(clone.rotation.y-hit.angle)<1e-6);
+      n++;
+    }
+    assert.ok(n>30);
+  }
 });
 
 function poseBytes(tape) {

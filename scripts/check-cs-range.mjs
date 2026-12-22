@@ -22,11 +22,19 @@ export async function checkRange(page) {
           g.setFaction(side);g.setDifficulty(difficulty);
           g.start();
           const round=range.round, {dx,dz}=round.line, cash=p.cash;
+          const poses=[];
+          const checkPose=event=>{
+            const {aim,active}=poses[event.shot],world=replay.world;
+            const lamp=range.field.units[active].on;
+            check(world.targets[replay.tape.nodes.indexOf(lamp)].visible,'wrong plate at trigger');
+            check(world.camera.getWorldDirection(p.eye.clone()).angleTo(aim)<1e-5,'wrong aim at trigger');
+          };
           const shoot=(plate,offset=0)=>{
             const x=plate.x-dz*offset-p.eye.x, z=plate.z+dx*offset-p.eye.z;
             p.yaw=Math.atan2(-x,-z); p.pitch=Math.atan2(plate.y-p.eye.y,Math.hypot(x,z));
             i.firePressed=true;
             g.step(.005);ui.update(.005);
+            poses.push({aim:g.camera.getWorldDirection(p.eye.clone()),active:round.active});
           };
           check(!g.enemies.list.length && !g.signal.allies.length && !g.manifest.target && !g.combat,'combat in practice');
           w.select('knife');w.throwNade('frag');g.openShop();
@@ -102,6 +110,7 @@ export async function checkRange(page) {
           selected().click();
           check(g.state==='replay' && !replay.playing && replay.selected?.shot===2,'review shot');
           replay.update(performance.now(),'low');
+          checkPose(replay.selected);
           check(ui.$('replay-event').textContent.includes(g.translate('range.dark')) &&
             ui.$('replay-vitals').textContent===g.translate('range.score',{points:4}) &&
             !!ui.$('replay-marks').querySelector('.miss'),'dark plate replay');
@@ -129,6 +138,7 @@ export async function checkRange(page) {
               for(const hit of hits) {
                 replay.seek(hit.time-replay.track.startTime);
                 replay.update(performance.now(),'low');
+                checkPose(hit);
                 check(ui.$('replay-vitals').textContent===g.translate('range.score',hit) &&
                   ui.$('replay-event').textContent.includes('+'+hit.value),'score at hit');
                 seeks++;

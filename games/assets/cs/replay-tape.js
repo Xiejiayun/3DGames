@@ -60,9 +60,11 @@ class PoseStorage {
     this.limit=Math.floor(this.base.byteLength/(this.base.BYTES_PER_ELEMENT+this.indices.BYTES_PER_ELEMENT));
   }
 
-  record(frame,nodes) {
+  record(frame,nodes,lens) {
     const {base,left,indices}=this;
-    for(let i=0;i<nodes.length;i++) storePose(nodes[i],left,i*width);
+    // The player's camera is the first node in the pose buffer.
+    if(lens) left.set(lens);
+    for(let i=lens?1:0;i<nodes.length;i++) storePose(nodes[i],left,i*width);
     let count=0;
     for(let i=0;i<base.length;i++) {
       if(!Object.is(left[i],base[i])) indices[count++]=i;
@@ -180,6 +182,7 @@ export class ReplayTape extends ReplayTrack {
   clear(release=false) {
     if(release) this.frames.length=0;
     this.recording=false;
+    this.shotAt=-1;
     this.exchanges=[];
     this.drops=[];
     this.life=0;
@@ -221,6 +224,15 @@ export class ReplayTape extends ReplayTrack {
     this.roots.push(this.hero);
     for(const root of this.roots) root.traverse(node=>this.nodes.push(node));
     this.poses=new PoseStorage(this.nodes);
+  }
+
+  // The firing ray can use a slightly earlier recoil sample than the
+  // end of the simulation step. Copy its lens before the kick advances.
+  captureShot(time,camera) {
+    if(!this.recording) return;
+    this.shotAt=time;
+    this.shotFov=camera.fov;
+    storePose(camera,this.lens??=new Float32Array(width),0);
   }
 
   event(time,kind,detail) {
@@ -317,7 +329,10 @@ export class ReplayTape extends ReplayTrack {
     const prev=this.mission, op=g.rescue;
     const next=op.snapshot(frame.mission===prev ? undefined : frame.mission);
     this.mission=frame.mission=next;
-    const mark=(key,n)=>this.event(g.time,'objective',{key,n,total:op.count});
+    const mark=(key,n)=>{
+      frame.pinned=true;
+      this.event(g.time,'objective',{key,n,total:op.count});
+    };
     if(prev.phase==='relay' && next.phase!=='relay') mark('review.linked');
     if(next.linked>prev.linked) mark(op.delivery?'delivery.join':'review.joined',next.linked);
     if(next.evacuated>prev.evacuated) mark('rescue.safe',next.evacuated);
@@ -326,10 +341,18 @@ export class ReplayTape extends ReplayTrack {
   }
 
   record(g,final=false) {
-    const time=g.time;
-    if(!this.recording || (!final && time+1e-7<this.next)) return;
-    this.next=Math.max(this.next+1/fps,time);
-    const slot=this.count && this.end===time ? (this.head+capacity-1)%capacity : this.head;
+    if(!this.recording) return;
+    const time=g.time,shot=this.shotAt===time,due=time+1e-7>=this.next;
+    if(!due && !final && !shot) return;
+    // Move the nearest 20 Hz sample onto the shot. Preserve the first
+    // pose, earlier shots, mission completions and respawn boundaries.
+    const prev=this.count ? this.at(this.count-1) : null;
+    const life=g.signalMode ? g.signal.deaths : 0;
+    const replace=prev && (prev.time===time || (!due && shot && this.count>1 &&
+      !prev.pinned && prev.alive===g.player.alive && prev.life===life &&
+      time-prev.time<=this.next-time+1e-7));
+    if(!replace) this.next=Math.max(this.next+1/fps,time);
+    const slot=replace ? (this.head+capacity-1)%capacity : this.head;
     // Replace a protected slot only when the regular recording wraps.
     // No synchronous deep copy or per-frame allocation on the common path.
     let frame=this.frames[slot];
@@ -340,7 +363,7 @@ export class ReplayTape extends ReplayTrack {
       this.head=(this.head+1)%capacity;
       this.count=Math.min(this.count+1,capacity);
     }
-    this.poses.record(frame,this.nodes);
+    this.poses.record(frame,this.nodes,shot ? this.lens : null);
     // The actor root supplies heading and position. Capture the aim pitch
     // separately from the swaying weapon. A zero eye height marks a fallen actor.
     const foes=g.enemies.list;
@@ -351,11 +374,12 @@ export class ReplayTape extends ReplayTrack {
       frame.sights[2*i+1]=e.alive ? e.aimPitch : 0;
     }
     frame.time=time;
-    frame.fov=g.camera.fov;
+    frame.pinned=shot || !!prev && (prev.alive!==g.player.alive || prev.life!==life);
+    frame.fov=shot ? this.shotFov : g.camera.fov;
     frame.alive=g.player.alive;
     frame.height=g.player.body.height;
     frame.yaw=g.player.yaw;
-    frame.life=g.signalMode ? g.signal.deaths : 0;
+    frame.life=life;
     frame.hp=displayedHealth(g.player.health);
     frame.rangePoints=g.rangeMode ? g.range.round.points : undefined;
     frame.scope=g.weapons.scopeK;

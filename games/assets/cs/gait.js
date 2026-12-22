@@ -16,7 +16,7 @@ class Leg {
 
   // A stance foot moves back by the distance travelled by the hips. Once its
   // heel rises the toe lifts and the foot swings through to the next step.
-  place(phase,speed,kneel,left,grade,across) {
+  place(phase,speed,kneel,left,grade,across,low) {
     const pace=Math.min(1,speed/1.3);
     const run=smoothstep(speed,2.6,6.1);
     const travel=stepLength(speed);
@@ -26,9 +26,10 @@ class Leg {
     const progress=Math.max(0,(u-stance)/(2-stance));
     const arc=Math.sin(progress*Math.PI);
     const step=u<=stance ? span-travel*u : -span*Math.cos(progress*Math.PI);
-    const forward=this.forward=T.MathUtils.lerp(step*pace,left ? .39 : -.42,kneel);
-    const toe=T.MathUtils.lerp(-.5*arc*(1-progress)*pace,left ? 0 : -.78,kneel);
-    const lift=(.105+.145*run)*arc**1.55*pace*(1-kneel);
+    const folded=low ? .16+.055*Math.cos(u*Math.PI)*pace : left ? .39 : -.42;
+    const forward=this.forward=T.MathUtils.lerp(step*pace,folded,kneel);
+    const toe=T.MathUtils.lerp(-.5*arc*(1-progress)*pace,left || low ? 0 : -.78,kneel);
+    const lift=low && kneel ? .025*arc*pace : (.105+.145*run)*arc**1.55*pace*(1-kneel);
     // The sole rolls off its front edge when the ankle is raised.
     const pitch=Math.atan(grade);
     this.pitch=pitch+toe;
@@ -74,9 +75,9 @@ export class Gait {
     }
     const yaw=root.rotation.y+hips.rotation.y, sn=Math.sin(yaw), cs=Math.cos(yaw);
     const grade=-dx*sn-dz*cs,across=dx*cs-dz*sn;
-    const hip=Math.min(.92-.36*kneel,
-      this.legs[0].place(phase,speed,kneel,true,grade,across),
-      this.legs[1].place(phase,speed,kneel,false,grade,across));
+    const hip=Math.min(.92-(this.lowStance ? .62 : .36)*kneel,
+      this.legs[0].place(phase,speed,kneel,true,grade,across,this.lowStance),
+      this.legs[1].place(phase,speed,kneel,false,grade,across,this.lowStance));
     hips.position.y=T.MathUtils.lerp(hip+offset,.92,fall);
     this.legs[0].solve(hip,fall,true);
     this.legs[1].solve(hip,fall,false);

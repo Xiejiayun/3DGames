@@ -46,7 +46,6 @@ export class Squad {
     this.match=match;
     this.game=match.game;
     this.ray=new T.Ray();
-    this.bounds=new T.Box3();
     this.impact=new T.Vector3();
     this.actors=[];
   }
@@ -272,7 +271,10 @@ export class Squad {
     const {origin,direction}=this.ray;
     origin.copy(p); origin.y+=1.45-e.kneelK*.34;
     direction.subVectors(t.body.pos,origin); direction.y+=targetEye(t);
-    const spread=e.rating.spread*(1+e.flinch+e.speedNow*.045);
+    // Acquisition resets react. Both squads settle into a burst only after
+    // tracking the same opponent, retaining movement and flinch penalties.
+    const focus=clamp(-e.react/1.15,0,1);
+    const spread=e.rating.spread*(1-.35*focus+e.flinch+e.speedNow*.045);
     direction.normalize();
     direction.x+=jitter()*spread; direction.z+=jitter()*spread; direction.y+=jitter()*spread*.75;
     direction.normalize();
@@ -280,13 +282,9 @@ export class Squad {
     const wall=g.world.raycast(x,y,z,dx,dy,dz,80), limit=wall<0?80:wall;
     const hit=g.enemies.raycast(x,y,z,dx,dy,dz,limit,e.team==='home'?this.away:this.match.allies);
     let victim=hit?.enemy, dist=hit?.t??limit;
-    if (e.team==='away' && hero.alive && hero.shield<=0) {
-      const b=hero.body, q=b.pos;
-      this.bounds.min.set(q.x-b.radius,q.y,q.z-b.radius);
-      this.bounds.max.set(q.x+b.radius,q.y+b.height,q.z+b.radius);
-      if (this.ray.intersectBox(this.bounds,this.impact) && this.impact.distanceTo(origin)<dist) {
-        victim=hero; dist=this.impact.distanceTo(origin);
-      }
+    if (e.team==='away') {
+      const playerHit=hero.traceShot(x,y,z,dx,dy,dz,dist);
+      if (playerHit>=0) { victim=hero; dist=playerHit; }
     }
     const end=this.ray.at(dist,this.impact);
     if (!victim && wall>=0) {

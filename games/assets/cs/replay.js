@@ -258,7 +258,7 @@ export class RoundReplay {
       if(this.offset>=this.track.duration) this.play(false);
     }
     const frame=this.world.render(this.offset,quality,this.orbit);
-    if(this.playing) this.audio.advance(frame.time,this.world.view,this.world.following);
+    if(this.playing) this.audio.advance(frame.time,this.world.view,this.world.following,this.world.collision);
     this.readout(frame);
     g.dirty=false;
   }

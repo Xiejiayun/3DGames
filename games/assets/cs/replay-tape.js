@@ -46,6 +46,7 @@ class ReplayTrack {
     this.head=this.count=0;
     this.events=[];
     this.sounds=[];
+    this.surfaces={decals:[],scorches:[]};
   }
 
   index(i) { return (this.head-this.count+i+capacity)%capacity; }
@@ -92,6 +93,7 @@ export class ReplayTape extends ReplayTrack {
     this.candidate=null;
     this.events=[];
     this.sounds=[];
+    this.surfaces={decals:[],scorches:[]};
     this.roots=[];
     this.hero=null;
     this.nodes=[];
@@ -131,6 +133,15 @@ export class ReplayTape extends ReplayTrack {
     const {x,y,z}=pos;
     this.sounds.push({time,kind,x,y,z,local,value,amount});
     if(this.sounds.length>2048) this.sounds.shift();
+  }
+
+  surface(time,kind,poly,capacity) {
+    if(!this.recording) return;
+    const history=this.surfaces[kind];
+    history.push({time,poly});
+    // Retain enough marks to paint the first frame after the ring wraps.
+    // Keep this separate from hit markers, even during sustained fire.
+    while(history.length>capacity && (history[capacity].time<time-seconds-.5 || history.length>2048)) history.shift();
   }
 
   // A case can predate either clip. Its placement never changes and a
@@ -184,6 +195,8 @@ export class ReplayTape extends ReplayTrack {
       const inRange=e=>e.time>=clip.startTime && e.time<=clip.end;
       clip.events=this.events.filter(inRange);
       clip.sounds=this.sounds.filter(inRange);
+      for(const kind of Object.keys(clip.surfaces))
+        clip.surfaces[kind]=this.surfaces[kind].filter(mark=>mark.time<=clip.end);
       this.candidate=Object.assign(clip,{kills,damage,first:first.time});
     }
   }

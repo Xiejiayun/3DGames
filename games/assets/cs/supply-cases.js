@@ -231,7 +231,8 @@ export class SupplyCases {
     for(const mesh of this.labels) mesh.dispose();
   }
 
-  faceCamera(game,items,camera=game.camera,clouds=game.grenades.clouds,aimed=game.weapons.isScoped || game.weapons.ads>=.1) {
+  faceCamera(game,items,camera=game.camera,clouds=game.grenades.clouds,
+      aimed=game.weapons.isScoped || game.weapons.ads>=.1,world=game.world) {
     if(!items.length) return;
     for(const mesh of this.labels) mesh.count=0;
     const p=camera.position;
@@ -247,7 +248,7 @@ export class SupplyCases {
       // Keep a clear central sight line, including the edge of the icon.
       const halfHeight=depth/zoom;
       if(dx*dx+dy*dy+dz*dz-depth*depth<(.1*halfHeight)**2) continue;
-      if(!game.world.lineClear(p.x,p.y,p.z,x,y+.32,z) ||
+      if(!world.lineClear(p.x,p.y,p.z,x,y+.32,z) ||
          clouds?.length && smokeBlocks(clouds,p.x,p.y,p.z,x,y+.32,z)) continue;
       const icon=this.icons[type];
       t.position.set(x,y+.82,z);

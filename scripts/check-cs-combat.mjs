@@ -116,19 +116,29 @@ export async function checkCoverShots(page) {
       if(back==='wall') check(marks[2]===-6.998 && actor.hp===100,'second wall');
       if(back==='drum') check(Math.abs(drum.hp-44.6)<.001 && drum.fuse>0,'second contact');
       if(back==='actor') check(Math.abs(actor.hp-84.6)<.001,'reduced damage');
+      const impacts=tape.sounds.filter(cue=>cue.kind==='impact');
+      check(impacts.length===(back==='actor'?1:2) && impacts[0].value==='wood' && impacts[0].z===-3 &&
+        (back==='actor' || impacts[1].value===(back==='drum'?'metal':'concrete')),'material audio');
+      g.time=.35;g.fx.scorches.scorch(scene,0,.2,-1);
       g.world=world;
-      if(back==='actor') {
-        g.time=.8;g.finish();g.replay.open();g.replay.play(false);
-        const seek=t=>{g.replay.seek(t);g.replay.update(performance.now(),'low');};
-        seek(.101);
-        const view=g.replay.world;
-        check(view.lines.filter(m=>m.visible).length===1,'early replay segment');
-        seek(.14);
-        check(view.lines.filter(m=>m.visible).length===2 && !view.blasts.some(m=>m.visible),
-          'unexpected second muzzle flash');
+      g.time=.8;g.finish();g.replay.open();g.replay.play(false);
+      const seek=t=>{g.replay.seek(t);g.replay.update(performance.now(),'low');};
+      const view=g.replay.world,{decals,scorches}=view.surfaces;
+      seek(.101);
+      check(view.lines.filter(m=>m.visible).length===1,'early replay segment');
+      check(decals.marks.length===marks.length && decals.marks.every((poly,i)=>poly===g.fx.decals.marks[i]) &&
+        decals.mesh.geometry!==g.fx.decals.mesh.geometry && !scorches.mesh.visible,'replay faces');
+      seek(.14);
+      check(view.lines.filter(m=>m.visible).length===2 && !view.blasts.some(m=>m.visible),
+        'unexpected second muzzle flash');
+      if(back==='actor')
         check(document.getElementById('replay-event').textContent.includes(g.translate('review.through')),'replay label');
-        g.replay.close();
-      } else g.pause();
+      seek(.35);
+      check(scorches.mesh.visible && scorches.marks[0]===g.fx.scorches.marks[0],'replay scorch');
+      seek(.099);
+      check(!decals.mesh.visible && !scorches.mesh.visible,'scrub before impact');
+      g.replay.close();
+      check(g.fx.decals.mesh.visible && g.fx.scorches.mesh.visible,'preserve live marks');
       g.toMenu();
       return {end:lines[1].bz,marks};
     };

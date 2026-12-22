@@ -29,6 +29,12 @@ export class ReplayWorld {
     this.blasts=[];
     this.items={frag:[],smoke:[]};
     this.smoke=new SmokeVolumes(world);
+    this.surfaces={};
+    for(const kind of Object.keys(tape.surfaces)) {
+      if(!tape.surfaces[kind].length && !tape.highlight?.surfaces[kind].length) continue;
+      const layer=this.surfaces[kind]=game.fx[kind].copyTo(world);
+      this.disposables.push(layer);
+    }
     this.drops=tape.drops;
     if(this.drops.length) {
       this.supplies=new SupplyCases(world,game.loot.models.assets);
@@ -116,6 +122,7 @@ export class ReplayWorld {
   }
 
   effects(frame) {
+    for(const kind in this.surfaces) this.surfaces[kind].seek(this.tape.surfaces[kind],frame.time);
     for(const items of Object.values(this.items)) for(const mesh of items) mesh.visible=false;
     if(frame.a.items) {
       const used={frag:0,smoke:0};
@@ -189,7 +196,7 @@ export class ReplayWorld {
       this.supplyQuality=quality;
       this.supplies.setLowDetail(quality==='low');
     }
-    this.supplies.faceCamera(this.game,this.onField,this.view,a.clouds,!this.following && a.zooming);
+    this.supplies.faceCamera(this.game,this.onField,this.view,a.clouds,!this.following && a.zooming,this.collision);
   }
 
   adjustOptics(clouds) {
@@ -206,7 +213,7 @@ export class ReplayWorld {
       delta.subVectors(this.camera.position,lens);
       const range=observer.length(),original=delta.length();
       node.visible=original>.01 && observer.dot(delta)>reflectionLimit*range*original &&
-        this.game.world.lineClear(lens.x,lens.y,lens.z,eye.x,eye.y,eye.z) &&
+        this.collision.lineClear(lens.x,lens.y,lens.z,eye.x,eye.y,eye.z) &&
         !(clouds && smokeBlocks(clouds,lens.x,lens.y,lens.z,eye.x,eye.y,eye.z));
       if(node.visible) {
         const scale=range/original*this.camera.projectionMatrix.elements[5]/this.view.projectionMatrix.elements[5];
@@ -218,6 +225,7 @@ export class ReplayWorld {
   render(offset,quality,orbit) {
     const g=this.game, r=g.renderer, camera=this.camera;
     const frame=this.tape.sample(offset,this.targets), {a,b,t,time}=frame;
+    this.collision=this.chase.coverAt(a.drums);
     camera.aspect=g.camera.aspect;
     camera.fov=T.MathUtils.lerp(a.fov,b.fov,t);
     camera.updateProjectionMatrix();

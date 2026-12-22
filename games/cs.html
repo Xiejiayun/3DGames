@@ -1812,6 +1812,7 @@ class SoundManager {
   }
 
   impact(pos, mat) {
+    this.capture?.('impact',pos,mat);
     if (!this.ready) return;
     const sp = this._sp(pos, 7);
     if (sp.vol < 0.03) return;
@@ -4081,6 +4082,18 @@ class PhysicsWorld {
     this._ix0=this._ix1=this._iz0=this._iz1=NaN;
   }
 
+  copyForReplay() {
+    // Each grid owns the visit stamps on its colliders. Sharing even
+    // static entries would let a playback probe skip a live collider.
+    const world=new PhysicsWorld();
+    for(const c of this.cols) {
+      const copy={...c,_tk:0};
+      world.cols.push(copy);
+      world._index(copy);
+    }
+    return world;
+  }
+
   _index(c) {
     this._ix0=NaN;
     const cs = this.cell, ix0 = Math.floor(c.minX / cs), ix1 = Math.floor(c.maxX / cs), iz0 = Math.floor(c.minZ / cs), iz1 = Math.floor(c.maxZ / cs);
@@ -5373,6 +5386,10 @@ class Effects {
     this.puffI = 0;
     this.decals=new SurfaceMarks(scene,tf.bulletHole(),64);
     this.scorches=new SurfaceMarks(scene,tf.scorch(),6,.85);
+    for(const kind of ['decals','scorches']) {
+      const layer=this[kind];
+      layer.onMark=poly=>game.replay.tape.surface(game.time,kind,poly,layer.capacity);
+    }
     this.ringGeo = new THREE.RingGeometry(0.82, 1, 40); this.rings = [];
     for (let i = 0; i < 4; i++) {
       const m = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: 0xffe6c0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));

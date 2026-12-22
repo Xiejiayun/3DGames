@@ -896,6 +896,40 @@ test('impact cuts preserve texture scale, winding and the edge of every box face
   assert.equal(batch.mesh.visible,false);
 });
 
+test('replay marks retain the start of a wrapped clip and use independent draw buffers',()=>{
+  const tape=new ReplayTape(),world=new PhysicsWorld(),wall=world.addBox(-2,-1,-1,2,1,0);
+  const live=new SurfaceMarks(new Scene(),null,4),copy=live.copyTo(new Scene()),all=[];
+  let time=0;
+  live.onMark=poly=>tape.surface(time,'decals',poly,live.capacity);
+  const add=()=>live.add(world,wall,0,0,0,0,0,1,.2,time);
+  add();
+  assert.equal(tape.surfaces.decals.length,0);
+  tape.recording=true;
+  for(let i=0;i<300;i++) {
+    time=Math.floor(i/3)*.5;
+    add();all.push({time,poly:live.marks.at(-1)});
+  }
+  const history=tape.surfaces.decals,geometry=copy.mesh.geometry;
+  assert.ok(history.length<90 && history.length>=76);
+  for(const at of [49.5,37.5,38,37.99,46.6,49.5]) {
+    copy.seek(history,at);
+    const expected=all.filter(m=>m.time<=at).slice(-4).map(m=>m.poly);
+    assert.deepEqual(copy.marks,expected);
+    const version=geometry.attributes.position.version;
+    copy.seek(history,at);
+    assert.equal(geometry.attributes.position.version,version);
+  }
+  copy.seek(history,0);
+  assert.ok(!copy.mesh.visible && live.mesh.visible);
+  assert.notEqual(geometry,live.mesh.geometry);
+  let released=0;
+  geometry.addEventListener('dispose',()=>released++);
+  copy.mesh.material.addEventListener('dispose',()=>released++);
+  copy.dispose();assert.equal(released,2);
+  tape.clear(true);
+  assert.deepEqual(tape.surfaces,{decals:[],scorches:[]});
+});
+
 test('blast marks follow ramp normals and skip round props and unsupported air bursts', () => {
   for (const axis of [0,2]) for (const sign of [-1,1]) {
     const w=new PhysicsWorld(), c=w.addRamp(-2,-2,2,2,0,0,2,axis,sign);
@@ -1586,7 +1620,8 @@ test('a sloped landing keeps the follow camera on the same side of the actor',()
 
 test('follow replay respects walls, ramps, overhead cover and the recorded height of barrels', () => {
   const world=new PhysicsWorld(), map={world,drums:[]};
-  const chase=new ReplayCamera(map), eye=new PerspectiveCamera(20,16/9), hero=new Scene();
+  const eye=new PerspectiveCamera(20,16/9), hero=new Scene();
+  let chase=new ReplayCamera(map);
   const a={height:1.8,drums:0}, frame={a,b:a,t:0};
   const follow=(yaw=0,pitch=-.22)=>chase.follow(eye,hero,frame,{yaw,pitch});
   const unchanged=eye.position.clone();
@@ -1609,9 +1644,15 @@ test('follow replay respects walls, ramps, overhead cover and the recorded heigh
   a.height=1.15;
   const barrel={done:true,i:4,x:2,z:0};
   map.drums.push(barrel);
-  world.addBox(1.7,0,-.3,2.3,.42,.3);
+  const crushed=world.addBox(1.7,0,-.3,2.3,.42,.3);
+  crushed.drum=barrel;
+  chase=new ReplayCamera(map);
   const before=follow(Math.PI/2).position.x;
   assert.ok(before>1.54 && before<1.57);
+  const covered=mask=>!chase.coverAt(mask).lineClear(0,.66,0,3,.66,0);
+  assert.ok(covered(0) && !covered(1<<4) && covered(0));
+  assert.ok(world.lineClear(0,.66,0,3,.66,0));
+  assert.equal(crushed.maxY,.42);
   a.drums=1<<4;
   assert.ok(follow(Math.PI/2).position.x>3.5);
   a.drums=0;
@@ -1631,6 +1672,7 @@ test('replay cues use the recorded position once per pass and cut delayed sounds
       shot(id,pos){heard.push([id,pos?.x,this.yaw]);},
       whiz(pos){heard.push(['whiz',pos.x,this.yaw]);},
       pickup(pos){heard.push(['pickup',pos.x,this.yaw]);},
+      impact(pos,mat){heard.push([mat,pos.x,this.yaw]);},
       footstep({pos,mat}){heard.push([mat,pos?.x,this.yaw]);},
     })},
   };
@@ -1647,6 +1689,8 @@ test('replay cues use the recorded position once per pass and cut delayed sounds
   source.x=30;
   game.time=.9; game.sound.capture('pickup',source);
   source.x=40;
+  game.time=1; game.sound.capture('impact',source,'wood');
+  source.x=50;
   tape.recording=false;
   audio.seek(0);
   audio.advance(0,view,false);
@@ -1676,6 +1720,8 @@ test('replay cues use the recorded position once per pass and cut delayed sounds
   audio.advance(.9,view,false);
   audio.advance(.9,view,false);
   assert.deepEqual(heard.slice(4),[['pickup',30,Math.PI]]);
+  audio.advance(1,view,true);
+  assert.deepEqual(heard.at(-1),['wood',40,Math.PI]);
   tape.clear(true);
   assert.equal(tape.sounds.length,0);
 });
@@ -1712,6 +1758,7 @@ test('the strongest exchange survives repeated wraps without pinning the whole m
         if(kind==='hurt') g.signal.deaths++;
         tape.event(time,kind,{value,hp:0});
         tape.sound(time,'shot',camera.position,true,'m4');
+        tape.surface(time,'decals',[{time}],64);
       }
       tape.record(g,i===seconds*20);
     }
@@ -1724,6 +1771,7 @@ test('the strongest exchange survives repeated wraps without pinning the whole m
   assert.equal(clip.damage,100);
   assert.deepEqual(clip.events.map(e=>e.time),[15,17]);
   assert.deepEqual(clip.sounds.map(e=>e.x),[15,17]);
+  assert.deepEqual(clip.surfaces.decals.map(e=>e.time),[2,4,15,17]);
   assert.ok(clip.count<160 && clip.duration<=7.75);
   assert.ok(tape.frames.length<=243);
   const clone=camera.clone();

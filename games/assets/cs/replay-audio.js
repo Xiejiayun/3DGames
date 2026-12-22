@@ -26,7 +26,7 @@ export class ReplayAudio {
     while(this.index<cues.length && cues[this.index].time<time-1e-7) this.index++;
   }
 
-  advance(time,view,following) {
+  advance(time,view,following,world=this.sound.world) {
     const {sound,tape}=this, cues=tape.sounds;
     const silent=!sound.ready || sound.muted || sound.background || sound.ctx.state!=='running';
     if(silent) this.cut();
@@ -36,6 +36,7 @@ export class ReplayAudio {
       // cursor directly and never replays the span that was skipped.
       if(silent || time-cue.time>.15) continue;
       const fx=this.channel??=sound.playback();
+      fx.world=world;
       const {x,y,z}=view.position;
       fx.setListener(x,y,z,view.rotation.y);
       const source=cue.local && !following ? null : cue;
@@ -56,6 +57,7 @@ export class ReplayAudio {
         case 'bolt': fx.boltAction(); break;
         case 'marker': fx.hitmarker(cue.value,cue.amount); break;
         case 'pickup': fx.pickup(cue); break;
+        case 'impact': fx.impact(cue,cue.value); break;
         case 'hurt': fx.hurt(); break;
         case 'armor': fx.armorHit(); break;
       }

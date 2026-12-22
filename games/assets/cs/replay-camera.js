@@ -5,7 +5,6 @@ import * as T from 'three';
 // of barrels that have since been destroyed.
 export class ReplayCamera {
   constructor(map) {
-    this.map=map;
     this.view=new T.PerspectiveCamera(62,1,.045,1500);
     this.view.rotation.order='YXZ';
     this.anchor=new T.Vector3();
@@ -13,32 +12,43 @@ export class ReplayCamera {
     this.focus=new T.Vector3();
     this.test=new T.Vector3();
     this.contact={};
+    this.collision=map.world;
+    if(map.drums.some(d=>d.done)) {
+      this.collision=map.world.copyForReplay();
+      this.broken=this.collision.cols.filter(c=>c.drum?.done);
+    }
   }
 
-  blocked(p,radius,drums) {
-    if(this.map.world.sphereContact(p.x,p.y,p.z,radius,this.contact)) return true;
-    for(const d of this.map.drums) {
-      if(d.done && !(drums & (1<<d.i)) && p.y<.9+radius && p.y>-radius &&
-         Math.abs(p.x-d.x)<.3+radius && Math.abs(p.z-d.z)<.3+radius) return true;
+  // Sight lines, camera clearance and directional audio must use the
+  // same cover as the recorded frame, including when seeking backwards.
+  coverAt(drums) {
+    if(this.broken && this.mask!==drums) {
+      this.mask=drums;
+      for(const c of this.broken) c.maxY=drums & (1<<c.drum.i) ? .42 : .9;
     }
-    return false;
+    return this.collision;
+  }
+
+  blocked(p,radius) {
+    return this.collision.sphereContact(p.x,p.y,p.z,radius,this.contact);
   }
 
   sweep(camera,drums,steps) {
+    this.coverAt(drums);
     const {anchor,arm,test,view}=this;
     view.aspect=camera.aspect;
     view.updateProjectionMatrix();
     const radius=Math.max(.14,view.near*Math.hypot(view.aspect,1)*Math.tan(view.fov*Math.PI/360)+.06);
-    if(this.blocked(anchor,radius,drums)) return -1;
+    if(this.blocked(anchor,radius)) return -1;
     let distance=0;
     for(let i=1;i<=steps;i++) {
       const d=i*.1;
       test.copy(anchor).addScaledVector(arm,d);
-      if(this.blocked(test,radius,drums)) {
+      if(this.blocked(test,radius)) {
         // Refine the last step so gliding along cover won't move in 10 cm jumps.
         for(let step=.05;step>.002;step*=.5) {
           test.copy(anchor).addScaledVector(arm,distance+step);
-          if(!this.blocked(test,radius,drums)) distance+=step;
+          if(!this.blocked(test,radius)) distance+=step;
         }
         break;
       }

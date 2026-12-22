@@ -71,6 +71,35 @@ export class SurfaceMarks {
     this.mesh.visible=false;
   }
 
+  copyTo(scene) {
+    const {map,opacity}=this.mesh.material;
+    return new SurfaceMarks(scene,map,this.capacity,opacity);
+  }
+
+  dispose() {
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+  }
+
+  // Polygons are immutable once clipped. Only rewrite the display copy
+  // when a seek crosses a mark, including several faces hit by one shot.
+  seek(history,time) {
+    let lo=0,hi=history.length;
+    while(lo<hi) {
+      const mid=(lo+hi)>>1;
+      if(history[mid].time<=time+1e-7) lo=mid+1;
+      else hi=mid;
+    }
+    if(!lo) {
+      if(this.marks.length) this.reset();
+      return;
+    }
+    if(this.marks.at(-1)===history[lo-1].poly) return;
+    this.marks.length=0;
+    for(let i=Math.max(0,lo-this.capacity);i<lo;i++) this.marks.push(history[i].poly);
+    this.upload();
+  }
+
   add(world,c,x,y,z,nx,ny,nz,size,angle) {
     // A box used for a round barrel is not a surface to paint on.
     if (!c || c.round || c.noRay) return;
@@ -82,6 +111,11 @@ export class SurfaceMarks {
     }
     if (this.marks.length===this.capacity) this.marks.shift();
     this.marks.push(poly);
+    this.onMark?.(poly);
+    this.upload();
+  }
+
+  upload() {
     const geo=this.mesh.geometry,{position,uv}=geo.attributes;
     let n=0;
     const write=p=>{

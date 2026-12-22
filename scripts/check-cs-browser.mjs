@@ -15,6 +15,7 @@ import { checkSearch } from './check-cs-search.mjs';
 import { checkAudio } from './check-cs-audio.mjs';
 import { checkSpatialSound, checkStepCues } from './check-cs-spatial.mjs';
 import { checkActorDetail } from './check-cs-detail.mjs';
+import { checkActorShadows } from './check-cs-shadows.mjs';
 import { checkAim } from './check-cs-aim.mjs';
 import { checkSmoke } from './check-cs-smoke.mjs';
 import { checkHandling } from './check-cs-handling.mjs';
@@ -49,6 +50,7 @@ try {
   report.weather = await checkWeather(page);
   report.marks = await checkMarks(page);
   report.detail = await checkActorDetail(page);
+  report.shadows = await checkActorShadows(page);
   report.smoke = await checkSmoke(page);
   report.handling = await checkHandling(page);
   report.rescue = await checkRescue(page);

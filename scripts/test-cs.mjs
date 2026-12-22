@@ -528,6 +528,28 @@ test('slow frames preserve active play time, bound stalls and stop at the result
   assert.equal(steps,1);
 });
 
+test('frame cap keeps fractional display time without catch-up bursts or timer drift', () => {
+  const method = html.slice(html.indexOf('  frameDelta(now, cap) {'),html.indexOf('  tunePerformance(raw) {'));
+  const g = vm.runInNewContext('({' + method + '})');
+  for (const hz of [20,24,30,40,48,50,60,75,90,100,120,144,165,240]) {
+    g.last = -1;
+    let n = 0, elapsed = 0;
+    for (let i = 0; i <= hz*10; i++) {
+      const dt = g.frameDelta(1000*i/hz,30);
+      if (dt < 0) continue;
+      n++; elapsed += dt;
+    }
+    assert.equal(n,Math.min(30,hz)*10+1,hz+' Hz');
+    assert.ok(Math.abs(elapsed-10)<1e-8);
+  }
+  assert.equal(g.frameDelta(12000,30),2);
+  assert.equal(g.frameDelta(12005,30),-1);
+  assert.equal(g.frameDelta(12006,0),.006);
+  assert.equal(g.frameDelta(12016,30),.01);
+  g.last = -1;
+  assert.equal(g.frameDelta(12017,30),0);
+});
+
 test('adaptive pixel ratio respects the frame cap and recovers after sustained headroom', () => {
   const presets = html.slice(html.indexOf('const Quality ='), html.indexOf('class SoundManager'));
   const methods = html.slice(html.indexOf('  resetPerformance() {'), html.indexOf('  resize() {', html.indexOf('  resetPerformance() {')));
@@ -549,6 +571,15 @@ test('adaptive pixel ratio respects the frame cap and recovers after sustained h
     game.state = 'playing'; run(fps, 65);
     assert.equal(game.pr, ceiling);
     assert.equal(ratios.at(-1), ceiling);
+    game.tunePerformance(1.5);
+    run(fps, 3);
+    assert.equal(game.pr, ceiling, 'an isolated stall leaves the image sharp');
+    run(3, 2);
+    assert.ok(game.pr < ceiling, 'sustained frames over 250 ms bypass the cooldown');
+    run(3, 5);
+    assert.equal(game.pr, floor);
+    run(fps, 65);
+    assert.equal(game.pr, ceiling);
   }
 });
 

@@ -771,6 +771,7 @@ import { ThrowGuide } from './assets/cs/throw-guide.js';
 import { Gait, stepLength } from './assets/cs/gait.js';
 import { ClassicSearch } from './assets/cs/search.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
+import { ActorShadows } from './assets/cs/actor-shadows.js';
 import { SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
 import { SupportArm, clipMuzzle } from './assets/cs/weapon-pose.js';
 import { PierRain } from './assets/cs/weather.js';
@@ -8095,6 +8096,7 @@ class Game {
     };
     this.chars = new CharacterKit(this.kit, assets.cast);
     this.actorDetail = new ActorDetail();
+    this.actorShadows = new ActorShadows();
     this.maps = Array(SITES.length).fill(null);
     this.buildSite(assets.site);
     this.activateMap(this.startIndex);
@@ -8220,6 +8222,7 @@ class Game {
     if (this.map !== this.maps[index]) {
       this.map?.scene.removeFromParent();
       this.map = this.maps[index];
+      this.actorShadows.select(this.map);
       this.world = this.map.world;
       this.sound.world = this.world;
       this.sound.setSite(this.map.key);
@@ -8623,8 +8626,8 @@ class Game {
     this.fx.updateRain(0);
     this.grenades.smoke.update(this.grenades.clouds,Quality.resolve(),this.reduceMotion.matches);
     this.sceneQuality();
-    r.shadowMap.enabled = q.shadows;
-    if (q.shadows) r.shadowMap.needsUpdate = true;
+    r.shadowMap.enabled = r.shadowMap.needsUpdate = q.shadows;
+    if (!q.shadows) this.actorShadows.release();
     r.toneMapping = q.tone ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     if (q.env) {
       if (!this.envTex) this.envTex = buildEnvMap(r);
@@ -8669,9 +8672,8 @@ class Game {
     }
     if (this.state === 'menu' && this.still && !this.dirty) return;
     const cap = this.state === 'playing' ? Quality.cfg().fpsCap : 30;
-    if (cap > 0 && this.last >= 0 && (now - this.last) < (1000 / cap) - 1) return;
-    if (this.last < 0) this.last = now;
-    const raw = (now - this.last) / 1000; this.last = now;
+    const raw = this.frameDelta(now, cap);
+    if (raw < 0) return;
     const help = this.state === 'playing' && this.input.down('Tab');
     const frozen = help || this.state === 'shop' || this.state === 'paused';
     const active = this.state === 'playing' && !help;
@@ -8696,9 +8698,12 @@ class Game {
     for (const actor of this.enemies.list) actor.lightCone();
     r.clear();
     try {
-      this.actorDetail.begin(this, Quality.resolve());
+      const quality = Quality.resolve();
+      this.actorDetail.begin(this, quality);
+      this.actorShadows.begin(this, quality);
       r.render(this.scene, this.camera);
     } finally {
+      this.actorShadows.end();
       this.actorDetail.end();
     }
     if (this.state === 'menu') this.fitting.render(r, this.reduceMotion.matches ? 0 : this.clock, this.dirty);
@@ -8706,21 +8711,44 @@ class Game {
   }
 
   resetPerformance() {
-    this.perfT = 0; this.perfN = 0; this.perfCool = 3;
+    this.perfT = this.perfN = this.slowFrames = 0; this.perfCool = 3;
     this.maxPr = Math.min(window.devicePixelRatio || 1, Quality.cfg().pr);
     if (this.pr !== this.maxPr) this.renderer.setPixelRatio(this.pr = this.maxPr);
   }
 
+  frameDelta(now, cap) {
+    // Carry the deadline across display ticks. Starting from each tick loses
+    // 5 frames a second at 75 Hz. Drop missed deadlines after a long stall.
+    if (cap) {
+      const period = 1000 / cap;
+      if (this.last < 0 || cap !== this.frameCap || now >= this.nextFrame + period) this.nextFrame = now;
+      if (now < this.nextFrame - 1) return -1;
+      this.nextFrame += period;
+    }
+    const raw = this.last < 0 ? 0 : (now - this.last) / 1000;
+    this.frameCap = cap; this.last = now;
+    return raw;
+  }
+
   tunePerformance(raw) {
-    if (this.state !== 'playing' || raw <= 0 || raw > 0.25) return;
-    this.perfCool -= raw; if (this.perfCool > 0) return;
-    this.perfT += raw; this.perfN++; if (this.perfT < 2) return;
-    const avg = this.perfT / this.perfN; this.perfT = 0; this.perfN = 0;
+    if (this.state !== 'playing' || raw <= 0 || !Number.isFinite(raw)) { this.slowFrames = 0; return; }
+    // Ignore an isolated compile or tab switch. Six consecutive frames at
+    // about 10 fps or worse need relief even if every sample exceeds 250 ms.
+    this.slowFrames = raw >= .095 ? this.slowFrames + 1 : 0;
+    const severe = this.slowFrames >= 6;
+    if (!severe) {
+      if (raw > .25) return;
+      this.perfCool -= raw; if (this.perfCool > 0) return;
+      this.perfT += raw; this.perfN++; if (this.perfT < 2) return;
+    }
+    const avg = severe ? raw : this.perfT / this.perfN;
+    this.perfT = this.perfN = this.slowFrames = 0;
     // A capped frame includes the intentional wait. Leave space between the
     // down/up thresholds so a brief slowdown doesn't blur the rest of a run.
     const cap = Quality.cfg().fpsCap, minPr = Math.min(this.maxPr, cap ? 0.5 : 0.6);
     let next = this.pr;
-    if (avg > (cap ? 1.25 / cap : 0.032)) next = Math.max(minPr, this.pr * 0.82);
+    if (severe) next = Math.max(minPr, this.pr * .75);
+    else if (avg > (cap ? 1.25 / cap : 0.032)) next = Math.max(minPr, this.pr * 0.82);
     else if (avg < (cap ? 1.1 / cap : 0.019)) next = Math.min(this.maxPr, this.pr + 0.08);
     if (next === this.pr) return;
     this.perfCool = next > this.pr ? 4 : 2;

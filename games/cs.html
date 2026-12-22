@@ -749,6 +749,7 @@ import { CampaignProgress, stageFits } from './assets/cs/progress.js';
 import { ThrowGuide } from './assets/cs/throw-guide.js';
 import { Gait, stepLength } from './assets/cs/gait.js';
 import { ClassicSearch } from './assets/cs/search.js';
+import { ActorDetail } from './assets/cs/actor-detail.js';
 
 /* ───────────────────────────── helpers & tuning ───────────────────────────── */
 const TAU = Math.PI * 2;
@@ -7937,6 +7938,7 @@ class Game {
       contact: this.tex.glow('#fff','rgba(255,255,255,.86)'),
     };
     this.chars = new CharacterKit(this.kit, assets.cast);
+    this.actorDetail = new ActorDetail();
     this.maps = Array(SITES.length).fill(null);
     this.buildSite(assets.site);
     this.activateMap(this.startIndex);
@@ -8496,7 +8498,13 @@ class Game {
     const r = this.renderer;
     if (r.getContext().isContextLost()) return;
     this.grenades.guide.update(this);
-    r.clear(); r.render(this.scene, this.camera);
+    r.clear();
+    try {
+      this.actorDetail.begin(this, Quality.resolve());
+      r.render(this.scene, this.camera);
+    } finally {
+      this.actorDetail.end();
+    }
     if (this.state === 'menu') this.fitting.render(r, this.reduceMotion.matches ? 0 : this.clock, this.dirty);
     else if (this.player.alive) { r.clearDepth(); r.render(this.vmScene, this.vmCamera); }
   }

@@ -54,6 +54,10 @@ await Promise.all([
     join(root, "node_modules/three/examples/jsm/libs/meshopt_decoder.module.js"),
     join(output, "vendor", `three-${threeVersion}-meshopt.module.js`),
   ),
+  copyFile(
+    join(root, "node_modules/three/examples/jsm/libs/meshopt_simplifier.module.js"),
+    join(output, "vendor", `three-${threeVersion}-simplifier.module.js`),
+  ),
   build({
     entryPoints: [join(root, "node_modules/three/build/three.module.js")],
     bundle: true,
@@ -125,4 +129,4 @@ await writeFile(join(output, "_headers"), [
   "",
 ].join("\n"));
 
-console.log(`Prepared ${files.length} site files + 5 Three.js ${threeVersion} vendor modules in dist/.`);
+console.log(`Prepared ${files.length} site files + 6 Three.js ${threeVersion} vendor modules in dist/.`);

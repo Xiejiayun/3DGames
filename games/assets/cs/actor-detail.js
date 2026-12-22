@@ -1,0 +1,112 @@
+import * as T from 'three';
+
+// Only switch index buffers for the world draw. Full geometry stays in use
+// for hit tests, close inspection, the lobby and zoomed sights.
+export class ActorDetail {
+  constructor() {
+    this.enabled=typeof Worker!=='undefined' && typeof WebAssembly!=='undefined';
+    this.parts=new WeakMap();
+    this.reduced=new WeakMap();
+    this.pending=new Map();
+    this.swapped=[];
+  }
+
+  stopWorker() {
+    this.worker?.terminate();
+    this.worker=null;
+    this.pending.clear();
+  }
+
+  disable() {
+    this.enabled=false;
+    this.stopWorker();
+  }
+
+  receive({id,reduced,failed}) {
+    const original=this.pending.get(id);
+    this.pending.delete(id);
+    if(failed) { this.disable(); return; }
+    if(original && reduced) {
+      const mesh=new T.BufferGeometry();
+      // The source buffers stay resident for close views. Reuse positions,
+      // normals, UVs and colours so only the shorter index is uploaded.
+      for(const [key,value] of Object.entries(original.attributes)) mesh.setAttribute(key,value);
+      mesh.setIndex(new T.BufferAttribute(reduced,1));
+      mesh.boundingSphere=original.boundingSphere;
+      mesh.boundingBox=original.boundingBox;
+      this.reduced.set(original,mesh);
+    }
+    if(!this.pending.size) this.stopWorker();
+  }
+
+  request(source) {
+    this.reduced.set(source,null);
+    if(!this.enabled) return;
+    try {
+      if (!this.worker) {
+        this.worker=new Worker(new URL('./detail-worker.js',import.meta.url),{type:'module'});
+        this.worker.onmessage=e=>this.receive(e.data);
+        this.worker.onerror=e=>{e.preventDefault(); this.disable();};
+        this.worker.onmessageerror=()=>this.disable();
+      }
+      const pos=source.attributes.position;
+      const positions=new Float32Array(pos.count*3);
+      if(!pos.isInterleavedBufferAttribute && !pos.normalized && pos.itemSize===3) positions.set(pos.array);
+      else for(let i=0;i<pos.count;i++) {
+        positions[3*i]=pos.getX(i); positions[3*i+1]=pos.getY(i); positions[3*i+2]=pos.getZ(i);
+      }
+      const indices=source.index?.array.slice();
+      this.pending.set(source.id,source);
+      this.worker.postMessage({id:source.id,positions,indices},
+        indices?[positions.buffer,indices.buffer]:[positions.buffer]);
+    } catch { this.disable(); }
+  }
+
+  use(group,view,limit) {
+    if(!group.visible) return;
+    const p=group.position;
+    const depth=-(view[2]*p.x+view[6]*(p.y+.95)+view[10]*p.z+view[14]);
+    let parts=this.parts.get(group);
+    // A small overlap prevents the mesh flickering across the threshold
+    // on every step of the camera bob.
+    if(depth<limit*group.scale.y*(parts?.distant ? .9 : 1)) {
+      if(parts) parts.distant=false;
+      return;
+    }
+    if(!parts) {
+      parts={meshes:[]};
+      group.traverse(m=>{
+        if(!m.isMesh || m.material.transparent) return;
+        const source=m.geometry;
+        if((source.index?.count ?? source.attributes.position.count)<300) return;
+        parts.meshes.push({mesh:m,source});
+        if(!this.reduced.has(source)) this.request(source);
+      });
+      this.parts.set(group,parts);
+    }
+    parts.distant=true;
+    for(const part of parts.meshes) {
+      const proxy=this.reduced.get(part.source);
+      if(!proxy) continue;
+      part.mesh.geometry=proxy;
+      this.swapped.push(part);
+    }
+  }
+
+  begin(g,quality) {
+    if(!this.enabled || g.state==='menu' || g.weapons.ads>.1) return;
+    const camera=g.camera;
+    const pixels=quality==='low'?74:quality==='med'?52:36;
+    const limit=Math.max(8,.95*g.canvas.height*camera.projectionMatrix.elements[5]/pixels);
+    camera.updateMatrixWorld();
+    const view=camera.matrixWorldInverse.elements;
+    for(const e of g.enemies.list) this.use(e.group,view,limit);
+    for(const e of g.signal.allies) this.use(e.group,view,limit);
+    if(g.rescueMode) for(const person of g.rescue.people) this.use(person.actor.root,view,limit);
+  }
+
+  end() {
+    for(const part of this.swapped) part.mesh.geometry=part.source;
+    this.swapped.length=0;
+  }
+}

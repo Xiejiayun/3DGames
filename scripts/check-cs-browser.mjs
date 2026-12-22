@@ -13,6 +13,7 @@ import { checkProgress } from './check-cs-progress.mjs';
 import { checkGait } from './check-cs-gait.mjs';
 import { checkSearch } from './check-cs-search.mjs';
 import { checkAudio } from './check-cs-audio.mjs';
+import { checkActorDetail } from './check-cs-detail.mjs';
 
 // Run after building the self-hosted Three.js bundle.
 const pw = process.env.PLAYWRIGHT_MODULE
@@ -38,6 +39,7 @@ try {
   await page.waitForFunction(() => !!window.MIDNIGHT_PORT, null, { timeout: 75000 });
   assert.equal(await page.evaluate(() => MIDNIGHT_PORT.error?.message), undefined);
   report.streaming = await checkStreaming(page);
+  report.detail = await checkActorDetail(page);
   report.rescue = await checkRescue(page);
   report.gait = await checkGait(page);
   report.search = await checkSearch(page);

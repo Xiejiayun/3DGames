@@ -9,6 +9,7 @@ import { checkCombat } from './check-cs-combat.mjs';
 import { checkTouch } from './check-cs-touch.mjs';
 import { checkStreaming } from './check-cs-streaming.mjs';
 import { checkSignal } from './check-cs-signal.mjs';
+import { checkProgress } from './check-cs-progress.mjs';
 
 // Run after building the self-hosted Three.js bundle.
 const pw = process.env.PLAYWRIGHT_MODULE
@@ -292,6 +293,7 @@ try {
     await page.evaluate(() => qaContext.restoreContext());
     await page.waitForFunction(key => key === 'main' ? !MIDNIGHT_PORT.contextLost : MIDNIGHT_PORT.ui.showcase.ok, key);
   }
+  report.progress = await checkProgress(page);
   assert.deepEqual(errors, []);
   report.errors = errors; report.passed = true;
   await writeFile(join(output, 'report.json'), JSON.stringify(report, null, 2));

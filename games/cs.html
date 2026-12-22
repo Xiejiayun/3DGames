@@ -707,6 +707,9 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
     </div>
     <div class="start-foot">
       <span id="boot-status" role="status" data-i18n="boot.loading">Loading…</span>
+      <button type="button" id="btn-continue" hidden>
+        <strong id="continue-label"></strong><span id="continue-site"></span>
+      </button>
       <button type="button" class="btn" id="btn-reload" hidden data-i18n="boot.retry">Retry / 重试</button>
       <button type="button" class="btn" id="btn-deploy" disabled data-i18n="btn.deploy">Deploy</button>
     </div>
@@ -740,6 +743,7 @@ import { SITES, SUITS, blink, FittingRoom, loadScenes, loadSite, detailSurfaces,
 import { Rescue, missionFor } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
 import { SignalMatch } from './assets/cs/signal.js';
+import { CampaignProgress, stageFits } from './assets/cs/progress.js';
 
 /* ───────────────────────────── helpers & tuning ───────────────────────────── */
 const TAU = Math.PI * 2;
@@ -1678,6 +1682,13 @@ const I18N = {
     'boot.siteFail': 'Could not load {site}. Select it to retry.',
     'boot.nextFail': 'Could not load {site}. Your result is safe.',
     'boot.prepare': 'Preparing the scene…',
+    'run.continue': 'Continue · {n}/3',
+    'run.fromStart': 'Start over',
+    'run.saved': 'Checkpoint saved on this device',
+    'run.session': 'Temporary checkpoint · Lost on reload',
+    'run.retry': 'Retry loading',
+    'run.fallback': 'Map changed · Starting this stop from the beginning',
+    'run.tab': 'This tab only',
     'boot.retry': 'Reload',
     'touch.map': 'Map',
     'touch.shop': 'Shop',
@@ -1930,6 +1941,13 @@ const I18N = {
     'boot.siteFail': '{site}载入失败，点地图重试。',
     'boot.nextFail': '{site}载入失败，本关成绩已保留。',
     'boot.prepare': '正在准备场景…',
+    'run.continue': '继续行动 · {n}/3',
+    'run.fromStart': '从头出发',
+    'run.saved': '检查点已保存到本机',
+    'run.session': '检查点仅在当前页面有效',
+    'run.retry': '重新载入进度',
+    'run.fallback': '地图已更新，从本关起点继续',
+    'run.tab': '仅本页',
     'boot.retry': '重新载入',
     'touch.map': '地图',
     'touch.shop': '补给',
@@ -4887,7 +4905,14 @@ class Input {
     }
     const el = e.target, onControl = !!(el?.closest?.('button, input, a, summary') && el.getClientRects().length);
     if (g.state === 'paused') { if (!e.repeat && !onControl && (code === 'Enter' || code === 'Space')) { e.preventDefault(); g.resume(); } return; }
-    if (g.state === 'menu') { if (!e.repeat && !onControl && code === 'Enter') { e.preventDefault(); g.start(); } return; }
+    if (g.state === 'menu') {
+      if (!e.repeat && !onControl && code === 'Enter') {
+        e.preventDefault();
+        if (g.ui.$('btn-continue').hidden) g.start();
+        else g.continueRun();
+      }
+      return;
+    }
     if (g.state === 'won' || g.state === 'dead') { if (!e.repeat && !onControl && code === 'Enter') { e.preventDefault(); g.endPrimary(); } return; }
     if (g.state !== 'playing') return;
     if (this.down('Tab')) {
@@ -6949,6 +6974,7 @@ class UIManager {
     $('pv-buy').addEventListener('click', () => game.buy(this.shopSel));
     $('shop-close').addEventListener('click', () => game.closeShop());
     $('btn-deploy').addEventListener('click', () => game.start());
+    $('btn-continue').addEventListener('click', () => game.continueRun());
     $('btn-resume').addEventListener('click', () => game.resume());
     $('btn-retry').addEventListener('click', () => game.retryLevel());
     $('btn-restart').addEventListener('click', () => game.retryLevel(true));
@@ -7163,7 +7189,20 @@ class UIManager {
     for (const button of document.querySelectorAll('[data-site]')) {
       button.setAttribute('aria-busy', String(button.dataset.site === g.pendingSite));
     }
-    this.$('btn-deploy').disabled = !!g.pendingSite || !!g.contextLost;
+    const run = g.rescueMode && g.progress.read();
+    const resume = this.$('btn-continue');
+    resume.hidden = !run || !!g.pendingSite || error;
+    resume.disabled = !!g.pendingRun;
+    resume.setAttribute('aria-busy',String(!!g.pendingRun));
+    if (!resume.hidden) {
+      const site = tr('site.' + SITES[g.siteFor(run.level)]);
+      this.$('continue-label').textContent = g.pendingRun ? tr('boot.site',{site})
+        : g.runError ? tr('run.retry') : tr('run.continue',{n:run.level});
+      this.$('continue-site').textContent = site + (run.stage ? ' · ' + formatTime(run.stage.elapsed) : '') +
+        (g.progress.temporary ? ' · '+tr('run.tab') : '');
+    }
+    this.$('btn-deploy').textContent = tr(resume.hidden ? 'btn.deploy' : 'run.fromStart');
+    this.$('btn-deploy').disabled = !!g.pendingSite || !!g.contextLost || !!g.pendingRun;
     status.classList.toggle('err',error);
     status.textContent = tr(g.contextLost ? 'msg.graphicsLost'
       : g.pendingSite ? 'boot.site' : g.failedSite ? 'boot.siteFail'
@@ -7400,7 +7439,7 @@ class UIManager {
         (result.record ? tr('rescue.record') : tr('rescue.best', {stars:'★'.repeat(op.best.stars),time:formatTime(op.best.seconds)}));
       this.$('end-note').innerHTML = tr(finale ? g.story + '.bonus' : 'end.reward', {v: money(g.lastBonus)});
       this.$('end-next').textContent = finale
-        ? tr(g.story + '.total', {n:g.maps.reduce((sum, m) => sum + m.missions[g.faction].targets.length, 0), stars:g.medals.reduce((a,b) => a+b, 0)})
+        ? tr(g.story + '.total', {n:g.completed, stars:g.medals.reduce((a,b) => a+b, 0)})
         : tr('rescue.next', {site: tr('site.' + SITES[g.siteFor(next)])});
       this.$('btn-next').textContent = tr(finale ? 'rescue.again' : 'btn.next');
     } else if (!win && g.stage) {
@@ -7666,7 +7705,9 @@ class Game {
     if (pref.faction === 't') this.faction = 't';
     WEAPONS.ar = RIFLES[this.faction === 't' ? 'ak' : 'm4'];
     this.level = 1; this.checkpoint = null; this.lastBonus = 0; this.deathBy = ''; this.deathType = ''; this.bannerDue = false;
-    this.medals = []; this.stage = null;
+    this.medals = []; this.stage = null; this.completed = 0;
+    this.progress = new CampaignProgress(this,WEAPONS);
+    this.pendingRun = null; this.runError = false;
     this.elapsed = 0;
     this.clock = 0; this.time = 0; this.last = -1; this.pendingPlay = false; this.resumeT = 0; this.endT = 0; this.endWin = false; this.dirty = true;
     this.stats = { shots: 0, hits: 0, headshots: 0, kills: 0, damageTaken: 0 }; this.hints = {};
@@ -7726,8 +7767,7 @@ class Game {
       event.preventDefault(); this.contextLost = true; this.pendingPlay = false;
       this.input.release(); this.pause(tr('msg.graphicsLost'));
       if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
-      document.getElementById('btn-deploy').disabled = true;
-      document.getElementById('boot-status').textContent = tr('msg.graphicsLost');
+      this.cancelContinue(); this.ui.siteStatus();
     });
     this.canvas.addEventListener('webglcontextrestored', () => {
       // Render targets lose their pixels even though ordinary canvas textures recover.
@@ -7760,9 +7800,9 @@ class Game {
     return (this.startIndex + (this.rescueMode ? n - 1 : 0)) % this.maps.length;
   }
 
-  roster(n) {
+  roster(n,map=this.map) {
     if (!this.rescueMode) return levelDef(n);
-    const rank = SITES.indexOf(this.map.key) + 1;
+    const rank = SITES.indexOf(map.key) + 1;
     return { ...levelDef(rank), patrol: rank + 2, guards: rank === 3 ? 2 : 1, nades: 0 };
   }
 
@@ -7827,7 +7867,13 @@ class Game {
     if (this.fx) for (const entry of this.fx.lights) entry.light.visible = !low;
   }
 
+  cancelContinue() {
+    this.pendingRun = null;
+    this.runError = false;
+  }
+
   saveDeployment() {
+    this.cancelContinue();
     try {
       localStorage.setItem('midnight-port.deployment', JSON.stringify({
         ...this.styles, site: SITES[this.startIndex], mode: this.mode, faction: this.faction,
@@ -7840,6 +7886,7 @@ class Game {
 
   async setSite(site) {
     if (this.state !== 'menu' || !SITES.includes(site)) return;
+    this.cancelContinue();
     this.sound.init();
     const index = SITES.indexOf(site);
     this.failedSite = null;
@@ -7896,6 +7943,7 @@ class Game {
 
   setDifficulty(id) {
     if (this.state !== 'menu' || !DIFF_ORDER.includes(id)) return;
+    this.cancelContinue();
     this.sound.init(); Difficulty.set(id); this.enemies.reset(this.level); this.sound.ui(1); this.ui.refreshStart(); this.dirty = true;
   }
 
@@ -7914,19 +7962,59 @@ class Game {
       cash: p.cash, armor: p.armor, weapons: this.weapons.snapshot(),
       cleared: this.enemies.list.filter(e=>!e.alive).map(e=>e.idx),
     };
-    this.ui.toast(tr('stage.saved'), 'cash');
+    const saved = this.progress.save();
+    this.ui.toast(tr(saved ? 'run.saved' : 'run.session'), 'cash');
   }
 
-  beginLevel(n, mode) {
+  async continueRun() {
+    if (this.state!=='menu' || !this.rescueMode || this.pendingRun || this.pendingSite || this.contextLost) return;
+    const run = this.progress.read();
+    if (!run) { this.ui.siteStatus(); return; }
+    this.sound.init();
+    const index = this.siteFor(run.level);
+    if (!this.maps[index]) {
+      this.pendingRun = run;
+      this.ui.siteStatus();
+      try { await this.loadMap(index); }
+      catch {
+        if (this.pendingRun===run) {
+          this.pendingRun = null; this.runError = true; this.ui.siteStatus();
+        }
+        return;
+      }
+      if (this.pendingRun!==run) return;
+      this.cancelContinue(); this.ui.siteStatus();
+      // Pointer lock needs a fresh gesture if the download took too long.
+      if (this.state!=='menu' || document.hidden || this.contextLost ||
+          (!this.input.touch.enabled && !this.input.fallback && navigator.userActivation?.isActive===false)) return;
+    }
+    const map = this.maps[index];
+    const reset = !stageFits(run.stage,map,this.faction,this.roster(run.level,map));
+    if (reset) run.stage=null;
+    this.beginLevel(run.level,'continue',run);
+    this.enterPlay();
+    if (reset) {
+      this.progress.save();
+      this.ui.toast(tr('run.fallback'),'warn');
+    }
+  }
+
+  beginLevel(n, mode, run=null) {
     const P = this.player, W = this.weapons;
     this.signal.stop();
-    if (mode !== 'retry') this.stage = null;
+    if (run) {
+      this.medals=run.medals;
+      this.completed=run.completed;
+      this.stage=run.stage;
+      this.checkpoint=run.checkpoint;
+    } else if (mode !== 'retry') this.stage = null;
     const stage = this.stage, c = stage || this.checkpoint;
     this.level = n;
-    if (mode === 'new') this.medals = [];
+    if (mode === 'new') { this.medals = []; this.completed = 0; }
     this.activateMap(this.siteFor(n));
-    if ((mode === 'retry' || mode === 'restart') && c) {
+    if ((run || mode === 'retry' || mode === 'restart') && c) {
       P.reset(true); P.cash = c.cash; P.armor = c.armor; W.restore(c.weapons);
+      if (run?.resupply) { W.resupply(); W.resetTransient(); }
     } else if (mode === 'next') { P.reset(true); W.resupply(); W.resetTransient(); }
     else { P.reset(false); W.reset(); }
     if (!stage) this.checkpoint = { cash: P.cash, armor: P.armor, weapons: W.snapshot() };
@@ -7946,9 +8034,10 @@ class Game {
     this.ui.clearTransient(); this.input.release();
     this.camera.fov = CFG.fov; this.camera.updateProjectionMatrix();
     this.bannerDue = true; this.ui.refreshMission();
+    if (mode==='restart' && this.rescueMode) this.progress.save();
   }
 
-  start() { if (this.state !== 'menu' || this.contextLost || this.pendingSite) return; this.sound.init(); this.beginLevel(1, 'new'); this.enterPlay(); }
+  start() { if (this.state !== 'menu' || this.contextLost || this.pendingSite || this.pendingRun) return; this.sound.init(); this.beginLevel(1, 'new'); this.enterPlay(); }
   launch(n, mode) {
     this.sound.init(); this.beginLevel(n, mode); this.ui.hide('end'); this.ui.hide('pause'); this.ui.show('hud');
     this.state = 'resuming'; this.resumeT = 0; this.enterPlay();
@@ -8101,6 +8190,8 @@ class Game {
       if (this.rescueMode) {
         this.rescue.finish();
         this.medals[this.level - 1] = this.rescue.result.stars;
+        this.completed += this.rescue.count;
+        this.progress.save(true);
       }
       else if (this.level > this.best.level) {
         this.best.level = this.level;

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { test } from 'node:test';
 import { atBeacon, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
+import { validRun, stageFits } from '../games/assets/cs/progress.js';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
 const physics = html.slice(html.indexOf('class PhysicsWorld {'), html.indexOf('const CONT_DEFS ='));
@@ -13,6 +14,42 @@ const { PhysicsWorld, NavGraph } = vm.runInNewContext(`
   ${physics}
   ({ PhysicsWorld, NavGraph });
 `);
+
+test('campaign restore rejects malformed inventories, impossible totals and stale map positions', () => {
+  const limits={pistol:{mag:15,reserveMax:75},ar:{mag:30,reserveMax:180},sniper:{mag:5,reserveMax:25}};
+  const gear={
+    cash:800,armor:71.25,
+    weapons:{
+      inv:{knife:{owned:true},pistol:{owned:true,mag:15,reserve:45},ar:{owned:true,mag:20,reserve:60},
+        sniper:{owned:false,mag:0,reserve:0}},
+      frags:1,smokes:1,current:'ar',prevWeapon:'pistol',lastGun:'ar',
+    },
+  };
+  const stage={
+    ...gear,elapsed:44.25,spawn:{x:3,y:1,z:4,yaw:1.5},manifest:true,taken:[0],evacuated:[],cleared:[0,1],
+    stats:{shots:4,hits:3,headshots:1,kills:2,damageTaken:4.8},
+  };
+  const run={checkpoint:gear,level:2,medals:[2],completed:1,resupply:false,stage};
+  assert.equal(validRun(run,limits),true);
+  assert.equal(validRun({...run,stage:null,resupply:true},limits),true);
+  for (const invalid of [null,[],{}, {...run,medals:[]}, {...run,completed:3}, {...run,resupply:true},
+    {...run,checkpoint:{...gear,armor:101}}]) assert.equal(validRun(invalid,limits),false);
+  for (const change of [{taken:[1,1]},{cleared:[-1]},{evacuated:[1]},{stats:null},{elapsed:-1},
+    {spawn:{...stage.spawn,z:NaN}},{weapons:{...gear.weapons,current:'invalid'}}]) {
+    assert.equal(validRun({...run,stage:{...stage,...change}},limits),false);
+  }
+  const badMag=structuredClone(run);
+  badMag.stage.weapons.inv.ar.mag=31;
+  assert.equal(validRun(badMag,limits),false);
+  const world={groundAt:()=>1,bodyFree:x=>x!==6};
+  const map={world,guardPosts:[{}],bounds:{minX:0,maxX:9,minZ:0,maxZ:9},
+    missions:{ct:{targets:[{},{}],exits:[{}]},t:{targets:[{}],delivery:true,exits:[{}]}}};
+  const fits=(s,faction='ct')=>stageFits(s,map,faction,{patrol:4,guards:2});
+  assert.equal(fits(stage),true);
+  assert.equal(fits(stage,'t'),false);
+  for (const change of [{cleared:[5]},{taken:[]},{evacuated:[0]},{spawn:{x:3,y:0,z:4}},
+    {spawn:{x:6,y:1,z:4}},{spawn:{x:10,y:1,z:4}}]) assert.equal(fits({...stage,...change}),false);
+});
 
 test('signal capture is floor-aware and only one team can score', () => {
   const relay = {x:0,y:5.2,z:-2};

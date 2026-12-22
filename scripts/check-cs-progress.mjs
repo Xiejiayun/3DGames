@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict';
+
+export async function checkProgress(page) {
+  const reload=async () => {
+    await page.reload();
+    await page.waitForFunction(()=>!!window.MIDNIGHT_PORT,null,{timeout:75000});
+    assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.error?.message),undefined);
+    await page.evaluate(()=>{ MIDNIGHT_PORT.input.fallback=true; });
+    await page.locator('#btn-continue').waitFor({state:'visible'});
+  };
+  const first=await page.evaluate(async ()=>{
+    const g=MIDNIGHT_PORT;
+    if (g.state!=='menu') g.toMenu();
+    // The earlier route suite finishes individual stops in several slots.
+    // Here the alternative combinations must start without a saved run.
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('midnight-port.run.')) localStorage.removeItem(key);
+    }
+    g.setMode('rescue'); g.setFaction('ct'); g.setDifficulty('normal');
+    await g.setSite('souk');
+    g.input.fallback=true; g.start();
+    g.player.cash=1725; g.player.armor=53.25; g.weapons.inv.ar.mag=11;
+    g.stats.kills=1; g.stats.damageTaken=16.75; g.enemies.list[0].alive=false;
+    g.elapsed=27.25;
+    g.player.body.pos.copy(g.manifest.target); g.manifest.update();
+    g.player.body.pos.copy(g.rescue.people[1].pos); g.rescue.guide();
+    g.rescue.interact();
+    g.pause(); g.toMenu();
+    const resume=document.getElementById('btn-continue');
+    const hidden=[];
+    g.setDifficulty('easy'); hidden.push(resume.hidden);
+    g.setDifficulty('normal'); g.setFaction('t'); hidden.push(resume.hidden);
+    g.setFaction('ct'); g.setMode('signal'); hidden.push(resume.hidden);
+    g.setMode('rescue'); await g.setSite('pier'); hidden.push(resume.hidden);
+    await g.setSite('souk'); hidden.push(resume.hidden);
+    return {hidden,run:g.progress.read()};
+  });
+  assert.deepEqual(first.hidden,[true,true,true,true,false]);
+  assert.equal(first.run.stage.elapsed,27.25);
+
+  await reload();
+  for (const [width,height] of [[320,568],[667,375],[1280,720]]) {
+    await page.setViewportSize({width,height});
+    const issues=await page.evaluate(()=>{
+      const g=MIDNIGHT_PORT, issues=[];
+      for(const lang of ['en','zh']) {
+        g.ui.setLang(lang,false);
+        const btn=document.getElementById('btn-continue'), start=document.getElementById('btn-deploy');
+        const a=btn.getBoundingClientRect(), b=start.getBoundingClientRect();
+        if (a.left<0 || b.right>innerWidth || a.right>b.left || a.height<36 ||
+            a.bottom>innerHeight || b.bottom>innerHeight || btn.querySelector('strong').scrollWidth>btn.querySelector('strong').clientWidth+1)
+          issues.push([lang,[a.left,a.right,a.bottom],[b.left,b.right,b.bottom]]);
+      }
+      return issues;
+    });
+    assert.deepEqual(issues,[],width+'px');
+  }
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');
+  const restored=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT;
+    g.pause();
+    return [g.map.key,g.level,g.player.cash,g.player.armor,g.weapons.inv.ar.mag,g.stage?.elapsed,
+      g.stats.kills,g.stats.damageTaken,g.enemies.list[0].alive,g.rescue.people[1].follow,
+      g.manifest.found,g.manifest.group.visible,g.rescue.people[1].pin.visible];
+  });
+  assert.deepEqual(restored,['souk',1,1725,53.25,11,27.25,1,16.75,false,true,true,false,false]);
+
+  // A fresh page has only the starting district. A cancelled or failed download
+  // must preserve the payout and must never pull the player into the wrong mode.
+  const payout=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT; g.resume(); g.endWin=true; g.finish(); g.finish();
+    return {cash:g.player.cash,bonus:g.lastBonus,run:g.progress.read()};
+  });
+  assert.equal(payout.cash,1725+payout.bonus);
+  assert.deepEqual(payout.run.medals,[3]);
+  assert.equal(payout.run.level,2);
+  assert.equal(payout.run.completed,2);
+  await reload();
+  assert.deepEqual(await page.evaluate(()=>MIDNIGHT_PORT.maps.filter(Boolean).map(m=>m.key)),['souk']);
+  const summit='**/cs/summit.glb';
+  await page.route(summit,route=>route.fulfill({status:503,body:'offline'}),{times:1});
+  await page.locator('#btn-continue').click();
+  await page.waitForFunction(()=>MIDNIGHT_PORT.runError);
+  assert.ok(await page.locator('#btn-continue').isEnabled());
+  const canceled=await page.evaluate(async ()=>{
+    const g=MIDNIGHT_PORT;
+    const pending=g.continueRun(); g.setMode('classic');
+    await pending;
+    const state=[g.state,g.map.key,g.progress.read()?.checkpoint.cash,g.pendingRun];
+    g.setMode('rescue');
+    return state;
+  });
+  assert.deepEqual(canceled,['menu','souk',payout.cash,null]);
+  await page.locator('#btn-continue').click();
+  await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');
+  assert.deepEqual(await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT;
+    const before=[g.level,g.map.key,g.rescue.locked,g.player.cash,g.weapons.inv.ar.mag,g.medals.slice(),g.completed];
+    g.player.body.pos.copy(g.rescue.relay.position); g.rescue.guide(); g.rescue.interact();
+    g.pause(); g.toMenu();
+    return before;
+  }),[2,'summit',true,payout.cash,30,[3],2]);
+  await reload();
+  await page.locator('#btn-continue').click();
+  await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');
+  assert.deepEqual(await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT, before=[g.level,g.map.key,g.rescue.locked,g.player.cash,g.weapons.inv.ar.mag];
+    g.endWin=true; g.finish();
+    return before;
+  }),[2,'summit',false,payout.cash,30]);
+  await reload();
+  await page.locator('#btn-continue').click();
+  await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');
+  assert.deepEqual(await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT;
+    g.endWin=true; g.finish();
+    const result=[g.level,g.map.key,g.completed,g.medals.length,g.progress.read(),!!g.maps[2]];
+    g.toMenu(); return result;
+  }),[3,'pier',5,3,null,false]);
+  assert.ok(await page.locator('#btn-continue').isHidden());
+
+  const recovery=await page.evaluate(async run=>{
+    const g=MIDNIGHT_PORT, key=g.progress.key;
+    localStorage.setItem(key,'{');
+    g.ui.refreshStart();
+    const badJson=document.getElementById('btn-continue').hidden;
+    run.stage.cleared=[6];
+    localStorage.setItem(key,JSON.stringify(run));
+    g.ui.refreshStart(); await g.continueRun();
+    const recovered=g.state==='playing' && !g.stage && !g.rescue.linked && !g.progress.read();
+    const setItem=Storage.prototype.setItem;
+    let memory=false;
+    try {
+      Storage.prototype.setItem=()=>{ throw new DOMException('quota','QuotaExceededError'); };
+      g.player.body.pos.copy(g.rescue.people[0].pos); g.rescue.guide(); g.rescue.interact();
+      g.pause(); g.toMenu(); await g.continueRun();
+      memory=g.progress.temporary && g.rescue.people[0].follow && g.state==='playing';
+    } finally { Storage.prototype.setItem=setItem; }
+    g.pause(); g.retryLevel(true); g.pause(); g.toMenu();
+    return {badJson,recovered,memory,cleared:!g.progress.read()};
+  },first.run);
+  assert.deepEqual(recovery,{badJson:true,recovered:true,memory:true,cleared:true});
+  return {reloads:4,restored,completed:5,...recovery};
+}

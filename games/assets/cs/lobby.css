@@ -107,6 +107,22 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(3,1fr)}
 #btn-reload:not([hidden])+#btn-deploy{display:none}
 #boot-status{color:#b3c4d4;font-size:12px;line-height:1.55}
 #boot-status.err{color:#ffa492}
+#btn-continue[hidden]{display:none}
+.start-foot:has(#btn-continue:not([hidden])) #boot-status{display:none}
+#btn-continue{display:grid;min-width:0;flex:1;gap:2px;text-align:left;
+  border:1px solid var(--amber);border-radius:3px;
+  background:var(--amber);color:#091422;cursor:pointer;padding:8px 12px;font-size:14px}
+#btn-continue:hover{background:#ffdc8e}
+#btn-continue:not([hidden])~#btn-deploy{color:#d3f8ff;background:#173649ab;box-shadow:none;border:1px solid #64cadd75;min-width:34%}
+#btn-continue:not([hidden])~#btn-deploy:hover{background:#235061}
+#btn-continue:not([hidden])~#btn-deploy::after{display:none}
+#btn-continue strong,#btn-continue span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#btn-continue span{font:12px var(--mono);color:#33301e}
+#btn-continue[aria-busy=true]{cursor:progress;opacity:.75}
+@media(max-width:850px){
+  #btn-continue{padding:6px 8px;font-size:12px}
+  #btn-continue span{font-size:11px}
+}
 .portrait{position:relative;flex:1;min-width:0;display:flex;align-items:end;justify-content:center;overflow:hidden}
 #start[aria-busy=true] .portrait{background:linear-gradient(#07152666,#050e1bdd),url(./pier.webp) center/cover}
 #start[aria-busy=true] .signature,#start[aria-busy=true] #portrait-zoom{visibility:hidden}

@@ -11,6 +11,7 @@ import { checkStreaming } from './check-cs-streaming.mjs';
 import { checkSignal } from './check-cs-signal.mjs';
 import { checkProgress } from './check-cs-progress.mjs';
 import { checkGait } from './check-cs-gait.mjs';
+import { checkSearch } from './check-cs-search.mjs';
 
 // Run after building the self-hosted Three.js bundle.
 const pw = process.env.PLAYWRIGHT_MODULE
@@ -38,6 +39,7 @@ try {
   report.streaming = await checkStreaming(page);
   report.rescue = await checkRescue(page);
   report.gait = await checkGait(page);
+  report.search = await checkSearch(page);
   report.combat = await checkCombat(page);
   report.signal = await checkSignal(page);
   report.touch = await checkTouch(page);

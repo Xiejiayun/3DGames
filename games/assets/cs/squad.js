@@ -208,6 +208,7 @@ export class Squad {
     g.fx.puff({x:mx,y:my,z:mz,life:.07,s0:.43,s1:.84,a:1,add:true,glow:true,color,fin:0,fout:.82});
     g.sound.shot(e.faction==='ct'?'m4':'ak',p);
     e.lastFire=g.time; e.kick=1; e.mag--; e.burst--;
+    e.shotOrigin.copy(p);
     e.shotT=e.burst>0?.12:.54+Math.random()*.52;
   }
 

@@ -547,6 +547,7 @@ export class Rescue {
       ctx.drawImage(icon,a.x-21,a.y-21,42,42);
     }
     if (this.game.signalMode) this.game.signal.plot(ctx,project);
+    else if (this.game.mode==='classic') this.game.search.draw(ctx,project,map.mapScale*s);
     else this.plot(ctx,project,0,0,Infinity);
     const here=project(player.body.pos.x,player.body.pos.z);
     ctx.translate(here.x,here.y);ctx.rotate(-player.yaw);

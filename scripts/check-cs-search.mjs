@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+
+export async function checkSearch(page) {
+  const report=await page.evaluate(async ()=>{
+    const g=MIDNIGHT_PORT, intel=g.search, previous=g.input.fallback;
+    const {searchArea}=await import('./assets/cs/search.js');
+    const {route}=await import('./assets/cs/rescue.js');
+    const result=[], key=(code,held)=>document.dispatchEvent(new KeyboardEvent(held?'keydown':'keyup',{code}));
+    const check=(ok,message)=>{ if(!ok) throw Error(g.map.key+' · '+message); };
+    g.setMode('classic'); g.input.fallback=true;
+    await Promise.all(g.maps.map((_,i)=>g.loadMap(i)));
+    for(const map of g.maps) {
+      await g.setSite(map.key); g.start(); g.player.update(0);
+      const p=g.player.body.pos, list=g.enemies.list;
+      const joins=new Set();
+      for(const pos of [...map.nav.nodes,...list.map(e=>e.body.pos)]) {
+        const {centre,radius}=searchArea(map,pos);
+        check(map.nav.nodes.includes(centre),'search centre must be a walkable junction');
+        check(radius>=16 && Math.hypot(centre.x-pos.x,centre.z-pos.z)<=radius,'missed search area');
+        joins.add(centre);
+      }
+      for(const junction of joins) check(route(map,p,junction).length,'unreachable search junction '+junction.id);
+      intel.update(0);
+      check(!intel.areas.length && !intel.focus,'early directions');
+      key('Tab',true); g.ui.update(.02);
+      check(!document.querySelector('#route-sheet').hidden && !document.querySelector('#guide-switch').hidden,'classic map');
+      key('KeyQ',true); key('KeyQ',false); g.ui.update(.02);
+      check(intel.focus===g.manifest.target && intel.path.length && intel.trail.mesh.visible,'manifest route');
+      key('Tab',false); g.ui.update(.02);
+      check(g.weapons.current==='ar' && !g.weapons.pending,'map switched weapon');
+      p.copy(g.manifest.target); g.manifest.update(); intel.update(.02);
+      check(g.manifest.found && !intel.cacheRoute && !intel.trail.mesh.visible,'stale collection trail');
+      const [a,b]=list, nodes=map.nav.nodes;
+      for(const e of list.slice(2)) e.alive=false;
+      const distant=nodes.find(n=>Math.hypot(n.x-nodes[0].x,n.z-nodes[0].z)>55);
+      a.body.pos.copy(nodes[0]); b.body.pos.copy(distant);
+      intel.update(.03); g.ui.update(.03);
+      check(intel.areas.length===2 && intel.path.length && !document.querySelector('#obj-guide').hidden,'last two');
+      const first=intel.areas[0].centre;
+      a.body.pos.copy(distant);
+      intel.update(6.99);
+      check(intel.areas[0].centre===first,'live position revealed');
+      intel.update(.02);
+      check(intel.areas.length===1 && intel.areas[0].centre!==first,'area merging and refresh');
+      b.alive=false; intel.update(.03);
+      key('Tab',true); g.ui.update(.03);
+      check(document.querySelector('#guide-switch').hidden && intel.focus===intel.areas[0].centre,'last contact');
+      key('Tab',false);g.ui.update(.03);
+      a.body.pos.copy(p); a.body.pos.x+=10;
+      a.aim.copy(p); a.aim.y+=1.1; a.shoot();
+      const origin=a.shotOrigin.clone();
+      a.body.pos.z+=13;
+      check(origin.x===p.x+10 && origin.z===p.z && origin.distanceTo(a.shotOrigin)===0,'shot ping moved');
+      const ctx=g.ui.rctx, radius=g.ui.el.radar.width/2, arc=ctx.arc, dots=[];
+      ctx.arc=function(x,y,r,...rest) {
+        if(r===8) dots.push(Math.hypot(x-radius,y-radius));
+        return arc.call(this,x,y,r,...rest);
+      };
+      try { g.ui.drawRadar(); } finally { delete ctx.arc; }
+      check(dots.some(d=>Math.abs(d-10*radius/46)<.001),'radar followed moving actor');
+      g.pause(); g.toMenu();
+      check(!intel.areas.length && !intel.focus && !intel.trail.mesh.visible,'old search state');
+      result.push({site:map.key,junctions:joins.size});
+    }
+    await g.setSite('pier');g.input.fallback=previous;
+    return result;
+  });
+  assert.deepEqual(report.map(m=>m.site),['pier','souk','summit']);
+  return report;
+}

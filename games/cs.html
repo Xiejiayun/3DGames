@@ -747,6 +747,7 @@ import { SignalMatch } from './assets/cs/signal.js';
 import { CampaignProgress, stageFits } from './assets/cs/progress.js';
 import { ThrowGuide } from './assets/cs/throw-guide.js';
 import { Gait, stepLength } from './assets/cs/gait.js';
+import { ClassicSearch } from './assets/cs/search.js';
 
 /* ───────────────────────────── helpers & tuning ───────────────────────────── */
 const TAU = Math.PI * 2;
@@ -1626,6 +1627,8 @@ const I18N = {
     'rescue.stored': '{n} secured',
     'rescue.above': 'Upper level', 'rescue.below': 'Lower level',
     'guide.here': 'Current location',
+    'guide.sweep': 'The last two opponents trigger an orange search area every 7 s. Red pings mark where shots were fired.',
+    'guide.cancel': 'Stop tracking manifest',
     'guide.choose': 'Choose a destination',
     'guide.auto': 'Auto',
     'guide.evac': 'Exit',
@@ -1890,6 +1893,8 @@ const I18N = {
     'rescue.stored': '已携带 {n} 箱',
     'rescue.above': '上层', 'rescue.below': '下层',
     'guide.here': '当前位置',
+    'guide.sweep': '剩下两名对手时，橙圈每 7 秒更新一次大致搜索区域。红点标记最近的开火位置。',
+    'guide.cancel': '取消货单导航',
     'guide.choose': '指定目的地',
     'guide.auto': '自动',
     'guide.evac': '撤离',
@@ -4927,7 +4932,7 @@ class Input {
     if (g.state === 'won' || g.state === 'dead') { if (!e.repeat && !onControl && code === 'Enter') { e.preventDefault(); g.endPrimary(); } return; }
     if (g.state !== 'playing') return;
     if (this.down('Tab')) {
-      if (code === 'KeyQ' && !e.repeat) g.rescue.toggleCache();
+      if (code === 'KeyQ' && !e.repeat) g.routeGuide.toggleCache();
       if (!e.repeat && /^Digit[0-4]$/.test(code)) g.rescue.selectDestination(Number(code.at(-1)));
       if (code === 'ArrowDown' || code === 'ArrowUp') g.ui.helpPanel.scrollTop += code === 'ArrowDown' ? 64 : -64;
       if (code === 'Escape' && (this.fallback || this.touch.enabled)) g.pause();
@@ -5972,6 +5977,7 @@ class Enemy {
     this.moveX = 0; this.moveZ = 0; this.speedNow = 0;
     this.sinceHit = 99; this.hpShow = 0; this.seen = false; this.sayT = 0;
     this.flinch = 0; this.lastFire = -99; this.deadT = 0; this.walk = Math.random() * 6; this.stepPh = 0; this.kick = 0;
+    this.shotOrigin=new THREE.Vector3();
     this.scanPhase = Math.random() * 6; this.hipYaw = 0; this.look = 0;
     this.kneel = false; this.kneelK = 0; this.aimK = 0; this.fallDir = 1;
     this.pose = { walk: 0, stride: 0, run: 0, hip: 0, aim: 0, pitch: 0, kneel: 0, kick: 0, flinch: 0, dead: 0, lean: 0, look: 0, fall: 1, toss: 0 };
@@ -6494,6 +6500,7 @@ class Enemy {
     g.fx.flash(mx, my, mz, 0xffb070, 170, 0.08, 18);
     g.sound.shot(this.role === 'sniper' ? 'sniper' : this.ai.rifle, b.pos);
     this.mag--; this.kick = 1; this.lastFire = g.time;
+    this.shotOrigin.copy(b.pos);
   }
 
   damage(amount, info) {
@@ -7066,7 +7073,7 @@ class UIManager {
     $('btn-retry').addEventListener('click', () => game.retryLevel());
     $('btn-restart').addEventListener('click', () => game.retryLevel(true));
     $('btn-end-restart').addEventListener('click', () => game.retryLevel(true));
-    $('guide-switch').addEventListener('click', () => game.rescue.toggleCache());
+    $('guide-switch').addEventListener('click', () => game.routeGuide.toggleCache());
     $('guide-options').addEventListener('click', e => {
       const button=e.target.closest('[data-destination]');
       if (button) game.rescue.selectDestination(Number(button.dataset.destination));
@@ -7407,14 +7414,16 @@ class UIManager {
   renderHelp(down, total) {
     const g = this.game, row = (lbl, txt, big) => `<div class="mi${big ? ' big' : ''}"><span class="lbl">${lbl}</span>${txt}</div>`;
     const sheet = this.$('route-sheet');
-    sheet.hidden = !g.rescueMode && !g.signalMode && !g.input.touch.enabled;
+    sheet.hidden = false;
     if (g.rescueMode) g.rescue.guide();
+    if (g.mode==='classic') g.search.update(0);
     this.destinationButtons();
     const toggle = this.$('guide-switch');
-    toggle.hidden = !g.rescueMode || g.manifest.found;
-    toggle.textContent = (g.input.touch.enabled ? '' : 'Q  ·  ') + tr(g.rescue.cacheRoute ? 'guide.story' : 'guide.cache');
-    toggle.setAttribute('aria-pressed',String(g.rescue.cacheRoute));
-    if (!sheet.hidden) g.rescue.sheet(sheet);
+    const tracking=g.routeGuide.cacheRoute;
+    toggle.hidden = g.signalMode || !g.manifest.target || g.manifest.found;
+    toggle.textContent = (g.input.touch.enabled ? '' : 'Q  ·  ') + tr(tracking ? (g.rescueMode?'guide.story':'guide.cancel') : 'guide.cache');
+    toggle.setAttribute('aria-pressed',String(tracking));
+    g.rescue.sheet(sheet);
     const label = tr('suit.' + g.actorName) + ' · ' + tr('diff.' + g.difficulty);
     if (g.signalMode) {
       const match=g.signal, round=match.round;
@@ -7447,6 +7456,7 @@ class UIManager {
     this.$('help-mission').innerHTML =
       row(label, tr('hud.mission', { n: g.level }) + ' — ' + g.levelTitle, true) +
       row(tr('help.objective'), tr('help.obj.text', { k: down, n: total })) +
+      row(tr('guide.here'),g.zone(g.player.body.pos)+' · '+tr('guide.sweep')) +
       row(tr('manifest.label'), g.manifest.brief()) +
       row(tr('help.win'), tr('help.win.text')) + row(tr('help.lose'), tr('help.lose.text')) +
       row(tr('help.rules'), tr('help.rules.text', { s: Difficulty.def.regen, h: CFG.fall.safe })) +
@@ -7650,11 +7660,12 @@ class UIManager {
     ctx.restore();
     const toR = (wx, wz, out) => { const dx = wx - px, dz = wz - pz; out.x = c + (dx * cs - dz * sn) * k; out.y = c + (dx * sn + dz * cs) * k; return out; };
     const q = this._q || (this._q = { x: 0, y: 0 });
+    if (g.mode==='classic') g.search.draw(ctx,(x,z)=>toR(x,z,{}),k);
     for (const cl of g.grenades.clouds) { toR(cl.x, cl.z, q); ctx.fillStyle = 'rgba(190,198,206,0.42)'; ctx.beginPath(); ctx.arc(q.x, q.y, Math.max(2, cl.r * k), 0, TAU); ctx.fill(); }
     for (const it of g.loot.items) { toR(it.x, it.z, q); ctx.fillStyle = it.type === 'cash' ? '#72f0a4' : it.type === 'ammo' ? '#ffb23e' : '#4fb4ff'; ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(Math.PI / 4); ctx.fillRect(-5, -5, 10, 10); ctx.restore(); }
     for (const e of g.enemies.list) {
       if (!e.alive) continue; const age = g.time - e.lastFire; if (age > 2.8) continue;
-      toR(e.body.pos.x, e.body.pos.z, q); let rx = q.x - c, ry = q.y - c;
+      toR(e.shotOrigin.x, e.shotOrigin.z, q); let rx = q.x - c, ry = q.y - c;
       const rl = Math.hypot(rx, ry), lim = c - 12, edge = rl > lim;
       if (edge) { rx *= lim / rl; ry *= lim / rl; }
       const a = clamp(1 - age / 2.8, 0, 1);
@@ -7712,16 +7723,7 @@ class UIManager {
     if (g.signalMode) g.signal.showHud(this);
     else if (g.rescueMode) this.updateRescue();
     else {
-      // A broad search area saves an empty lap of the expanded districts.
-      const guide = this.$('obj-guide');
-      guide.hidden = alive > 2 || !alive;
-      if (!guide.hidden) {
-        const last = g.enemies.list.find(e => e.alive);
-        this.$('guide-turn').hidden = true;
-        this.text('target', this.$('guide-name'), tr('guide.search',{zone:g.zone(last.body.pos)}));
-        this.text('party', this.$('guide-party'), '');
-        guide.classList.remove('exit','cache');
-      }
+      g.search.showHud(this);
       this.text('task', this.$('obj-task'), tr('hud.objective'));
       this.text('objc', E.objCount, down + ' / ' + total);
       this.style('objf', E.objFill, 'transform', 'scaleX(' + (total ? down / total : 0).toFixed(3) + ')');
@@ -7861,6 +7863,7 @@ class Game {
     this.activateMap(this.startIndex);
     this.manifest = new DockManifest(this);
     this.rescue = new Rescue(this);
+    this.search = new ClassicSearch(this);
     this.signal = new SignalMatch(this);
     this.fitting = new FittingRoom(assets.cast);
     this.fitting.choose(this.actorName);
@@ -7900,6 +7903,7 @@ class Game {
   get actorName() { return this.styles[this.faction]; }
   get difficulty() { return Difficulty.current; }
   get rescueMode() { return this.mode === 'rescue'; }
+  get routeGuide() { return this.mode==='classic' ? this.search : this.rescue; }
   get signalMode() { return this.mode === 'signal'; }
   get mission() { return this.map.missions[this.faction]; }
   get story() { return this.mission.delivery ? 'delivery' : 'rescue'; }
@@ -8141,6 +8145,7 @@ class Game {
       e.alive = false; e.state = 'dead'; e.deadT = 11; e.group.visible = false;
     }
     this.rescue.reset(this.rescueMode, stage);
+    this.search.reset();
     if (this.rescueMode && !stage) {
       const via = this.rescue.path[0], p = P.body.pos;
       if (via) P.yaw = yawTo(via.x-p.x, via.z-p.z);
@@ -8187,6 +8192,7 @@ class Game {
     this.level = 1; this.checkpoint = null; this.stage = null; this.endT = 0;
     this.signal.stop();
     this.rescue.reset(false);
+    this.search.reset();
     this.map.resetProps();
     this.activateMap(this.startIndex);
     this.fx.reset(); this.grenades.reset(); this.loot.reset(); this.manifest.reset();
@@ -8330,6 +8336,7 @@ class Game {
     else if (this.arrival <= 0) this.enemies.update(dt);
     this.loot.update(dt); this.manifest.update(); this.fx.update(dt);
     if (this.rescueMode) this.rescue.update(dt);
+    else if (this.mode==='classic') this.search.update(dt);
     this.sound.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.player.yaw);
     this.sound.update(dt);
     if (this.endT > 0) { this.endT -= dt; if (this.endT <= 0) this.finish(); }

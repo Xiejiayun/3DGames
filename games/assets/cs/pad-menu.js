@@ -10,7 +10,7 @@ const rows={
     '#btn-resume','#btn-retry,#btn-restart,#btn-menu',
     '#set-sens','#set-zoom','#set-fov','#set-vol',
     '#set-steps button','#set-motion button','#lang-pause button',
-    ...['bars','crouch','ads','invert','cross','qual'].map(k=>'#set-'+k+' button'),
+    ...['bars','crouch','ads','invert','cross','pattern','weight','qual'].map(k=>'#set-'+k+' button'),
   ],
   shop:['.shop-item','#shop-close'],
   route:['#guide-options button','#guide-switch'],

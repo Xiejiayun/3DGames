@@ -10,6 +10,9 @@ export async function checkGamepad(browser, origin) {
     await page.addInitScript(()=>{
       localStorage.setItem('midnight-port.qual','low');
       localStorage.setItem('midnight-port.touchFire','left');
+      localStorage.setItem('midnight-port.crossColor','transparent');
+      localStorage.setItem('midnight-port.crossPattern','invalid');
+      localStorage.setItem('midnight-port.crossWeight','invalid');
       const device=index=>({connected:true,index,mapping:'standard',axes:[0,0,0,0],
         buttons:Array.from({length:17},()=>({pressed:false,value:0}))});
       const slots=[device(0),null,device(2)];
@@ -149,6 +152,11 @@ export async function checkGamepad(browser, origin) {
       check(document.documentElement.lang==='en' && $('pause-note').textContent.includes('D-pad'),'English hints');
       nextRow('#set-ads button');tap(15);tap(0);
       check(pad.aimToggle && !i.adsToggle && localStorage.getItem('midnight-port.padAimToggle')==='1','independent aim');
+      const c=g.ui.reticle;
+      check(c.pattern==='dynamic' && c.cross==='#eef3f8' && c.weight==='normal','invalid reticle fallback');
+      nextRow('#set-pattern button');tap(15);tap(0);
+      nextRow('#set-weight button');tap(15);tap(0);
+      check(c.pattern==='fixed' && c.weight==='bold','reticle options');
       tap(1);tap(6);check(i.ads,'toggle aim');tap(4);check(!i.ads,'swap clears aim');
 
       tick([7]);window.dispatchEvent(new Event('blur'));tick([0,7]);

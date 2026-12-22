@@ -136,15 +136,50 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 .slot.dry:not(.active){border-color:#ff995784;color:#ffac70}
 #weapon-name.dry{color:#ffbd72;letter-spacing:.08em;font-weight:700}
 
-#crosshair{position:absolute;left:50%;top:50%;width:0;height:0;--gap:8px;opacity:1;transition:opacity .09s linear}
-#crosshair i{position:absolute;display:block;background:var(--cross-color,var(--c-fg));box-shadow:0 0 2px var(--c-black)}
-#crosshair .t{width:2px;height:10px;left:-1px;top:calc(-10px - var(--gap))}
-#crosshair .b{width:2px;height:10px;left:-1px;top:var(--gap)}
-#crosshair .l{height:2px;width:10px;top:-1px;left:calc(-10px - var(--gap))}
-#crosshair .r{height:2px;width:10px;top:-1px;left:var(--gap)}
-#crosshair .d{width:2px;height:2px;left:-1px;top:-1px}
-#crosshair.aiming i:not(.d){display:none}
-#crosshair.aiming .d{background:#81ffeb;border-radius:50%;box-shadow:0 0 0 1px #061322,0 0 5px #16ffda}
+.reticle{
+  position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;
+  --space:var(--gap,8px);color:var(--cross-color,#eef3f8)
+}
+.reticle[data-pattern=fixed]{--space:5px}
+.reticle i{position:absolute;display:block;background:currentColor;box-shadow:0 0 0 1px #04111bda}
+.reticle :is(.t,.b){width:var(--cross-stroke);height:var(--cross-arm);left:calc(var(--cross-stroke)*-.5)}
+.reticle :is(.l,.r){width:var(--cross-arm);height:var(--cross-stroke);top:calc(var(--cross-stroke)*-.5)}
+.reticle .t{bottom:var(--space)}
+.reticle .b{top:var(--space)}
+.reticle .l{right:var(--space)}
+.reticle .r{left:var(--space)}
+.reticle .d{width:var(--cross-dot);height:var(--cross-dot);translate:-50% -50%;border-radius:50%}
+.reticle:is(.aiming,[data-pattern=dot]) i:not(.d){display:none}
+.reticle.aiming .d{box-shadow:0 0 0 1px #061322,0 0 4px currentColor}
+#crosshair{transition:opacity .09s linear}
+#set-pattern{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#set-pattern button{position:relative;overflow:hidden;padding:0 0 5px;line-height:1.25}
+.reticle-field{display:block;position:relative;height:58px;isolation:isolate;
+  background:#233345 var(--reticle-scene,none) center / cover;margin-bottom:5px}
+.reticle-field::before{content:"";position:absolute;inset:0;background:linear-gradient(100deg,#04131e50,#fffbef24)}
+#set-pattern button.on{background:#94edff;border-color:#94edff;color:#061526}
+#set-pattern .reticle[data-pattern=dynamic]{--gap:8px}
+@media(prefers-reduced-motion:no-preference){
+  #set-pattern .t{--dy:-3px}#set-pattern .b{--dy:3px}
+  #set-pattern .l{--dx:-3px}#set-pattern .r{--dx:3px}
+  html:not(.reduce-motion) #set-pattern button:is(:hover,:focus-visible,[data-pad-focus]) .reticle[data-pattern=dynamic] i:not(.d){
+    animation:sample-spread 1.2s ease-out 2
+  }
+}
+@keyframes sample-spread{18%{transform:translate(var(--dx,0),var(--dy,0))}}
+#set-cross button{position:relative;padding:6px 8px;line-height:1.25}
+#set-cross button::before{content:"";border-radius:50%;display:inline-block;
+  width:9px;height:9px;margin-right:5px;background:var(--swatch);box-shadow:0 0 0 1px #001829a8}
+#set-cross button.on{background:#1b3448;color:#fff;border-color:var(--swatch)}
+@media(min-width:626px){
+  .settings :is(#set-cross,#set-pattern,#set-weight){grid-column:2 / -1}
+}
+@media(max-width:625px){
+  #set-cross button{padding-inline:7px}
+}
+@media(max-height:400px){
+  .reticle-field{height:52px}
+}
 #hitmarker{position:absolute;left:50%;top:50%;width:0;height:0;opacity:0;color:#fff;filter:drop-shadow(0 1px 1px #000)}
 #hitmarker i{position:absolute;display:block;left:-14px;top:-1px;width:28px;height:2px;
   background:linear-gradient(90deg,currentColor 31%,transparent 31% 69%,currentColor 69%)}
@@ -538,7 +573,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
   <div id="foe-bars"></div>
   <div id="dmg-dirs"></div>
   <div id="nade-inds"></div>
-  <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="d"></i></div>
+  <div id="crosshair" class="reticle" aria-hidden="true"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="d"></i></div>
   <div id="hitmarker"><i class="a"></i><i class="b"></i></div>
   <div id="banner"><div class="bn-eyebrow" id="bn-eyebrow"></div><div class="bn-title" id="bn-title"></div><div class="bn-sub" id="bn-sub"></div><div class="bn-tip" id="bn-tip"></div></div>
   <div id="tip"></div>
@@ -656,7 +691,34 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
         </div><span class="touch-setting"></span>
         <span id="aim-mode" data-i18n="set.ads">Aim mode</span><div class="seg" id="set-ads" role="group" aria-labelledby="aim-mode"><button type="button" data-ads="0" data-i18n="set.hold">Hold</button><button type="button" data-ads="1" data-i18n="set.toggle">Toggle</button></div><span></span>
         <span id="vertical-look" data-i18n="set.vertical">Vertical look</span><div class="seg" id="set-invert" role="group" aria-labelledby="vertical-look"><button type="button" data-invert="0" data-i18n="set.standard">Normal</button><button type="button" data-invert="1" data-i18n="set.inverted">Inverted</button></div><span></span>
-        <span data-i18n="set.cross">Crosshair</span><div class="seg" id="set-cross"><button type="button" data-cross="#eef3f8" data-i18n="col.white">White</button><button type="button" data-cross="#72f0a4" data-i18n="col.green">Green</button><button type="button" data-cross="#6fd6ff" data-i18n="col.cyan">Cyan</button><button type="button" data-cross="#ffb23e" data-i18n="col.amber">Amber</button></div><span></span>
+        <span id="cross-label" data-i18n="set.cross">Crosshair color</span>
+        <div class="seg" id="set-cross" role="group" aria-labelledby="cross-label">
+          <button type="button" data-cross="#eef3f8" data-i18n="col.white">White</button>
+          <button type="button" data-cross="#72f0a4" data-i18n="col.green">Green</button>
+          <button type="button" data-cross="#6fd6ff" data-i18n="col.cyan">Cyan</button>
+          <button type="button" data-cross="#ffb23e" data-i18n="col.amber">Amber</button>
+        </div>
+        <span id="pattern-label" data-i18n="set.pattern">Style</span>
+        <div class="seg" id="set-pattern" role="group" aria-labelledby="pattern-label">
+          <button type="button" data-pattern="dynamic">
+            <span class="reticle-field" aria-hidden="true"><span class="reticle" data-pattern="dynamic"></span></span>
+            <span data-i18n="set.dynamic">Dynamic</span>
+          </button>
+          <button type="button" data-pattern="fixed">
+            <span class="reticle-field" aria-hidden="true"><span class="reticle" data-pattern="fixed"></span></span>
+            <span data-i18n="set.fixed">Fixed</span>
+          </button>
+          <button type="button" data-pattern="dot">
+            <span class="reticle-field" aria-hidden="true"><span class="reticle" data-pattern="dot"></span></span>
+            <span data-i18n="set.dot">Dot</span>
+          </button>
+        </div>
+        <span id="weight-label" data-i18n="set.weight">Size</span>
+        <div class="seg" id="set-weight" role="group" aria-labelledby="weight-label">
+          <button type="button" data-weight="fine" data-i18n="set.fine">Small</button>
+          <button type="button" data-weight="normal" data-i18n="set.regular">Medium</button>
+          <button type="button" data-weight="bold" data-i18n="set.bold">Large</button>
+        </div>
         <span data-i18n="set.qual">Graphics</span><div class="seg" id="set-qual"><button type="button" data-qual="auto" data-i18n="qual.auto">Auto</button><button type="button" data-qual="high" data-i18n="qual.high">High</button><button type="button" data-qual="med" data-i18n="qual.med">Med</button><button type="button" data-qual="low" data-i18n="qual.low">Low (CPU)</button></div><span></span>
         <span data-i18n="set.diff">Difficulty</span><span class="txt" id="set-diff-val"></span><span></span>
       </div>
@@ -710,7 +772,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
 
 <div id="replay" role="dialog" aria-modal="true" aria-labelledby="replay-title" hidden>
   <canvas id="replay-lens"></canvas>
-  <div id="replay-aim" aria-hidden="true"></div>
+  <div id="replay-aim" class="reticle" aria-hidden="true"></div>
   <div id="replay-dir" aria-hidden="true" hidden></div>
   <div class="replay-head">
     <div><b id="replay-title" data-i18n="review.title">Combat replay</b><span id="replay-site"></span></div>
@@ -860,6 +922,7 @@ import { CoverPose } from './assets/cs/cover-pose.js';
 import { PlayerPose } from './assets/cs/player-pose.js';
 import { movePlayer, Recoil } from './assets/cs/handling.js';
 import { CameraSettings } from './assets/cs/camera-settings.js';
+import { Reticle } from './assets/cs/reticle.js';
 import { ClassicSearch } from './assets/cs/search.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
 import { ActorShadows } from './assets/cs/actor-shadows.js';
@@ -2015,7 +2078,7 @@ const I18N = {
     'shop.armor.desc': 'Restores armor to 100 AP. Armor absorbs 70% of bullet damage before your health is touched. Health regenerates; armor does not.',
     'shop.m4.desc': 'Full-auto 5.56 mm carbine with a red-dot sight. Low recoil and a fast rate of fire. Refills to {mag} + {res} rounds.',
     'shop.ak.desc': 'Full-auto 7.62 mm rifle. Hits harder and kicks harder than the M4 — a headshot kills outright. Refills to {mag} + {res} rounds.',
-    'shop.sniper.desc': 'Bolt-action .50 rifle. Right-click to look through the scope; a headshot always kills. Can punch through wood crates. Refills to {mag} + {res} rounds.',
+    'shop.sniper.desc': 'Bolt-action .50 rifle. Use {aim} to zoom. A headshot always kills. Can punch through wood crates. Refills to {mag} + {res} rounds.',
     'shop.frag.desc': 'Press {bindG} to throw. Bounces, then explodes after 3 seconds: area damage and knock-back. Hostiles who see or hear it land will run for it. Carry up to {max}.',
     'shop.smoke.desc': 'Press {bindV} to throw. A thick cloud blocks enemy sight — hostiles that cannot see you hold their fire. Carry up to {max}.',
     'shop.st.ap': 'Armor {a} / {m}', 'shop.st.ammo': 'Ammo {a} + {b}', 'shop.st.notOwned': 'Not owned', 'shop.st.carried': 'Carrying {a} / {m}', 'shop.st.full': 'Full',
@@ -2030,7 +2093,9 @@ const I18N = {
     'set.motion': 'Motion', 'set.system': 'System', 'set.reduced': 'Reduced',
     'set.bars': 'Enemy health bars', 'set.on': 'On', 'set.off': 'Off', 'set.diff': 'Difficulty',
     'set.steps': 'Footstep cues', 'set.ifMuted': 'If muted',
-    'set.crouch': 'Crouch', 'set.ads': 'Aim mode', 'set.toggle': 'Toggle', 'set.hold': 'Hold', 'set.cross': 'Crosshair',
+    'set.crouch': 'Crouch', 'set.ads': 'Aim mode', 'set.toggle': 'Toggle', 'set.hold': 'Hold', 'set.cross': 'Crosshair color',
+    'set.pattern': 'Style', 'set.dynamic': 'Dynamic', 'set.fixed': 'Fixed', 'set.dot': 'Dot',
+    'set.weight': 'Size', 'set.fine': 'Small', 'set.regular': 'Medium', 'set.bold': 'Large',
     'set.qual': 'Graphics', 'qual.auto': 'Auto', 'qual.high': 'High', 'qual.med': 'Med', 'qual.low': 'Low',
     'qual.swHint': 'Software rendering · Low quality selected',
     'col.white': 'White', 'col.green': 'Green', 'col.cyan': 'Cyan', 'col.amber': 'Amber',
@@ -2306,7 +2371,7 @@ const I18N = {
     'shop.armor.desc': '护甲值恢复至 100。在扣减生命值之前，护甲会吸收 70% 的子弹伤害。生命会自动恢复，护甲不会。',
     'shop.m4.desc': '全自动 5.56 毫米卡宾枪，配红点瞄具。后坐力小、射速快。弹药补满至 {mag} + {res} 发。',
     'shop.ak.desc': '全自动 7.62 毫米步枪。威力和后坐力都比 M4 更大，爆头一枪毙命。弹药补满至 {mag} + {res} 发。',
-    'shop.sniper.desc': '.50 口径栓动狙击枪。按住右键开镜瞄准，爆头必杀，可穿透木箱。弹药补满至 {mag} + {res} 发。',
+    'shop.sniper.desc': '.50 口径栓动狙击枪。使用 {aim} 开镜，爆头必杀，可穿透木箱。弹药补满至 {mag} + {res} 发。',
     'shop.frag.desc': '按 {bindG} 投掷。落地弹跳，3 秒后爆炸，造成范围伤害和击退。看到或听到手雷落地的敌人会跑开。最多携带 {max} 枚。',
     'shop.smoke.desc': '按 {bindV} 投掷。浓烟会遮挡敌人视线，看不见你的敌人不会开火。最多携带 {max} 枚。',
     'shop.st.ap': '护甲 {a} / {m}', 'shop.st.ammo': '弹药 {a} + {b}', 'shop.st.notOwned': '未拥有', 'shop.st.carried': '已携带 {a} / {m}', 'shop.st.full': '已满',
@@ -2322,6 +2387,8 @@ const I18N = {
     'set.bars': '敌人血条', 'set.on': '开', 'set.off': '关', 'set.diff': '难度',
     'set.steps': '脚步方位', 'set.ifMuted': '静音时',
     'set.crouch': '下蹲方式', 'set.ads': '开镜方式', 'set.toggle': '切换', 'set.hold': '按住', 'set.cross': '准星颜色',
+    'set.pattern': '准星样式', 'set.dynamic': '动态', 'set.fixed': '固定', 'set.dot': '圆点',
+    'set.weight': '准星大小', 'set.fine': '小', 'set.regular': '中', 'set.bold': '大',
     'set.qual': '画质模式', 'qual.auto': '自动', 'qual.high': '高', 'qual.med': '中', 'qual.low': '低',
     'qual.swHint': '检测到软件渲染，已自动启用低画质',
     'col.white': '白', 'col.green': '绿', 'col.cyan': '青', 'col.amber': '琥珀',
@@ -6140,6 +6207,7 @@ class WeaponSystem {
 
     this.updateFov();
     this.spreadNow = d.kind === 'gun' ? this.currentSpread(d) : d.kind === 'melee' ? 0.5 : 1.0;
+    g.ui.reticle.advance(dt,d.kind,this.spreadNow,g.camera.projectionMatrix.elements[5]);
     this.pose(dt, d);
   }
 
@@ -7573,15 +7641,7 @@ class UIManager {
       try { localStorage.setItem('midnight-port.invertY',b.dataset.invert); } catch {}
       this.syncSettings(); game.sound.ui(0);
     }));
-    this.crossColor = '#eef3f8';
-    try { const cc = window.localStorage.getItem('midnight-port.crossColor'); if (cc) this.crossColor = cc; } catch (err) { /* storage blocked */ }
-    this.el.cross.style.setProperty('--cross-color', this.crossColor);
-    document.querySelectorAll('#set-cross button').forEach((b) => b.addEventListener('click', () => {
-      this.crossColor = b.dataset.cross;
-      this.el.cross.style.setProperty('--cross-color', this.crossColor);
-      try { window.localStorage.setItem('midnight-port.crossColor', this.crossColor); } catch (err) { /* storage blocked */ }
-      this.syncSettings(); game.sound.ui(0);
-    }));
+    this.reticle=new Reticle(this);
     document.querySelectorAll('#set-qual button, #start-qual button').forEach((b) => b.addEventListener('click', () => {
       game.setQuality(b.dataset.qual); game.sound.ui(1);
     }));
@@ -7597,7 +7657,7 @@ class UIManager {
       this.syncSettings();
     });
     this.vol.addEventListener('input', () => { game.sound.setVolume(parseFloat(this.vol.value) / 100); this.syncSettings(); });
-    this.cache = {}; this.timed = []; this.dmgFlash = 0; this.whiteK = 0; this.msgT = 0; this.gap = 8; this.helpKey = '';
+    this.cache = {}; this.timed = []; this.dmgFlash = 0; this.whiteK = 0; this.msgT = 0; this.helpKey = '';
     this.ghost = 1; this.tipT = 0; this.aimT = 0; this.radarT = 0; this.showBars = true;
     try { this.showBars = window.localStorage.getItem('midnight-port.bars') !== '0'; } catch (err) { /* storage blocked */ }
     this.fbs = [];
@@ -7638,6 +7698,7 @@ class UIManager {
     this.steps.reset();
     for (const it of this.timed) if (it.el.parentNode) it.el.parentNode.removeChild(it.el);
     this.timed.length = 0; this.el.msg.classList.remove('on'); this.el.banner.classList.remove('show'); this.el.tip.classList.remove('on');
+    this.reticle.gap=8;
     this.msgT = 0; this.dmgFlash = 0; this.whiteK = 0; this.tipT = 0; this.ghost = 1; this.radarT = 0; this.helpKey = '';
     this.hitT = 0; this.el.hit.style.opacity = '0';
     for (const f of this.fbs) { f.on = false; f.el.classList.remove('on'); }
@@ -7770,6 +7831,7 @@ class UIManager {
       el.textContent=tr(el.dataset.i18n);
     }
     this.$('shop').querySelector('.shop-how').innerHTML=tr('shop.how');
+    if (g.state==='shop') this.refreshShop();
     this.helpKey='';
     this.refreshStart();
     this.refreshMission();
@@ -7860,6 +7922,7 @@ class UIManager {
 
   refreshMission() {
     const g = this.game;
+    this.reticle.preview(g.map.key);
     g.rescue.relay.setLabel(g.input?.touch.enabled ? '↯' : g.keyLabel('KeyE'));
     this.el.invFrag.querySelector('.k').textContent=g.keyLabel('KeyG');
     this.el.invSmoke.querySelector('.k').textContent=g.keyLabel('KeyV');
@@ -7914,7 +7977,7 @@ class UIManager {
       this.markChoice('ads', Number(g.input.pad.active ? g.input.pad.aimToggle : g.input.touch.enabled ? g.input.touch.aimToggle : g.input.adsToggle));
       this.markChoice('invert', Number(g.input.invertY));
     }
-    this.markChoice('cross', this.crossColor);
+    this.reticle.sync();
     this.markChoice('qual', Quality.pref);
     const qh = this.$('qual-hint');
     if (qh) qh.textContent = (Quality.pref === 'auto' && Quality.isSoftware) ? tr('qual.swHint') : '';
@@ -8014,7 +8077,9 @@ class UIManager {
     }
     if (id === 'ar' || id === 'sniper') {
       const d = WEAPONS[id], inv = W.inv[id], mid = modelOf(id);
-      return { name: tr('shop.' + id + '.name', { rifle: weaponName(id) }), desc: tr('shop.' + mid + '.desc', { mag: d.mag, res: d.reserveMax }),
+      return { name: tr('shop.' + id + '.name', { rifle: weaponName(id) }), desc: tr('shop.' + mid + '.desc', {
+        mag:d.mag, res:d.reserveMax, aim:padHints?'LT':g.input.touch.enabled?tr('touch.aim'):tr('key.rmb'),
+      }),
         st: inv.owned ? tr('shop.st.ammo', { a: inv.mag, b: inv.reserve }) : tr('shop.st.notOwned'), full: W.isFull(id), model: mid,
         stats: [['stat.dmg', d.stats[0], String(d.dmg)], ['stat.rate', d.stats[1], d.rpm + ' rpm'], ['stat.acc', d.stats[2], ''], ['stat.mob', d.stats[3], Math.round(d.mobility * 100) + '%']] };
     }
@@ -8159,7 +8224,8 @@ class UIManager {
     g.lineWidth = 5; g.beginPath(); g.moveTo(cx - R, cy); g.lineTo(cx - R * 0.44, cy); g.moveTo(cx + R * 0.44, cy); g.lineTo(cx + R, cy); g.moveTo(cx, cy + R * 0.44); g.lineTo(cx, cy + R); g.stroke();
     const step = R * 0.08;
     for (let i = 1; i <= 4; i++) for (const s of [-1, 1]) { g.beginPath(); g.arc(cx + s * i * step, cy, 2.5, 0, TAU); g.fill(); g.beginPath(); g.arc(cx, cy + s * i * step, 2.5, 0, TAU); g.fill(); }
-    g.fillStyle = 'rgba(255,48,36,0.95)'; g.beginPath(); g.arc(cx, cy, 1.3, 0, TAU); g.fill();
+    g.fillStyle=this.reticle.cross; g.lineWidth=1.5; g.strokeStyle='#061322';
+    g.beginPath(); g.arc(cx,cy,this.reticle.radius,0,TAU); g.stroke(); g.fill();
   }
 
   updateRescue() {
@@ -8314,10 +8380,7 @@ class UIManager {
       this.cls('dry' + id, this.slots[id], 'dry', W.dry(id));
     }
     this.text('foes', E.enemies, String(alive));
-    const focal = window.innerHeight * .5 * g.camera.projectionMatrix.elements[5];
-    const target = d.kind === 'gun' ? 3 + W.spreadNow * DEG * focal : d.kind === 'melee' ? 7 : 12;
-    this.gap = damp(this.gap, clamp(target, 3, 90), 20, dt);
-    this.style('gap', E.cross, '--gap', this.gap.toFixed(1) + 'px');
+    this.style('gap', E.cross, '--gap', this.reticle.gap.toFixed(1) + 'px');
     this.cls('aimDot', E.cross, 'aiming', W.ads > .5);
     this.style('crossO', E.cross, 'opacity', !P.alive || W.scopeK > 0 ? '0' : '1');
     this.style('scopeO', E.scope, 'opacity', W.scopeK.toFixed(2));

@@ -14,7 +14,6 @@
 .replay-head,.replay-console{pointer-events:none}
 .replay-head nav,.replay-transport{pointer-events:auto}
 #replay-aim,#replay-dir{position:absolute;left:50%;top:50%;pointer-events:none}
-#replay-aim{width:4px;height:4px;border-radius:50%;background:var(--c-fg);box-shadow:0 0 2px 1px #000;translate:-50% -50%}
 #replay-dir{width:clamp(94px,29vmin,220px);aspect-ratio:1;translate:-50% -50%;border-radius:50%;background:conic-gradient(#ff7758 0deg,transparent 38deg 322deg,#ff7758 360deg);mask:radial-gradient(closest-side,transparent 87%,#000 98%);filter:drop-shadow(0 1px 1px #000)}
 .replay-head,.replay-console{position:absolute;left:max(var(--inset),env(safe-area-inset-left));right:max(var(--inset),env(safe-area-inset-right));margin:auto}
 .replay-head{top:max(var(--inset),env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:start;gap:12px}

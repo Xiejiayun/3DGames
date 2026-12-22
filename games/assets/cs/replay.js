@@ -233,7 +233,8 @@ export class RoundReplay {
     g.dirty=false;
   }
 
-  readout({a,time}) {
+  readout(frame) {
+    const {a,time}=frame;
     const g=this.game, tr=g.translate;
     const follow=this.world.following, scope=follow ? 0 : a.scope;
     const site=$('replay-site');
@@ -241,7 +242,7 @@ export class RoundReplay {
     if(site.textContent!==hint) site.textContent=hint;
     if(scope>0 && (this.lens.width!==g.ui.el.scope.width || this.lens.height!==g.ui.el.scope.height)) g.ui.drawScope(this.lens);
     this.lens.style.opacity=String(scope);
-    $('replay-aim').hidden=follow || !a.alive || a.scope>.5;
+    g.ui.reticle.review(frame,follow || !a.alive || a.scope>0);
     this.nav();
     const clock=label(this.offset)+' / '+label(this.track.duration);
     this.scrub.value=String(this.offset);

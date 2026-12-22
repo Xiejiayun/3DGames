@@ -177,3 +177,76 @@ export async function checkCameraSettings(page) {
   await page.waitForFunction(()=>!MIDNIGHT_PORT.still);
   return saved;
 }
+
+export async function checkReticle(page) {
+  await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT;
+    g.setMode('classic');g.input.fallback=true;g.start();g.pause();
+  });
+  for(const [group,choice] of [['cross','#ffb23e'],['pattern','fixed'],['weight','bold']]) {
+    const button=page.locator('#set-'+group+' [data-'+group+'="'+choice+'"]').first();
+    await button.click();
+    assert.equal(await button.getAttribute('aria-pressed'),'true');
+  }
+  await page.reload();
+  await page.waitForFunction(()=>!!window.MIDNIGHT_PORT,null,{timeout:75000});
+  const result=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,i=g.input,u=g.ui,w=g.weapons,c=u.reticle;
+    const live=c.live, r=g.replay;
+    const sample=(el,part)=>el.querySelector('.'+part);
+    const box=(el,part)=>sample(el,part).getBoundingClientRect();
+    const color=el=>getComputedStyle(sample(el,'d')).backgroundColor;
+    const gap=el=>+(box(el,'r').left-innerWidth/2).toFixed(2);
+    const arms=el=>sample(el,'r').getClientRects().length;
+    const centered=el=>{
+      const d=box(el,'d');
+      return Math.abs(d.left+d.width/2-innerWidth/2)<.05 && Math.abs(d.top+d.height/2-innerHeight/2)<.05;
+    };
+    const choose=(key,val)=>u.$('set-'+key).querySelector('button[data-'+key+'="'+val+'"]').click();
+    const tick=n=>{for(let j=0;j<n;j++)g.advancePlay(.025);u.update(.025);};
+    const checks={};
+    checks.saved=c.cross==='#ffb23e' && c.pattern==='fixed' && c.weight==='bold';
+    i.fallback=true;g.start();tick(12);
+    checks.center=centered(live) && box(live,'d').width===4 && color(live)==='rgb(255, 178, 62)';
+    const initial=gap(live);
+    i.keys.add('KeyW');tick(12);
+    const moving=c.gap;
+    checks.fixed=initial===5 && gap(live)===initial && moving>initial;
+    g.pause();
+    const field=document.querySelector('#set-pattern .reticle-field');
+    checks.preview=getComputedStyle(field).backgroundImage.includes(g.map.key+'.webp') &&
+      [...document.querySelectorAll('#set-pattern .reticle')].every(el=>color(el)===color(live)) &&
+      !arms(document.querySelector('#set-pattern .reticle[data-pattern=dot]'));
+    choose('pattern','dot');g.resume();tick(1);
+    checks.dot=centered(live) && !arms(live) && box(live,'d').width===4;
+    g.pause();
+    const stable=JSON.stringify([w.spreadNow,w.bloom,w.inv.ar.mag,g.stats.shots]);
+    choose('weight','fine'); choose('pattern','dynamic');
+    checks.visualOnly=stable===JSON.stringify([w.spreadNow,w.bloom,w.inv.ar.mag,g.stats.shots]);
+    g.resume();tick(20);
+    const idle=gap(live);
+    i.firePressed=true;tick(1);
+    const burst=gap(live);
+    tick(12);
+    checks.recover=idle>3 && idle<moving && burst>idle && gap(live)<burst;
+    i.ads=true;tick(18);
+    checks.aim=centered(live) && !arms(live) && box(live,'d').width===2 && color(live)==='rgb(255, 178, 62)';
+    i.ads=false;tick(16);
+    const hip=gap(live);
+    g.pause();choose('weight','bold');
+    const lens=u.el.scope, ctx=lens.getContext('2d');
+    const pixel=Array.from(ctx.getImageData(Math.floor(lens.width/2),Math.floor(lens.height/2),1,1).data);
+    checks.scope=pixel[0]>248 && Math.abs(pixel[1]-178)<5 && Math.abs(pixel[2]-62)<5;
+    g.resume();g.finish();r.open();
+    r.seek(r.tape.duration);r.update(1000,'low');
+    checks.replay=centered(c.replay) && arms(c.replay) && color(c.replay)===color(live) &&
+      Math.abs(gap(c.replay)-hip)<.2;
+    const aimed=r.tape.frames.find(frame=>frame.aiming);
+    r.seek(aimed.time-r.tape.startTime);r.update(1100,'low');
+    checks.replayAim=centered(c.replay) && !arms(c.replay);
+    r.close();g.toMenu();
+    return {checks,initial,idle,burst,moving,pixel,hip};
+  });
+  for(const [name,value] of Object.entries(result.checks)) assert.ok(value,name+' '+JSON.stringify(result));
+  return result;
+}

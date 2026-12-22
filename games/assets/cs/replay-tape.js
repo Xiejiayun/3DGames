@@ -187,6 +187,8 @@ export class ReplayTape extends ReplayTrack {
     frame.life=g.signalMode ? g.signal.deaths : 0;
     frame.hp=Math.ceil(g.player.health);
     frame.scope=g.weapons.scopeK;
+    frame.aiming=g.weapons.ads>.5;
+    frame.gap=g.ui?.reticle?.gap??8;
     frame.flash=g.weapons.vmFlash.intensity;
     if(g.signalMode) frame.color=g.signal.field.glow.color.getHex();
     frame.drums=0;

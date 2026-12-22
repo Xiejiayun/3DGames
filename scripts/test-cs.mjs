@@ -70,6 +70,23 @@ test('smoke integrates only the visible line segment and combines overlapping cl
   }
 });
 
+test('weather reaches the first exposed surface above an underpass or slope', () => {
+  const w=new PhysicsWorld();
+  w.addBox(-20,-1,-20,20,0,20,{ground:true});
+  w.addBox(-10,0,-10,10,50,10,{noRay:true});
+  w.addBox(-3,4,-3,3,4.3,3);
+  w.addRamp(3,-2,13,2,0,0,4.3,0,-1);
+  assert.equal(w.groundAt(0,0,.2,2),0);
+  assert.equal(w.skySurface(0,0),4.3);
+  assert.equal(w.skySurface(6,-4),0);
+  assert.equal(w.skySurface(8,1),2.15);
+  const drum=w.addBox(6,0,-5,7,1,-4);
+  drum.drum={dead:false};
+  assert.equal(w.skySurface(6.5,-4.5),1);
+  drum.drum.dead=true;
+  assert.equal(w.skySurface(6.5,-4.5),0);
+});
+
 test('throws rebound on the near side of thin rails even at sprint speed', () => {
   const grenades=Object.create(Grenades.prototype);
   grenades.R=.085;

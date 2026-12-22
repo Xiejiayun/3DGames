@@ -286,11 +286,11 @@ export function districtQuality(map) {
     return diffuse.get(source);
   };
   return low => {
+    if (map.weather) map.weather.visible=!low && !map.game.reduceMotion.matches;
     if (low===current) return;
     current=low;
     for (const light of lights) light.visible=!low;
     for (const [mesh,original] of surfaces) mesh.material=low ? simple(original) : original;
-    if (map.weather) map.weather.visible=!low;
   };
 }
 
@@ -440,7 +440,7 @@ export function buildDistrict(map, shared) {
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.BufferAttribute(pos,3).setUsage(T.DynamicDrawUsage));
   const weather=new T.Points(geo,new T.PointsMaterial({
-    size:winter?.065:.027,color:winter?0xe1f6ff:0xffe3a2,opacity:.76,transparent:true,depthWrite:false
+    size:winter?.11:.05,color:winter?0xe1f6ff:0xffe3a2,map:shared.contact,opacity:.85,transparent:true,depthWrite:false
   }));
   scene.add(weather);
   map.weather=weather;
@@ -449,11 +449,17 @@ export function buildDistrict(map, shared) {
     const still=map.game.reduceMotion.matches;
     spray?.(still?0:t);
     if(!weather.visible || still) return;
+    weather.position.x=3*Math.sin(.29*t);
     for(let i=0;i<count;i++) {
-      pos[3*i+1] -= dt*(winter?1.4+(i%7)*.19:.38);
-      if(pos[3*i+1]<0) pos[3*i+1]+=19;
+      const k=3*i;
+      pos[k+1] -= dt*(winter?1.4+(i%7)*.19:.38);
+      if(pos[k+1]<world.skySurface(pos[k]+weather.position.x,pos[k+2])) {
+        pos[k]=(map.rng()-.5)*w;
+        pos[k+2]=(map.rng()-.5)*d;
+        pos[k+1]=Math.max(19,world.skySurface(pos[k]+weather.position.x,pos[k+2])+.1);
+      }
     }
-    weather.position.x=3*Math.sin(.29*t); geo.attributes.position.needsUpdate=true;
+    geo.attributes.position.needsUpdate=true;
   };
 }
 

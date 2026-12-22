@@ -60,5 +60,13 @@ export async function checkAudio(page) {
   await page.locator('#set-vol-val').click();
   await level(.45);
   assert.equal(await page.locator('#set-vol-val').textContent(),'45%');
-  return {mute:true,reload:true,background:true,restored:.45};
+  await page.evaluate(()=>MIDNIGHT_PORT.sound.setShelter(true));
+  await page.waitForFunction(()=>{
+    const s=MIDNIGHT_PORT.sound;
+    return s.outdoorGain.gain.value<.46 && s.outdoorFilter.frequency.value<1800;
+  });
+  await level(.45);
+  await page.evaluate(()=>MIDNIGHT_PORT.sound.setShelter(false));
+  await page.waitForFunction(()=>MIDNIGHT_PORT.sound.outdoorGain.gain.value>.98);
+  return {mute:true,reload:true,background:true,restored:.45,shelter:true};
 }

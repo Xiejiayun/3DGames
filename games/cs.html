@@ -761,6 +761,7 @@ import { ClassicSearch } from './assets/cs/search.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
 import { SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
 import { SupportArm, clipMuzzle } from './assets/cs/weapon-pose.js';
+import { PierRain } from './assets/cs/weather.js';
 
 /* ───────────────────────────── helpers & tuning ───────────────────────────── */
 const TAU = Math.PI * 2;
@@ -1098,6 +1099,12 @@ class SoundManager {
 
   _ambient() {
     const ctx = this.ctx;
+    this.outdoorGain=ctx.createGain();
+    this.outdoorFilter=ctx.createBiquadFilter();
+    this.outdoorFilter.type='lowpass';
+    this.outdoorFilter.frequency.value=19000;
+    this.outdoorFilter.connect(this.outdoorGain);
+    this.outdoorGain.connect(this.master);
     const bed = (buffer, type, freq, q, gain, lfoRate, lfoDepth) => {
       const s = ctx.createBufferSource();
       s.buffer = buffer; s.loop = true;
@@ -1108,7 +1115,7 @@ class SoundManager {
       const lfo = ctx.createOscillator(), lg = ctx.createGain();
       lfo.frequency.value = lfoRate; lg.gain.value = lfoDepth;
       lfo.connect(lg); lg.connect(g.gain);
-      s.connect(f); f.connect(g); g.connect(this.master);
+      s.connect(f); f.connect(g); g.connect(this.outdoorFilter);
       s.start(); lfo.start();
       return { filter:f, volume:g.gain };
     };
@@ -1125,8 +1132,17 @@ class SoundManager {
     this.setSite(this.site);
   }
 
+  setShelter(covered) {
+    if(!this.outdoorGain || this.covered===covered) return;
+    this.covered=covered;
+    const now=this.ctx.currentTime;
+    this.outdoorGain.gain.setTargetAtTime(covered ? .42 : 1,now,.15);
+    this.outdoorFilter.frequency.setTargetAtTime(covered?1300:19000,now,.14);
+  }
+
   setSite(site) {
     this.site = site;
+    this.setShelter(false);
     this.hornT = rand(10, 19);
     if (!this.ready || !this.wind) return;
     const now = this.ctx.currentTime;
@@ -1417,6 +1433,16 @@ class SoundManager {
     this._nz(bus, { t, dur: 0.11, type: 'bandpass', f0: rand(3200, 5200), f1: rand(900, 1500), q: 5, peak: 0.34, attack: 0.012 });
   }
 
+  surfaceSound(bus,t,mat,k) {
+    if(mat==='snow') {
+      this._nz(bus,{t,dur:.14,type:'bandpass',f0:2200,f1:620,q:1.7,peak:.28*k,attack:.009});
+      this._nz(bus,{t:t+.042,dur:.13,type:'highpass',f0:4850,f1:3200,q:.7,peak:.066*k,attack:.025});
+    } else if(mat==='wet') {
+      this._nz(bus,{t,dur:.07,type:'highpass',f0:1800,f1:3800,q:.9,peak:.14*k});
+      this._nz(bus,{t:t+.026,dur:.12,type:'bandpass',f0:3500,f1:1200,q:1.8,peak:.16*k,attack:.011});
+    }
+  }
+
   footstep(o) {
     if (!this.ready) return;
     const t = this.ctx.currentTime, mat = o.mat || 'concrete';
@@ -1439,7 +1465,8 @@ class SoundManager {
     }
     const bus = this._bus(sp, o.pos ? 0.12 : 0.05), f = (o.pos ? 0.88 : this.stepFlip ? 1 : 0.93) * rand(0.95, 1.05);
     this._nz(bus, { t, dur: 0.07, type: 'lowpass', f0: 420 * f, f1: 140, q: 1, peak: 0.42 * k, buffer: this.brown });
-    if (mat === 'metal') {
+    if (mat==='wet' || mat==='snow') this.surfaceSound(bus,t,mat,k);
+    else if (mat === 'metal') {
       this._osc(bus, { t, dur: 0.2, type: 'sine', f0: 172 * f, f1: 150, peak: 0.3 * k });
       this._osc(bus, { t, dur: 0.07, type: 'triangle', f0: 1180 * f, f1: 980, peak: 0.1 * k });
       this._nz(bus, { t, dur: 0.045, type: 'bandpass', f0: 2500 * f, q: 3.5, peak: 0.3 * k });
@@ -1461,7 +1488,8 @@ class SoundManager {
     this._osc(bus, { t, dur: 0.13, type: 'sine', f0: 112, f1: 46, peak: 0.45 * k });
     this._nz(bus, { t, dur: 0.05, type: 'bandpass', f0: 1500, q: 1.1, peak: 0.4 * k });
     this._nz(bus, { t: t + 0.02, dur: 0.09, type: 'highpass', f0: 4200, q: 0.5, peak: 0.07 * k, attack: 0.02 });
-    if (mat === 'metal') {
+    if (mat==='wet' || mat==='snow') this.surfaceSound(bus,t,mat,k*1.2);
+    else if (mat === 'metal') {
       this._osc(bus, { t, dur: 0.34, type: 'sine', f0: 156, f1: 138, peak: 0.34 * k });
       this._nz(bus, { t, dur: 0.06, type: 'bandpass', f0: 2300, q: 3, peak: 0.3 * k });
     } else if (mat === 'wood') this._nz(bus, { t, dur: 0.1, type: 'bandpass', f0: 380, q: 2, peak: 0.5 * k });
@@ -3588,6 +3616,19 @@ class PhysicsWorld {
     return c.axis === 0 ? this.hAt(c, x + r * c.dir, z) : this.hAt(c, x, z + r * c.dir);
   }
 
+  // Highest surface exposed to the sky. The ordinary ground query looks
+  // below the moving body and would miss a deck over an underpass.
+  skySurface(x,z) {
+    const cols=this._query(x,z,x,z);
+    let height=0;
+    for(let i=0;i<cols.length;i++) {
+      const c=cols[i];
+      if(c.noRay || c.maxY<=height || c.drum?.dead || x<c.minX || z<c.minZ || x>c.maxX || z>c.maxZ) continue;
+      height=Math.max(height,this.hAt(c,x,z));
+    }
+    return height;
+  }
+
   bodyFree(x, y, z, r, h) {
     const cols = this._query(x - r, z - r, x + r, z + r);
     for (let i = 0; i < cols.length; i++) {
@@ -4020,6 +4061,13 @@ class MapBuilder {
     this.minimap();
     this.setLowDetail = districtQuality(this);
     return this;
+  }
+
+  footMaterial(body) {
+    const col=body.groundCol, p=body.pos;
+    const base=col?.mat || 'concrete';
+    if(this.key==='souk' || p.y>.1 || (col && !col.ground) || this.world.skySurface(p.x,p.z)>.25) return base;
+    return this.key==='pier' ? 'wet' : 'snow';
   }
 
   // Only the static dock exists at this point. Capture the world transforms
@@ -4720,7 +4768,7 @@ class MapBuilder {
   }
 
   update(dt, t) {
-    if (this.waterNormal) { this.waterNormal.offset.x = t * 0.011; this.waterNormal.offset.y = t * 0.006; }
+    if (this.waterNormal && !this.game.reduceMotion.matches) { this.waterNormal.offset.x = t * 0.011; this.waterNormal.offset.y = t * 0.006; }
     if (this.skyDome && !this.game.reduceMotion.matches) this.skyDome.rotation.y = t * 0.0035;
     this.animateWeather?.(dt,t);
     this.animateScenery(this.game.reduceMotion.matches ? 0 : t);
@@ -4779,23 +4827,13 @@ class Effects {
       const light = new THREE.PointLight(0xffc27a, 0, 30, 1.8); light.position.set(0, -50, 0); scene.add(light);
       this.lights.push({ light, t: 0, dur: 1, peak: 0 });
     }
-    const RN = (this.rainN = 850);
-    this.rPos = new Float32Array(RN * 6);
-    for (let i = 0; i < RN; i++) {
-      const rx = (Math.random() - 0.5) * 52, ry = Math.random() * 26, rz = (Math.random() - 0.5) * 52, k = i * 6;
-      this.rPos[k] = rx; this.rPos[k + 1] = ry; this.rPos[k + 2] = rz;
-      this.rPos[k + 3] = rx + 0.16; this.rPos[k + 4] = ry + 1.15; this.rPos[k + 5] = rz + 0.09;
-    }
-    const rg = new THREE.BufferGeometry();
-    rg.setAttribute('position', new THREE.BufferAttribute(this.rPos, 3).setUsage(THREE.DynamicDrawUsage));
-    this.rainGeo = rg;
-    this.rainLines = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0x9cb8d4, transparent: true, opacity: 0.28, depthWrite: false, fog: true }));
-    this.rainLines.frustumCulled = false;
-    scene.add(this.rainLines);
+    this.rain=new PierRain(scene,mulberry32(13781));
+    this.rainLines=this.rain.streaks;
   }
 
   reset() {
     for (const t of this.tracers) { t.on = false; t.mesh.visible = false; }
+    this.rain.reset();
     for (const p of this.puffs) { p.on = false; p.sprite.visible = false; }
     for (const d of this.decals) d.visible = false;
     for (const s of this.scorches) s.visible = false;
@@ -4922,27 +4960,11 @@ class Effects {
       const s = lerp(0.6, r.max, 1 - (1 - k) * (1 - k)); r.mesh.scale.set(s, s, 1); r.mesh.material.opacity = 0.55 * (1 - k);
     }
     for (const l of this.lights) { if (l.t <= 0) continue; l.t -= dt; l.light.intensity = l.t > 0 ? l.peak * Math.pow(l.t / l.dur, 1.6) : 0; }
-    this.updateRain(dt);
   }
   updateRain(dt) {
-    if (!this.rainLines) return;
-    const on = Quality.resolve() !== 'low' && this.game.map.key === 'pier';
-    this.rainLines.visible = on;
-    if (!on) return;
-    const cam = this.game.camera.position, cx = cam.x, cz = cam.z, R = this.rPos, RN = this.rainN;
-    const vx = -3.4 * dt, vy = -25 * dt, vz = -1.9 * dt;
-    for (let i = 0; i < RN; i++) {
-      const k = i * 6;
-      let x = R[k] + vx, y = R[k + 1] + vy, z = R[k + 2] + vz;
-      if (y < -0.5) { y += 26; x = cx + (Math.random() - 0.5) * 52; z = cz + (Math.random() - 0.5) * 52; }
-      else {
-        if (x - cx > 26) x -= 52; else if (x - cx < -26) x += 52;
-        if (z - cz > 26) z -= 52; else if (z - cz < -26) z += 52;
-      }
-      R[k] = x; R[k + 1] = y; R[k + 2] = z;
-      R[k + 3] = x + 0.16; R[k + 4] = y + 1.15; R[k + 5] = z + 0.09;
-    }
-    this.rainGeo.attributes.position.needsUpdate = true;
+    const g=this.game;
+    this.rain.update(dt,g.camera.position,g.map,
+      g.map.key==='pier' && Quality.resolve()!=='low' && !g.reduceMotion.matches);
   }
 }
 
@@ -5209,7 +5231,7 @@ class Player {
     if (inp.jumpBuf > 0 && this.coyote > 0) {
       if (!this.crouching || this.stand()) {
         b.vel.y = P.jumpV; b.onGround = false; this.coyote = 0; inp.jumpBuf = 0;
-        g.sound.footstep({ mat: this.surface(), k: 0.75 }); this.noise(CFG.noise.jump, 'step');
+        g.sound.footstep({ mat: g.map.footMaterial(b), k: 0.75 }); this.noise(CFG.noise.jump, 'step');
       }
     }
 
@@ -5217,7 +5239,7 @@ class Player {
     if (b.lift !== 0) this.stepOff = clamp(this.stepOff - b.lift, -0.7, 0.7);
     this.stepOff = damp(this.stepOff, 0, 13, dt);
     if (b.landed > 3) {
-      const F = CFG.fall, N = CFG.noise, mat = this.surface(), drop = (b.landed * b.landed) / (2 * CFG.gravity);
+      const F = CFG.fall, N = CFG.noise, mat = g.map.footMaterial(b), drop = (b.landed * b.landed) / (2 * CFG.gravity);
       this.landDip = Math.min(0.3, b.landed * 0.014); g.sound.land(clamp(drop / 5, 0.2, 1), mat);
       if (drop > F.safe + 1e-6) {
         const dmg = (drop - F.safe) * F.perM; this.takeDamage(dmg, 'fall', null, '');
@@ -5244,7 +5266,7 @@ class Player {
       const stride = this.sprinting ? 2.5 : this.crouching ? 1.5 : 2.05;
       if (this.stepDist > stride) {
         this.stepDist -= stride; const mat = this.surface(), N = CFG.noise, k = mat === 'metal' ? N.metal : 1;
-        g.sound.footstep({ mat, k: this.sprinting ? 1 : this.crouching ? 0.28 : 0.62 });
+        g.sound.footstep({ mat:g.map.footMaterial(b), k: this.sprinting ? 1 : this.crouching ? 0.28 : 0.62 });
         if (this.sprinting) this.noise(N.sprint * k, 'step'); else if (!this.crouching) this.noise(N.walk * k, 'step');
       }
     }
@@ -6912,8 +6934,8 @@ class EnemyAI {
   footfall(e) {
     const g = this.game, p = e.body.pos, E = g.player.eye;
     if (Math.hypot(p.x - E.x, p.y - E.y, p.z - E.z) > 30) return;
-    const v = e.speedNow, col = e.body.groundCol;
-    g.sound.footstep({ mat: col ? col.mat : 'concrete', k: v > 3.3 ? 0.95 : v > 2.3 ? 0.68 : 0.55, pos: p, muffled: !g.world.lineClear(E.x, E.y, E.z, p.x, p.y + 1.0, p.z) });
+    const v = e.speedNow;
+    g.sound.footstep({ mat:g.map.footMaterial(e.body), k: v > 3.3 ? 0.95 : v > 2.3 ? 0.68 : 0.55, pos: p, muffled: !g.world.lineClear(E.x, E.y, E.z, p.x, p.y + 1.0, p.z) });
   }
   scanThreats() {
     const g = this.game, W = g.world, T = this.threats; T.length = 0;
@@ -8051,7 +8073,7 @@ class Game {
     Quality.load();
     this.canvas = document.getElementById('view');
     this.reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    this.reduceMotion.addEventListener('change', () => { this.dirty = true; });
+    this.still = this.reduceMotion.matches;
 
     const q = Quality.cfg();
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: q.antialias, powerPreference: q.antialias ? 'high-performance' : 'low-power' }));
@@ -8087,6 +8109,7 @@ class Game {
     this.fitting.choose(this.actorName);
     this.fitting.onChange = () => { this.dirty = true; };
     this.fx = new Effects(this); this.ui = new UIManager(this); this.input = new Input(this);
+    this.fx.updateRain(0);
     this.player = new Player(this); this.weapons = new WeaponSystem(this); this.grenades = new GrenadeSystem(this);
     this.sceneQuality();
     this.loot = new LootSystem(this); this.enemies = new EnemyAI(this); this.enemies.reset(1);
@@ -8200,6 +8223,7 @@ class Game {
   sceneQuality() {
     const low = Quality.resolve() === 'low';
     this.map.setLowDetail(low);
+    this.map.animateWeather?.(0,this.clock);
     if (this.fx) for (const entry of this.fx.lights) entry.light.visible = !low;
   }
 
@@ -8406,6 +8430,7 @@ class Game {
   toMenu() {
     if (this.state !== 'paused' && this.state !== 'won' && this.state !== 'dead') return;
     this.state = 'menu'; this.pendingPlay = false; this.input.release();
+    this.sound.setShelter(false);
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
     this.level = 1; this.checkpoint = null; this.stage = null; this.endT = 0;
     this.signal.stop();
@@ -8559,6 +8584,8 @@ class Game {
     if (this.rescueMode) this.rescue.update(dt);
     else if (this.mode==='classic') this.search.update(dt);
     this.sound.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.player.yaw);
+    const eye=this.camera.position;
+    this.sound.setShelter(this.world.skySurface(eye.x,eye.z)>eye.y+.1);
     this.sound.update(dt);
     if (this.endT > 0) { this.endT -= dt; if (this.endT <= 0) this.finish(); }
   }
@@ -8615,7 +8642,15 @@ class Game {
   frame(now) {
     requestAnimationFrame(this._frame);
     if (this.contextLost) return;
-    if (this.state === 'menu' && this.reduceMotion.matches && !this.dirty) return;
+    // Some browsers change matches without firing a change event. Check
+    // before the reduced-motion lobby's early return, including on resume.
+    if (this.still!==this.reduceMotion.matches) {
+      this.still=this.reduceMotion.matches;
+      this.sceneQuality();
+      this.fx.updateRain(0);
+      this.dirty=true;
+    }
+    if (this.state === 'menu' && this.still && !this.dirty) return;
     const cap = this.state === 'playing' ? Quality.cfg().fpsCap : 30;
     if (cap > 0 && this.last >= 0 && (now - this.last) < (1000 / cap) - 1) return;
     if (this.last < 0) this.last = now;
@@ -8625,11 +8660,11 @@ class Game {
     const active = this.state === 'playing' && !help;
     const dt = active ? this.advancePlay(raw) : clamp(raw, 0, .05);
     if (!frozen && !active) this.clock += dt;
-    if (this.state === 'menu') { this.menuCamera(); this.fx.updateRain(dt); }
+    if (this.state === 'menu') this.menuCamera();
     else if (!active && (this.state === 'dead' || this.state === 'won')) this.fx.update(dt);
     else if (this.state === 'resuming') { this.resumeT += dt; if (this.resumeT > 1.2) this.pause(); }
     else if (this.state === 'shop') this.ui.showcase.update(dt);
-    if (!frozen) this.map.update(dt, this.clock);
+    if (!frozen) { this.map.update(dt, this.clock); this.fx.updateRain(dt); }
     this.ui.update(dt);
     if (!frozen || this.dirty) { this.render(); this.dirty = false; }
     if (!frozen) this.tunePerformance(raw);

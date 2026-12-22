@@ -18,6 +18,7 @@ import { checkAim } from './check-cs-aim.mjs';
 import { checkSmoke } from './check-cs-smoke.mjs';
 import { checkHandling } from './check-cs-handling.mjs';
 import { checkBackup } from './check-cs-backup.mjs';
+import { checkWeather } from './check-cs-weather.mjs';
 
 // Run after building the self-hosted Three.js bundle.
 const pw = process.env.PLAYWRIGHT_MODULE
@@ -43,6 +44,7 @@ try {
   await page.waitForFunction(() => !!window.MIDNIGHT_PORT, null, { timeout: 75000 });
   assert.equal(await page.evaluate(() => MIDNIGHT_PORT.error?.message), undefined);
   report.streaming = await checkStreaming(page);
+  report.weather = await checkWeather(page);
   report.detail = await checkActorDetail(page);
   report.smoke = await checkSmoke(page);
   report.handling = await checkHandling(page);

@@ -7,6 +7,7 @@ import { startAssetServer } from './_test-utils.mjs';
 import { checkRescue } from './check-cs-rescue.mjs';
 import { checkBlasts, checkCombat, checkCoverShots } from './check-cs-combat.mjs';
 import { checkThrows } from './check-cs-throws.mjs';
+import { checkCrossfire } from './check-cs-feedback.mjs';
 import { checkTouch } from './check-cs-touch.mjs';
 import { checkStreaming } from './check-cs-streaming.mjs';
 import { checkBoot } from './check-cs-boot.mjs';
@@ -82,6 +83,7 @@ try {
   report.combat = await checkCombat(page);
   report.coverShots = await checkCoverShots(page);
   report.blasts = await checkBlasts(page);
+  report.crossfire = await checkCrossfire(page);
   report.throws = await checkThrows(page);
   report.motion = await checkMotion(page);
   report.backup = await checkBackup(page);

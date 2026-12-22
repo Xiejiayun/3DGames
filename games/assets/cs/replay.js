@@ -1,6 +1,7 @@
 import { ReplayTape } from './replay-tape.js';
 import { ReplayWorld } from './replay-world.js';
 import { ReplayAudio } from './replay-audio.js';
+import { DamageCues } from './damage-cues.js';
 
 const $=id=>document.getElementById(id);
 const label=t=>t.toFixed(1)+'s';
@@ -14,6 +15,7 @@ export class RoundReplay {
     this.panel=$('replay');
     this.scrub=$('replay-scrub');
     this.lens=$('replay-lens');
+    this.incoming=new DamageCues($('replay-dir'));
     this.setupView();
     $('replay-end').addEventListener('click',()=>this.switchTrack(false));
     $('replay-highlight').addEventListener('click',()=>this.switchTrack(true));
@@ -142,6 +144,7 @@ export class RoundReplay {
     if(!this.world) return;
     const g=this.game;
     this.world.close();
+    this.incoming.reset();
     this.world=null;
     this.track=this.audio.tape=this.tape;
     this.view(false);
@@ -248,19 +251,17 @@ export class RoundReplay {
     this.scrub.value=String(this.offset);
     this.scrub.setAttribute('aria-valuetext',clock);
     $('replay-time').textContent=clock;
-    let recent=null,dir=null,hp=null;
+    let recent=null,hp=null;
     for(let i=this.track.events.length-1;i>=0;i--) {
       const e=this.track.events[i];
       if(e.time>time+1e-7) continue;
       if(time-e.time>1.15) break;
       if(e.kind==='hurt' && e.time>a.time && hp===null) hp=e.hp;
-      if(e.kind==='hurt' && dir===null && e.bearing!=null) dir=e.bearing+this.world.view.rotation.y;
       if(!recent && isContact(e)) recent=e;
     }
-    const cue=$('replay-dir'),note=$('replay-event');
+    const note=$('replay-event');
     $('replay-vitals').textContent=(hp??a.hp)+' HP';
-    cue.hidden=dir===null;
-    if(dir!==null) cue.style.transform='rotate('+dir+'rad)';
+    this.incoming.draw(time,this.world.view.rotation.y,this.track.events);
     note.dataset.incoming=String(recent?.kind==='hurt');
     note.textContent=recent ? tr('review.'+recent.kind,recent)+(recent.range!=null?' · '+recent.range+' m':'')+
       (recent.through?' · '+tr('review.through'):'') : '';

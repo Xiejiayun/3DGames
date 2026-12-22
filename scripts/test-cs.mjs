@@ -14,6 +14,7 @@ import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Cases } from '../games/assets/cs/cases.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
 import { blastWarnings, blastExposure, blastFlash } from '../games/assets/cs/blast-warnings.js';
+import { recentDamage } from '../games/assets/cs/damage-cues.js';
 import { ReplayTape } from '../games/assets/cs/replay-tape.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
@@ -525,6 +526,20 @@ test('smoke preparation is lazy and cannot hide a cloud that appears before idle
     if(idle) globalThis.requestIdleCallback=idle;
     else delete globalThis.requestIdleCallback;
   }
+});
+
+test('crossfire cues group bursts across the bearing seam, retain other directions, and seek both ways',()=>{
+  const hit=(time,bearing,level=0)=>({kind:'hurt',time,bearing,level});
+  const events=[hit(1.2,1),hit(2,0),hit(2.04,Math.PI-.03,-1),hit(2.05,-1.57)];
+  for(let i=0;i<8;i++) events.push(hit(2.1+i*.02,-Math.PI+i*.02,1));
+  events.push({kind:'line',time:2.32,bearing:1.6},hit(2.33,null),hit(2.5,1.57));
+  const arcs=recentDamage(events,2.4);
+  assert.deepEqual(arcs.map(e=>e.time),[events[11].time,2.05,2]);
+  assert.equal(arcs[0].level,1);
+  assert.deepEqual(recentDamage(events,2.5,arcs).map(e=>e.bearing),[1.57,events[11].bearing,-1.57,0]);
+  assert.equal(recentDamage(events,2.04,arcs)[0].level,-1);
+  assert.deepEqual(recentDamage(events,4,arcs),[]);
+  assert.deepEqual(recentDamage(events,1.1,arcs),[]);
 });
 
 test('blast exposure follows stance, corners, floors and the actual point of detonation',()=>{

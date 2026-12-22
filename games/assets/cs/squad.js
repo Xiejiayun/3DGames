@@ -404,7 +404,7 @@ export class Squad {
     }
     if (victim) {
       const damage=e.rating.damage*(.85+.3*Math.random());
-      if (victim===hero) hero.takeDamage(damage,'bullet',p,e.name);
+      if (victim===hero) hero.takeDamage(damage,'bullet',origin,e.name);
       else victim.damage(damage,{by:e.name,weapon:e.faction==='ct'?'M4A1':'AK-47',dx,dz,zone:hit.zone});
     }
     if (e.team==='away' && victim!==hero && hero.alive) g.sound.flyby(x,y,z,dx,dy,dz,dist);

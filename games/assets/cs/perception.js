@@ -13,6 +13,18 @@ export function clearView(game,ax,ay,az,bx,by,bz) {
     !game.grenades.blocks(ax,ay,az,bx,by,bz);
 }
 
+// Seeing a head over a crate does not mean the lower firing line is
+// clear. Prefer the usual centre, then the exposed torso. Return a
+// fraction of stance height so crouching never leaves a floating target.
+const torso=[.62,.8,.5];
+export function exposedTorso(game,origin,y,body) {
+  const p=body.pos;
+  for(const fraction of torso) {
+    if(clearView(game,origin.x,y,origin.z,p.x,p.y+fraction*body.height,p.z)) return fraction;
+  }
+  return 0;
+}
+
 // Test the intended line before committing a round. A teammate's
 // horizontal footprint only blocks fire at their current stance height.
 export function teammateBlocks(team,shooter,origin,eye,target,aimY=target.y) {

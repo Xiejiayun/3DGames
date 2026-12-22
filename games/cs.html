@@ -239,7 +239,9 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 #foe-bars{position:absolute;left:0;top:0;width:0;height:0}
 .fb{position:absolute;left:-28px;top:0;width:56px;display:none;flex-direction:column;align-items:center;gap:2px}
 .fb.on{display:flex}
-.fb span{font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--c-fg);white-space:nowrap}
+.fb span{font-family:var(--mono);font-size:9px;line-height:11px;letter-spacing:.1em;color:var(--c-fg);white-space:nowrap}
+.fb.compact{width:30px;left:-15px}
+.fb.compact span{display:none}
 .fb div{width:100%;height:5px;background:var(--c-shadow);border:1px solid var(--c-line)}
 .fb i{display:block;width:100%;height:100%;background:var(--c-danger);transform-origin:0 50%}
 .fb.regen i{background:var(--c-ok)}
@@ -1164,7 +1166,8 @@ import { RoundReplay } from './assets/cs/replay.js';
 import { FullscreenControls } from './assets/cs/fullscreen.js';
 import { KeyBindings, KeyEditor } from './assets/cs/keys.js';
 import { SMOKE, SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
-import { inView, clearView, teammateBlocks } from './assets/cs/perception.js';
+import { inView, clearView, exposedTorso, teammateBlocks } from './assets/cs/perception.js';
+import { placeBars } from './assets/cs/foe-bars.js';
 import { spaceTeam } from './assets/cs/spacing.js';
 import { displayedHealth, recover, recoverActor } from './assets/cs/vitals.js';
 import { SupportArm, clipMuzzle, flashGain, STILL_FLASH, alignSight, makeReticle } from './assets/cs/weapon-pose.js';
@@ -6003,7 +6006,7 @@ class Player {
     return this.avatar.trace(ox,oy,oz,dx,dy,dz,limit);
   }
 
-  chest(out) { const b = this.body; return out.set(b.pos.x, b.pos.y + b.height * 0.62, b.pos.z); }
+  chest(out,fraction=.62) { const b = this.body; return out.set(b.pos.x, b.pos.y + b.height * fraction, b.pos.z); }
   crouch() { this.crouching = true; this.body.height = CFG.player.crouchH; }
   toggleCrouch() { if (!this.crouching) this.crouch(); else this.stand(); }
   stand() {
@@ -7127,7 +7130,7 @@ class Enemy {
     this.threat = null; this.threatT = 0; this.evadePt = null; this.evadeT = 0; this.evadeGx = 0; this.evadeGz = 0; this.replanT = 0;
     this.searchT = 0; this.lookT = 0; this.sweep = 0; this.stuckT = 0; this.sideT = 0; this.sideDir = 1;
     this.moveX = 0; this.moveZ = 0; this.speedNow = 0;
-    this.sinceHit = 99; this.hpShow = 0; this.seen = false; this.sayT = 0; this.regen=false;
+    this.sinceHit = 99; this.hpShow = 0; this.sayT = 0; this.regen=false;
     this.flinch = 0; this.lastFire = -99; this.deadT = 0; this.walk = Math.random() * 6; this.stepPh = 0; this.landedAt=-1; this.kick = 0;
     this.shotOrigin=new THREE.Vector3();
     this.muzzle=new THREE.Vector3();
@@ -7178,6 +7181,7 @@ class Enemy {
       }
     }
     if (vis) {
+      this.aimBand=exposedTorso(g,b.pos,b.pos.y+1.5-this.kneelK*.4,P.body);
       if (!this.sees) {
         this.seeT = 0; P.chest(this.aim);
         this.aim.x += rand(-1.6, 1.6); this.aim.y += rand(-0.3, 0.9); this.aim.z += rand(-1.6, 1.6);
@@ -7636,8 +7640,12 @@ class Enemy {
     if (!this.sees || this.seeT < this.react) { this.burst = 0; return; }
     const pos = this.body.pos;
     const turn = angDiff(yawTo(this.aim.x-pos.x, this.aim.z-pos.z), this.yaw);
-    if (Math.abs(turn) > .31 || this.game.grenades.blocks(pos.x,pos.y+1.5-this.kneelK*.4,pos.z,this.aim.x,this.aim.y,this.aim.z)) return;
-    if (teammateBlocks(this.ai.list,this,pos,pos.y+1.5-this.kneelK*.4,this.aim)) {
+    if (Math.abs(turn) > .31) return;
+    const y=pos.y+1.5-this.kneelK*.4, target=this.aim;
+    // A turn, a fresh cloud or a corner can interrupt a burst between
+    // sensor ticks. Check the current, still settling aim before firing.
+    if (this.aimBand===0 || !clearView(this.game,pos.x,y,pos.z,target.x,target.y,target.z) ||
+        teammateBlocks(this.ai.list,this,pos,y,target)) {
       if (this.glint) this.pauseT=Math.max(this.pauseT,GLINT_LEAD);
       this.findFiringLane();
       return;
@@ -7648,6 +7656,7 @@ class Enemy {
         this.glint.visible=this.pauseT<=GLINT_LEAD;
         return;
       }
+      if(!this.lensClear(_v1)) { this.pauseT=GLINT_LEAD; return; }
       this.shoot(); this.pauseT = rand(1.4, 2.2); return;
     }
     if (this.burst > 0) {
@@ -7670,14 +7679,17 @@ class Enemy {
     return clipMuzzle(this.game.world,ox,oy,oz,gun.localToWorld(this.muzzle.copy(tip)),impact);
   }
 
-  focusLens() {
-    // The firing decision arms the cue. Check the posed lens itself before
-    // recording the frame, since a parapet can hide it but leave the head visible.
-    const g=this.game, eye=g.player.eye, p=this.body.pos, glint=this.glint;
-    const lens=glint.getWorldPosition(_v1);
-    const {x,y,z}=lens;
-    glint.visible=g.player.alive && g.world.lineClear(p.x,p.y+1.5-this.kneelK*.4,p.z,x,y,z) &&
+  lensClear(lens) {
+    const g=this.game, eye=g.player.eye, p=this.body.pos;
+    const {x,y,z}=this.glint.getWorldPosition(lens);
+    return g.player.alive && g.world.lineClear(p.x,p.y+1.5-this.kneelK*.4,p.z,x,y,z) &&
       clearView(g,x,y,z,eye.x,eye.y,eye.z);
+  }
+
+  focusLens() {
+    // A parapet can hide the posed lens but leave the head visible.
+    const g=this.game, eye=g.player.eye, glint=this.glint, lens=_v1;
+    glint.visible=this.lensClear(lens);
     if (!glint.visible) return;
     // Keep a readable core on short screens, with no expansion in reduced motion.
     const strength=g.reduceMotion.matches ? .78 : .54+.46*smooth(1-this.pauseT/GLINT_LEAD);
@@ -7813,7 +7825,7 @@ class Enemy {
     this.retreatCool -= dt; this.peekT -= dt; this.hpShow -= dt; this.sayT -= dt; this.tryT -= dt;
     recoverActor(this,dt,C.regenDelay,C.regenRate);
     if (this.sees) {
-      const c = g.player.chest(_v1), k = 1 - Math.exp(-6.5 * dt);
+      const c=g.player.chest(_v1,this.aimBand || .62), k=1-Math.exp(-6.5*dt);
       this.aim.x += (c.x - this.aim.x) * k; this.aim.y += (c.y - this.aim.y) * k; this.aim.z += (c.z - this.aim.z) * k;
     }
     if (this.threat && this.state !== 'evade') {
@@ -7891,7 +7903,12 @@ class Enemy {
     const facing = clamp((dx * -Math.sin(this.yaw) + dz * -Math.cos(this.yaw)) / d, 0, 1) * (0.35 + 0.65 * this.aimK);
     const gl = this.role === 'sniper' ? 0.26 + Math.pow(facing, 4) * 0.45 : 0.18 + Math.pow(facing, 6) * 0.3;
     this.glare.scale.set(gl, gl, 1); this.glare.material.opacity = 0.3 + 0.4 * Math.pow(facing, 3);
-    if (this.glint?.visible) this.focusLens();
+    if(this.glint) {
+      if(this.glint.visible) this.focusLens();
+      // A warning that was hidden by cover, smoke or a turn must start
+      // again. Time behind cover never counts toward the visible cue.
+      if(!this.glint.visible) this.pauseT=Math.max(this.pauseT,GLINT_LEAD);
+    }
   }
 }
 
@@ -8455,6 +8472,7 @@ class UIManager {
     this.ghost = 1; this.tipT = 0; this.aimT = 0; this.radarT = 0; this.showBars = true;
     try { this.showBars = window.localStorage.getItem('midnight-port.bars') !== '0'; } catch (err) { /* storage blocked */ }
     this.fbs = [];
+    this.foePool=[]; this.foeTags=[]; this.focusIndex=-1;
     for (let i = 0; i < 6; i++) {
       const el = document.createElement('div'), name = document.createElement('span'), track = document.createElement('div'), fill = document.createElement('i');
       el.className = 'fb'; track.appendChild(fill); el.appendChild(name); el.appendChild(track);
@@ -8492,6 +8510,7 @@ class UIManager {
     this.reticle.gap=8;
     this.msgT = 0; this.dmgFlash = 0; this.whiteK = 0; this.tipT = 0; this.ghost = 1; this.radarT = 0; this.helpKey = '';
     this.hitT = 0; this.el.hit.style.opacity = '0'; this.el.hit.classList.remove('kill','precise','through');
+    this.focusIndex=-1; this.aimT=0;
     for (const f of this.fbs) { f.on = false; f.el.classList.remove('on'); }
     this.blasts.clear();
     this.incoming.reset();
@@ -8545,18 +8564,37 @@ class UIManager {
       if (probe) {
         this.aimT = 0.12; const d = cam.getWorldDirection(v), tw = g.world.raycast(o.x, o.y, o.z, d.x, d.y, d.z, 90);
         const eh = g.enemies.raycast(o.x, o.y, o.z, d.x, d.y, d.z, tw >= 0 ? tw : 90);
-        if (eh && !g.grenades.blocks(o.x, o.y, o.z, o.x + d.x * eh.t, o.y + d.y * eh.t, o.z + d.z * eh.t)) eh.enemy.hpShow = Math.max(eh.enemy.hpShow, 0.45);
+        this.focusIndex=-1;
+        if (eh && !g.grenades.blocks(o.x,o.y,o.z,o.x+d.x*eh.t,o.y+d.y*eh.t,o.z+d.z*eh.t)) {
+          eh.enemy.hpShow=Math.max(eh.enemy.hpShow,.45);
+          this.focusIndex=eh.enemy.idx;
+        }
       }
-      for (const e of g.enemies.list) {
+      const tags=this.foeTags, list=g.enemies.list;
+      tags.length=0;
+      for (let i=0;i<list.length;i++) {
+        const e=list[i];
         if (!e.alive || e.hpShow <= 0) continue;
         const p = e.body.pos, hy = p.y + 1.66 - e.kneelK * 0.42;
-        if (probe) e.seen = clearView(g, o.x, o.y, o.z, p.x, hy, p.z);
-        if (!e.seen || n >= this.fbs.length) continue;
-        v.set(p.x, hy + 0.32, p.z).project(cam);
-        if (v.z > 1 || v.z < -1 || Math.abs(v.x) > 1.02 || Math.abs(v.y) > 1.02) continue;
-        const f = this.fbs[n++], k = clamp(e.hp / e.maxHp, 0, 1), regen = e.regen;
-        f.el.style.transform = `translate(${((v.x * 0.5 + 0.5) * W).toFixed(1)}px,${((-v.y * 0.5 + 0.5) * H - 14).toFixed(1)}px)`;
-        const key = e.name + '|' + k.toFixed(2) + (regen ? '+' : '');
+        v.set(p.x,hy,p.z).project(cam);
+        if (v.z>1 || v.z< -1 || Math.abs(v.x)>1 || Math.abs(v.y)>1) continue;
+        // Throttle the crosshair pick, but never keep a name tag moving
+        // behind cover during the interval before the next pick.
+        if (!clearView(g,o.x,o.y,o.z,p.x,hy,p.z)) continue;
+        const tag=this.foePool[i]??={};
+        tag.index=i;
+        tag.focus=e.idx===this.focusIndex;
+        tag.x=(v.x+1)*W*.5;
+        tag.y=(1-v.y)*H*.5;
+        tag.scale=H*.5*cam.projectionMatrix.elements[5]/Math.max(.1,Math.hypot(o.x-p.x,o.y-hy,o.z-p.z));
+        tags.push(tag);
+      }
+      n=placeBars(tags,W,H,g.weapons.isScoped,this.fbs.length);
+      for(let i=0;i<n;i++) {
+        const tag=tags[i], e=list[tag.index], f=this.fbs[i], k=clamp(e.hp/e.maxHp,0,1), regen=e.regen;
+        f.el.style.transform=`translate(${tag.x.toFixed(1)}px,${tag.top.toFixed(1)}px)`;
+        f.el.classList.toggle('compact',tag.compact);
+        const key = e.name + '|' + k.toFixed(3) + (regen ? '+' : '');
         if (key !== f.key) { f.key = key; f.name.textContent = e.name; f.fill.style.transform = `scaleX(${k.toFixed(3)})`; f.el.classList.toggle('regen', regen); }
         if (!f.on) { f.on = true; f.el.classList.add('on'); }
       }

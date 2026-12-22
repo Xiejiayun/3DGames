@@ -14,7 +14,8 @@ import { Squad } from '../games/assets/cs/squad.js';
 import { HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
 import { Rescue, route } from '../games/assets/cs/rescue.js';
 import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
-import { teammateBlocks } from '../games/assets/cs/perception.js';
+import { exposedTorso, teammateBlocks } from '../games/assets/cs/perception.js';
+import { placeBars } from '../games/assets/cs/foe-bars.js';
 import { clipMuzzle, flashGain } from '../games/assets/cs/weapon-pose.js';
 import { Object3D, PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
 import { Gait, stepLength } from '../games/assets/cs/gait.js';
@@ -659,6 +660,53 @@ test('signal defenders change lanes inside the beacon and respect follow orders'
   assert.ok(guard.goal.x<0 && atBeacon(guard.goal,match.point));
   assert.ok(!squad.blocked(guard,rival,guard.goal));
   assert.equal(guard.path[0],guard.goal);
+});
+
+test('health tags favour the player under the reticle and fit inside the lens',()=>{
+  const tag=(x,y=300)=>({x,y,scale:12});
+  const focus={...tag(408),focus:true}, other=tag(387);
+  const tags=[tag(400),tag(410),other,focus,tag(625),tag(70),tag(680)];
+  const n=placeBars(tags,800,600,true,6);
+  assert.equal(tags[0],focus);
+  assert.ok(!focus.compact && focus.bottom<=284);
+  assert.ok(other.compact);
+  assert.equal(n,3);
+  for(const [i,a] of tags.slice(0,n).entries()) {
+    const x=Math.abs(a.x-400)+a.half;
+    const y=Math.max(Math.abs(a.top-300),Math.abs(a.bottom-300));
+    assert.ok(Math.hypot(x,y)<600*.455);
+    for(const b of tags.slice(0,i)) {
+      assert.ok(Math.abs(a.x-b.x)>=a.half+b.half || a.top>=b.bottom || b.top>=a.bottom);
+    }
+  }
+  const crouched=[{x:400,y:335,scale:89}];
+  assert.equal(placeBars(crouched,800,600,false,6),1);
+  assert.ok(crouched[0].bottom<=284);
+  assert.equal(placeBars([tag(400,7),tag(6),tag(794)],800,600,false,6),0);
+});
+
+test('a patrol tracks exposed torso height and waits if only the eyes are clear',()=>{
+  const world=new PhysicsWorld(), origin={x:0,z:0}, pos={x:0,y:0,z:-12};
+  const game={world,grenades:{blocks:()=>false}};
+  const body={pos,height:1.8}, aim=()=>exposedTorso(game,origin,1.5,body);
+  assert.equal(aim(),.62);
+  const wall=world.addBox(-2,0,-11,2,1.3,-10.9);
+  assert.equal(aim(),.8);
+  game.grenades.blocks=(ax,ay,az,bx,by)=>by>1.4;
+  assert.equal(aim(),0,'a different opening in each layer is insufficient');
+  game.grenades.blocks=()=>false;
+  body.height=1.15;
+  assert.equal(aim(),0);
+  wall.maxY=.84;
+  assert.equal(aim(),.8);
+  wall.maxY=2;
+  assert.equal(aim(),0);
+  wall.minY=.75;
+  assert.equal(aim(),.5);
+  wall.minY=0; wall.maxY=1.51;
+  body.height=1.8;
+  assert.ok(world.lineClear(0,1.62,0,0,1.58,-12));
+  assert.equal(aim(),0);
 });
 
 test('a teammate entering the line of fire interrupts a burst before consuming ammunition', () => {

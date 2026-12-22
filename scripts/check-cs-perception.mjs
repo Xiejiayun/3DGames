@@ -123,6 +123,50 @@ async function checkFiringLanes(page) {
       place(b,4,-6);
       scope.think(.04);
       check(scope.mag===rounds && scope.glint.visible,'glint before reacquiring');
+
+      newRange();player(0,-14);
+      // Interrupt a nearly complete warning. The first clear frame must
+      // restore the cue, not spend a round as soon as the smoke clears.
+      g.grenades.clouds.push({x:0,cy:1.4,z:-7,r:3,age:5});
+      scope.pauseT=.015;
+      scope.think(.025);scope.animate(.025);
+      g.grenades.clouds.pop();
+      for(let i=0;i<18;i++) {scope.think(.025);scope.animate(.025);}
+      check(scope.mag===rounds && scope.glint.visible,'full warning after smoke');
+      for(let i=0;i<5;i++) {scope.think(.025);scope.animate(.025);}
+      check(scope.mag===rounds-1 && !scope.glint.visible,'one shot after warning');
+      place(scope,5,0);place(a,0,0);player(0,-14);
+      Object.assign(a,{state:'combat',guard:true,alerted:true,plan:null,planT:5,
+        sees:true,senseT:0,react:0,seeT:2,burst:3,shotT:0,pauseT:0,duckT:0});
+      p.chest(a.aim);
+      const start=a.mag, cover=g.world.addBox(-3,0,-13,3,1.3,-12.8);
+      a.update(.025);
+      check(a.mag===start && a.aim.y>1.12 && a.aim.y<1.3,'raise aim without firing into cover');
+      for(let i=0;i<18 && a.mag===start;i++) a.update(.025);
+      check(a.mag===start-1 && p.health<100,'exposed torso');
+      cover.maxY=2.5;
+      a.shotT=0; a.senseT=.15;
+      a.update(.025);
+      check(a.sees && a.mag===start-1,'solid wall between sensor ticks');
+      const u=g.ui, bars=u.showBars;
+      u.showBars=true; u.aimT=.1; a.hpShow=1;
+      const tagged=()=>{
+        u.foeBars(.01);
+        return u.fbs.some(f=>f.on && f.name.textContent===a.name);
+      };
+      try {
+        cover.maxY=.7;
+        check(tagged(),'name in sight');
+        cover.maxY=2.5;
+        check(!tagged(),'name behind wall');
+        cover.maxY=.7;
+        g.grenades.clouds.push({x:0,cy:1.6,z:-7,r:3});
+        check(!tagged(),'name inside smoke');
+        g.grenades.clouds.pop();
+        check(tagged(),'name after cover clears');
+      } finally {
+        u.showBars=bars;g.grenades.clouds.length=0;
+      }
       g.pause();g.toMenu();g.setMode('signal');g.beginLevel(1,'new');g.state='playing';
       newRange();
       const q=g.signal.squad;

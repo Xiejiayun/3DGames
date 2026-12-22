@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { SmokeVolumes, smokeBlocks } from './smoke.js';
 import { ReplayCamera } from './replay-camera.js';
+import { SupplyCases } from './supply-cases.js';
 
 const axis=new T.Vector3(0,0,1), delta=new T.Vector3();
 const lens=new T.Vector3(), observer=new T.Vector3(), forward=new T.Vector3();
@@ -28,6 +29,12 @@ export class ReplayWorld {
     this.blasts=[];
     this.items={frag:[],smoke:[]};
     this.smoke=new SmokeVolumes(world);
+    this.drops=tape.drops;
+    if(this.drops.length) {
+      this.supplies=new SupplyCases(world,game.loot.models.assets);
+      this.onField=[];
+      this.disposables.push(this.supplies);
+    }
     const field=game.signalMode ? game.signal.field : null;
     const actors=game.enemies.list.length+game.signal.allies.length;
     for(const [i,src] of tape.roots.entries()) {
@@ -163,6 +170,28 @@ export class ReplayWorld {
     for(;b<this.blasts.length;b++) this.blasts[b].visible=false;
   }
 
+  showSupplies({a,time},quality) {
+    if(!this.supplies) return;
+    // Both clips use absolute match time. Rebuild the static instance
+    // buffers only when a seek or playback crosses a drop or pickup.
+    let mask=0;
+    for(let i=0;i<this.drops.length;i++) {
+      const drop=this.drops[i];
+      if(time+1e-7>=drop.start && time+1e-7<drop.end) mask|=1<<i;
+    }
+    if(mask!==this.dropMask) {
+      this.dropMask=mask;
+      this.onField.length=0;
+      for(let i=0;i<this.drops.length;i++) if(mask & (1<<i)) this.onField.push(this.drops[i].item);
+      this.supplies.sync(this.onField);
+    }
+    if(quality!==this.supplyQuality) {
+      this.supplyQuality=quality;
+      this.supplies.setLowDetail(quality==='low');
+    }
+    this.supplies.faceCamera(this.game,this.onField,this.view,a.clouds,!this.following && a.zooming);
+  }
+
   adjustOptics(clouds) {
     // The recorded flare faces the player. A shoulder camera can be
     // metres behind the same lens, or just to one side of its reflection.
@@ -204,6 +233,7 @@ export class ReplayWorld {
     for(const trail of this.trails) trail.visible=false;
     for(const color of this.colors) color.setHex(a.color);
     if(a.drums!==this.drums) g.map.paintDrums(this.drums=a.drums);
+    this.showSupplies(frame,quality);
     if(this.following) this.adjustOptics(a.clouds);
     this.effects(frame);
     this.smoke.update(a.clouds||[],quality,g.reduceMotion.matches);

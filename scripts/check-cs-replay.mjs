@@ -197,6 +197,9 @@ export async function checkReplayHighlights(page) {
       g.ui.hide('start');g.ui.show('hud');
       const target=g.enemies.list[0],p=g.player;
       step(50);
+      const {x,y,z}=p.body.pos;
+      g.loot.drop(x,y,z);
+      const brief=t.drops.at(-1);
       const earlier=p.yaw;
       g.input.firePressed=true;step(1);
       target.damage(30,{zone:'body'});
@@ -209,6 +212,8 @@ export async function checkReplayHighlights(page) {
       if(!quiet) p.takeDamage(6,'bullet',target.body.pos,target.name);
       step(1);g.finish();
       const end=t.end, stats=JSON.stringify(g.stats), position=p.body.pos.clone();
+      const inventory=()=>JSON.stringify([p.cash,p.armor,g.weapons.snapshot(),g.loot.items,g.loot.models.beam.count]);
+      const saved=inventory();
       $('btn-review').click();
       r.play(false);
       const world=r.world, clip=t.highlight;
@@ -227,12 +232,26 @@ export async function checkReplayHighlights(page) {
       checks.window=clip.duration>=4 && clip.duration<=7.75 && clip.end<t.startTime && clip.kills===1 &&
         clip.sounds.some(e=>e.kind==='shot') && t.sounds.every(e=>e.time>clip.end);
       const before=r.offset;
+      // The first case is collected between two recorded poses. The other
+      // predates the ending, but must remain on the ground in both clips.
+      const suppliesAt=time=>{
+        r.seek(time-clip.startTime);
+        r.update(performance.now(),'low');
+        return world.onField.length===world.supplies.beam.count && world.onField[0];
+      };
+      checks.pickup=Math.abs(brief.end-brief.start-.025)<1e-6 &&
+        clip.sounds.some(e=>e.kind==='pickup' && e.time===brief.end) &&
+        !suppliesAt(brief.start-.001) && suppliesAt(brief.start)===brief.item &&
+        !suppliesAt(brief.end) && suppliesAt(clip.end)===g.loot.items[0];
+      r.seek(before);
       r.view(true);r.setSpeed(.5);
       document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyH'}));
       r.seek(2.75); r.update(performance.now(),'low');
       checks.end=r.track===t && r.world===world && world.tape===t && r.audio.tape===t &&
         +$('replay-scrub').max===12 && Math.cos(world.camera.rotation.y-p.yaw)>.999 &&
         $('replay-marks').children.length===(quiet?0:1);
+      checks.supplies=world.supplies!==g.loot.models && world.supplies.assets===g.loot.models.assets &&
+        world.onField.length===1 && world.onField[0]===g.loot.items[0];
       select(true);r.update(performance.now(),'low');
       checks.resume=r.offset===before && !r.playing && r.orbit.enabled && r.speed===.5 && !r.audio.channel;
       r.play(true);select(false);
@@ -242,9 +261,9 @@ export async function checkReplayHighlights(page) {
       select(true);
       r.close();
       checks.stable=r.audio.tape===t && r.track===t && !r.world && g.map.scene.parent===g.scene &&
-        !r.audio.channel && t.end===end && JSON.stringify(g.stats)===stats && p.body.pos.equals(position);
+        !r.audio.channel && t.end===end && JSON.stringify(g.stats)===stats && p.body.pos.equals(position) && saved===inventory();
       g.toMenu();
-      checks.clean=!t.highlight && !t.count && !t.frames.length;
+      checks.clean=!t.highlight && !t.count && !t.frames.length && !t.drops.length;
       return {...checks,clipSeconds:clip.duration};
     };
     g.enemies.update=()=>{};

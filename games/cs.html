@@ -1135,7 +1135,7 @@ import { Acoustics } from './assets/cs/acoustics.js';
 import { FootstepCues } from './assets/cs/footstep-cues.js';
 import { TacticalPlot, drawDistrict, isOverpass, drawHeight } from './assets/cs/tactical-map.js';
 import { SUPPLY_COLORS, supplyIcon, canCollect, nearestSupply } from './assets/cs/supplies.js';
-import { SupplyCases, supportPose } from './assets/cs/supply-cases.js';
+import { SupplyCases, supplyAssets, supportPose } from './assets/cs/supply-cases.js';
 import { playerShot } from './assets/cs/cover-shot.js';
 
 /* ───────────────────────────── helpers & tuning ───────────────────────────── */
@@ -1785,9 +1785,10 @@ class SoundManager {
     }
   }
 
-  pickup() {
+  pickup(pos) {
+    if(pos) this.capture?.('pickup',pos);
     if (!this.ready) return;
-    const t = this.ctx.currentTime, bus = this._bus(null, 0.14);
+    const t = this.ctx.currentTime, bus = this._bus(this._sp(pos,12), 0.14);
     [988, 1319, 1976].forEach((f, i) => {
       this._osc(bus, { t: t + i * 0.065, dur: 0.3, type: 'sine', f0: f, peak: 0.2 });
       this._osc(bus, { t: t + i * 0.065, dur: 0.14, type: 'triangle', f0: f * 2, peak: 0.07 });
@@ -7878,7 +7879,7 @@ class LootSystem {
       icon.setAttribute('aria-hidden','true');
       document.querySelector('[data-supply="'+k+'"]').prepend(icon);
     }
-    this.models=new SupplyCases(game,GK,this.icons);
+    this.models=new SupplyCases(game.scene,supplyAssets(game,GK,this.icons));
     this.models.setLowDetail(Quality.resolve()==='low');
   }
   reset() { this.items.length=0; this.models.sync(this.items); }
@@ -7914,7 +7915,9 @@ class LootSystem {
   drop(x, y, z) {
     const type=this.roll();
     const placement=supportPose(this.game.world,x,y,z,Math.random()*TAU);
-    this.items.push({type,...placement,cash:randInt(6,16)*25});
+    const item={type,...placement,cash:randInt(6,16)*25};
+    this.items.push(item);
+    this.game.replay.tape.drop(this.game.time,item);
     this.models.sync(this.items);
   }
   collect(it) {
@@ -7922,7 +7925,8 @@ class LootSystem {
     if (it.type === 'cash') { P.addCash(it.cash); g.ui.toast(tr('loot.cash', { v: money(it.cash) }), 'cash'); }
     else if (it.type === 'ammo') { const got = W.addAmmo(); if (got.length) g.ui.toast(tr('loot.ammo', { v: got.join(' · ') }), 'ammo'); else { P.addCash(150); g.ui.toast(tr('loot.ammoSold', { v: money(150) }), 'cash'); } }
     else { const before = P.armor; P.armor = Math.min(CFG.player.maxAp, P.armor + 50); g.ui.toast(tr('loot.armor', { v: Math.round(P.armor - before) }), 'armor'); }
-    g.sound.pickup();
+    g.replay.tape.collect(g.time,it);
+    g.sound.pickup(it);
   }
   update() {
     const P = this.game.player, p = P.body.pos;

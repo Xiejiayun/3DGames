@@ -55,6 +55,7 @@ export class ReplayAudio {
         case 'stab': fx.knifeHit(cue.value); break;
         case 'bolt': fx.boltAction(); break;
         case 'marker': fx.hitmarker(cue.value,cue.amount); break;
+        case 'pickup': fx.pickup(cue); break;
         case 'hurt': fx.hurt(); break;
         case 'armor': fx.armorHit(); break;
       }

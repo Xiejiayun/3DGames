@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { smokeBlocks } from './smoke.js';
 import { SUPPLY_COLORS } from './supplies.js';
 
 // The largest classic wave has 11 patrols and 6 guards. Each actor
@@ -138,29 +139,42 @@ function publish(mesh) {
   mesh.boundingSphere=null;
 }
 
+// Live play and a replay share only immutable assets. Their instance
+// transforms, counts and visibility belong to separate scenes.
+export function supplyAssets(game,kit,icons) {
+  const shapes={};
+  for(const kind of Object.keys(icons)) {
+    const map=game.tex.tex(icons[kind],{aniso:false});
+    const badge=new T.MeshBasicMaterial({map,alphaTest:.45,toneMapped:false,fog:false});
+    shapes[kind]={full:caseGeometry(kit,kind),simple:caseGeometry(kit,kind,true),badge};
+  }
+  const body=new T.MeshStandardMaterial({vertexColors:true,roughness:.69,metalness:.18});
+  const plate=new T.PlaneGeometry(1,1);
+  const shade=new T.MeshBasicMaterial({map:game.shared.contact,color:0x04080c,transparent:true,opacity:.72,depthWrite:false});
+  const shadow=new T.PlaneGeometry(.88,.64).rotateX(-Math.PI/2).translate(0,.009,0);
+  const light=new T.MeshBasicMaterial({map:game.shared.shaftTex,transparent:true,opacity:.27,
+    blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,fog:false});
+  light.forceSinglePass=true;
+  const beam=new T.CylinderGeometry(.27,.09,1.82,12,1,true).rotateX(Math.PI).translate(0,.97,0);
+  return {shapes,body,plate,shade,shadow,light,beam};
+}
+
 export class SupplyCases {
-  constructor(game,kit,icons) {
+  constructor(scene,assets) {
+    this.assets=assets;
     const root=new T.Group();
     root.name='Field supplies';
-    game.scene.add(root);
+    scene.add(root);
     this.cases={};this.icons={};this.shapes=[];
-    const body=new T.MeshStandardMaterial({vertexColors:true,roughness:.69,metalness:.18});
-    const plate=new T.PlaneGeometry(1,1);
-    for(const kind of Object.keys(icons)) {
-      const full=caseGeometry(kit,kind);
-      const mesh=this.cases[kind]=batch(root,full,body);
-      this.shapes.push({mesh,full,simple:caseGeometry(kit,kind,true)});
-      const mat=new T.MeshBasicMaterial({map:game.tex.tex(icons[kind],{aniso:false}),alphaTest:.45,toneMapped:false,fog:false});
-      const icon=this.icons[kind]=batch(root,plate,mat);
+    for(const [kind,{full,simple,badge}] of Object.entries(assets.shapes)) {
+      const mesh=this.cases[kind]=batch(root,full,assets.body);
+      this.shapes.push({mesh,full,simple});
+      const icon=this.icons[kind]=batch(root,assets.plate,badge);
       icon.instanceMatrix.setUsage(T.DynamicDrawUsage);
       icon.frustumCulled=false;
     }
-    const shade=new T.MeshBasicMaterial({map:game.shared.contact,color:0x04080c,transparent:true,opacity:.72,depthWrite:false});
-    this.shadow=batch(root,new T.PlaneGeometry(.88,.64).rotateX(-Math.PI/2).translate(0,.009,0),shade);
-    const light=new T.MeshBasicMaterial({map:game.shared.shaftTex,transparent:true,opacity:.27,
-      blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,fog:false});
-    light.forceSinglePass=true;
-    this.beam=batch(root,new T.CylinderGeometry(.27,.09,1.82,12,1,true).rotateX(Math.PI).translate(0,.97,0),light);
+    this.shadow=batch(root,assets.shadow,assets.shade);
+    this.beam=batch(root,assets.beam,assets.light);
     // Render translucent smoke over the shaft, even with widely separated drops.
     this.beam.renderOrder=-1;
     this.beam.setColorAt(0,new T.Color());
@@ -191,14 +205,19 @@ export class SupplyCases {
     }
   }
 
-  faceCamera(game,items) {
+  dispose() {
+    for(const mesh of this.solids) mesh.dispose();
+    for(const mesh of this.labels) mesh.dispose();
+  }
+
+  faceCamera(game,items,camera=game.camera,clouds=game.grenades.clouds,aimed=game.weapons.isScoped || game.weapons.ads>=.1) {
     if(!items.length) return;
     for(const mesh of this.labels) mesh.count=0;
-    const {camera,world,grenades,weapons}=game, p=camera.position;
+    const p=camera.position;
     const t=this.temp, f=camera.getWorldDirection(this.dir);
     t.quaternion.copy(camera.quaternion);
     const zoom=camera.projectionMatrix.elements[5];
-    this.beam.visible=!weapons.isScoped && weapons.ads<.1;
+    this.beam.visible=!aimed;
     if(this.beam.visible) for(const item of items) {
       const {x,y,z,type}=item;
       const dx=x-p.x, dy=y+.82-p.y, dz=z-p.z;
@@ -207,7 +226,8 @@ export class SupplyCases {
       // Keep a clear central sight line, including the edge of the icon.
       const halfHeight=depth/zoom;
       if(dx*dx+dy*dy+dz*dz-depth*depth<(.1*halfHeight)**2) continue;
-      if(!world.lineClear(p.x,p.y,p.z,x,y+.32,z) || grenades.blocks(p.x,p.y,p.z,x,y+.32,z)) continue;
+      if(!game.world.lineClear(p.x,p.y,p.z,x,y+.32,z) ||
+         clouds?.length && smokeBlocks(clouds,p.x,p.y,p.z,x,y+.32,z)) continue;
       const icon=this.icons[type];
       t.position.set(x,y+.82,z);
       t.scale.setScalar(Math.min(.74,.068*halfHeight));

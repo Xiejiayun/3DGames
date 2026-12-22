@@ -1565,6 +1565,7 @@ test('replay cues use the recorded position once per pass and cut delayed sounds
       setListener(x,y,z,yaw){this.yaw=yaw;},
       shot(id,pos){heard.push([id,pos?.x,this.yaw]);},
       whiz(pos){heard.push(['whiz',pos.x,this.yaw]);},
+      pickup(pos){heard.push(['pickup',pos.x,this.yaw]);},
       footstep({pos,mat}){heard.push([mat,pos?.x,this.yaw]);},
     })},
   };
@@ -1579,6 +1580,8 @@ test('replay cues use the recorded position once per pass and cut delayed sounds
   game.time=.6; game.sound.capture('shot',null,'pistol');
   game.time=.8; game.sound.capture('whiz',source);
   source.x=30;
+  game.time=.9; game.sound.capture('pickup',source);
+  source.x=40;
   tape.recording=false;
   audio.seek(0);
   audio.advance(0,view,false);
@@ -1605,8 +1608,25 @@ test('replay cues use the recorded position once per pass and cut delayed sounds
   game.sound.background=false;
   audio.advance(.8,view,true);
   assert.deepEqual(heard.at(-1),['whiz',20,Math.PI]);
+  audio.advance(.9,view,false);
+  audio.advance(.9,view,false);
+  assert.deepEqual(heard.slice(4),[['pickup',30,Math.PI]]);
   tape.clear(true);
   assert.equal(tape.sounds.length,0);
+});
+
+test('replay supply intervals distinguish overlapping drops and ignore inactive play',()=>{
+  const tape=new ReplayTape(), a={type:'cash'}, b={type:'cash'};
+  tape.drop(0,a);
+  assert.equal(tape.drops.length,0);
+  tape.recording=true;
+  tape.drop(1,a); tape.drop(1,b);
+  tape.collect(1.01,b);
+  tape.recording=false;
+  tape.collect(2,a);
+  assert.deepEqual(tape.drops,[{item:a,start:1,end:Infinity},{item:b,start:1,end:1.01}]);
+  tape.clear();
+  assert.equal(tape.drops.length,0);
 });
 
 test('the strongest exchange survives repeated wraps without pinning the whole match',()=>{

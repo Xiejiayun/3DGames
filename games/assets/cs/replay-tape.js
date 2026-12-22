@@ -86,6 +86,7 @@ export class ReplayTape extends ReplayTrack {
     if(release) this.frames.length=0;
     this.recording=false;
     this.exchanges=[];
+    this.drops=[];
     this.life=0;
     this.highlight=null;
     this.candidate=null;
@@ -129,6 +130,17 @@ export class ReplayTape extends ReplayTrack {
     const {x,y,z}=pos;
     this.sounds.push({time,kind,x,y,z,local,value,amount});
     if(this.sounds.length>2048) this.sounds.shift();
+  }
+
+  // A case can predate either clip. Its placement never changes and a
+  // wave produces at most one per enemy, so keep one interval per drop.
+  drop(time,item) {
+    if(this.recording) this.drops.push({item,start:time,end:Infinity});
+  }
+  collect(time,item) {
+    if(!this.recording) return;
+    const drop=this.drops.find(entry=>entry.item===item);
+    if(drop) drop.end=time;
   }
 
   // Consider the encounter just before its approach would fall out of

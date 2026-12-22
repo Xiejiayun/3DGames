@@ -1,5 +1,82 @@
 import assert from 'node:assert/strict';
 
+export async function checkReloadCue(page) {
+  const rows=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,p=g.player,w=g.weapons,ui=g.ui,{mode,faction}=g;
+    const saved={init:g.sound.init,ready:g.sound.ready,update:g.enemies.update};
+    const cross=ui.el.cross,ammo=ui.el.ammo,title=ui.el.weapon;
+    const rows=[];
+    const check=(ok,name)=>{if(!ok) throw Error('Reload cue · '+name);};
+    const active=el=>el.classList.contains('loading');
+    const progress=el=>parseFloat(el.style.getPropertyValue('--loaded'));
+    const step=(n,dt=.025)=>{for(let i=0;i<n;i++) g.advancePlay(dt); ui.update(dt);};
+    g.sound.init=()=>{};g.sound.ready=false;g.enemies.update=()=>{};
+    try {
+      g.setMode('classic');
+      for(const side of ['ct','t']) {
+        g.setFaction(side);
+        g.beginLevel(1,'new'); g.state='playing';
+        ui.hide('start');ui.show('hud');
+        for(const id of ['ar','pistol','sniper']) {
+          w.reset();
+          if(id==='sniper') w.give('sniper');
+          w.current=id;w.resetTransient();w.showModel(id);
+          const st=w.inv[id];st.mag=2;st.reserve=20;
+          w.reload();ui.update(0);
+          const start=title.textContent;
+          check(active(cross) && active(ammo) && progress(cross)===0 && !start.includes('{'),id+' start');
+          const mask=getComputedStyle(cross,'::after');
+          check(mask.maskImage.includes('radial-gradient') && mask.backgroundImage.includes('conic-gradient'),id+' ring');
+          let last=0,checks=0;
+          while(w.reloading && checks++<200) {
+            step(1);
+            if(!w.reloading) break;
+            const at=progress(cross);
+            check(at>last && at<1 && Math.abs(at-w.reloadProgress)<.0001,id+' progress at '+w.reloadT);
+            check(Math.abs(at-parseFloat(ammo.style.getPropertyValue('--reload'))/100)<.001,id+' bar');
+            check(!/\b0\.0\s*(s|秒)/.test(title.textContent),id+' early ready');
+            last=at;
+          }
+          check(st.mag>2 && st.mag+st.reserve===22 && !w.reloading && !active(cross) && !active(ammo),id+' finish');
+          rows.push({side,id,start,checks});
+        }
+        if(side==='ct') {g.state='paused';g.toMenu();}
+      }
+      w.reset();w.inv.ar.mag=0;
+      step(16);
+      check(w.reloading && active(cross),'automatic reload');
+      w.select('pistol');step(1);
+      check(!active(cross) && !active(ammo) && !active(title),'manual cancel');
+      w.reset();w.inv.ar.mag=3;w.reload();step(20);
+      const at=g.time,ready=progress(cross),bar=ammo.style.getPropertyValue('--reload');
+      w.throwNade('frag');step(6);
+      const paused=g.time;
+      check(!active(cross) && title.textContent===g.translate('hud.reloadPaused') &&
+        ammo.style.getPropertyValue('--reload')===bar,'quick throw');
+      step(24);
+      check(active(cross) && progress(cross)>ready,'resume');
+      const more=g.time;
+      p.takeDamage(300,'fall',null,'');
+      step(2);
+      check(!active(cross) && !active(ammo),'death');
+      step(100);g.replay.open();g.replay.play(false);
+      const replay=ui.$('replay-aim');
+      const seek=t=>{g.replay.seek(t-g.replay.track.startTime);g.replay.update(performance.now(),'low');};
+      seek(at);check(active(replay) && Math.abs(progress(replay)-ready)<.025,'seek loaded portion');
+      seek(paused);check(!active(replay),'seek throw');
+      seek(more);check(active(replay) && progress(replay)>ready,'seek resumed');
+      return rows;
+    } finally {
+      if(g.state==='replay') g.replay.close();
+      g.enemies.update=saved.update;g.state='paused';g.toMenu();g.setMode(mode);g.setFaction(faction);
+      g.sound.init=saved.init;g.sound.ready=saved.ready;
+    }
+  });
+  assert.equal(rows.length,6);
+  assert.deepEqual(rows.map(row=>row.checks),[86,62,124,98,62,124]);
+  return rows;
+}
+
 export async function checkCrossfire(page) {
   const result=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT,p=g.player,{mode}=g,{ready,init}=g.sound;

@@ -135,6 +135,7 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 .slot.locked{opacity:.32}
 .slot.dry:not(.active){border-color:#ff995784;color:#ffac70}
 #weapon-name.dry{color:#ffbd72;letter-spacing:.08em;font-weight:700}
+#weapon-name.loading{letter-spacing:.04em;color:#ffd078;font-weight:700;font-variant-numeric:tabular-nums}
 
 .reticle{
   position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;
@@ -149,7 +150,14 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 .reticle .l{right:var(--space)}
 .reticle .r{left:var(--space)}
 .reticle .d{width:var(--cross-dot);height:var(--cross-dot);translate:-50% -50%;border-radius:50%}
-.reticle:is(.aiming,[data-pattern=dot]) i:not(.d){display:none}
+.reticle:is(.aiming,.loading,[data-pattern=dot]) i:not(.d){display:none}
+.reticle.loading::after{content:"";position:absolute;left:-22px;top:-22px;width:44px;height:44px;border-radius:50%;
+  background:radial-gradient(closest-side,#06121ee6 80%,transparent 83% 93%,#06121ee6 96%),
+    conic-gradient(#ffca5f var(--loaded),#24303cd9 var(--loaded));
+  mask:radial-gradient(closest-side,transparent 74%,#000 77% 97%,transparent)}
+@media(max-height:480px){
+  #hud:has(#interaction:not(.hidden),#center-msg.on) #crosshair.loading::after{display:none}
+}
 .reticle.aiming .d{box-shadow:0 0 0 1px #061322,0 0 4px currentColor}
 #crosshair{transition:opacity .09s linear}
 #set-pattern{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
@@ -195,7 +203,13 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 #vignette{position:absolute;left:0;top:0;right:0;bottom:0;opacity:0;
   background:radial-gradient(ellipse at center, transparent 42%, var(--c-blood) 135%)}
 #flash{position:absolute;left:0;top:0;right:0;bottom:0;opacity:0;background:var(--c-white-flash)}
-#dmg-dirs{position:absolute;left:50%;top:50%;width:0;height:0;--span:min(340px,62vmin)}
+/* Leave room for the mission panel and upright elevation badges. Touch
+   buttons occupy the corners, so either axis can clear their inner edges. */
+#dmg-dirs{position:absolute;left:50%;top:50%;width:0;height:0;
+  --span:clamp(86px,min(62vmin,100vh - var(--panel-space,288px),var(--corner-space,100vh)),340px)}
+@media(max-height:420px){#dmg-dirs{--panel-space:236px}}
+@media(max-width:420px){#dmg-dirs{--corner-space:calc(100vh - 316px)}}
+.touch-mode #dmg-dirs{--corner-space:max(100vw - 364px,100vh - 384px)}
 .dd{position:absolute;left:0;top:0;translate:-50% -50%;width:var(--span);aspect-ratio:1;
   --weight:clamp(4px,1.1vmin,6px);filter:drop-shadow(0 1px 2px #240d08);pointer-events:none}
 .dd.heavy{--weight:clamp(6px,1.5vmin,9px)}
@@ -2170,6 +2184,7 @@ const I18N = {
     'msg.noReserve': 'No reserve ammo — press {bindB} to buy',
     'msg.outOfAmmo': 'Out of ammo — press {bindB} to buy',
     'hud.restock': '{bindB} · Resupply', 'hud.touchRestock': 'Tap Shop', 'hud.backup': 'Switching to {name}',
+    'hud.reloading': 'Reload · {s}s', 'hud.reloadPaused': 'Reload paused',
     'msg.killed': '{name} eliminated  +{cash}',
     'msg.left': '{n} hostiles left', 'msg.lastOne': 'One hostile left',
     'msg.sens': 'Mouse sensitivity {v}×', 'msg.muted': 'Sound off', 'msg.unmuted': 'Sound on',
@@ -2470,6 +2485,7 @@ const I18N = {
     'msg.noReserve': '备用弹药耗尽 —— 按 {bindB} 购买',
     'msg.outOfAmmo': '弹药耗尽 —— 按 {bindB} 购买',
     'hud.restock': '{bindB} · 补给弹药', 'hud.touchRestock': '点商店补给', 'hud.backup': '切换至{name}',
+    'hud.reloading': '换弹 · {s} 秒', 'hud.reloadPaused': '换弹暂停',
     'msg.killed': '已击毙 {name}  +{cash}',
     'msg.left': '还剩 {n} 名敌人', 'msg.lastOne': '只剩最后 1 名敌人',
     'msg.sens': '鼠标灵敏度 {v}×', 'msg.muted': '已静音', 'msg.unmuted': '声音已开启',
@@ -6093,6 +6109,7 @@ class WeaponSystem {
   get tossing() { return this.throwT>=0 && this.throwT<THROW.returnAt; }
   get showingThrow() { return this.tossing && (!this.quickThrow || this.throwT>=THROW.switchAt); }
   get reloadProgress() { return this.reloading && !this.tossing ? this.reloadT / WEAPONS[this.current].reload : 0; }
+  get reloadCue() { return this.reloading && !this.tossing && this.game.player.alive ? this.reloadProgress : -1; }
   reload() {
     const g = this.game, d = WEAPONS[this.current];
     if (d.kind !== 'gun' || this.reloading || this.pending || this.pendingThrow || !g.player.alive) return;
@@ -6359,7 +6376,9 @@ class WeaponSystem {
       if (this.reloadStage === 0 && k >= 0.15) { this.reloadStage = 1; g.sound.reloadClick(0); }
       if (this.reloadStage === 1 && k >= 0.56) { this.reloadStage = 2; g.sound.reloadClick(1); P.noise(CFG.noise.reload, 'click'); }
       if (this.reloadStage === 2 && k >= 0.78) { this.reloadStage = 3; g.sound.reloadClick(2); this.kickZ += 0.022; this.boltHold = false; if (!d.lockBack) this.boltK = 1; }
-      if (k >= 1) {
+      // Floating-point addition can stop just short of a complete reload.
+      // Refill on that tick so a full indicator never precedes the ammo.
+      if (this.reloadT+1e-7 >= d.reload) {
         const st = this.inv[this.current], n = Math.min(d.mag - st.mag, st.reserve);
         st.mag += n; st.reserve -= n; this.reloading = false; this.resetMag();
       }
@@ -8580,14 +8599,22 @@ class UIManager {
       this.style('objf', E.objFill, 'transform', 'scaleX(' + (total ? down / total : 0).toFixed(3) + ')');
     }
     const dry=W.dry(W.current) && !W.pending;
-    this.text('wname', E.weapon, dry ? tr(g.input.touch.enabled?'hud.touchRestock':'hud.restock') : weaponName(W.current));
+    const loading=P.alive && W.reloading;
+    let title=dry ? tr(g.input.touch.enabled?'hud.touchRestock':'hud.restock') : weaponName(W.current);
+    if (loading) {
+      const left=Math.max(1,Math.ceil((d.reload-W.reloadT)*10-1e-6));
+      title=W.tossing ? tr('hud.reloadPaused') : tr('hud.reloading',{s:(left/10).toFixed(1)});
+    }
+    this.text('wname',E.weapon,title);
     this.cls('dry', E.weapon, 'dry', dry);
+    this.cls('loadingName',E.weapon,'loading',loading);
+    this.reticle.reload(E.cross,W.reloadCue);
     if (g.input.touch.enabled) {
       g.input.touch.showMovement(P);
       this.text('touchAim',g.input.touch.aim,tr(d.kind==='nade'?'touch.arc':'touch.aim'));
     }
-    this.cls('loading', E.ammo, 'loading', W.reloading);
-    if (W.reloading) this.style('loadingPct', E.ammo, '--reload', (100*W.reloadT/d.reload).toFixed(1)+'%');
+    this.cls('loading', E.ammo, 'loading', loading);
+    if (loading) this.style('loadingPct', E.ammo, '--reload', Math.min(99.9,100*W.reloadT/d.reload).toFixed(1)+'%');
     if (d.kind === 'gun') {
       const st = W.inv[W.current];
       this.text('mag', E.mag, String(st.mag)); this.text('res', E.res, String(st.reserve));

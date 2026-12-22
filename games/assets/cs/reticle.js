@@ -52,9 +52,17 @@ export class Reticle {
     this.gap+=(Math.min(90,Math.max(3,target))-this.gap)*(1-Math.exp(-20*dt));
   }
 
+  reload(el,progress) {
+    // Zero is the first instant of a reload. Negative values hide the
+    // ring on interruption, during a quick throw, and between magazines.
+    el.classList.toggle('loading',progress>=0);
+    if(progress>=0) el.style.setProperty('--loaded',Math.min(.9999,progress).toFixed(4)+'turn');
+  }
+
   review({a,b,t},hidden) {
     const el=this.replay;
     el.hidden=hidden;
+    this.reload(el,hidden ? -1 : a.reload>=0 && b.reload>=0 ? a.reload+(b.reload-a.reload)*t : a.reload);
     if(hidden) return;
     el.classList.toggle('aiming',a.aiming);
     el.style.setProperty('--gap',(a.gap+(b.gap-a.gap)*t).toFixed(1)+'px');

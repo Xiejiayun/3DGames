@@ -17,6 +17,27 @@ export async function checkTouch(page) {
     await send('touchStart',await center(selector));
     await send('touchEnd');
   };
+  const checkBearings = async () => {
+    const overlap=await page.evaluate(()=>{
+      const {ui,time,player}=MIDNIGHT_PORT;
+      const controls=[...document.querySelectorAll('#touch-controls [data-pad],#squad-order,#objective,#vitals,#loadout,#radar-wrap')]
+        .filter(el=>el.offsetWidth).map(el=>[el.id||el.dataset.pad,el.getBoundingClientRect()]);
+      const hit={kind:'hurt',time,bearing:0,level:1,value:40};
+      try {
+        for(let deg=0;deg<360;deg+=10) {
+          hit.bearing=deg*Math.PI/180;
+          ui.incoming.draw(time,0,[hit]);
+          const a=ui.el.dirs.querySelector('.dd i').getBoundingClientRect();
+          if(!a.width || !a.height) return 'Missing elevation cue';
+          for(const [id,b] of controls)
+            if(a.left<b.right && a.right>b.left && a.top<b.bottom && a.bottom>b.top)
+              return id+' at '+deg+'° on '+innerWidth+'×'+innerHeight;
+        }
+      } finally { ui.incoming.draw(time,player.yaw); }
+      return null;
+    });
+    assert.equal(overlap,null);
+  };
   try {
     await enable(true);
     await page.setViewportSize({width:844,height:390});
@@ -25,6 +46,7 @@ export async function checkTouch(page) {
     await page.waitForFunction(()=>MIDNIGHT_PORT.map.key==='souk');
     await tap('#btn-deploy');
     await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing' && MIDNIGHT_PORT.input.touch.enabled);
+    await checkBearings();
     const start = await page.evaluate(()=>MIDNIGHT_PORT.player.yaw);
     const stick = await center('#touch-stick'), shoot = await center('[data-pad="action"]',2);
     const slow = {...stick,y:stick.y-16}, fast = {...stick,y:stick.y-42};
@@ -194,6 +216,7 @@ export async function checkTouch(page) {
       return !i.fire && !i.touch.contacts.size && !i.touch.forward && !i.firePressed;
     });
     await send('touchCancel');
+    await checkBearings();
     await send('touchStart',await center('[data-pad="next"]'));
     await page.locator('#slots.picking').waitFor({state:'visible'});
     await send('touchMove',await center('[data-slot="pistol"]'));

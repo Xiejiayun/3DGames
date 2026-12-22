@@ -13,8 +13,12 @@ export async function checkSearch(page) {
       await g.setSite(map.key); g.start(); g.player.update(0);
       const p=g.player.body.pos, list=g.enemies.list;
       const joins=new Set();
-      for(const pos of [...map.nav.nodes,...list.map(e=>e.body.pos)]) {
-        const {centre,radius}=searchArea(map,pos);
+      const patrol=map.patrols.flatMap(r=>r.pts.map(([x,z])=>({x,y:0,z})));
+      for(const pos of [...map.nav.nodes,...map.guardPosts,...patrol]) {
+        const {centre,approach,radius}=searchArea(map,pos);
+        check(map.nav.nodes.includes(approach),'approach is not on the navigation graph');
+        check(g.world.lineClear(approach.x,approach.y+1.62,approach.z,pos.x,pos.y+1.22,pos.z),'blind approach');
+        joins.add(approach);
         check(map.nav.nodes.includes(centre),'search centre must be a walkable junction');
         check(radius>=16 && Math.hypot(centre.x-pos.x,centre.z-pos.z)<=radius,'missed search area');
         joins.add(centre);
@@ -58,6 +62,32 @@ export async function checkSearch(page) {
       };
       try { g.ui.drawRadar(); } finally { delete ctx.arc; }
       check(dots.some(d=>Math.abs(d-10*radius/46)<.001),'radar followed moving actor');
+      if(map.key==='pier') {
+        // The old circle led to the wall directly under a roof. The last
+        // few metres to the open junction still matter when a corner occludes it.
+        intel.reset();
+        a.body.pos.copy(map.guardPosts[1]);
+        p.set(49,0,-9.2); intel.update(.01);
+        const area=intel.areas[0];
+        check(area.approach!==area.centre && intel.path.at(-1)===area.approach,'elevated lookout');
+        const near=area.approach;
+        p.set(near.x-.3,near.y,near.z+2.8);
+        intel.update(.5); intel.showHud(g.ui);
+        check(!area.visible(p) && !document.querySelector('#guide-turn').hidden,'stopped before the open corner');
+        a.body.pos.copy(p);
+        check(!area.visible(p),'sample followed the actor before next scan');
+        p.copy(near); intel.update(.5); intel.showHud(g.ui);
+        const high=g.translate('guide.above',{zone:g.zone(area.centre)});
+        check(area.visible(p) && document.querySelector('#guide-name').textContent===high,'rooftop hint');
+      }
+      if(map.key==='souk') {
+        intel.reset();
+        p.set(-46.1,0,-5); a.body.pos.set(-61,0,-6);
+        intel.update(.01);
+        const [corner,end]=intel.path;
+        check(corner.x<p.x && end && g.world.walkableLink(p,corner,.36,1.8) &&
+          g.world.walkableLink(corner,end,.36,1.8),'detour back past the narrow arcade');
+      }
       g.pause(); g.toMenu();
       check(!intel.areas.length && !intel.focus && !intel.trail.mesh.visible,'old search state');
       result.push({site:map.key,junctions:joins.size});

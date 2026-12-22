@@ -586,15 +586,58 @@ test('recoil holds briefly and settles smoothly even when a step crosses the rel
   assert.equal(recoil.yaw,0);
 });
 
+test('stacked ramp seams support both travel directions regardless of collider order', () => {
+  for(const axis of [0,2]) for(const sign of [-1,1]) for(const gap of [0,.1]) for(const reverse of [false,true]) {
+    const w=new PhysicsWorld(), key=axis===0?'x':'z';
+    const ramp=(a,b,y)=>{
+      const from=sign>0?a:-b, to=sign>0?b:-a;
+      const bounds=axis===0?[from,-2,to,2]:[-2,from,2,to];
+      w.addRamp(...bounds,y,y,y+2.6,axis,sign);
+    };
+    const upper=()=>ramp(6.1+gap,12.2+gap,5.2);
+    if(reverse) upper();
+    ramp(0,6.1,2.6);
+    if(!reverse) upper();
+    for(const speed of [-9,9]) for(const hz of [20,30,60,120]) {
+      const dt=1/hz, pos=new Vector3(), vel=new Vector3();
+      pos[key]=sign*(6.1-.36+(speed>0?-.01:gap+.01));
+      pos.y=w.groundAt(pos.x,pos.z,.36,8); vel[key]=sign*speed;
+      const b={pos,vel,radius:.36,height:1.8,onGround:true,step:.55,airStep:.34,snap:.42};
+      const start=pos[key];
+      for(let frame=1;frame<=10;frame++) {
+        w.moveBody(b,dt);
+        assert.ok(b.onGround && !b.hitX && !b.hitZ);
+        assert.ok(Math.abs(pos[key]-start-vel[key]*frame*dt)<1e-7);
+        assert.equal(pos.y,w.groundAt(pos.x,pos.z,.36,8));
+      }
+    }
+  }
+});
+
+test('a low ceiling on a slope stops the climb in place and lets a crouched body pass',()=>{
+  const w=new PhysicsWorld();
+  w.addRamp(0,-1,10,1,0,0,2,0,1);
+  w.addBox(4,3,-1,7,4,1);
+  const b={pos:new Vector3(4,0,0),vel:new Vector3(4,0,0),radius:.36,height:1.8,onGround:true,step:.55,airStep:.34,snap:.42};
+  b.pos.y=w.groundAt(4,0,.36,2);
+  for(let j=0;j<40;j++) w.moveBody(b,1/60);
+  assert.ok(b.hitX || b.vel.x===0);
+  assert.ok(b.pos.x>5.5 && b.pos.x<=5.65);
+  assert.ok(w.bodyFree(b.pos.x,b.pos.y,b.pos.z,.36,1.8));
+  b.height=1.15; b.vel.x=4;
+  for(let j=0;j<40;j++) w.moveBody(b,1/60);
+  assert.ok(b.onGround && b.pos.x>8);
+});
+
 test('step clearance does not allow walking through a taller wall', () => {
   const world = new PhysicsWorld();
   world.addBox(-10, -1, -10, 10, 0, 10, { ground: true });
   world.addBox(0, 0, -1, 1, 0.3, 1);
   world.addBox(0.1, 0, -1, 1, 3, 1);
-  const body = { pos: { x: 0, y: 0, z: 0 }, vel: { x: 2, y: 0, z: 0 }, radius: 0.36, height: 1.8, onGround: true, step: 0.55, airStep: 0.34 };
-  world._axis(body, 0, 1);
+  const body = { pos: { x: -.4, y: 0, z: 0 }, vel: { x: 2, y: 0, z: 0 }, radius: 0.36, height: 1.8, onGround: true, step: 0.55, airStep: 0.34, snap: .42 };
+  world.moveBody(body, .1);
   assert.equal(body.hitX, true);
-  assert.ok(body.pos.x <= -0.26);
+  assert.ok(body.pos.x <= -0.26 && body.pos.x >= -.261 && body.pos.y===.3);
 });
 
 test('jump height and drop distance agree across fast, slow and uneven frames', () => {

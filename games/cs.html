@@ -1816,6 +1816,7 @@ const I18N = {
     'guide.auto': 'Auto',
     'guide.evac': 'Exit',
     'guide.search': 'Search {zone}', 'guide.cache': 'Route to manifest', 'guide.story': 'Return to main route',
+    'guide.above': 'Look up · {zone}', 'guide.below': 'Look down · {zone}',
     'guide.time': 'The time target earns a star. You can finish after it expires.',
     'stage.saved': 'Checkpoint saved', 'stage.retry': 'From checkpoint',
     'stage.info': 'Resume at {zone} with your progress, supplies and {time} on the clock.',
@@ -2104,6 +2105,7 @@ const I18N = {
     'guide.auto': '自动',
     'guide.evac': '撤离',
     'guide.search': '搜索{zone}', 'guide.cache': '导航到货单', 'guide.story': '返回主线导航',
+    'guide.above': '搜索高处 · {zone}', 'guide.below': '搜索低处 · {zone}',
     'guide.time': '限时内完成可多得一颗星，超时仍能通关。',
     'stage.saved': '已保存检查点', 'stage.retry': '从检查点继续',
     'stage.info': '可从{zone}继续，保留当时的进度、物资和已用时间 {time}。',
@@ -3801,8 +3803,8 @@ class PhysicsWorld {
 
   _sub(b, dt) {
     const p = b.pos, v = b.vel, was = b.onGround;
-    if (v.x !== 0) { p.x += v.x * dt; this._axis(b, 0, v.x); }
-    if (v.z !== 0) { p.z += v.z * dt; this._axis(b, 2, v.z); }
+    if (v.x !== 0) this._axis(b, 0, v.x * dt);
+    if (v.z !== 0) this._axis(b, 2, v.z * dt);
     const prevY = p.y, vy = v.y;
     v.y = Math.max(-60, vy - this.gravity * dt);
     p.y += (vy + v.y) * dt * 0.5;
@@ -3828,9 +3830,13 @@ class PhysicsWorld {
     if (was && b.onGround) b.lift += p.y - prevY;
   }
 
-  _axis(b, axis, sign) {
-    const p = b.pos, r = b.radius, cols = this._query(p.x - r, p.z - r, p.x + r, p.z + r), E = this.EPS;
+  _axis(b, axis, delta) {
+    const p = b.pos, r = b.radius, E = this.EPS;
+    const before = axis === 0 ? p.x : p.z;
+    if (axis === 0) p.x += delta; else p.z += delta;
+    const cols = this._query(p.x - r, p.z - r, p.x + r, p.z + r);
     const allow = b.onGround ? b.step : b.airStep;
+    let floor = p.y, wall = null;
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
       if (c.ground) continue;
@@ -3838,10 +3844,23 @@ class PhysicsWorld {
       if (c.minY >= p.y + b.height - 1e-3) continue;
       const top = this.topAt(c, p.x, p.z, r);
       if (top <= p.y + 1e-3) continue;
-      if (top - p.y <= allow && this.bodyFree(p.x, top, p.z, r, b.height)) continue;
-      if (axis === 0) { p.x = sign > 0 ? c.minX - r - E : c.maxX + r + E; b.vel.x = 0; b.hitX = true; }
-      else { p.z = sign > 0 ? c.minZ - r - E : c.maxZ + r + E; b.vel.z = 0; b.hitZ = true; }
+      // At a seam the footprint can span two slopes and the ledge between
+      // them. Test headroom once, above the highest reachable surface.
+      if (top - p.y <= allow) { floor = Math.max(floor, top); continue; }
+      const edge = delta > 0 ? (axis === 0 ? c.minX : c.minZ) - r - E
+                             : (axis === 0 ? c.maxX : c.maxZ) + r + E;
+      if (wall === null || (edge - wall) * delta < 0) wall = edge;
     }
+    if (wall !== null) {
+      if (axis === 0) p.x = wall; else p.z = wall;
+      if (floor > p.y) floor = this.groundAt(p.x, p.z, r, p.y + allow);
+    }
+    if (floor > p.y && !this.bodyFree(p.x, floor, p.z, r, b.height)) {
+      // A low ceiling stops this substep, even on a long ramp.
+      if (axis === 0) p.x = before; else p.z = before;
+    } else if (wall === null) return;
+    if (axis === 0) { b.vel.x = 0; b.hitX = true; }
+    else { b.vel.z = 0; b.hitZ = true; }
   }
 
   _ceiling(b, prevY) {

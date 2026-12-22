@@ -172,7 +172,7 @@ export class ReplayWorld {
     this.smoke.update(a.clouds||[],quality,g.reduceMotion.matches);
     r.clear();
     try {
-      g.actorShadows.begin(g,quality,this.view,time,this.actors);
+      g.actorShadows.begin(g,quality,this.view,time,this.actors,this.following ? null : this.hero);
       r.render(this.scene,this.view);
     } finally { g.actorShadows.end(); }
     if(!this.following && a.alive) { r.clearDepth(); r.render(this.gear,g.vmCamera); }

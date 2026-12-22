@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 
 export async function checkActorShadows(page) {
-  const result=await page.evaluate(()=>{
+  const result=await page.evaluate(async()=>{
     const g=MIDNIGHT_PORT, r=g.renderer, s=g.actorShadows, pass=r.shadowMap, mode=g.mode;
+    await g.loadMap((g.startIndex+1)%g.maps.length);
     g.setQuality('med');
     g.setMode('signal');
     g.beginLevel(1,'new'); g.state='paused';
@@ -51,15 +52,47 @@ export async function checkActorShadows(page) {
     const rewind=inspect();
     g.rescue.group.visible=near.group.visible=ally.group.visible=false;
     const clear=inspect(),quiet=inspect();
+    const hero=g.player.avatar.update(0).root, pos=hero.position.clone();
+    hero.position.copy(g.camera.position);
+    hero.position.y-=1.6;
+    const views=[];
+    let colorCalls=0,depthCalls=0;
+    hero.traverse(m=>{
+      if(!m.isMesh) return;
+      views.push([m,m.intersectsFrustum,m.frustumCulled,m.onBeforeRender,m.onBeforeShadow]);
+      m.onBeforeRender=()=>colorCalls++;
+      m.onBeforeShadow=()=>depthCalls++;
+    });
+    const restored=()=>!hero.parent && !s.masked.length && !casters(hero) &&
+      views.every(([m,test,cull])=>m.intersectsFrustum===test && m.frustumCulled===cull);
+    g.render();
+    const onlyDepth=!colorCalls && depthCalls>0 && restored();
+    const idle=[];
+    for(let i=0;i<6;i++) {
+      g.time+=.05;
+      hero.position.x+=.002;
+      idle.push(inspect()[0]);
+    }
+    g.time+=.05;
+    hero.rotation.y+=.08;
+    const turned=inspect()[0];
+    pass.needsUpdate=true;
+    const rebuilt=inspect()[0];
+    for(const [m,,,color,depth] of views) {
+      m.onBeforeRender=color;
+      m.onBeforeShadow=depth;
+    }
     near.group.visible=true;
     const original=r.render, interrupt=new Error('interrupted world draw');
     let started=false;
     try {
-      r.render=()=>{ started=casters(near.group)>0; throw interrupt; };
+      r.render=()=>{ started=casters(near.group)>0 && casters(hero)>0 && hero.parent===g.scene; throw interrupt; };
       g.render();
     } catch(e) { if(e!==interrupt) throw e; }
     finally { r.render=original; }
-    const recovered=started && !casters(near.group) && !s.changed.length;
+    const recovered=started && restored() && !casters(near.group) && !s.changed.length;
+    hero.position.copy(pos);
+    g.player.avatar.update(0);
     g.render();
     const sun=s.shadow, target=sun.map;
     g.activateMap((g.startIndex+1)%g.maps.length);
@@ -67,7 +100,7 @@ export async function checkActorShadows(page) {
     g.setQuality('low');
     const low=!s.shadow.map && !pass.enabled && !inspect()[0];
     g.toMenu(); g.setMode(mode);
-    return {med,throttled,forced,high,rates,rewind,clear,quiet,recovered,shared,low};
+    return {med,throttled,forced,high,rates,rewind,clear,quiet,onlyDepth,idle,turned,rebuilt,recovered,shared,low};
   });
   const med=[true,true,true,true,false,false,false,false,false], off=med.map(()=>false);
   for(const key of ['med','forced','rewind']) assert.deepEqual(result[key],med,key);
@@ -75,6 +108,7 @@ export async function checkActorShadows(page) {
   assert.deepEqual(result.rates,[60,24,15,0]);
   assert.deepEqual(result.clear,[true,...off.slice(1)]);
   for(const key of ['throttled','quiet']) assert.deepEqual(result[key],off,key);
-  for(const key of ['recovered','shared','low']) assert.ok(result[key],key);
+  assert.deepEqual(result.idle,[false,false,false,false,true,false]);
+  for(const key of ['onlyDepth','turned','rebuilt','recovered','shared','low']) assert.ok(result[key],key);
   return result;
 }

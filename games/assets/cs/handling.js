@@ -1,9 +1,11 @@
+import { spaceTeam } from './spacing.js';
+
 // Integrate acceleration until the requested speed is reached, then coast.
-// Sweep the normal body collider at the mean velocity and carry only the
-// unblocked components of the end velocity into the next step.
-export function movePlayer(world,b,x,z,accel,dt) {
-  const v=b.vel, dx=x-v.x, dz=z-v.z, delta=Math.hypot(dx,dz);
-  if(!delta || !dt) { world.moveBody(b,dt); return; }
+// Use the mean velocity for the sweep. Carry the full end velocity only
+// when a wall or another actor hasn't stopped or redirected the player.
+export function movePlayer(world,b,x,z,accel,dt,opponents=null) {
+  const v=b.vel,dx=x-v.x,dz=z-v.z,delta=Math.hypot(dx,dz);
+  if(!dt) { world.moveBody(b,dt);return; }
   const step=dt*accel;
   const endX=delta<=step ? x : v.x+dx*step/delta;
   const endZ=delta<=step ? z : v.z+dz*step/delta;
@@ -11,7 +13,10 @@ export function movePlayer(world,b,x,z,accel,dt) {
   const meanX=endX+(v.x-endX)*fraction;
   const meanZ=endZ+(v.z-endZ)*fraction;
   v.x=meanX; v.z=meanZ;
+  if(opponents) spaceTeam(b,opponents,dt,world,null,true);
+  const contact=v.x!==meanX || v.z!==meanZ;
   world.moveBody(b,dt);
+  if(contact) return;
   if(!b.hitX || endX*meanX<0) v.x=endX;
   if(!b.hitZ || endZ*meanZ<0) v.z=endZ;
 }

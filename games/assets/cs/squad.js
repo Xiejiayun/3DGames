@@ -343,7 +343,8 @@ export class Squad {
     }
     if(b.onGround) {
       b.vel.x=vx; b.vel.z=vz;
-      spaceTeam(e,team,dt,g.world,hero);
+      if(e.team==='home') spaceTeam(b,m.allies,dt,g.world);
+      else spaceTeam(b,team,dt,g.world,e.shield>0 ? null : hero);
     } else {
       // Do not cancel a blast impulse on the first airborne frame.
       const control=Math.min(1,2*dt/Math.max(.001,Math.hypot(vx-b.vel.x,vz-b.vel.z)));

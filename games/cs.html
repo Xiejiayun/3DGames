@@ -5913,7 +5913,7 @@ class Player {
     }
 
     const fromX=b.pos.x, fromZ=b.pos.z;
-    movePlayer(g.world,b,wx*speed,wz*speed,acc,dt);
+    movePlayer(g.world,b,wx*speed,wz*speed,acc,dt,this.shield>0 ? null : g.enemies.list);
     if (b.lift !== 0) this.stepOff = clamp(this.stepOff - b.lift, -0.7, 0.7);
     this.stepOff = damp(this.stepOff, 0, 13, dt);
     if (b.landed > 3) {
@@ -7610,7 +7610,7 @@ class Enemy {
     if (this.sideT > 0) { this.sideT -= dt; const px = -this.moveZ, pz = this.moveX; this.moveX = this.moveX * 0.3 + px * this.sideDir * 0.9; this.moveZ = this.moveZ * 0.3 + pz * this.sideDir * 0.9; }
     const tvx = this.moveX, tvz = this.moveZ, have = Math.hypot(b.vel.x, b.vel.z), dvx = tvx - b.vel.x, dvz = tvz - b.vel.z, dl = Math.hypot(dvx, dvz), md = (b.onGround ? (want > have ? 15 : 20) : 2) * dt;
     if (dl <= md) { b.vel.x = tvx; b.vel.z = tvz; } else { b.vel.x += (dvx / dl) * md; b.vel.z += (dvz / dl) * md; }
-    spaceTeam(this,this.ai.list,dt,g.world);
+    spaceTeam(b,this.ai.list,dt,g.world,g.player);
     const x0 = b.pos.x, z0 = b.pos.z;
     g.world.moveBody(b, dt);
     this.speedNow = Math.hypot(b.pos.x - x0, b.pos.z - z0) / Math.max(dt, 1e-4);

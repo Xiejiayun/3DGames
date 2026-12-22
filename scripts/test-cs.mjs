@@ -561,7 +561,7 @@ test('a third runner waits for room between two stationary teammates',()=>{
     const team=[a,b,runner],body=runner.body;
     const step=()=>{
       body.vel.set(0,0,-3.7);
-      spaceTeam(runner,team,1/hz,w);
+      spaceTeam(body,team,1/hz,w);
       body.pos.addScaledVector(body.vel,1/hz);
       assert.ok(body.pos.distanceTo(a.body.pos)>=.68 && body.pos.distanceTo(b.body.pos)>=.68);
     };
@@ -675,6 +675,7 @@ test('a stationary player at a junction cannot pin an advancing signal ally', ()
   for (const narrow of [false,true]) {
     const {game,match,squad,guard,mate}=signalRange();
     game.player=mate;
+    match.allies=[guard];
     if (narrow) for (const x of [-1.1,.65]) game.world.addBox(x,0,-10,x+.45,3,1);
     match.point.z=-10;
     guard.goal=match.point;
@@ -1307,6 +1308,48 @@ test('player acceleration, braking and reversing integrate to the same distance 
     close(b.vel.x,0);
     assert.ok(b.onGround);
   }
+});
+
+test('grounded players stop in reach, slide past shoulders and can retreat from contact',()=>{
+  const w=new PhysicsWorld();
+  w.addBox(-25,-1,-25,25,0,25,{ground:true});
+  const enemy={alive:true,body:{pos:new Vector3(0,0,-5),radius:.34,height:1.74}};
+  for(const hz of [25,30,60,90,120,144,240]) {
+    const b={pos:new Vector3(),vel:new Vector3(),radius:.36,height:1.8,onGround:true,step:.55,snap:.42};
+    const press=(x,z,frames=hz)=>{
+      let min=100;
+      for(let i=0;i<frames;i++){
+        movePlayer(w,b,x,z,58,1/hz,[enemy]);
+        min=Math.min(min,b.pos.distanceTo(enemy.body.pos));
+      }
+      return min;
+    };
+    assert.ok(press(0,-9)>=.7 && Math.abs(b.pos.z+4.275)<1e-6);
+    assert.ok(Math.abs(b.vel.z)<1e-5);
+    press(0,5.1,Math.ceil(.3*hz));
+    assert.ok(b.pos.z> -3.1);
+    assert.ok(press(0,-9)>=.7);
+    assert.ok(press(4,-4)>=.7 && b.pos.z< -7 && b.pos.x>2);
+    for(const kind of ['defeated','grace','bridge']) {
+      b.pos.set(0,0,0);b.vel.set(0,0,0);
+      enemy.alive=kind!=='defeated';enemy.shield=kind==='grace'?1:0;
+      enemy.body.pos.y=kind==='bridge'?4:0;
+      press(0,-9);
+      assert.ok(b.pos.z< -8,kind);
+    }
+    enemy.body.pos.y=0;
+  }
+});
+
+test('a protected actor lets a rival through while teammates still queue',()=>{
+  const w=new PhysicsWorld();
+  const lead={alive:true,body:{pos:new Vector3(),radius:.34},shield:1};
+  const b={pos:new Vector3(0,0,.72),vel:new Vector3(0,0,-5),radius:.34,onGround:true};
+  spaceTeam(b,[lead],1/30,w);
+  assert.ok(b.vel.z>-.5);
+  b.vel.z=-5;
+  spaceTeam(b,[lead],1/30,w,null,true);
+  assert.equal(b.vel.z,-5);
 });
 
 test('wall sliding cancels only the blocked axis and preserves jump height',()=>{

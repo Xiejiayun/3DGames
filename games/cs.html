@@ -859,7 +859,7 @@ import { FullscreenControls } from './assets/cs/fullscreen.js';
 import { KeyBindings, KeyEditor } from './assets/cs/keys.js';
 import { SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
 import { inView, clearView } from './assets/cs/perception.js';
-import { SupportArm, clipMuzzle } from './assets/cs/weapon-pose.js';
+import { SupportArm, clipMuzzle, alignSight, makeReticle } from './assets/cs/weapon-pose.js';
 import { PierRain } from './assets/cs/weather.js';
 import { SurfaceMarks } from './assets/cs/surface-marks.js';
 import { Cases } from './assets/cs/cases.js';
@@ -3347,7 +3347,7 @@ class ModelKit {
     bolt.add(GK.cylX(0.005, 0.03, 8), A.bolt, 0.032, 0.003, -0.045);
     return {
       id: 'ak', groups: { steel: S, wood: W }, mag, bolt, boltTravel: 0.065, magDrop: [0, -0.3, -0.06],
-      muzzle: [0, -0.004, -0.508], eject: [0.03, 0.01, -0.02], sightY: 0.058, dot: null,
+      muzzle: [0, -0.004, -0.508], eject: [0.03, 0.01, -0.02], sightY: 0.0615, postZ: -0.424, dot: null,
       grip: [0.03, -0.078, 0.145], support: [0.0, -0.05, -0.215], length: 0.9,
     };
   }
@@ -3438,15 +3438,16 @@ class ModelKit {
     for (let f = 0.088; f <= 0.116; f += 0.007) bolt.add(GK.box(0.028, 0.016, 0.003), A.recv2, 0, 0.001, -f);
     bolt.add(GK.box(0.0035, 0.006, 0.006), A.recv2, 0, 0.017, -0.122);
     bolt.add(GK.box(0.0022, 0.0025, 0.002), 0x77ff99, 0, 0.0182, -0.119);
-    bolt.add(GK.box(0.014, 0.006, 0.005), A.recv2, 0, 0.017, 0.036);
-    bolt.add(GK.box(0.004, 0.007, 0.005), A.port, 0, 0.018, 0.036);
+    // Open rear notch, with a luminous insert on each side.
+    bolt.add(GK.box(0.014, 0.002, 0.005), A.recv2, 0, 0.015, 0.036);
+    for (const sx of [-1, 1]) bolt.add(GK.box(0.0045, 0.005, 0.005), A.recv2, sx * 0.00475, 0.0175, 0.036);
     for (const sx of [-1, 1]) bolt.add(GK.box(0.002, 0.0022, 0.002), 0x77ff99, sx * 0.0045, 0.018, 0.0385);
     // Magazine
     mag.add(GK.profile([[-0.02, -0.04], [-0.052, -0.04], [-0.078, -0.132], [-0.048, -0.138]], 0.019, 0.002), A.mag);
     mag.add(GK.box(0.024, 0.008, 0.038), A.rubber, 0, -0.138, 0.065, -0.25, 0, 0);
     return {
       id: 'pistol', groups: { steel: S, poly: P }, mag, bolt, boltTravel: 0.042, magDrop: [0, -0.24, 0.05],
-      muzzle: [0, 0.002, -0.154], eject: [0.02, 0.01, -0.025], sightY: 0.018, dot: null,
+      muzzle: [0, 0.002, -0.154], eject: [0.02, 0.01, -0.025], sightY: 0.0225, postZ: -0.122, dot: null,
       grip: [0.029, -0.072, 0.095], support: [0.0, -0.065, 0.04], length: 0.22,
     };
   }
@@ -5539,7 +5540,7 @@ const RIFLES = {
     dmg: 34, head: 3.0, leg: 0.75, rpm: 600, mag: 30, reserveMax: 180, reload: 2.45,
     spread: 1.0, moveSpread: 1.5, airSpread: 3.2, bloom: 0.36, bloomMax: 2.8, adsSpread: 0.22,
     recV: 0.8, recH: 0.42, adsFov: 54, adsTime: 0.22, kick: 0.05, flash: 0.31, hear: 50, lockBack: false,
-    hip: [0.15, -0.15, -0.34], ads: [0, -0.058, -0.25], tracer: 0xffc890, falloff: [34, 80, 0.75],
+    hip: [0.15, -0.15, -0.34], ads: [0, -0.0615, -0.25], tracer: 0xffc890, falloff: [34, 80, 0.75],
     stats: [68, 72, 64, 74],
   },
 };
@@ -5550,7 +5551,7 @@ const WEAPONS = {
     dmg: 36, head: 2.5, leg: 0.75, rpm: 400, mag: 15, reserveMax: 75, reload: 1.55,
     spread: 0.65, moveSpread: 0.9, airSpread: 2.4, bloom: 0.45, bloomMax: 2.2, adsSpread: 0.14,
     recV: 0.95, recH: 0.32, adsFov: 60, adsTime: 0.16, kick: 0.045, flash: 0.18, hear: 34, lockBack: true,
-    hip: [0.13, -0.13, -0.32], ads: [0, -0.018, -0.25], tracer: 0xffe4b8, falloff: [20, 55, 0.55],
+    hip: [0.13, -0.13, -0.32], ads: [0, -0.0225, -0.25], tracer: 0xffe4b8, falloff: [20, 55, 0.55],
     stats: [38, 60, 78, 94],
   },
   ar: RIFLES.m4,
@@ -5688,12 +5689,7 @@ class WeaponSystem {
     if (d.kind === 'gun') {
       for (const k of Object.keys(P.groups)) add(P.groups[k], kit.mat[k] || kit.mat.steel, k.endsWith('Decal') ? 0 : 12);
       mdl.mag = add(P.mag, kit.mat.steel); mdl.bolt = add(P.bolt, kit.mat.steel);
-      if (P.dot) {
-        const dot = new THREE.Mesh(new THREE.CircleGeometry(0.001, 8), kit.mat.dot);
-        dot.position.set(P.dot[0], P.dot[1], P.dot[2]); group.add(dot);
-        const ring = new THREE.Mesh(new THREE.RingGeometry(0.0042, 0.0048, 24), kit.mat.dot);
-        ring.position.set(P.dot[0], P.dot[1], P.dot[2]); group.add(ring);
-      }
+      if (P.dot) { mdl.ring = makeReticle(); group.add(mdl.ring); }
       grip('grip',GK.mat(H.rh[0], H.rh[1], H.rh[2], H.rh[3], 0, -Math.PI / 2));
       const LM = GK.mat(0, 0, 0, 0, -Math.PI / 2 + H.lh.yaw, Math.PI, -1, 1, 1);
       const c = new THREE.Vector3(0, -0.015, -0.046).applyMatrix4(LM);
@@ -6122,7 +6118,7 @@ class WeaponSystem {
     px += Math.cos(bob) * 0.0065 * amp; py -= Math.abs(Math.sin(bob)) * 0.009 * amp;
     px += (-0.045 + Math.cos(bob) * 0.022) * sb; py += (-0.045 + Math.sin(bob * 2) * 0.014) * sb; pz += 0.035 * sb;
     ry += (0.5 + Math.cos(bob) * 0.06) * sb; rx -= 0.2 * sb; rz += (0.16 + Math.sin(bob) * 0.05) * sb;
-    const sw = 1 - a * 0.75;
+    const sw = 1 - a * (mdl.def.postZ!=null ? .9 : .75);
     px += this.swayX * sw; py += this.swayY * sw; ry += this.swayX * 1.5 * sw; rx -= this.swayY * 1.5 * sw; rz += this.swayX * 1.2 * sw;
     py += clamp(-P.body.vel.y * 0.0035, -0.03, 0.03) * (1 - a);
     if (P.crouching) { rz += 0.05 * (1 - a); py += 0.008 * (1 - a); }
@@ -6176,6 +6172,7 @@ class WeaponSystem {
 
     if (d.scoped) grp.visible = this.scopeK < 0.5;
     grp.position.set(px, py, pz); grp.rotation.set(rx, ry, rz);
+    if (d.kind==='gun') alignSight(mdl, this.reloading || this.throwT>=0 ? 0 : a*(1-lower));
   }
 }
 

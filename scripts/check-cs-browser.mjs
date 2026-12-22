@@ -21,7 +21,7 @@ import { checkFullscreen } from './check-cs-screen.mjs';
 import { checkMotion } from './check-cs-motion.mjs';
 import { checkKeys } from './check-cs-keys.mjs';
 import { checkPlayerPose } from './check-cs-player.mjs';
-import { checkAim, checkCameraSettings } from './check-cs-aim.mjs';
+import { checkAim, checkSights, checkCameraSettings } from './check-cs-aim.mjs';
 import { checkSmoke } from './check-cs-smoke.mjs';
 import { checkHandling } from './check-cs-handling.mjs';
 import { checkPerception } from './check-cs-perception.mjs';
@@ -64,6 +64,7 @@ try {
   report.smoke = await checkSmoke(page);
   report.handling = await checkHandling(page);
   report.perception = await checkPerception(page);
+  report.sights = await checkSights(page);
   report.rescue = await checkRescue(page);
   report.gait = await checkGait(page);
   report.search = await checkSearch(page);

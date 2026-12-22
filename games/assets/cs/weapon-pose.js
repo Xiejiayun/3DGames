@@ -2,6 +2,63 @@ import * as T from 'three';
 
 const fade=(x,a,b)=>T.MathUtils.smoothstep(x,a,b);
 
+// At low resolution a thin triangle ring can fall between pixel centres.
+// Measure a screen pixel in lens coordinates and soften both edges.
+export function makeReticle() {
+  const material=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,toneMapped:false,
+    uniforms:{tint:{value:new T.Color(0x81ffeb)}},
+    vertexShader:`
+      varying vec2 lens;
+      void main(){
+        lens=position.xy/.004;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 lens;
+      uniform vec3 tint;
+      void main(){
+        float pixel=max(length(dFdx(lens)),length(dFdy(lens)));
+        float radius=max(1.,2.5*pixel);
+        float halfWidth=max(.055,.53*pixel);
+        float d=abs(length(lens)-radius);
+        float alpha=1.-smoothstep(halfWidth-.55*pixel,halfWidth+.55*pixel,d);
+        gl_FragColor=vec4(tint,alpha*.95);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const ring=new T.Mesh(new T.PlaneGeometry(.016,.016),material);
+  ring.visible=false;
+  return ring;
+}
+
+const sight=new T.Vector3(), inverse=new T.Quaternion();
+
+// The weapon scene's camera sits at the origin looking down -Z.
+// Keep a little daylight over the front post as the action cycles.
+export function alignSight(model,aim) {
+  const {group,def,ring}=model, p=group.position, q=group.quaternion;
+  if(def.postZ!=null && aim>.5) {
+    const z=def.postZ+(model.id==='pistol' ? model.bolt.position.z : 0);
+    sight.set(0,def.sightY,z).applyQuaternion(q);
+    const k=fade(aim,.5,1);
+    p.x+=(-sight.x-p.x)*k;
+    p.y+=(-sight.y-p.y)*k;
+  }
+  if(!ring) return;
+  ring.visible=false;
+  if(aim<.5) return;
+  // A holographic ring slides over the lens as the gun sways. Intersect
+  // the camera ray with its plane, keeping the HUD's single centre dot.
+  const normal=sight.set(0,0,1).applyQuaternion(q);
+  if(normal.z<.7) return;
+  const z=normal.dot(p)/normal.z;
+  const c=ring.position.set(0,0,z).sub(p).applyQuaternion(inverse.copy(q).invert());
+  if(Math.abs(c.x)>.016 || Math.abs(c.y-def.sightY)>.012) return;
+  ring.scale.setScalar(-z/.2);
+  ring.visible=true;
+}
+
 // Keep the first-person light on the barrel's projection ray, and the
 // third-person light on the shooter's side of a nearby wall.
 export function clipMuzzle(world,x,y,z,point) {

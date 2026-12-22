@@ -849,6 +849,7 @@ import { CampaignProgress, stageFits } from './assets/cs/progress.js';
 import { ThrowGuide } from './assets/cs/throw-guide.js';
 import { Gait, stepLength } from './assets/cs/gait.js';
 import { FallPose, slideBody } from './assets/cs/fall.js';
+import { CoverPose } from './assets/cs/cover-pose.js';
 import { PlayerPose } from './assets/cs/player-pose.js';
 import { movePlayer, Recoil } from './assets/cs/handling.js';
 import { CameraSettings } from './assets/cs/camera-settings.js';
@@ -3682,7 +3683,7 @@ class CharacterKit {
     gun.add(magazine);
     const support=new SupportArm(upper,forearm,gun,magazine,parts);
     const tip=new THREE.Vector3(...parts.muzzle);
-    return { root, hips, legL, legR, kneeL, kneeR, spine, head, lids, arms, gun, tip, support, damageParts, gait };
+    return { root, hips, legL, legR, kneeL, kneeR, spine, head, lids, arms, gun, tip, support, damageParts, gait, cover:new CoverPose() };
   }
 }
 
@@ -3690,7 +3691,10 @@ function poseRig(R, p, world) {
   const st = p.stride, k = p.kneel, sn = Math.sin(p.walk);
   const stand = 1 - k, run = p.run || 0, toss = p.toss || 0, hip = (p.hip || 0) * stand;
   R.hips.rotation.y = sn * 0.07 * st * stand + hip;
-  R.gait.pose(p.walk,p.speed,k,world);
+  R.cover.measure(world,R,R.root.rotation.y+R.hips.rotation.y);
+  R.gait.pose(p.walk,p.speed,k,R.cover);
+  R.hips.position.x=R.cover.shiftX;
+  R.hips.position.z=Math.max(.115*R.cover.back*k,R.cover.shiftZ);
   const pitch = p.pitch;
   const breath = Math.sin((p.idle || 0)*1.85) * (1-st);
   R.spine.position.y = RIG.spineY + .004 * breath;
@@ -3698,6 +3702,7 @@ function poseRig(R, p, world) {
   R.spine.rotation.set(pitch * 0.45 - p.lean * (0.16 + 0.12 * run) - p.flinch * 0.14 + p.kick * 0.03 + 0.1 * k - toss * 0.2,
     -sn * 0.09 * st * stand - hip * 0.85 + toss * 0.55, 0);
   R.head.rotation.set(pitch * 0.3 + p.lean * 0.1 - 0.06 * p.aim, (p.look || 0) - toss * 0.4, 0);
+  R.spine.rotation.x*=R.cover.lean;
   const armsX = lerp(-0.62, 0, p.aim) + pitch * 0.55 + p.kick * 0.05 + sn * (0.02 + 0.06 * run) * st + toss * 0.7;
   R.arms.rotation.set(armsX,0,lerp(.1,0,p.aim));
   R.arms.position.z = p.kick * 0.025;
@@ -3706,6 +3711,7 @@ function poseRig(R, p, world) {
   R.arms.rotation.z+=.22*tilt;
   R.arms.rotation.x+=.12*tilt;
   R.support.pose(reload);
+  if(!R.gear) R.cover.hold(R);
 }
 CharacterKit.pose = poseRig;
 
@@ -5370,6 +5376,10 @@ class Player {
     this.crouching = false; b.height = P.standH; return true;
   }
   get recP() { return this.recoil.pitch; }
+  get crouchBlend() {
+    const P=CFG.player;
+    return clamp((P.eyeStand-this.eyeH)/(P.eyeStand-P.eyeCrouch),0,1);
+  }
   get recY() { return this.recoil.yaw; }
   addRecoil(v, h, time) { this.recoil.kick(time, v * DEG, h * DEG); }
   addCash(n) { this.cash += n; this.game.ui.cashBump(); }
@@ -8882,6 +8892,11 @@ class Game {
     const eye=this.camera.position;
     this.sound.setShelter(this.world.skySurface(eye.x,eye.z)>eye.y+.1);
     this.sound.update(dt);
+    // Hits use the current collision stance. Ease the display rig with
+    // the eyes after combat so shadows and the tape see the same motion.
+    const p=this.player;
+    if(p.alive && Math.abs(p.crouchBlend-p.avatar.motion.kneel)>.001)
+      p.avatar.update(0,p.crouchBlend);
     this.replay.tape.record(this);
     if (this.endT > 0) { this.endT -= dt; if (this.endT <= 0) this.finish(); }
   }

@@ -16,11 +16,11 @@ class Leg {
 
   // A stance foot moves back by the distance travelled by the hips. Once its
   // heel rises the toe lifts and the foot swings through to the next step.
-  place(phase,speed,kneel,left,grade,across,low,tuck) {
-    const pace=Math.min(1,speed/1.3);
+  place(phase,speed,kneel,left,grade,across,low,tuck,room) {
+    const pace=Math.min(1,speed/1.3)*(.1+.9*room);
     const run=smoothstep(speed,2.6,6.1);
     const travel=stepLength(speed);
-    const span=(.35+.055*run)*(1-.42*Math.min(.6,Math.abs(grade)));
+    const span=(.35+.055*run)*(1-.42*Math.min(.6,Math.abs(grade)))*(.27+.73*room);
     const stance=Math.min(1.06,2*span/travel);
     const u=((phase/Math.PI+(left?0:1))%2+2)%2;
     const progress=Math.max(0,(u-stance)/(2-stance));
@@ -59,7 +59,7 @@ export class Gait {
     this.legs=upper.map((joint,i)=>new Leg(joint,lower[i],boots[i]));
   }
 
-  pose(phase,speed=0,kneel=0,world) {
+  pose(phase,speed=0,kneel=0,cover) {
     const {root,hips,body,shadow}=this;
     const floor=body?.onGround && body.groundCol;
     let offset=0, dx=0, dz=0;
@@ -79,14 +79,10 @@ export class Gait {
     // Keep the rear shin off the uphill side of a ramp. Beside cover
     // bring both feet under the hips so one heel cannot leave the room.
     const slope=Math.hypot(dx,dz);
-    let tuck=0;
-    if(kneel>.001 && world && !this.lowStance) {
-      const p=body.pos;
-      if(!world.bodyFree(p.x,p.y+.18,p.z,.65,.52)) tuck=1;
-    }
+    const tuck=cover?.tuck??0,room=cover?.step??1;
     const hip=Math.min(.92-(this.lowStance ? .62 : .36-.18*slope)*kneel,
-      this.legs[0].place(phase,speed,kneel,true,grade,across,this.lowStance,tuck),
-      this.legs[1].place(phase,speed,kneel,false,grade,across,this.lowStance,tuck));
+      this.legs[0].place(phase,speed,kneel,true,grade,across,this.lowStance,tuck,room),
+      this.legs[1].place(phase,speed,kneel,false,grade,across,this.lowStance,tuck,room));
     hips.position.y=hip+offset;
     this.legs[0].solve(hip);
     this.legs[1].solve(hip);

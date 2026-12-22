@@ -63,7 +63,7 @@ export class PlayerPose {
     this.fall=null;
   }
 
-  update(dt) {
+  update(dt,kneel=Number(this.player.crouching)) {
     const p=this.player, g=p.game, b=p.body, w=g.weapons;
     let rig=this.rigs.get(g.actorName);
     if(!rig) {
@@ -92,7 +92,7 @@ export class PlayerPose {
     m.lean=clamp((speed-2.4)/2.6,0,1);
     m.aim=p.sprinting ? .15 : 1;
     m.pitch=clamp(p.pitch+p.recP,-.9,.9);
-    m.kneel=p.crouching ? 1 : 0;
+    m.kneel=kneel;
     m.kick=clamp(w.kickZ*22,0,1);
     m.flinch=clamp(1-8*p.sinceHit,0,1);
     m.toss=w.throwT>=0 ? Math.sin(w.throwT*2*Math.PI) : 0;
@@ -101,7 +101,7 @@ export class PlayerPose {
     m.speed=speed;
     rig.root.position.copy(b.pos);
     rig.root.rotation.set(0,yaw,0);
-    this.pose(rig,m);
+    this.pose(rig,m,g.world);
     if(p.alive) {
       const lower=1-smoothstep(w.drawK,0,1);
       const tuck=w.wall*(1-lower)*(1-w.ads);
@@ -116,10 +116,11 @@ export class PlayerPose {
     if(m.kneel) {
       // The player can use a 1.15 m opening. A standard guard kneel is too
       // tall. Sit back over both heels and keep the sights level.
-      rig.hips.position.z=.115*m.kneel;
+      rig.hips.position.z+=.115*m.kneel;
       rig.spine.rotation.x-=.32*m.kneel;
       rig.arms.rotation.x+=.32*m.kneel;
-    } else rig.hips.position.z=0;
+    }
+    rig.cover.hold(rig);
     if(!p.alive) {
       this.fall??=new FallPose(yaw);
       this.fall.apply(rig,g.world,p.deathT);
@@ -131,7 +132,7 @@ export class PlayerPose {
     // First-person hands have their own projection. Store the world barrel
     // at the instant of firing so the follow view can use the same impact.
     const g=this.player.game, eye=g.camera.position;
-    const {gun,parts}=this.update(0).gear[g.weapons.current];
+    const {gun,parts}=this.update(0,this.player.crouchBlend).gear[g.weapons.current];
     const point=gun.localToWorld(new T.Vector3(...parts.muzzle));
     return clipMuzzle(g.world,eye.x,eye.y,eye.z,point);
   }

@@ -12,6 +12,7 @@ import { checkSignal } from './check-cs-signal.mjs';
 import { checkProgress } from './check-cs-progress.mjs';
 import { checkGait } from './check-cs-gait.mjs';
 import { checkFalls } from './check-cs-fall.mjs';
+import { checkCoverPose } from './check-cs-cover.mjs';
 import { checkSearch } from './check-cs-search.mjs';
 import { checkAudio } from './check-cs-audio.mjs';
 import { checkSpatialSound, checkStepCues } from './check-cs-spatial.mjs';
@@ -69,6 +70,7 @@ try {
   report.rescue = await checkRescue(page);
   report.gait = await checkGait(page);
   report.falls = await checkFalls(page);
+  report.cover = await checkCoverPose(page);
   report.search = await checkSearch(page);
   report.combat = await checkCombat(page);
   report.motion = await checkMotion(page);

@@ -154,6 +154,7 @@ export class FallPose {
     root.position.lerp(this.origin,k);
     root.position.y+=this.height*k;
     hips.position.y=lerp(hips.position.y,.92,k)-.1*flex;
+    hips.position.x*=1-k;
     hips.position.z*=1-k;
     hips.rotation.y*=1-k;
     for(const [i,leg] of gait.legs.entries()) {

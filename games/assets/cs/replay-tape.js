@@ -35,6 +35,7 @@ export class ReplayTape {
     if(release) this.frames.length=0;
     this.recording=false;
     this.events=[];
+    this.sounds=[];
     this.roots=[];
     this.hero=null;
     this.nodes=[];
@@ -63,6 +64,14 @@ export class ReplayTape {
     if(!this.recording) return;
     this.events.push({time,kind,...detail});
     if(this.events.length>1536) this.events.shift();
+  }
+
+  sound(time,kind,pos,local,value,amount) {
+    if(!this.recording) return;
+    // Keep frequent footsteps out of the hit-marker and tracer budget.
+    const {x,y,z}=pos;
+    this.sounds.push({time,kind,x,y,z,local,value,amount});
+    if(this.sounds.length>2048) this.sounds.shift();
   }
 
   record(g,final=false) {
@@ -96,6 +105,7 @@ export class ReplayTape {
       ? g.grenades.list.map(({mesh,type})=>{const data=new Float32Array(width);storePose(mesh,data,0);return {id:mesh.id,type,data};})
       : null;
     while(this.events.length && this.events[0].time<time-seconds-.5) this.events.shift();
+    while(this.sounds.length && this.sounds[0].time<time-seconds-.5) this.sounds.shift();
   }
 
   sample(secondsIn,targets) {

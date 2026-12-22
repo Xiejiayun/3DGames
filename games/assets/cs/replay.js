@@ -1,5 +1,6 @@
 import { ReplayTape } from './replay-tape.js';
 import { ReplayWorld } from './replay-world.js';
+import { ReplayAudio } from './replay-audio.js';
 
 const $=id=>document.getElementById(id);
 const label=t=>t.toFixed(1)+'s';
@@ -8,6 +9,7 @@ export class RoundReplay {
   constructor(game) {
     this.game=game;
     this.tape=new ReplayTape();
+    this.audio=new ReplayAudio(game,this.tape);
     this.panel=$('replay');
     this.scrub=$('replay-scrub');
     this.lens=$('replay-lens');
@@ -68,6 +70,7 @@ export class RoundReplay {
   }
 
   view(enabled) {
+    this.audio.cut();
     this.release();
     Object.assign(this.orbit,{enabled,yaw:0,pitch:0});
     $('replay-view').setAttribute('aria-pressed',String(enabled));
@@ -123,6 +126,7 @@ export class RoundReplay {
   }
 
   play(on) {
+    if(!on) this.audio.cut();
     this.playing=on;
     this.game.last=-1;
     $('replay-play').textContent=this.game.translate(on?'review.pause':'review.play');
@@ -144,6 +148,7 @@ export class RoundReplay {
   seek(offset) {
     this.play(false);
     this.offset=Math.max(0,Math.min(offset,this.tape.duration));
+    this.audio.seek(this.tape.startTime+this.offset);
     this.nav();
     this.game.dirty=true;
   }
@@ -162,6 +167,7 @@ export class RoundReplay {
   key(e,code) {
     if(e.altKey || e.ctrlKey || e.metaKey) return;
     if(code==='Escape') this.close();
+    else if(code==='KeyM') { if(!e.repeat) this.game.ui.toggleAudio(); }
     else if(code==='KeyV') { if(!e.repeat) this.view(!this.orbit.enabled); }
     else if(code==='ArrowUp' || code==='ArrowDown') this.jump(code==='ArrowUp'?-1:1);
     else if(code==='ArrowLeft' || code==='ArrowRight') this.seek(this.offset+(code==='ArrowLeft'?-1:1)*(e.shiftKey ? .05 : .5));
@@ -183,6 +189,7 @@ export class RoundReplay {
       if(this.offset>=this.tape.duration) this.play(false);
     }
     const frame=this.world.render(this.offset,quality,this.orbit);
+    if(this.playing) this.audio.advance(frame.time,this.world.view,this.world.following);
     this.readout(frame);
     g.dirty=false;
   }

@@ -7,6 +7,10 @@
 #replay.following{cursor:grab;touch-action:none;user-select:none}
 #replay.following:active{cursor:grabbing}
 .replay-head nav{display:flex;gap:8px;flex:none;white-space:nowrap}
+#replay #replay-audio{min-width:44px;padding:0;flex-shrink:0}
+#replay-audio::before,#replay-audio .off,#replay-audio[aria-pressed=true] .waves{display:none}
+#replay #replay-audio[aria-pressed=true]{color:#ffcb86;border-color:#deb17299}
+#replay-audio[aria-pressed=true] .off{display:block}
 .replay-head,.replay-console{pointer-events:none}
 .replay-head nav,.replay-transport{pointer-events:auto}
 #replay-aim,#replay-dir{position:absolute;left:50%;top:50%;pointer-events:none}

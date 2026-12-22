@@ -37,6 +37,8 @@ export async function checkRoundReplay(page) {
     const death=g.state;
     $('btn-review').click();
     const entered=g.state==='replay' && !$('replay').hidden && g.ui.el.end.classList.contains('hidden');
+    const audioButton=$('replay-audio'), wasMuted=g.sound.muted;
+    if(wasMuted) audioButton.click();
     const seek=t=>{
       replay.seek(t-tape.startTime);
       replay.update(performance.now(),'low');
@@ -73,6 +75,8 @@ export async function checkRoundReplay(page) {
     const relative=!world.following || bearing!==$('replay-dir').style.transform;
     pressV();
     const shot=tape.events.find(e=>e.kind==='line');
+    const cue=tape.sounds.find(e=>e.kind==='shot' && e.local);
+    const synced=cue?.time===shot.time && tape.sounds.some(e=>e.kind==='hurt');
     seek(shot.time+.001);
     const tracer=world.lines.some(m=>m.visible);
     pressV();
@@ -86,7 +90,20 @@ export async function checkRoundReplay(page) {
       world.camera!==g.camera && world.gear!==g.vmScene;
     $('replay-rate').click();
     replay.seek(0); $('replay-play').click();
-    replay.update(1000,'low'); replay.update(1500,'low');
+    const listener=JSON.stringify(g.sound.listener);
+    const shotOffset=cue.time-tape.startTime;
+    replay.update(1000,'low');
+    replay.update(1000+2000*(shotOffset-.04),'low');
+    const waiting=!replay.audio.channel && replay.offset<shotOffset;
+    replay.update(1000+2000*(shotOffset+.01),'low');
+    replay.update(1500,'low');
+    const playingSound=waiting && replay.audio.channel && replay.audio.channel.master!==g.sound.master &&
+      listener===JSON.stringify(g.sound.listener);
+    document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}));
+    const muted=audioButton.getAttribute('aria-pressed')==='true' && !replay.audio.channel && g.sound.muted;
+    audioButton.click();
+    const restored=audioButton.getAttribute('aria-pressed')==='false' && !g.sound.muted;
+    if(wasMuted) audioButton.click();
     const half=replay.offset;
     window.dispatchEvent(new Event('blur'));
     window.dispatchEvent(new Event('focus'));
@@ -116,9 +133,9 @@ export async function checkRoundReplay(page) {
     $('replay-back').click();
     const repeated=g.state===death && before===invariant();
     g.toMenu(); g.setMode(prev);
-    const reset=!tape.count && !tape.events.length && !tape.roots.length && !tape.frames.length;
+    const reset=!tape.count && !tape.sounds.length && !replay.audio.channel && !tape.events.length && !tape.roots.length && !tape.frames.length;
     return {entered,death,scope,follow,firstPerson,relative,fallen,resetView,damage,direction,tracer,muzzle,copied,
-      half,suspended,step,jumps,final,unchanged,marks,returned,repeated,reset,feed};
+      synced,playingSound,muted,restored,half,suspended,step,jumps,final,unchanged,marks,returned,repeated,reset,feed};
   });
   assert.equal(result.death,'dead');
   assert.ok(result.feed.includes('AX-50'));
@@ -129,7 +146,7 @@ export async function checkRoundReplay(page) {
   assert.ok(result.jumps);
   assert.ok(result.marks>=3);
   for(const key of ['entered','scope','follow','firstPerson','relative','fallen','resetView','direction',
-      'tracer','muzzle','copied','suspended','unchanged','returned','repeated','reset'])
+      'synced','playingSound','muted','restored','tracer','muzzle','copied','suspended','unchanged','returned','repeated','reset'])
     assert.ok(result[key],key+': '+JSON.stringify(result));
   return result;
 }

@@ -12,6 +12,7 @@ import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Cases } from '../games/assets/cs/cases.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
 import { ReplayTape } from '../games/assets/cs/replay-tape.js';
+import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
 import { movePlayer, Recoil } from '../games/assets/cs/handling.js';
 import { KeyBindings } from '../games/assets/cs/keys.js';
@@ -803,6 +804,54 @@ test('follow replay respects walls, ramps, overhead cover and the recorded heigh
   assert.deepEqual({...world.contact},lastContact);
 });
 
+test('replay cues use the recorded position once per pass and cut delayed sounds on seek',()=>{
+  const heard=[], tape=new ReplayTape();
+  let cuts=0;
+  const game={
+    time:0,player:{eye:new Vector3(),body:{pos:new Vector3()}},
+    sound:{ctx:{state:'running'},ready:true,muted:false,background:false,playback:()=>({
+      master:{disconnect(){cuts++;}},
+      setListener(x,y,z,yaw){this.yaw=yaw;},
+      shot(id,pos){heard.push([id,pos?.x,this.yaw]);},
+      footstep({pos,mat}){heard.push([mat,pos?.x,this.yaw]);},
+    })},
+  };
+  const audio=new ReplayAudio(game,tape);
+  const view={position:new Vector3(),rotation:{y:0}}, source=new Vector3(3,0,0);
+  tape.recording=true;
+  game.sound.capture('shot',source,'m4');
+  source.x=20;
+  game.time=.4; game.player.body.pos.x=8;
+  game.sound.capture('step',null,'metal',1);
+  game.player.body.pos.x=10;
+  game.time=.6; game.sound.capture('shot',null,'pistol');
+  tape.recording=false;
+  audio.seek(0);
+  audio.advance(0,view,false);
+  audio.advance(.02,view,false);
+  audio.advance(.4,view,false);
+  assert.deepEqual(heard,[['m4',3,0],['metal',undefined,0]]);
+  audio.seek(.4);
+  assert.equal(cuts,1);
+  view.rotation.y=Math.PI;
+  audio.advance(.4,view,true);
+  assert.deepEqual(heard.at(-1),['metal',8,Math.PI]);
+  game.sound.muted=true;
+  audio.advance(.6,view,true);
+  game.sound.muted=false;
+  audio.advance(.62,view,true);
+  assert.equal(cuts,2);
+  assert.equal(heard.length,3);
+  audio.seek(0);
+  audio.advance(.59,view,false);
+  assert.equal(heard.length,3);
+  game.sound.background=true;
+  audio.advance(.6,view,false);
+  assert.equal(heard.length,3);
+  tape.clear(true);
+  assert.equal(tape.sounds.length,0);
+});
+
 test('replay buffer wraps at twelve seconds, interpolates a pose and cuts respawns', () => {
   const tape=new ReplayTape(), camera=new Scene(), gear=new Scene(), actor=new Scene(), marker=new Scene();
   const hero=new Scene();
@@ -817,12 +866,14 @@ test('replay buffer wraps at twelve seconds, interpolates a pose and cuts respaw
     actor.position.x=i/20;
     actor.rotation.y=i/20;
     tape.event(g.time,'hit',{name:'Test'});
+    tape.sound(g.time,'step',actor.position,false,'wood',1);
     tape.record(g);
   }
   const bytes=tape.frames.reduce((sum,frame)=>sum+frame.data.byteLength,0);
   assert.equal(tape.duration,12);
   assert.equal(tape.startTime,12);
   assert.ok(tape.events.length<=252);
+  assert.ok(tape.sounds.length<=252 && tape.sounds.at(-1).x===24);
   assert.ok(bytes<54000);
   assert.equal(tape.hero,hero);
   assert.equal(tape.at(0).height,1.8);
@@ -845,6 +896,7 @@ test('replay buffer wraps at twelve seconds, interpolates a pose and cuts respaw
   tape.start(g);
   assert.equal(tape.duration,0);
   assert.equal(tape.events.length,0);
+  assert.equal(tape.sounds.length,0);
   assert.equal(tape.frames.reduce((s,f)=>s+f.data.byteLength,0),bytes);
 });
 

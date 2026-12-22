@@ -68,5 +68,32 @@ export async function checkAudio(page) {
   await level(.45);
   await page.evaluate(()=>MIDNIGHT_PORT.sound.setShelter(false));
   await page.waitForFunction(()=>MIDNIGHT_PORT.sound.outdoorGain.gain.value>.98);
-  return {mute:true,reload:true,background:true,restored:.45,shelter:true};
+  return {mute:true,reload:true,background:true,restored:.45,shelter:true,mix:await checkReplayMix(page)};
+}
+
+
+// Render the actual sound effects into both channels without depending on
+// a sound card, a microphone or a particular wall-clock scheduling delay.
+async function checkReplayMix(page) {
+  const report=await page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT, live=g.sound;
+    const {ReplayAudio}=await import('./assets/cs/replay-audio.js');
+    const mix=async(yaw,local=false,cut=false)=>{
+      const rate=live.ctx.sampleRate, ctx=new OfflineAudioContext(2,Math.ceil(rate*.3),rate);
+      const output=Object.assign(Object.create(live),{ctx,master:ctx.destination,world:null});
+      const sound=Object.create(live);
+      sound.playback=()=>output.playback();
+      const cue={kind:'shot',time:0,x:7,y:1.6,z:0,local,value:'pistol'};
+      const audio=new ReplayAudio({sound},{sounds:[cue]});
+      audio.advance(0,{position:{x:0,y:1.6,z:0},rotation:{y:yaw}},false);
+      if(cut) audio.cut();
+      const buffer=await ctx.startRendering();
+      return [0,1].map(c=>Math.sqrt(buffer.getChannelData(c).reduce((n,x)=>n+x*x,0)/buffer.length));
+    };
+    return {right:await mix(0),left:await mix(Math.PI),local:await mix(0,true),cut:await mix(0,false,true)};
+  });
+  assert.ok(report.right[1]>report.right[0]*3 && report.left[0]>report.left[1]*3,JSON.stringify(report));
+  assert.ok(report.local[0]>0 && Math.abs(report.local[0]-report.local[1])<1e-6);
+  assert.deepEqual(report.cut,[0,0]);
+  return report;
 }

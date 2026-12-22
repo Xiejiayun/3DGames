@@ -1,0 +1,143 @@
+import * as T from 'three';
+
+// The density tapers quadratically to zero on the ellipsoid. The renderer
+// samples it in view-aligned layers; visibility uses the exact line integral.
+const vertical=1.6, extinction=1.32;
+const opaqueDepth=-Math.log(.2);
+
+export function smokeDepth(c, ax, ay, az, bx, by, bz) {
+  if(c.r<=0) return 0;
+  const dx=bx-ax, dy=by-ay, dz=bz-az;
+  const length=Math.hypot(dx,dy,dz);
+  if(!length) return 0;
+  const x=c.x-ax, y=(c.cy-ay)*vertical, z=c.z-az;
+  const sy=dy*vertical, dd=dx*dx+sy*sy+dz*dz;
+  const mid=(x*dx+y*sy+z*dz)/dd;
+  const r2=c.r*c.r, h2=r2-x*x-y*y-z*z+mid*mid*dd;
+  if(h2<=0) return 0;
+  const half=Math.sqrt(h2/dd);
+  // Clip at both endpoints, including when either observer is inside.
+  const a=Math.max(-mid,-half), b=Math.min(1-mid,half);
+  if(b<=a) return 0;
+  return extinction*length*(b-a)*(h2-dd*(a*a+a*b+b*b)/3)/r2;
+}
+
+export function smokeBlocks(clouds,ax,ay,az,bx,by,bz) {
+  let total=0;
+  for(const cloud of clouds) {
+    total+=smokeDepth(cloud,ax,ay,az,bx,by,bz);
+    if(total>=opaqueDepth) return true;
+  }
+  return false;
+}
+
+function noiseVolume() {
+  // A repeating lattice, local to the effect. No gameplay randomness and
+  // no additional download or simulation when no smoke has been thrown.
+  const size=32, data=new Uint8Array(size**3);
+  let seed=13591;
+  for(let i=0;i<data.length;i++) {
+    seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+    data[i]=seed>>>24;
+  }
+  const map=new T.Data3DTexture(data,size,size,size);
+  map.format=T.RedFormat;
+  map.magFilter=map.minFilter=T.LinearFilter;
+  map.wrapS=map.wrapT=map.wrapR=T.RepeatWrapping;
+  map.needsUpdate=true;
+  return map;
+}
+
+function slices(count) {
+  const geometry=new T.BufferGeometry();
+  const points=[], indices=[];
+  for(let i=0;i<count;i++) {
+    const z=(i+.5)/count, j=i*4;
+    points.push(-1,-1,z, 1,-1,z, 1,1,z, -1,1,z);
+    indices.push(j,j+1,j+2,j,j+2,j+3);
+  }
+  geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));
+  geometry.setIndex(indices);
+  geometry.boundingSphere=new T.Sphere(new T.Vector3(),1);
+  return geometry;
+}
+
+// Far to near, in a single draw. Every layer tests the opaque world depth,
+// so a column or a player standing in front stays sharp. Clip the stack at
+// the eye instead of letting billboards disappear as the camera enters.
+const vertexShader=`
+  uniform float layers;
+  varying vec3 offset;
+  varying vec3 ray;
+  varying float thickness;
+  void main(){
+    vec3 center=modelViewMatrix[3].xyz;
+    float radius=length(modelMatrix[0].xyz);
+    float span=clamp(radius-center.z-.07,0.,2.*radius);
+    float z=position.z*span-radius;
+    vec3 delta=vec3(position.xy*sqrt(max(0.,radius*radius-z*z)),z);
+    vec3 point=center+delta;
+    offset=transpose(mat3(viewMatrix))*delta/radius;
+    ray=point/max(.07,-point.z);
+    thickness=span/layers;
+    gl_Position=projectionMatrix*vec4(point,1.);
+  }`;
+
+const fragmentShader=`
+  uniform highp sampler3D billows;
+  uniform float age;
+  varying vec3 offset;
+  varying vec3 ray;
+  varying float thickness;
+  void main(){
+    vec3 q=offset*vec3(1.,${vertical},1.);
+    float d2=dot(q,q);
+    if(d2>=1.) discard;
+    vec3 wind=age*vec3(.009,.026,.006);
+    float large=texture(billows,offset*.144-wind).r-.5;
+    float small=texture(billows,offset*.425-wind*2.1+large*.026).r-.5;
+    float noise=large+.48*small;
+    float density=max(0.,1.-d2*(1.+.4*noise));
+    // The length correction belongs here, not at the corners of the
+    // slice, which may be metres off screen while walking through smoke.
+    float depth=${extinction}*density*max(.35,1.+noise)*thickness*length(ray);
+    vec3 color=vec3(.233,.274,.318)*(.92+.39*q.y+.65*noise);
+    gl_FragColor=vec4(color,1.-exp(-depth));
+    #include <colorspace_fragment>
+  }`;
+
+export class SmokeVolumes {
+  constructor(scene) {
+    this.scene=scene;
+    this.geometries=new Map();
+    this.pool=[];
+  }
+
+  update(clouds,quality,still) {
+    const count=quality==='low'?6:quality==='med'?10:14;
+    let used=0;
+    for(const c of clouds) {
+      if(c.r<.01) continue;
+      const i=used++;
+      this.noise??=noiseVolume();
+      if(!this.geometries.has(count)) this.geometries.set(count,slices(count));
+      const geometry=this.geometries.get(count);
+      let mesh=this.pool[i];
+      if(!mesh) {
+        const material=new T.ShaderMaterial({
+          vertexShader,fragmentShader,transparent:true,depthWrite:false,toneMapped:false,
+          uniforms:{billows:{value:this.noise},age:{value:0},layers:{value:count}},
+        });
+        mesh=this.pool[i]=new T.Mesh(geometry,material);
+        this.scene.add(mesh);
+      }
+      mesh.visible=true;
+      mesh.position.set(c.x,c.cy,c.z);
+      mesh.scale.setScalar(c.r);
+      mesh.geometry=geometry;
+      mesh.material.uniforms.age.value=still?0:c.age;
+      mesh.material.uniforms.layers.value=count;
+    }
+    for(let i=used;i<this.pool.length;i++) this.pool[i].visible=false;
+  }
+}

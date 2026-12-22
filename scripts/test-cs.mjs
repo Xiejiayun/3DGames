@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { test } from 'node:test';
 import { atBeacon, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
+import { smokeDepth, smokeBlocks } from '../games/assets/cs/smoke.js';
 
 const html = await readFile(new URL('../games/cs.html', import.meta.url), 'utf8');
 const physics = html.slice(html.indexOf('class PhysicsWorld {'), html.indexOf('const CONT_DEFS ='));
@@ -19,6 +20,32 @@ const Grenades=vm.runInNewContext(
   html.slice(html.indexOf('class GrenadeSystem {'),html.indexOf('class Enemy {'))+'\nGrenadeSystem',
   {CFG:{waterY:-2.6}},
 );
+
+test('smoke integrates only the visible line segment and combines overlapping clouds', () => {
+  const c={x:2,cy:1,z:-3,r:5.8};
+  const line=[2,1,-3,2,1,-3.8];
+  assert.equal(smokeBlocks([c],...line),false);
+  assert.equal(smokeBlocks([c,c],...line),true);
+  assert.equal(smokeDepth(c,2,1,-3,2,1,-3),0);
+  assert.equal(smokeDepth(c,2,1,3,2,1,7),0);
+  assert.equal(smokeDepth(c,2,5,-13,2,5,7),0);
+  assert.equal(smokeDepth({...c,r:0},...line),0);
+  // Independent midpoint integration for oblique, tangent and clipped rays.
+  for(let j=0;j<160;j++) {
+    const x=6*Math.sin(j), y=1+3*Math.cos(j*.1), z=3*Math.cos(j*.25);
+    const dx=8*Math.cos(j*.83), dy=Math.sin(j*5)*5, dz=-j/10;
+    const a=[x,y,z], b=[x+dx,y+dy,z+dz];
+    const depth=smokeDepth(c,...a,...b);
+    assert.ok(Math.abs(smokeDepth(c,...b,...a)-depth)<1e-9);
+    let sum=0;
+    for(let i=0;i<1000;i++) {
+      const k=(i+.5)/1000;
+      const d2=(x+dx*k-c.x)**2+(1.6*(y+dy*k-c.cy))**2+(z+dz*k-c.z)**2;
+      sum+=Math.max(0,1-d2/(c.r*c.r));
+    }
+    assert.ok(Math.abs(depth-1.32*sum*Math.hypot(dx,dy,dz)/1000)<.00005);
+  }
+});
 
 test('throws rebound on the near side of thin rails even at sprint speed', () => {
   const grenades=Object.create(Grenades.prototype);

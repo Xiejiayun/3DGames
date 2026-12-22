@@ -752,6 +752,7 @@ import { ThrowGuide } from './assets/cs/throw-guide.js';
 import { Gait, stepLength } from './assets/cs/gait.js';
 import { ClassicSearch } from './assets/cs/search.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
+import { SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
 
 /* ───────────────────────────── helpers & tuning ───────────────────────────── */
 const TAU = Math.PI * 2;
@@ -5861,11 +5862,13 @@ class GrenadeSystem {
   constructor(game) {
     this.game = game; this.list = []; this.clouds = []; this.R = 0.085;
     this.guide = new ThrowGuide(game.scene);
+    this.smoke = new SmokeVolumes(game.scene);
     this.blinkMat = new THREE.SpriteMaterial({ map: game.map.M.glowTex, color: 0xff3a2a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
   }
   reset() {
     for (const g of this.list) { g.done = true; this.game.scene.remove(g.mesh); }
     this.list.length = 0; this.clouds.length = 0;
+    this.smoke.update(this.clouds);
     this.guide.mesh.visible = false;
   }
   spawn(type, x, y, z, vx, vy, vz, owner) {
@@ -5927,23 +5930,11 @@ class GrenadeSystem {
   }
   pop(gr) {
     gr.popped = true; gr.life = 18;
-    const cloud = { x: gr.x, y: gr.y, z: gr.z, cy: gr.y, age: 0, life: 18, r: 0, emitT: 0, src: gr };
+    const cloud = { x: gr.x, y: gr.y, z: gr.z, cy: gr.y, age: 0, life: gr.life, r: 0, src: gr };
     gr.cloud = cloud; this.clouds.push(cloud); this.game.sound.smokeHiss(_v4.set(gr.x, gr.y, gr.z));
-    for (let i = 0; i < 14; i++) this.emit(cloud, 2.2);
-  }
-  emit(c, burst = 1) {
-    const a = Math.random() * TAU, r0 = Math.random() * Math.max(0.3, c.r * 0.55), sp = rand(0.5, 1.5) * burst;
-    const shade = pick([0x848b92, 0x8f969d, 0x7a8188, 0x9aa1a8]);
-    this.game.fx.puff({
-      x: c.x + Math.cos(a) * r0, y: c.y + 0.25 + Math.random() * Math.max(0.4, c.r * 0.5), z: c.z + Math.sin(a) * r0,
-      vx: Math.cos(a) * sp, vy: rand(0.6, 1.5), vz: Math.sin(a) * sp,
-      life: rand(5.5, 7.5), s0: rand(1.0, 1.6), s1: rand(5.2, 7.6), a: rand(0.5, 0.68), color: shade, drag: 0.8, fin: 0.07, fout: 0.42, spin: rand(-0.35, 0.35), rise: 0.24,
-    });
   }
   blocks(ax, ay, az, bx, by, bz) {
-    const K = 1.6;
-    for (const c of this.clouds) { if (c.r < 1.4) continue; if (distPointSeg(c.x, c.cy * K, c.z, ax, ay * K, az, bx, by * K, bz) < c.r * 0.88) return true; }
-    return false;
+    return smokeBlocks(this.clouds,ax,ay,az,bx,by,bz);
   }
   predict(gr) {
     const end=gr.rest ? gr : this.simulate(gr.x,gr.y,gr.z,gr.vx,gr.vy,gr.vz,gr.fuse+(gr.remainder||0));
@@ -5996,14 +5987,15 @@ class GrenadeSystem {
       }
       if (remove) { gr.done = true; g.scene.remove(gr.mesh); this.list.splice(i, 1); }
     }
+    if (!this.clouds.length) return;
     for (let i = this.clouds.length - 1; i >= 0; i--) {
       const c = this.clouds[i]; c.age += dt;
       if (c.src && !c.src.dead) { c.x = c.src.x; c.y = c.src.y; c.z = c.src.z; }
       const grow = smooth(c.age / 2.4), fade = c.age > c.life - 4 ? Math.max(0, (c.life - c.age) / 4) : 1;
       c.r = 5.8 * grow * fade; c.cy = c.y + Math.min(2.3, c.r * 0.5);
-      if (c.age < 11.5) { c.emitT -= dt; while (c.emitT <= 0) { c.emitT += 0.1; this.emit(c); } }
       if (c.age >= c.life) this.clouds.splice(i, 1);
     }
+    this.smoke.update(this.clouds,Quality.resolve(),g.reduceMotion.matches);
   }
 }
 
@@ -8466,6 +8458,7 @@ class Game {
     const q = Quality.cfg(), r = this.renderer;
     this.tex.setAnisotropy(Math.min(q.aniso, r.capabilities.getMaxAnisotropy()));
     this.fx.updateRain(0);
+    this.grenades.smoke.update(this.grenades.clouds,Quality.resolve(),this.reduceMotion.matches);
     this.sceneQuality();
     r.shadowMap.enabled = q.shadows;
     if (q.shadows) r.shadowMap.needsUpdate = true;

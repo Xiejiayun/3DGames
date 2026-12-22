@@ -15,6 +15,7 @@ import { checkSearch } from './check-cs-search.mjs';
 import { checkAudio } from './check-cs-audio.mjs';
 import { checkActorDetail } from './check-cs-detail.mjs';
 import { checkAim } from './check-cs-aim.mjs';
+import { checkSmoke } from './check-cs-smoke.mjs';
 
 // Run after building the self-hosted Three.js bundle.
 const pw = process.env.PLAYWRIGHT_MODULE
@@ -41,6 +42,7 @@ try {
   assert.equal(await page.evaluate(() => MIDNIGHT_PORT.error?.message), undefined);
   report.streaming = await checkStreaming(page);
   report.detail = await checkActorDetail(page);
+  report.smoke = await checkSmoke(page);
   report.rescue = await checkRescue(page);
   report.gait = await checkGait(page);
   report.search = await checkSearch(page);

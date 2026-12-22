@@ -167,6 +167,7 @@ export class ReplayTape extends ReplayTrack {
     this.roots=[g.camera,g.weapons.root,...g.enemies.list.map(e=>e.group),...g.signal.allies.map(e=>e.group)];
     if(g.rescueMode) this.roots.push(g.rescue.group);
     if(g.signalMode) this.roots.push(g.signal.field.root);
+    if(g.rangeMode) this.roots.push(g.range.field.root);
     if(g.manifest.group.visible) this.roots.push(g.manifest.group);
     this.hero=g.player.avatar.update(0).root;
     this.roots.push(this.hero);
@@ -294,6 +295,7 @@ export class ReplayTape extends ReplayTrack {
     frame.height=g.player.body.height;
     frame.life=g.signalMode ? g.signal.deaths : 0;
     frame.hp=displayedHealth(g.player.health);
+    frame.rangePoints=g.rangeMode ? g.range.round.points : undefined;
     frame.scope=g.weapons.scopeK;
     frame.aiming=g.weapons.ads>.5;
     frame.zooming=g.weapons.ads>.1;

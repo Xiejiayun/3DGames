@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { test } from 'node:test';
 import { atBeacon, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
+import { RANGE, rangeSpawn, RangeRound } from '../games/assets/cs/range-rules.js';
+import { shotGroup } from '../games/assets/cs/range-report.js';
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
 import { SmokeVolumes, smokeDepth, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
@@ -44,6 +46,105 @@ const { PhysicsWorld, NavGraph } = vm.runInNewContext(`
   ${physics}
   ({ PhysicsWorld, NavGraph });
 `);
+
+test('range waits for a shot, counts only the lit plate and closes before a late shot',()=>{
+  const r=new RangeRound('pier','normal');
+  r.advance(120);
+  assert.equal(r.remaining,RANGE.seconds);
+  assert.equal(r.active,2);
+  assert.equal(r.shoot(null),0);
+  r.advance(.3);
+  assert.equal(r.remaining,29.7);
+  assert.equal(r.shoot({lane:2,bull:true}),3);
+  assert.equal(r.shoot({lane:1,bull:false}),1);
+  assert.equal(r.shoot({lane:1,bull:true}),0);
+  assert.deepEqual([r.streak,r.longest,r.bulls,r.hits,r.points],[0,2,1,2,4]);
+  r.advance(28.7);
+  assert.equal(r.shoot({lane:r.active,bull:true}),3);
+  r.advance(1.7);
+  assert.equal(r.remaining,0);
+  assert.equal(r.shoot({lane:r.active,bull:true}),0);
+  assert.deepEqual([r.points,r.hits,r.streak],[7,3,1]);
+});
+
+test('range sequence covers every direction and never repeats a lane on a hit',()=>{
+  const r=new RangeRound('souk','easy'), pairs=new Set();
+  for(let lap=0;lap<4;lap++) {
+    const lanes=new Set();
+    for(let i=0;i<5;i++) {
+      const lane=r.active;
+      lanes.add(lane);
+      assert.equal(r.shoot({lane}),1);
+      assert.notEqual(lane,r.active);
+      pairs.add(lane+'>'+r.active);
+    }
+    assert.equal(lanes.size,5);
+  }
+  assert.equal(pairs.size,20);
+  assert.equal(r.active,2);
+  assert.equal(r.longest,20);
+});
+
+test('range front planes match the visible rings, reject misses and obey nearer surfaces',()=>{
+  for(const site of ['pier','souk','summit']) for(const diff of ['easy','normal','hard']) {
+    const r=new RangeRound(site,diff), {x,z,yaw}=rangeSpawn(site), {dx,dz}=r.line;
+    assert.ok(Math.hypot(-Math.sin(yaw)-dx,-Math.cos(yaw)-dz)<1e-7);
+    r.shoot(null);
+    r.advance(.45);
+    for(const p of r.targets) {
+      const shoot=(s,h,max=200)=>{
+        const vx=p.x-x-s*dz,vy=p.y-1.64+h,vz=p.z-z+s*dx;
+        const n=Math.hypot(vx,vy,vz);
+        return r.raycast(x,1.64,z,vx/n,vy/n,vz/n,max);
+      };
+      assert.equal(p.offset===0,diff==='easy');
+      const center=shoot(0,0);
+      assert.equal(center.lane,p.lane);
+      assert.equal(shoot(0,0,center.t-.001),null);
+      assert.equal(shoot(RANGE.bull,0).bull,true);
+      assert.equal(shoot(0,RANGE.bull+.001).bull,false);
+      assert.equal(shoot(-RANGE.radius,0).bull,false);
+      assert.equal(shoot(0,-RANGE.radius-.001),null);
+    }
+    assert.equal(r.raycast(x,1.64,z,-dx,0,-dz,100),null);
+    const body={pos:{x:x+4,y:.8,z:z-4},vel:{x:5,y:2,z:-5}};
+    r.constrain(body);
+    assert.deepEqual(body.pos,{x:x+(dx?RANGE.depth:RANGE.side),y:.8,z:z-(dz?RANGE.depth:RANGE.side)});
+    assert.deepEqual(body.vel,{x:0,y:2,z:0});
+  }
+});
+
+test('range plates remain separated at both movement limits from the corners of the firing line',()=>{
+  for(const site of ['pier','souk','summit']) {
+    const r=new RangeRound(site,'hard');
+    const extent=RANGE.radius+r.motion[0];
+    for(const x of [-RANGE.side,RANGE.side]) for(const d of [-RANGE.depth,RANGE.depth]) {
+      let right=-Infinity;
+      for(const p of r.targets) {
+        const angle=s=>Math.atan((p.base-x+s)/(p.depth-d));
+        assert.ok(angle(-extent)-right>Math.PI/180);
+        right=angle(extent);
+      }
+    }
+  }
+});
+
+test('shot group filters guns and excludes unrelated targets from the plot and mean',()=>{
+  const samples=[
+    {slot:'ar',point:{side:.03,height:.04},value:3},
+    {slot:'ar',point:{side:-.15,height:.2},value:1},
+    {slot:'ar',point:null,dark:true,value:0},
+    {slot:'pistol',point:{side:.82,height:.09},value:0},
+    {slot:'pistol',point:{side:-1,height:0},value:0},
+    {slot:'sniper',point:null,value:0},
+  ];
+  const {info,marks}=shotGroup(samples);
+  assert.deepEqual(info,{hits:2,shots:6,outer:1,bulls:1,mean:'15 cm',miss:4,dark:1,hidden:3});
+  assert.equal(marks.length,3);
+  assert.deepEqual(shotGroup(samples,'ar').marks.map(m=>m.kind),['bulls','outer']);
+  assert.equal(shotGroup(samples,'pistol').info.mean,'—');
+  assert.equal(shotGroup(samples,'sniper').marks.length,0);
+});
 
 test('a reload is reversible and the lifted magazine clears the view during the exchange',()=>{
   const hand=new Vector3(), point=new Vector3();

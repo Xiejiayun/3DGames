@@ -324,6 +324,15 @@ export class RoundReplay {
       if((!recent && isContact(e)) || (e===this.selected && time-e.time<1e-6)) recent=e;
     }
     const note=$('replay-event');
+    if(g.rangeMode) {
+      // A hit may fall between two recorded poses. Its bookmark should
+      // show the score awarded on that shot even before the next sample.
+      const points=recent && recent.time>a.time ? recent.points : a.rangePoints;
+      $('replay-vitals').textContent=tr('range.score',{points});
+      note.dataset.incoming='false';
+      note.textContent=recent ? tr(recent.value===3?'range.center':'range.outer')+' · '+recent.range+' m' : '';
+      return;
+    }
     $('replay-vitals').textContent=(this.rival && follow ? tr('you')+' · ' : '')+(hp??a.hp)+' HP';
     if(this.rival && follow) {
       if(!this.incoming.root.hidden) this.incoming.reset();

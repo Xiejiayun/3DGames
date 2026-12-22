@@ -639,6 +639,8 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
     <div id="manifest"><span id="manifest-label"></span><b id="manifest-range"></b></div>
   </div>
 
+  <div id="range-cue" hidden></div>
+  <div id="range-direction" hidden></div>
   <button type="button" id="squad-order" data-pad="order"></button>
   <div id="signal-call" hidden></div>
   <div id="interaction" class="hidden" data-pad="use"><span id="action-label"></span><i></i></div>
@@ -993,6 +995,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
         <button type="button" id="campaign-mode" data-mode="rescue" data-i18n="mode.rescue">Hostage rescue</button>
         <button type="button" data-mode="signal" data-i18n="mode.signal">Signal Rush</button>
         <button type="button" data-mode="classic" data-i18n="mode.classic">Classic</button>
+        <button type="button" data-mode="range" data-i18n="mode.range">Range</button>
       </div>
       <div class="line-label"><b id="site-label" data-i18n="start.site">Starting location</b><span id="mission-meta"></span></div>
       <div class="locations" role="group" aria-labelledby="site-label">
@@ -1132,6 +1135,8 @@ import { TouchPad } from './assets/cs/touch.js';
 import { GamepadInput, PAD_LABELS, PAD_LEGEND, PAD_TEXT } from './assets/cs/gamepad.js';
 import { SignalMatch } from './assets/cs/signal.js';
 import { SIGNAL } from './assets/cs/signal-rules.js';
+import { ShootingRange } from './assets/cs/range.js';
+import { rangeSpawn } from './assets/cs/range-rules.js';
 import { CampaignProgress, stageFits } from './assets/cs/progress.js';
 import { CombatReport } from './assets/cs/combat-report.js';
 import { ThrowGuide } from './assets/cs/throw-guide.js';
@@ -2086,6 +2091,28 @@ const I18N = {
     'mode.rescue': 'Hostage rescue',
     'mode.classic': 'Classic',
     'mode.signal': 'Signal Rush',
+    'mode.range': 'Range', 'range.meta': '5 lanes · 30 s', 'range.start': 'Enter range',
+    'range.brief': 'Shoot the lit plate to switch targets. The outer ring is worth 1 point and the bullseye 3. Your first shot starts the clock.',
+    'range.gear': 'Three guns · unlimited reserve ammo',
+    'range.easy': 'Stationary plates. Take your time lining up the first shot.',
+    'range.normal': 'The plates move sideways after your first shot.',
+    'range.hard': 'Faster plates with a longer side-to-side sweep.',
+    'range.ready': 'Fire to start', 'range.streak': 'Streak ×{streak}', 'range.score': '{points} pts',
+    'range.center': 'Bullseye +3', 'range.outer': 'Hit +1', 'range.dark': 'Dark plate · 0',
+    'range.complete': 'Time’s up', 'range.record': 'New best · {points} pts', 'range.best': 'Best · {points} pts',
+    'range.hits': 'Hits', 'range.bulls': 'Bullseyes', 'range.longest': 'Best streak', 'range.shots': 'Shots',
+    'range.split': '{bulls} bullseyes × 3  +  {outer} outer hits × 1', 'range.again': 'Try again',
+    'range.rules': 'Stay inside the firing line. Only the lit target scores. Misses and dark plates break your streak. Each map, side and difficulty has its own record.',
+    'range.slots': 'Pistol · rifle · sniper', 'range.fire': 'Fire', 'range.ads': 'Aim · scope',
+    'range.touch': 'Drag to aim or slide on Fire to track a moving plate. Hold Swap and slide to a gun. Tap Map to pause.',
+    'range.review': 'Range replay', 'range.highlight': 'Best run',
+    'range.group': 'Shot plot', 'group.all': 'All', 'group.bulls': 'Bullseyes', 'group.outer': 'Outer hits',
+    'group.miss': 'No score', 'group.mean': 'Avg. hit offset',
+    'range.chart': '{hits} hits from {shots} shots. Mean hit distance from center {mean}.',
+    'range.plot': 'Each shot is aligned to the lit plate as you fired. The dashed circle marks 90 cm from center.',
+    'range.hidden': '{hidden} shots not plotted, including {dark} on dark plates.',
+    'range.keys': '<b>2 – 4</b> Guns &nbsp;·&nbsp; <b>{bindQ}</b> Switch &nbsp;·&nbsp; <b>{bindR}</b> Reload',
+    'range.pad': '<b>LB / RB</b> Guns &nbsp;·&nbsp; <b>LT</b> Aim &nbsp;·&nbsp; <b>X</b> Reload',
     'signal.us': 'Us', 'signal.them': 'Rivals',
     'signal.extra': 'OT', 'review.neutral': 'Unclaimed',
     'signal.meta': '3 v 3 · 2 min',
@@ -2411,6 +2438,28 @@ const I18N = {
     'mode.rescue': '人质营救',
     'mode.classic': '经典清场',
     'mode.signal': '信标争夺',
+    'mode.range': '试射练习', 'range.meta': '5 条靶道 · 30 秒', 'range.start': '进入靶场',
+    'range.brief': '瞄准亮靶，命中后切换目标。外圈 1 分，靶心 3 分，第一枪开始计时。',
+    'range.gear': '三把枪可切换 · 备用弹药不限',
+    'range.easy': '固定靶。可以先练习瞄准，再开第一枪。',
+    'range.normal': '打出第一枪后，靶盘开始左右移动。',
+    'range.hard': '靶盘移动更快，左右移动的距离也更长。',
+    'range.ready': '开枪开始', 'range.streak': '连中 ×{streak}', 'range.score': '{points} 分',
+    'range.center': '靶心 +3', 'range.outer': '命中 +1', 'range.dark': '暗靶 · 0 分',
+    'range.complete': '试射结束', 'range.record': '新纪录 · {points} 分', 'range.best': '最佳 · {points} 分',
+    'range.hits': '命中', 'range.bulls': '靶心', 'range.longest': '最多连中', 'range.shots': '开火次数',
+    'range.split': '靶心 {bulls} 次 × 3  +  外圈 {outer} 次 × 1', 'range.again': '再练一次',
+    'range.rules': '在射击区内移动，只有亮靶计分。脱靶或击中暗靶会中断连中。每张地图、阵营和难度分别记录最高分。',
+    'range.slots': '手枪 · 步枪 · 狙击枪', 'range.fire': '开火', 'range.ads': '瞄准 · 开镜',
+    'range.touch': '滑动场景瞄准，也可以拖动开火键跟枪。长按「切换」，滑到要用的枪上松手。点地图暂停。',
+    'range.review': '试射回放', 'range.highlight': '最佳片段',
+    'range.group': '弹着分布', 'group.all': '全部', 'group.bulls': '靶心', 'group.outer': '外圈',
+    'group.miss': '未得分', 'group.mean': '命中平均偏差',
+    'range.chart': '开火 {shots} 发，命中 {hits} 发，命中点到靶心的平均距离为 {mean}。',
+    'range.plot': '以开枪时的亮靶为准。虚线圈距靶心 90 厘米。',
+    'range.hidden': '有 {hidden} 发未绘出，其中 {dark} 发击中暗靶。',
+    'range.keys': '<b>2 – 4</b> 选择枪械 &nbsp;·&nbsp; <b>{bindQ}</b> 切枪 &nbsp;·&nbsp; <b>{bindR}</b> 换弹',
+    'range.pad': '<b>LB / RB</b> 切枪 &nbsp;·&nbsp; <b>LT</b> 瞄准 &nbsp;·&nbsp; <b>X</b> 换弹',
     'signal.us': '我方', 'signal.them': '对方',
     'signal.extra': '加时', 'review.neutral': '无人占领',
     'signal.meta': '3 对 3 · 2 分钟',
@@ -5521,9 +5570,9 @@ class Effects {
     L.peak = intensity; L.t = dur; L.dur = dur;
     L.burst = burst;
   }
-  impact(x, y, z, nx, ny, nz, col) {
+  impact(x, y, z, nx, ny, nz, col, mark=true) {
     const mat=col?.mat || 'concrete';
-    this.decals.add(this.game.world,col,x,y,z,nx,ny,nz,rand(.13,.2),Math.random()*TAU);
+    if(mark) this.decals.add(this.game.world,col,x,y,z,nx,ny,nz,rand(.13,.2),Math.random()*TAU);
     const metal = mat === 'metal', n = metal ? 9 : 5;
     // Start just off the hit face so a tumbling chip can bounce back.
     const sx=x+nx*.004,sy=y+ny*.004,sz=z+nz*.004;
@@ -5994,6 +6043,7 @@ class Player {
 
     const fromX=b.pos.x, fromZ=b.pos.z;
     movePlayer(g.world,b,wx*speed,wz*speed,acc,dt,this.shield>0 ? null : g.enemies.list);
+    if(g.rangeMode) g.range.round.constrain(b);
     if (b.lift !== 0) this.stepOff = clamp(this.stepOff - b.lift, -0.7, 0.7);
     this.stepOff = damp(this.stepOff, 0, 13, dt);
     if (b.landed > 3) {
@@ -6178,6 +6228,14 @@ class WeaponSystem {
       sniper: { owned: false, mag: 0, reserve: 0 },
     };
     this.frags = 1; this.smokes = 1;
+    if(this.game.rangeMode) {
+      this.frags=this.smokes=0;
+      this.inv.knife.owned=false;
+      for(const id of ['pistol','ar','sniper']) {
+        const d=WEAPONS[id];
+        this.inv[id]={owned:true,mag:d.mag,reserve:d.reserveMax};
+      }
+    }
     this.current = 'ar'; this.prevWeapon = 'pistol'; this.lastGun = 'ar';
     this.resetTransient();
   }
@@ -6354,6 +6412,7 @@ class WeaponSystem {
   select(id) {
     const g = this.game, d = WEAPONS[id];
     if (!d || !g.player.alive) return;
+    if(g.rangeMode && d.kind!=='gun') return;
     if (d.kind === 'nade' && this.count(id) <= 0) { g.ui.message(tr('msg.noNade', { name: weaponName(id) })); g.sound.deny(); return; }
     if (d.kind !== 'nade' && !this.inv[id].owned) { g.ui.message(tr('msg.notOwned', { name: weaponName(id) })); g.sound.deny(); return; }
     if (id==='smoke') g.grenades.prepareSmoke();
@@ -6409,7 +6468,7 @@ class WeaponSystem {
   }
   throwNade(type) {
     const g = this.game;
-    if (!g.player.alive || this.throwCool > 0 || this.pendingThrow) return;
+    if (g.rangeMode || !g.player.alive || this.throwCool > 0 || this.pendingThrow) return;
     if (this.count(type) <= 0) { g.ui.message(tr('msg.noNade', { name: weaponName(type) })); g.sound.deny(); return; }
     if (type==='smoke') g.grenades.prepareSmoke();
     this.fireBuf = 0;
@@ -6458,7 +6517,8 @@ class WeaponSystem {
     const il = 1 / Math.hypot(dx0, dy0, dz0), dx = dx0 * il, dy = dy0 * il, dz = dz0 * il;
     const ox = cam.position.x, oy = cam.position.y, oz = cam.position.z, maxD = 420;
 
-    const {entry,exit,surface,target:eh,scale:penMult}=playerShot(W,g.enemies,cam.position,dx,dy,dz,d.scoped,maxD);
+    const targets=g.rangeMode ? g.range.round : g.enemies;
+    const {entry,exit,surface,target:eh,scale:penMult}=playerShot(W,targets,cam.position,dx,dy,dz,d.scoped,maxD);
     let endT=eh?.t ?? surface?.t ?? 160;
     if (entry) {
       g.fx.impact(ox+dx*entry.t,oy+dy*entry.t,oz+dz*entry.t,entry.nx,entry.ny,entry.nz,entry.col);
@@ -6469,13 +6529,14 @@ class WeaponSystem {
     if (surface) {
       const {t,nx,ny,nz,col}=surface;
       g.fx.impact(ox+dx*t,oy+dy*t,oz+dz*t,nx,ny,nz,col);
-      if (col.drum) g.map.hitDrum(col.drum,d.dmg*penMult);
+      if (col.drum && !g.rangeMode) g.map.hitDrum(col.drum,d.dmg*penMult);
     } else if (!eh && dy < -0.001) {
       const tw = (CFG.waterY - oy) / dy;
       if (g.map.key === 'pier' && tw > 0 && tw < maxD && oz + dz * tw > g.map.bounds.maxZ) { g.fx.splash(ox + dx * tw, oz + dz * tw); endT = tw; }
     }
 
-    if (eh) {
+    if (g.rangeMode) g.range.shot(eh,cam.position,dx,dy,dz,endT);
+    else if (eh) {
       const fall = d.falloff, fk = eh.t <= fall[0] ? 1 : eh.t >= fall[1] ? fall[2] : lerp(1, fall[2], (eh.t - fall[0]) / (fall[1] - fall[0]));
       const mult = eh.zone === 'head' ? d.head : eh.zone === 'legs' ? d.leg : 1;
       const px = ox + dx * eh.t, py = oy + dy * eh.t, pz = oz + dz * eh.t;
@@ -6670,7 +6731,7 @@ class WeaponSystem {
       // Refill on that tick so a full indicator never precedes the ammo.
       if (this.reloadT+1e-7 >= d.reload) {
         const st = this.inv[this.current], n = Math.min(d.mag - st.mag, st.reserve);
-        st.mag += n; st.reserve -= n; this.reloading = false; this.resetMag();
+        st.mag += n; if(!g.rangeMode) st.reserve -= n; this.reloading = false; this.resetMag();
       }
     }
 
@@ -7785,6 +7846,7 @@ class EnemyAI {
     this.shotGap = (60 / R0.rpm) * 1.15;
     this.nadeCool = rand(6, 10); this.scanT = 0; this.sayAt = -9; this.warnAt = -9; this.aware = 0; this.campT = 0; this.threats.length = 0;
     this.camp.copy(g.player ? g.player.body.pos : map.spawn);
+    if (g.rangeMode) return;
     if (g.signalMode) {
       if (deploy) g.signal.start((slot,spawn,faction) =>
         new Enemy(this,slot,CALLSIGNS[faction][slot],{...spawn,faction}));
@@ -8428,7 +8490,7 @@ class UIManager {
       const keys=g.input.lookKeys;
       this.$('look-help').textContent=tr('msg.recenter')+(keys ? ' '+tr('msg.arrows',{keys}) : '');
     }
-    this.$('btn-retry').textContent = tr(stage ? 'stage.retry' : 'btn.retry');
+    this.$('btn-retry').textContent = tr(g.rangeMode ? 'range.again' : stage ? 'stage.retry' : 'btn.retry');
     this.$('btn-restart').hidden = !stage;
   }
 
@@ -8486,9 +8548,13 @@ class UIManager {
   legend(el) {
     el.textContent = '';
     for (const [cap, key] of padHints ? PAD_LEGEND : KEY_LEGEND) {
+      const range=this.game.rangeMode;
+      if(range && ['k.frag','k.smoke','k.use','k.buy','pad.knife'].includes(key)) continue;
       const row = document.createElement('div'), k = document.createElement('kbd');
-      k.textContent = padHints ? cap : binds.legend(key,tr) || (cap[0] === '@' ? tr(cap.slice(1)) : cap);
-      row.appendChild(k); row.appendChild(document.createTextNode(tr(this.game.signalMode && key==='k.use' ? 'signal.command' : key))); el.appendChild(row);
+      k.textContent = range && key==='k.slots' ? '2 – 4' : padHints ? cap : binds.legend(key,tr) || (cap[0] === '@' ? tr(cap.slice(1)) : cap);
+      let label=this.game.signalMode && key==='k.use' ? 'signal.command' : key;
+      if(range && ['k.slots','k.fire','k.ads'].includes(key)) label='range.'+key.slice(2);
+      row.append(k,document.createTextNode(tr(label))); el.appendChild(row);
     }
   }
 
@@ -8512,7 +8578,7 @@ class UIManager {
       this.$('continue-site').textContent = site + (run.stage ? ' · ' + formatTime(run.stage.elapsed) : '') +
         (g.progress.temporary ? ' · '+tr('run.tab') : '');
     }
-    this.$('btn-deploy').textContent = tr(resume.hidden ? 'btn.deploy' : 'run.fromStart');
+    this.$('btn-deploy').textContent = tr(g.rangeMode ? 'range.start' : resume.hidden ? 'btn.deploy' : 'run.fromStart');
     this.$('btn-deploy').disabled = !!g.pendingSite || !!g.contextLost || !!g.pendingRun;
     status.classList.toggle('err',error);
     status.textContent = tr(g.contextLost ? 'msg.graphicsLost'
@@ -8529,10 +8595,11 @@ class UIManager {
     this.markChoice('diff', current);
     this.$('profile-side').textContent = tr('side.' + g.faction);
     this.$('profile-name').textContent = tr('suit.' + g.actorName);
-    this.$('diff-desc').textContent = tr('diff.' + current + '.desc') + ' ' + tr('diff.recover', {s: Difficulty.def.regen});
+    this.$('diff-desc').textContent = g.rangeMode ? tr('range.'+current) : tr('diff.' + current + '.desc') + ' ' + tr('diff.recover', {s: Difficulty.def.regen});
     const touch = g.input?.touch.enabled;
     this.siteStatus();
     const brief = this.$('mission-brief');
+    if (g.rangeMode) return g.range.brief(this);
     if (g.rescueMode) {
       this.$('mission-meta').textContent = tr(g.story + '.meta', {n: map.missions[g.faction].targets.length});
       brief.innerHTML = this.storyText(map.key);
@@ -8574,8 +8641,13 @@ class UIManager {
     this.el.objSide.className = 'side-tag ' + g.faction;
     this.el.hud.classList.toggle('escorting', g.rescueMode);
     this.el.hud.classList.toggle('signaling', g.signalMode);
+    this.el.hud.classList.toggle('practicing',g.rangeMode);
+    this.$('range-cue').hidden=this.$('range-direction').hidden=true;
+    for(const el of document.querySelectorAll('.touch-directions')) el.textContent=tr(g.rangeMode?'range.touch':'touch.play');
+    this.$('btn-review').textContent=this.$('replay-title').textContent=tr(g.rangeMode?'range.review':'review.title');
+    this.$('replay-highlight').textContent=tr(g.rangeMode?'range.highlight':'review.highlight');
     this.el.timer.dataset.limit = g.rescueMode ? ' / ' + formatTime(g.rescue.par) : '';
-    this.$('hint').innerHTML = tr(g.signalMode ? 'signal.hotkeys' : g.rescueMode ? 'rescue.hint' : 'hud.hint');
+    this.$('hint').innerHTML = tr(g.rangeMode ? padHints ? 'range.pad' : 'range.keys' : g.signalMode ? 'signal.hotkeys' : g.rescueMode ? 'rescue.hint' : 'hud.hint');
     this.$('pause-identity').textContent = [tr('site.' + g.map.key), tr('mode.' + (g.rescueMode ? g.story : g.mode)), tr('suit.' + g.actorName)].join(' · ');
     this.$('interaction').classList.add('hidden');
     this.$('obj-guide').hidden = true;
@@ -8672,11 +8744,20 @@ class UIManager {
     this.destinationButtons();
     const toggle = this.$('guide-switch');
     const tracking=g.routeGuide.cacheRoute;
-    toggle.hidden = g.signalMode || !g.manifest.target || g.manifest.found;
+    toggle.hidden = g.rangeMode || g.signalMode || !g.manifest.target || g.manifest.found;
     toggle.textContent = (g.input.touch.enabled ? '' : (padHints ? 'X' : keyLabel('KeyQ'))+'  ·  ') + tr(tracking ? (g.rescueMode?'guide.story':'guide.cancel') : 'guide.cache');
     toggle.setAttribute('aria-pressed',String(tracking));
     this.$('map-scale').style.width=g.rescue.sheet(sheet)*20+'px';
     const label = tr('suit.' + g.actorName) + ' · ' + tr('diff.' + g.difficulty);
+    if (g.rangeMode) {
+      const r=g.range.round;
+      this.$('help-mission').innerHTML =
+        row(label,tr('mode.range')+' · '+tr('range.score',r),true) +
+        row(tr('help.objective'),tr('range.brief')+' '+tr('range.'+g.difficulty)) +
+        row(tr('range.gear'),tr('range.rules')) +
+        row(tr('range.best',{points:g.range.best}),tr('st.shots',g.stats));
+      return;
+    }
     if (g.signalMode) {
       const match=g.signal, round=match.round;
       const stops=match.beacons.map((pos,i)=>'<li'+(i<round.leg?' class="done"':'')+'>'+('ABC'[i])+' · '+g.zone(pos)+'</li>').join('');
@@ -8803,13 +8884,14 @@ class UIManager {
   showBoard(open) {
     const button=this.$('btn-board'), board=this.$('end-board');
     const g=this.game;
-    button.hidden=!g.signalMode && !g.combat?.rows.size;
+    button.hidden=!g.range?.samples?.length && !g.signalMode && !g.combat?.rows.size;
     if(button.hidden) open=false;
     button.setAttribute('aria-expanded',String(open));
-    button.textContent=tr(open?'signal.personal':g.signalMode?'signal.board':'combat.title');
+    button.textContent=tr(open?'signal.personal':g.rangeMode?'range.group':g.signalMode?'signal.board':'combat.title');
     board.hidden=!open;
     this.el.end.classList.toggle('show-board',open);
     if(!open) board.replaceChildren();
+    else if(g.rangeMode) g.range.report(board);
     else if(g.signalMode) g.signal.board.render(board,tr);
     else g.combat.render(board,g,tr);
     this.el.end.querySelector('.end-body').scrollTop=0;
@@ -8835,7 +8917,12 @@ class UIManager {
     accuracy.parentElement.setAttribute('aria-label',tr('st.acc')+' · '+counts);
     this.$('st-time').textContent = formatTime(g.elapsed);
     this.$('st-cash').textContent = money(g.player.cash); this.$('st-dmg').textContent = String(Math.round(s.damageTaken));
-    if (g.signalMode) {
+    for(const [id,key] of [['kills','hits'],['hs','bulls'],['cash','longest'],['dmg','shots']]) {
+      const label=this.$('st-'+id).nextElementSibling;
+      label.textContent=tr(g.rangeMode?'range.'+key:label.dataset.i18n);
+    }
+    if (g.rangeMode) g.range.result(this);
+    else if (g.signalMode) {
       const match=g.signal, r=match.round;
       title.textContent=tr(r.winner==='draw' ? 'signal.draw' : win ? 'signal.win' : 'signal.loss');
       this.$('end-sub').textContent=tr('signal.result',r);
@@ -8986,6 +9073,7 @@ class UIManager {
     }
     if (g.rescueMode) g.rescue.plot(plot);
     if (g.signalMode) g.signal.plot(plot);
+    if (g.rangeMode) g.range.plot(plot);
     ctx.fillStyle = '#eef3f8'; ctx.beginPath(); ctx.moveTo(c, c - 13); ctx.lineTo(c + 9, c + 9); ctx.lineTo(c, c + 4); ctx.lineTo(c - 9, c + 9); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = '#0b1520'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = 'rgba(238,243,248,0.85)'; ctx.font = '700 20px "Segoe UI", Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -9007,7 +9095,7 @@ class UIManager {
     }
     if (g.state !== 'playing' || help) return;
     const seconds = g.rescueMode ? Math.ceil(g.elapsed) : Math.floor(g.elapsed);
-    if (seconds !== this.cache.seconds) {
+    if (!g.rangeMode && seconds !== this.cache.seconds) {
       this.cache.seconds = seconds;
       E.timer.textContent = formatTime(seconds);
       E.timer.classList.toggle('late', g.rescueMode && seconds > g.rescue.par);
@@ -9035,7 +9123,8 @@ class UIManager {
     const aw = g.enemies.aware, nz = P.noiseLevel();
     if (this.cache.aw !== aw) { this.cache.aw = aw; E.aware.textContent = tr('hud.aware.' + aw); E.aware.className = 'aware a' + aw; }
     if (this.cache.nz !== nz) { this.cache.nz = nz; E.noise.className = 'n' + nz; }
-    if (g.signalMode) g.signal.showHud(this);
+    if (g.rangeMode) g.range.showHud(this);
+    else if (g.signalMode) g.signal.showHud(this);
     else if (g.rescueMode) this.updateRescue();
     else {
       g.search.showHud(this);
@@ -9062,7 +9151,7 @@ class UIManager {
     if (loading) this.style('loadingPct', E.ammo, '--reload', Math.min(99.9,100*W.reloadT/d.reload).toFixed(1)+'%');
     if (d.kind === 'gun') {
       const st = W.inv[W.current];
-      this.text('mag', E.mag, String(st.mag)); this.text('res', E.res, String(st.reserve));
+      this.text('mag', E.mag, String(st.mag)); this.text('res', E.res, g.rangeMode ? '∞' : String(st.reserve));
       this.cls('maglow', E.mag, 'low', !W.reloading && st.mag <= Math.ceil(d.mag * 0.25));
     } else {
       const nade = d.kind === 'nade';
@@ -9158,7 +9247,7 @@ class Game {
     this.pendingSite = null; this.failedSite = assets.failedSite;
     this.loading = new Map();
     this.styles = { ct: SUITS.ct[0], t: SUITS.t[0] };
-    if (['classic','signal'].includes(pref.mode)) this.mode = pref.mode;
+    if (['classic','signal','range'].includes(pref.mode)) this.mode = pref.mode;
     for (const f of ['ct', 't']) if (SUITS[f].includes(pref[f])) this.styles[f] = pref[f];
     if (pref.faction === 't') this.faction = 't';
     WEAPONS.ar = RIFLES[this.faction === 't' ? 'ak' : 'm4'];
@@ -9213,6 +9302,7 @@ class Game {
     this.rescue = new Rescue(this);
     this.search = new ClassicSearch(this);
     this.signal = new SignalMatch(this);
+    this.range = new ShootingRange(this);
     this.fitting = new FittingRoom(assets.cast);
     this.fitting.choose(this.actorName);
     this.fitting.onChange = () => { this.dirty = true; };
@@ -9271,11 +9361,12 @@ class Game {
   get rescueMode() { return this.mode === 'rescue'; }
   get routeGuide() { return this.mode==='classic' ? this.search : this.rescue; }
   get signalMode() { return this.mode === 'signal'; }
+  get rangeMode() { return this.mode === 'range'; }
   get mission() { return this.map.missions[this.faction]; }
   get story() { return this.mission.delivery ? 'delivery' : 'rescue'; }
-  get spawn() { return this.signalMode ? this.signal.spawn : this.rescueMode ? (this.stage?.spawn || this.mission.spawn) : this.map.spawn; }
+  get spawn() { return this.rangeMode ? rangeSpawn(this.map.key) : this.signalMode ? this.signal.spawn : this.rescueMode ? (this.stage?.spawn || this.mission.spawn) : this.map.spawn; }
   get levelTitle() {
-    if (this.rescueMode || this.signalMode) return tr('site.' + this.map.key);
+    if (this.rescueMode || this.signalMode || this.rangeMode) return tr('site.' + this.map.key);
     return this.map.key === 'pier' || this.level > LEVELS.length
       ? levelName(this.level) : tr('classic.' + this.level);
   }
@@ -9402,7 +9493,7 @@ class Game {
   }
 
   setMode(mode) {
-    if (this.state !== 'menu' || !['classic', 'rescue', 'signal'].includes(mode)) return;
+    if (this.state !== 'menu' || !['classic', 'rescue', 'signal', 'range'].includes(mode)) return;
     this.sound.init(); this.mode = mode;
     for (const id of ['start-keys','help-keys','pause-keys']) this.ui.legend(this.ui.$(id));
     this.player.reset(false); this.enemies.reset(1);
@@ -9493,6 +9584,7 @@ class Game {
   beginLevel(n, mode, run=null) {
     const P = this.player, W = this.weapons;
     this.signal.stop();
+    this.range.stop();
     if (run) {
       this.medals=run.medals;
       this.completed=run.completed;
@@ -9513,8 +9605,9 @@ class Game {
     this.deathBy = ''; this.deathType = ''; this.arrival = this.rescueMode ? 3.75 : 0;
     this.stats = stage ? { ...stage.stats } : { shots: 0, hits: 0, headshots: 0, kills: 0, damageTaken: 0 };
     this.fx.reset(); this.grenades.reset(); this.map.resetProps(); this.loot.reset(stage);
-    this.manifest.reset(this.signalMode ? 0 : n); this.enemies.reset(n,true);
-    this.combat=this.signalMode ? null : new CombatReport(this.enemies.list.length,stage);
+    if(this.rangeMode) this.range.start();
+    this.manifest.reset(this.signalMode || this.rangeMode ? 0 : n); this.enemies.reset(n,true);
+    this.combat=this.signalMode || this.rangeMode ? null : new CombatReport(this.enemies.list.length,stage);
     if (stage) for (const idx of stage.cleared) {
       const e = this.enemies.list[idx];
       e.alive = false; e.state = 'dead'; e.deadT = 11; e.group.visible = false;
@@ -9528,7 +9621,7 @@ class Game {
     this.ui.clearTransient(); this.input.release();
     this.replay.tape.start(this);
     this.camera.fov = this.viewSettings.fov; this.camera.updateProjectionMatrix();
-    this.bannerDue = true; this.ui.refreshMission();
+    this.bannerDue = !this.rangeMode; this.ui.refreshMission();
     if (mode==='restart' && this.rescueMode) this.progress.save();
   }
 
@@ -9548,7 +9641,7 @@ class Game {
   }
   nextLevel() {
     if (this.state !== 'won') return;
-    if (this.signalMode) { this.launch(1,'new'); return; }
+    if (this.signalMode || this.rangeMode) { this.launch(1,'new'); return; }
     if (!this.maps[this.siteFor(this.level+1)]) {
       if (this.loading.has(this.siteFor(this.level+1))) return;
       this.prepareNext(); this.ui.showEnd(true,true); return;
@@ -9557,7 +9650,7 @@ class Game {
     else this.launch(this.level + 1, 'next');
   }
   retryLevel(restart = false) {
-    if (this.state === 'dead' || this.state === 'paused') this.launch(this.level, this.signalMode ? 'new' : restart ? 'restart' : 'retry');
+    if (this.state === 'dead' || this.state === 'paused') this.launch(this.level, this.signalMode || this.rangeMode ? 'new' : restart ? 'restart' : 'retry');
   }
   endPrimary() { if (this.state === 'won') this.nextLevel(); else if (this.state === 'dead') this.retryLevel(); }
 
@@ -9570,6 +9663,7 @@ class Game {
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
     this.level = 1; this.checkpoint = null; this.stage = null; this.endT = 0;
     this.signal.stop();
+    this.range.stop();
     this.rescue.reset(false);
     this.search.reset();
     this.map.resetProps();
@@ -9616,7 +9710,7 @@ class Game {
   }
   resume() { if (this.state === 'paused') this.enterPlay(); }
   openShop() {
-    if (this.state !== 'playing' || !this.player.alive) return;
+    if (this.rangeMode || this.state !== 'playing' || !this.player.alive) return;
     this.state = 'shop'; this.input.release(); this.ui.$('shop-note').textContent = '';
     const w=this.weapons,cash=this.player.cash;
     const dry=w.dry(w.current), cost=dry?CFG.eco[w.current]:CFG.eco.ar;
@@ -9703,10 +9797,17 @@ class Game {
   finish() {
     if (this.state !== 'playing') return;
     this.replay.tape.record(this,true);
-    const win = this.signalMode ? this.signal.round.winner === 'home' : this.endWin && this.player.alive;
+    const win = this.signalMode ? this.signal.round.winner === 'home' : this.rangeMode || (this.endWin && this.player.alive);
     this.state = win ? 'won' : 'dead'; this.input.release();
     this.dirty = true;
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+    if (this.rangeMode) {
+      this.lastBonus=0;
+      this.range.finish();
+      this.ui.showEnd(true);
+      this.sound.ui(1);
+      return;
+    }
     if (this.signalMode) {
       this.lastBonus=0;
       this.signal.finish();
@@ -9734,9 +9835,13 @@ class Game {
 
   step(dt, elapsed = dt, dragX, dragY) {
     // Count active play at wall-clock speed, excluding the end animation.
-    if (this.endT <= 0) this.elapsed += elapsed;
+    this.time += dt;
+    if (this.rangeMode) {
+      this.range.tick(elapsed);
+      if(this.state!=='playing') return;
+    } else if (this.endT <= 0) this.elapsed += elapsed;
     const shots = this.stats.shots;
-    this.time += dt; this.player.update(dt,dragX,dragY);
+    this.player.update(dt,dragX,dragY);
     this.sound.setListener(this.camera.position.x,this.camera.position.y,this.camera.position.z,this.camera.rotation.y);
     this.weapons.update(dt); this.grenades.update(dt);
     this.player.avatar.update(dt);
@@ -9746,7 +9851,7 @@ class Game {
       if (this.input.fire || this.weapons.slashT>=0 || this.stats.shots !== shots) this.arrival = 0;
     }
     if (this.signalMode) this.signal.tick(dt);
-    else if (this.arrival <= 0) this.enemies.update(dt);
+    else if (!this.rangeMode && this.arrival <= 0) this.enemies.update(dt);
     this.loot.update(); this.manifest.update(); this.fx.update(dt);
     if (this.rescueMode) this.rescue.update(dt);
     else if (this.mode==='classic') this.search.update(dt);

@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+
+export async function checkRange(page) {
+  const result=await page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT,{weapons:w,input:i,player:p,range,replay,ui}=g;
+    const {mode,faction,difficulty}=g, site=g.map.key, {fallback}=i, {init,ready}=g.sound;
+    const check=(ok,what)=>{ if(!ok) throw Error(what+' / '+range.key); };
+    const campaign=()=>JSON.stringify(Object.keys(localStorage)
+      .filter(k=>k.startsWith('midnight-port.run.') || k==='midnight-port.best' || k==='midnight-port.signal.v1')
+      .sort().map(k=>[k,localStorage.getItem(k)]));
+    const records=campaign(),best=JSON.stringify(g.best);
+    const advance=n=>{for(let j=0;j<n;j++) g.step(.04);};
+    const games=[];
+    let seeks=0,lines=0;
+    i.fallback=true;
+    g.sound.init=()=>{};g.sound.ready=false;
+    try {
+      g.setMode('range');
+      for(const map of g.maps) {
+        await g.setSite(map.key);
+        for(const side of ['ct','t']) for(const difficulty of ['easy','normal','hard']) {
+          g.setFaction(side);g.setDifficulty(difficulty);
+          g.start();
+          const round=range.round, {dx,dz}=round.line, cash=p.cash;
+          const shoot=(plate,offset=0)=>{
+            const x=plate.x-dz*offset-p.eye.x, z=plate.z+dx*offset-p.eye.z;
+            p.yaw=Math.atan2(-x,-z); p.pitch=Math.atan2(plate.y-p.eye.y,Math.hypot(x,z));
+            i.firePressed=true;
+            g.step(.005);ui.update(.005);
+          };
+          check(!g.enemies.list.length && !g.signal.allies.length && !g.manifest.target && !g.combat,'combat in practice');
+          w.select('knife');w.throwNade('frag');g.openShop();
+          check(!w.pending && !w.pendingThrow && g.state==='playing' && w.available('sniper'),'invalid gear');
+          i.ads=true;
+          advance(10);
+          check(!g.elapsed && !round.started && w.ads===1,'timer on entry');
+          // Test both ends of every rail against real level geometry,
+          // including the crouched view from the sides of the firing line.
+          for(const target of round.targets) for(const side of [-1.5,1.5]) for(const f of [-.6,.6])
+            for(const end of [-1.1,1.1]) for(const eye of [1,1.64,2.7]) {
+              const {x,z}=round.line;
+              check(g.world.lineClear(x-dz*side+dx*f,eye,z+dx*side+dz*f,
+                target.x-dz*end,target.y,target.z+dx*end),'obstructed lane');
+              lines++;
+            }
+          shoot(round.targets[round.active]);
+          check(round.points===3 && round.bulls===1 && round.active===1,'opening shot');
+          const stock=w.inv.ar.reserve;
+          w.reload();advance(64);
+          check(!w.reloading && w.inv.ar.mag===30 && w.inv.ar.reserve===stock,'reserve changed');
+          w.select('pistol');advance(12);i.ads=true;advance(6);
+          shoot(round.targets[round.active],.36);
+          check(round.points===4 && round.streak===2,'outer ring');
+          advance(20);
+          shoot(round.targets[2]);
+          check(round.streak===0 && round.points===4 && round.active===3,'inactive plate');
+          w.select('sniper');advance(12);i.ads=true;advance(9);
+          check(w.isScoped,'scope unavailable');
+          shoot(round.targets[round.active]);
+          check(g.stats.shots===4 && g.stats.hits===3 && round.bulls===2 && round.points===7,'shot accounting');
+          const review=side==='ct' && difficulty==='normal';
+          if(review) {
+            advance(445);
+            shoot(round.targets[round.active]);
+            check(round.points===10 && round.streak===2,'late hit');
+            while(round.remaining>.041) g.step(.04);
+          }
+          // No late shot, even if a frame arrives after the deadline.
+          const shots=g.stats.shots;
+          i.firePressed=true;g.step(.04,round.remaining+.002);
+          check(g.state==='won' && g.elapsed===30 && g.stats.shots===shots,'deadline');
+          check(!g.lastBonus && cash===p.cash && !g.stats.kills && !g.stats.headshots,'combat reward');
+          check(range.best===round.points && !ui.$('btn-board').hidden && ui.$('st-cash').textContent==='2','scorecard');
+          ui.$('btn-board').click();
+          const board=ui.$('end-board');
+          check(!board.hidden && board.querySelectorAll('[data-gun]').length===4,'missing shot plot');
+          board.querySelector('[data-gun="pistol"]').click();
+          check(board.querySelector('.shot-stats strong').textContent===g.translate('st.shots',{shots:2,hits:1}),'gun filter');
+          check(range.samples.filter(s=>s.dark).length===1 && range.samples[1].point.side>.2,'group coordinates');
+          ui.$('btn-board').click();
+          games.push([map.key,side,difficulty,round.points]);
+          if(review) {
+            replay.open();
+            check(replay.tape.highlight && !replay.rival && replay.tape.roots.includes(range.field.root),'missing range clip');
+            for(const earlier of [true,false]) {
+              replay.switchTrack(earlier);
+              const hits=replay.track.events.filter(e=>e.kind==='hit' && e.time>=replay.track.startTime);
+              check(hits.length,'empty clip');
+              for(const hit of hits) {
+                replay.seek(hit.time-replay.track.startTime);
+                replay.update(performance.now(),'low');
+                check(ui.$('replay-vitals').textContent===g.translate('range.score',hit) &&
+                  ui.$('replay-event').textContent.includes('+'+hit.value),'score at hit');
+                seeks++;
+              }
+            }
+            replay.close();
+          }
+          g.endPrimary();advance(1);
+          check(range.round!==round && !range.round.started && !range.round.points && !g.stats.shots && !g.elapsed,'retry');
+          g.pause();g.toMenu();
+          check(!range.field.root.visible && !range.round && !replay.tape.nodes.length,'range leaked');
+        }
+      }
+      check(JSON.stringify(g.best)===best && campaign()===records,'overwrote combat records');
+      g.setMode('classic');g.start();g.step(.02);
+      check(g.enemies.list.length && g.combat && w.frags===1 && !w.available('sniper'),'return to combat');
+      g.finish();
+      check(ui.$('st-cash').nextElementSibling.textContent===g.translate('st.cash'),'stale labels');
+      g.toMenu();
+    } finally {
+      if(g.state==='replay') replay.close();
+      if(g.state==='playing') g.pause();
+      if(g.state!=='menu') g.toMenu();
+      g.setMode(mode);g.setFaction(faction);g.setDifficulty(difficulty);await g.setSite(site);
+      g.sound.init=init;g.sound.ready=ready;i.fallback=fallback;
+    }
+    return {games,seeks,lines};
+  });
+  assert.equal(result.games.length,18);
+  assert.equal(result.lines,2160);
+  assert.ok(result.seeks>=6);
+  return result;
+}

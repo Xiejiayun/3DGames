@@ -34,6 +34,7 @@ import { checkPerception } from './check-cs-perception.mjs';
 import { checkBackup, checkFieldSupplies, checkSidearmShop, checkSupplyModels } from './check-cs-backup.mjs';
 import { checkWeather } from './check-cs-weather.mjs';
 import { checkMarks } from './check-cs-marks.mjs';
+import { checkRange } from './check-cs-range.mjs';
 
 // Run after building the self-hosted Three.js bundle.
 const pw = process.env.PLAYWRIGHT_MODULE
@@ -102,6 +103,7 @@ try {
   report.supplyModels = await checkSupplyModels(page);
   report.signalHazards = await checkSignalHazards(page);
   report.signal = await checkSignal(page);
+  report.range = await checkRange(page);
   report.touch = await checkTouch(page);
   await page.locator('[data-mode="classic"]').click();
   await page.locator('[data-site="pier"]').click();

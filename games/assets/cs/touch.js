@@ -98,7 +98,7 @@ export class TouchPad {
     for (const slot of this.slots.children) {
       const id = slot.dataset.slot, item = w.inv[id];
       slot.dataset.stock = !w.available(id) ? '—' : id === 'knife' ? '∞'
-        : item ? item.mag+'/'+item.reserve : String(w.count(id));
+        : item ? item.mag+'/'+(w.game.rangeMode?'∞':item.reserve) : String(w.count(id));
     }
     this.slots.classList.add('picking');
   }

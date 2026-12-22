@@ -1,0 +1,139 @@
+import { Vector3 } from 'three';
+import { RANGE, RangeRound } from './range-rules.js';
+import { RangeField } from './range-field.js';
+import { renderGroup } from './range-report.js';
+
+export class ShootingRange {
+  constructor(game) {
+    this.game=game;
+    this.screen=new Vector3();
+    this.records={};
+    try {
+      const saved=JSON.parse(localStorage.getItem('midnight-port.range'));
+      if(saved && typeof saved==='object' && !Array.isArray(saved)) this.records=saved;
+    } catch { /* Practice also works without browser storage. */ }
+  }
+
+  get key() {
+    const g=this.game;
+    return [g.map.key,g.faction,g.difficulty].join('/');
+  }
+  get best() {
+    const points=this.records[this.key];
+    return Number.isSafeInteger(points) && points>0 ? points : 0;
+  }
+
+  start() {
+    const g=this.game;
+    this.round=new RangeRound(g.map.key,g.difficulty);
+    this.samples=[];
+    this.field??=new RangeField(g);
+    this.field.reset(g.map.key,this.round);
+    this.record=false;
+    this.noticeUntil=0;
+  }
+
+  stop() {
+    if(this.field) this.field.root.visible=false;
+    this.round=null;
+    this.samples=null;
+  }
+
+  tick(elapsed) {
+    const r=this.round;
+    if(!r.started) return;
+    r.advance(elapsed);
+    this.game.elapsed=r.elapsed;
+    this.field.update(r);
+    if(!r.remaining) this.game.finish();
+  }
+
+  shot(hit,{x,y,z},vx,vy,vz,limit) {
+    const g=this.game, r=this.round;
+    const dark=!!hit && hit.lane!==r.active;
+    const point=dark ? null : hit || r.project(r.targets[r.active],x,y,z,vx,vy,vz,limit);
+    const value=r.shoot(hit);
+    this.samples.push({slot:g.weapons.current,point,dark,value});
+    if(!hit) { this.noticeUntil=0; return; }
+    const {dx,dz}=r.line, target=r.targets[hit.lane];
+    g.fx.impact(target.x-dz*hit.side,target.y+hit.height,target.z+dx*hit.side,
+      -dx,0,-dz,{mat:'metal'},false);
+    this.field.strike(hit,r.elapsed);
+    this.field.update(r);
+    this.notice=value===3 ? 'range.center' : value ? 'range.outer' : 'range.dark';
+    this.noticeUntil=r.elapsed+.62;
+    if(!value) return;
+    g.stats.hits++;
+    g.ui.hitmarker(false,hit.bull);
+    g.sound.hitmarker(false,hit.bull);
+    g.replay.tape.event(g.time,'hit',{value,points:r.points,range:Math.round(hit.t)});
+  }
+
+  finish() {
+    if(this.round.points<=this.best) return;
+    this.record=true;
+    this.records[this.key]=this.round.points;
+    try { localStorage.setItem('midnight-port.range',JSON.stringify(this.records)); }
+    catch { /* Keep the record for this session. */ }
+  }
+
+  plot(plot) {
+    const r=this.round, p=r.targets[r.active];
+    plot.route([p],'#ffd27c');
+    plot.pin(p,String(p.lane+1),'#ffd27c',14,true);
+  }
+
+  showHud(ui) {
+    const g=this.game, tr=g.translate, r=this.round;
+    const p=r.targets[r.active], eye=g.camera.position;
+    const meters=Math.round(eye.distanceTo(p));
+    ui.text('rScore',ui.el.objLevel,tr('range.score',r));
+    ui.text('rTime',ui.el.timer,(Math.ceil(r.remaining*10-1e-7)/10).toFixed(1)+'s');
+    ui.cls('rLast',ui.el.timer,'late',r.remaining<=5);
+    ui.text('task',ui.$('obj-task'),tr(r.started?'range.streak':'range.ready',r));
+    ui.text('objc',ui.el.objCount,'◎ '+(p.lane+1)+' · '+meters+' m');
+    ui.style('objf',ui.el.objFill,'transform','scaleX('+(r.remaining/RANGE.seconds).toFixed(3)+')');
+    const cue=ui.$('range-cue');
+    cue.hidden=r.elapsed>=this.noticeUntil;
+    if(!cue.hidden) ui.text('rCue',cue,tr(this.notice));
+
+    // An edge cue only when the next plate is outside the screen or scope.
+    // It never moves the camera or changes the actual aim.
+    const dir=ui.$('range-direction'), v=this.screen.copy(p);
+    g.camera.worldToLocal(v);
+    const x=v.x,y=-v.y,z=-v.z;
+    const {elements:m}=g.camera.projectionMatrix;
+    const zoomed=g.weapons.scopeK>.5;
+    const clipped=zoomed ? Math.hypot(x,y)*m[5]>z*.89*Math.min(1,g.camera.aspect)
+      : Math.abs(x)*m[0]>z*.96 || Math.abs(y)*m[5]>z*.96;
+    dir.hidden=!clipped;
+    if(clipped) {
+      const angle=z<=0 ? (x<0 ? -1 : 1)*Math.PI/2 : Math.atan2(x,-y);
+      ui.style('rDir',dir,'transform','rotate('+angle.toFixed(3)+'rad)');
+    }
+  }
+
+  brief(ui) {
+    const g=this.game, tr=g.translate, brief=ui.$('mission-brief');
+    ui.$('mission-meta').textContent=tr('range.meta');
+    brief.textContent=tr('range.brief');
+    const badge=document.createElement('small');
+    badge.textContent=tr('range.gear')+(this.best?' · '+tr('range.best',{points:this.best}):'');
+    brief.appendChild(badge);
+  }
+
+  report(board) { renderGroup(board,this.samples,this.game.translate); }
+
+  result(ui) {
+    const g=this.game, tr=g.translate, r=this.round;
+    ui.$('end-title').textContent=tr('range.complete');
+    ui.$('end-sub').textContent=tr('range.score',r);
+    ui.$('st-kills').textContent=String(r.hits);
+    ui.$('st-hs').textContent=String(r.bulls);
+    ui.$('st-cash').textContent=String(r.longest);
+    ui.$('st-dmg').textContent=String(g.stats.shots);
+    ui.$('end-note').textContent=tr('range.split',{outer:r.hits-r.bulls,bulls:r.bulls});
+    ui.$('end-next').textContent=tr(this.record?'range.record':'range.best',{points:this.best});
+    ui.$('btn-next').textContent=tr('range.again');
+  }
+}

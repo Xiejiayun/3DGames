@@ -616,6 +616,7 @@ export class Rescue {
     const plot=new TacticalPlot(ctx,project,pos,null,scale), k=plot.size;
     this.sheetPins=[];
     if (this.game.signalMode) this.game.signal.plot(plot);
+    else if (this.game.rangeMode) this.game.range.plot(plot);
     else if (this.game.mode==='classic') this.game.search.draw(plot,map.mapScale*s);
     else this.plot(plot);
     const {target,found,icon}=this.game.manifest;

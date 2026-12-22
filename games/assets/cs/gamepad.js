@@ -184,7 +184,7 @@ export class GamepadInput {
     if(pressed&B.menu) {g.pause();return;}
     if(pressed&B.view) {i.release();this.map=true;return;}
     if(!p.alive) {this.release();return;}
-    if(pressed&B.shop) {g.openShop();return;}
+    if(!g.rangeMode && pressed&B.shop) {g.openShop();return;}
     this.forward=-move.y;
     this.strafe=move.x;
     this.turn=look.x*3.8;

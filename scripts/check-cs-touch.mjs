@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+
+// Chromium drives actual touch contacts so pointer capture, overlays and
+// release-on-interrupt are tested together with the game's input bindings.
+export async function checkTouch(page) {
+  const initial = page.viewportSize(), cdp = await page.context().newCDPSession(page);
+  const enable = enabled => cdp.send('Emulation.setTouchEmulationEnabled', {enabled,maxTouchPoints:5});
+  const send = (type,...touchPoints) => cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+  const center = async (selector,id=1) => {
+    const el = page.locator(selector);
+    await el.scrollIntoViewIfNeeded();
+    const box = await el.boundingBox();
+    assert.ok(box, selector);
+    return {id,x:box.x+box.width/2,y:box.y+box.height/2};
+  };
+  const tap = async selector => {
+    await send('touchStart',await center(selector));
+    await send('touchEnd');
+  };
+  try {
+    await enable(true);
+    await page.setViewportSize({width:844,height:390});
+    await tap('[data-mode="rescue"]');
+    await tap('#btn-deploy');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing' && MIDNIGHT_PORT.input.touch.enabled);
+    const start = await page.evaluate(()=>MIDNIGHT_PORT.player.yaw);
+    const stick = await center('#touch-stick'), shoot = await center('[data-pad="action"]',2);
+    const slow = {...stick,y:stick.y-16}, fast = {...stick,y:stick.y-42};
+    await send('touchStart',slow);
+    await page.waitForFunction(()=>MIDNIGHT_PORT.player.speed>1);
+    const walk = await page.evaluate(()=>MIDNIGHT_PORT.player.speed);
+    assert.ok(walk<3.2,'light stick movement must stay slow');
+    await send('touchMove',fast);
+    await page.waitForFunction(()=>MIDNIGHT_PORT.player.sprinting);
+    await send('touchStart',fast,shoot);
+    await send('touchMove',fast,{...shoot,x:shoot.x-40});
+    await page.waitForFunction(yaw=>{
+      const g=MIDNIGHT_PORT;
+      return g.stats.shots>0 && Math.abs(g.player.yaw-yaw)>.04 && g.player.moving;
+    },start);
+    await send('touchCancel');
+    await page.waitForFunction(()=>!MIDNIGHT_PORT.input.touch.contacts.size && !MIDNIGHT_PORT.input.fire && !MIDNIGHT_PORT.player.moving);
+    await tap('[data-pad="aim"]');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.weapons.ads>.6);
+    await tap('[data-pad="reload"]');
+    assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.input.ads || document.querySelector('[data-pad="aim"]').classList.contains('pressed')),false);
+    await tap('[data-pad="map"]');
+    await page.locator('#help').waitFor({state:'visible'});
+    const frozen = await page.evaluate(()=>MIDNIGHT_PORT.time);
+    await tap('#guide-switch');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.rescue.atCache);
+    await page.setViewportSize({width:390,height:844});
+    assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.time),frozen);
+    await tap('#touch-back');
+    await page.waitForFunction(t=>MIDNIGHT_PORT.time>t,frozen);
+    const swap = await center('[data-pad="next"]');
+    await send('touchStart',swap);
+    await page.locator('#slots.picking').waitFor({state:'visible'});
+    await send('touchMove',await center('[data-slot="pistol"]'));
+    await send('touchEnd');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.weapons.current==='pistol');
+    await send('touchStart',swap);
+    await page.locator('#slots.picking').waitFor({state:'visible'});
+    await send('touchMove',await center('[data-slot="smoke"]'));
+    await send('touchCancel');
+    await page.locator('#slots').waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.weapons.pending),null);
+    await tap('[data-pad="next"]');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.weapons.current==='ar');
+    const cash = await page.evaluate(()=>MIDNIGHT_PORT.player.cash);
+    await tap('[data-pad="shop"]');
+    await page.locator('#shop').waitFor({state:'visible'});
+    assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.player.cash),cash,'tap through the shop overlay');
+    await tap('#shop-close');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');
+    await tap('[data-pad="pause"]');
+    await page.locator('#pause').waitFor({state:'visible'});
+    await tap('#btn-menu');
+    await page.locator('#start').waitFor({state:'visible'});
+    return {walk,multitouch:true,map:true};
+  } finally {
+    await enable(false);
+    await cdp.detach();
+    await page.setViewportSize(initial);
+  }
+}

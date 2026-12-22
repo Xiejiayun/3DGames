@@ -277,9 +277,11 @@
 #touch-controls,#touch-back,.touch-directions{display:none}
 .touch-mode #view,.touch-mode [data-pad]{touch-action:none;-webkit-touch-callout:none}
 .touch-mode .touch-directions{display:block;font-size:13px;line-height:1.5}
+.touch-mode{
+  --size:clamp(44px,7.6vmin,60px);--low:max(62px,env(safe-area-inset-bottom));
+}
 .touch-mode #hud:not(.hidden)+#touch-controls{
   display:block;position:fixed;inset:0;z-index:8;pointer-events:none;
-  --size:clamp(44px,7.6vmin,60px);--low:max(62px,env(safe-area-inset-bottom));
 }
 .touch-mode #touch-controls [data-pad],.touch-mode #interaction{
   pointer-events:auto;cursor:pointer;color:#fff;border:1px solid #cbe4f780;
@@ -295,6 +297,8 @@
 }
 #touch-stick i{width:40%;height:40%;border-radius:50%;background:#dcf2ff7d;border:1px solid #e1f9ffad}
 #touch-stick::before{content:"⌃";position:absolute;top:3px;font-size:18px}
+#touch-stick.sprint::before{color:#ffc467;text-shadow:0 -6px 0 currentColor}
+#touch-stick.sprint i{border-color:#ffd990;background:#f3ac56a6}
 .touch-tools{position:absolute;top:12px;right:max(12px,env(safe-area-inset-right));display:flex;gap:6px}
 .touch-tools button{min-width:44px;min-height:40px;border-radius:5px}
 .touch-actions{
@@ -315,6 +319,23 @@
 .touch-mode #touch-back{display:inline-block;font-size:12px;padding:10px 18px;letter-spacing:.07em}
 .touch-mode .help-foot span,.touch-mode #hint,.touch-mode #enemy-count,.touch-mode #status-row,
 .touch-mode #slots,.touch-mode #inv,.touch-mode #banner,.touch-mode #center-msg,.touch-mode #tip{display:none}
+.touch-mode #slots.picking{
+  display:grid;grid-template-columns:repeat(3,1fr);gap:0;position:fixed;
+  right:max(3vw,12px);bottom:calc(var(--low) + 2 * var(--size) + 12px);
+  max-width:none;width:clamp(186px,32vw,232px);padding:4px;
+  background:#061324ed;border:1px solid #b5dbed77;border-radius:8px;box-shadow:0 4px 16px #0007
+}
+.touch-mode #slots.picking .slot{display:grid;place-content:center;gap:3px;text-align:center;min-height:46px;padding:2px;
+  color:white;border-radius:4px;background:none;letter-spacing:0;font-size:12px;border-color:transparent}
+.touch-mode #slots.picking .slot::after{content:attr(data-stock);font:11px var(--mono);color:#a3dffa}
+.touch-mode #slots.picking .slot b{display:none}
+.touch-mode #slots.picking .slot span{display:block}
+.touch-mode #slots.picking .slot.active{border-color:#afdefb88}
+.touch-mode #slots.picking .slot.picked{color:#061324;background:#ffc467;text-shadow:none}
+.touch-mode #slots.picking .slot.picked::after{color:inherit}
+.touch-mode [data-pad="next"]{position:relative}
+.touch-mode [data-pad="next"]::before{content:"";position:absolute;top:5px;left:calc(50% - 3px);
+  width:6px;height:6px;border-left:1px solid #badafa;border-top:1px solid #badafa;transform:rotate(45deg)}
 .touch-mode #vitals{bottom:12px;left:12px;gap:2px;width:min(45vw,250px)}
 .touch-mode #topright{top:62px}
 .touch-mode #loadout{
@@ -342,7 +363,7 @@
 }
 @media(max-height:500px){
   .touch-mode #interaction{top:61%}
-  .touch-mode #hud:not(.hidden)+#touch-controls{--size:44px;--low:56px}
+  .touch-mode{--size:44px;--low:56px}
   .touch-mode #touch-stick{left:14px}
   .touch-mode .touch-actions{right:12px}
   .touch-mode #subs,.touch-mode #toasts{display:none}

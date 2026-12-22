@@ -100,7 +100,10 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 #cash.bump{animation:bump .35s ease-out}
 @keyframes bump{0%{transform:scale(1.28)}100%{transform:scale(1)}}
 #weapon-name{font-size:12px;letter-spacing:.26em;text-transform:uppercase;color:var(--c-dim)}
-#ammo{display:flex;align-items:baseline;gap:6px;line-height:1;font-variant-numeric:tabular-nums}
+#ammo{position:relative;display:flex;align-items:baseline;gap:6px;line-height:1;font-variant-numeric:tabular-nums}
+#ammo.loading::after{content:"";position:absolute;bottom:-2px;width:100%;height:3px;left:0;box-shadow:0 0 3px #000;
+  background:linear-gradient(90deg,var(--c-accent) var(--reload),#161f2acf var(--reload))}
+#ammo.loading #ammo-mag{color:var(--c-accent)}
 #ammo-mag{font-size:46px;font-weight:700}
 #ammo-mag.low{color:var(--c-danger)}
 #ammo .sep{font-size:22px;color:var(--c-faint)}
@@ -126,14 +129,16 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 #crosshair .l{height:2px;width:10px;top:-1px;left:calc(-10px - var(--gap))}
 #crosshair .r{height:2px;width:10px;top:-1px;left:var(--gap)}
 #crosshair .d{width:2px;height:2px;left:-1px;top:-1px}
-#hitmarker{position:absolute;left:50%;top:50%;width:0;height:0;opacity:0}
-#hitmarker i{position:absolute;display:block;left:-14px;top:-1.5px;width:28px;height:3px;background:var(--c-danger);
-  box-shadow:0 0 7px var(--c-danger)}
+#crosshair.aiming i:not(.d){display:none}
+#crosshair.aiming .d{background:#81ffeb;border-radius:50%;box-shadow:0 0 0 1px #061322,0 0 5px #16ffda}
+#hitmarker{position:absolute;left:50%;top:50%;width:0;height:0;opacity:0;color:#fff;filter:drop-shadow(0 1px 1px #000)}
+#hitmarker i{position:absolute;display:block;left:-14px;top:-1px;width:28px;height:2px;
+  background:linear-gradient(90deg,currentColor 31%,transparent 31% 69%,currentColor 69%)}
 #hitmarker i.a{transform:rotate(45deg)} #hitmarker i.b{transform:rotate(-45deg)}
-#hitmarker.show{animation:hm .2s ease-out}
-#hitmarker.show.kill{animation:hm-kill .45s ease-out}
-@keyframes hm{0%{opacity:1;transform:scale(1.35)}70%{opacity:1}100%{opacity:0;transform:scale(.85)}}
-@keyframes hm-kill{0%{opacity:1;transform:scale(2.1)}60%{opacity:1;transform:scale(1.25)}100%{opacity:0;transform:scale(1)}}
+#hitmarker.kill{color:#ff6051}
+#hitmarker.kill i{width:36px;height:3px;left:-18px;top:-1.5px}
+#hitmarker.precise{color:#ffdb77}
+#hitmarker.precise::after{content:"";position:absolute;top:-18px;left:-3px;width:6px;height:6px;transform:rotate(45deg);background:currentColor}
 
 #scope{position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;display:block}
 #vignette{position:absolute;left:0;top:0;right:0;bottom:0;opacity:0;
@@ -1647,7 +1652,7 @@ const I18N = {
     'touch.reload': 'Reload',
     'touch.action': 'Fire',
     'touch.ready': 'Left stick to move · Swipe to look',
-    'touch.play': 'Move with the left stick. Swipe anywhere in the scene to look. Hold the prompt near each objective. Tap Map to pause and check your route.',
+    'touch.play': 'Push the stick gently to walk or fully forward to sprint. Drag Fire to aim while shooting. Hold Swap, slide to a weapon and release. Hold the prompt to interact. Tap Map to pause and plan.',
     'touch.call': 'Hold here to escort',
     'touch.link': 'Hold here to restore the relay',
     'touch.take': 'Hold here to collect the case',
@@ -1872,7 +1877,7 @@ const I18N = {
     'touch.reload': '换弹',
     'touch.action': '开火',
     'touch.ready': '左侧摇杆移动 · 滑动转向',
-    'touch.play': '拖动左摇杆移动，推到底冲刺。滑动场景转向，靠近目标后长按提示。点地图可暂停查看路线。',
+    'touch.play': '轻推摇杆慢走，向前推满冲刺。滑动场景转向，也可以拖动开火键跟枪。长按「切换」滑到武器上松手。长按提示交互，点地图暂停查看路线。',
     'touch.call': '长按这里接应人质',
     'touch.link': '长按这里恢复中继',
     'touch.take': '长按这里取走档案箱',
@@ -3246,11 +3251,18 @@ class CharacterKit {
   }
 
   rig(name, rifle) {
+    const damageParts = [];
     const mount = (parent, part) => {
       const source = this.cast.getObjectByName(name + '_' + part);
       const mesh = new THREE.Mesh(source.geometry, source.material);
       mesh.name = source.name;
       mesh.receiveShadow = true;
+      // Keep gear, weapons, lights and the contact shadow out of the trace.
+      if (part !== 'Lids') {
+        mesh.userData.zone = ['Head','Face','Optics'].includes(part) ? 'head'
+          : /^(Thigh|Shin)/.test(part) ? 'legs' : 'body';
+        damageParts.push(mesh);
+      }
       parent.add(mesh);
       return mesh;
     };
@@ -3272,7 +3284,7 @@ class CharacterKit {
     mount(arms, 'Ready');
     const gun = this.kit.worldMesh(rifle);
     gun.position.set(RIG.gun[0], RIG.gun[1], RIG.gun[2]); gun.scale.setScalar(RIG.gunScale); arms.add(gun);
-    return { root, hips, legL, legR, kneeL, kneeR, spine, head, lids, arms, gun };
+    return { root, hips, legL, legR, kneeL, kneeR, spine, head, lids, arms, gun, damageParts };
   }
 }
 
@@ -4781,6 +4793,7 @@ class Input {
   release() {
     this.touch.reset();
     this.keys.clear(); this.fire = false; this.ads = false; this.firePressed = false;
+    if (this.game.weapons) this.game.weapons.fireBuf = 0;
     this.mdx = 0; this.mdy = 0; this.jumpBuf = 0;
     if (this.crouchHold && this.game.player) this.game.player.stand();
   }
@@ -4952,7 +4965,8 @@ class Player {
     const s = (inp.down('KeyD') ? 1 : 0) - (inp.down('KeyA') ? 1 : 0) + inp.touch.strafe;
     const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw);
     let wx = -sn * f + cs * s, wz = -cs * f - sn * s;
-    const wl = Math.hypot(wx, wz); if (wl > 0) { wx /= wl; wz /= wl; }
+    // Cap diagonals without discarding the stick's analog distance.
+    const wl = Math.hypot(wx, wz); if (wl > 1) { wx /= wl; wz /= wl; }
     this.moving = wl > 0;
 
     const shift = inp.down('ShiftLeft') || inp.down('ShiftRight') || inp.touch.forward > .89;
@@ -5162,7 +5176,7 @@ class WeaponSystem {
     this.reloading = false; this.reloadT = 0; this.reloadStage = 0;
     this.ads = 0; this.isScoped = false; this.scopeK = 0;
     this.sprintBlend = 0; this.swayX = 0; this.swayY = 0; this.kickZ = 0; this.kickR = 0;
-    this.slashT = -1; this.slashHit = false; this.throwT = -1; this.pendingThrow = null;
+    this.slashT = -1; this.slashHit = false; this.throwT = -1; this.pendingThrow = null; this.afterThrow = null;
     this.flashT = 0; this.spreadNow = 1; this.autoSelect = null; this.fireBuf = 0;
     this.boltK = 0; this.boltHold = false; this.cycleT = -1; this.idleT = 0;
     for (const sh of this.shells) { sh.life = 0; sh.mesh.visible = false; }
@@ -5257,7 +5271,11 @@ class WeaponSystem {
     return out;
   }
   mobility() { const d = WEAPONS[this.current]; return d.mobility * lerp(1, d.scoped ? 0.42 : 0.6, this.ads); }
-  canSprint() { const inp = this.game.input, d = WEAPONS[this.current]; if (d.kind === 'gun' && (inp.fire || inp.ads)) return false; return this.slashT < 0; }
+  canSprint() {
+    const inp = this.game.input;
+    if (WEAPONS[this.current].kind === 'gun' && (inp.fire || inp.firePressed || this.fireBuf > 0 || inp.ads)) return false;
+    return this.slashT < 0;
+  }
 
   quickSwitch() {
     if (this.prevWeapon && this.prevWeapon !== (this.pending || this.current) && this.available(this.prevWeapon)) this.select(this.prevWeapon);
@@ -5270,10 +5288,11 @@ class WeaponSystem {
     if (id === (this.pending || this.current)) return;
     if (d.kind === 'nade' && this.count(id) <= 0) { g.ui.message(tr('msg.noNade', { name: weaponName(id) })); g.sound.deny(); return; }
     if (d.kind !== 'nade' && !this.inv[id].owned) { g.ui.message(tr('msg.notOwned', { name: weaponName(id) })); g.sound.deny(); return; }
+    if (this.pendingThrow) { this.afterThrow = id; return; }
     this.prevWeapon = this.pending || this.current;
     this.pending = id; this.switchT = 0; this.swapped = false;
-    this.reloading = false; this.slashT = -1; this.pendingThrow = null; this.throwT = -1; this.cycleT = -1;
-    if (g.input.adsToggle) g.input.ads = false;
+    this.reloading = false; this.slashT = -1; this.throwT = -1; this.cycleT = -1; this.fireBuf = 0;
+    if (g.input.adsToggle || g.input.touch.enabled) g.input.touch.setAim(false);
     this.resetMag(); g.sound.switchWeapon();
   }
 
@@ -5292,18 +5311,18 @@ class WeaponSystem {
   }
   reload() {
     const g = this.game, d = WEAPONS[this.current];
-    if (d.kind !== 'gun' || this.reloading || this.pending) return;
+    if (d.kind !== 'gun' || this.reloading || this.pending || this.pendingThrow || !g.player.alive) return;
     const st = this.inv[this.current];
     if (st.mag >= d.mag) return;
     if (st.reserve <= 0) { g.ui.message(tr('msg.noReserve')); return; }
     this.reloading = true; this.reloadT = 0; this.reloadStage = 0; this.cycleT = -1;
-    if (g.input.adsToggle) g.input.ads = false;
+    if (g.input.adsToggle || g.input.touch.enabled) g.input.touch.setAim(false);
   }
   throwNade(type) {
     const g = this.game;
     if (!g.player.alive || this.throwCool > 0 || this.pendingThrow) return;
     if (this.count(type) <= 0) { g.ui.message(tr('msg.noNade', { name: weaponName(type) })); g.sound.deny(); return; }
-    if (type === 'frag') this.frags--; else this.smokes--;
+    this.fireBuf = 0;
     this.throwCool = 0.8; this.throwT = 0; this.pendingThrow = { type, at: 0.14 }; g.sound.pin();
   }
   currentSpread(d) {
@@ -5339,15 +5358,15 @@ class WeaponSystem {
     if (!eh && tW >= 0) {
       g.fx.impact(ox + dx * tW, oy + dy * tW, oz + dz * tW, wnx, wny, wnz, wcol ? wcol.mat : 'concrete');
       if (wcol && wcol.drum) g.map.hitDrum(wcol.drum, d.dmg);
-      // wall-bang penetration: wood crates/planks (all guns) or thin metal (heavy .50 sniper)
-      const penWood = wcol && wcol.mat === 'wood';
-      const penMetal = d.scoped && wcol && wcol.mat === 'metal' && !wcol.ground;
+      // Only a single crate or sheet can be crossed. Many entire buildings
+      // in the station share the sheet metal material.
+      const penWood = wcol?.mat === 'wood';
+      const penMetal = d.scoped && wcol?.mat === 'metal' && !wcol.ground && !wcol.drum && wcol.kind === 0 &&
+        Math.min(wcol.maxX-wcol.minX, wcol.maxY-wcol.minY, wcol.maxZ-wcol.minZ) <= 0.25;
       if (penWood || penMetal) {
-        const px = ox + dx * (tW + 0.02), py = oy + dy * (tW + 0.02), pz = oz + dz * (tW + 0.02);
-        const tW2 = W.raycast(px, py, pz, dx, dy, dz, maxD - tW, wcol);
-        const lim2 = tW2 >= 0 ? tW2 : maxD - tW;
-        const eh2 = g.enemies.raycast(px, py, pz, dx, dy, dz, lim2);
-        if (eh2) { eh = eh2; eh.t += tW + 0.02; penMult = penWood ? (d.scoped ? 0.8 : 0.55) : 0.4; }
+        const tW2 = W.raycast(ox, oy, oz, dx, dy, dz, maxD, wcol);
+        eh = g.enemies.raycast(ox, oy, oz, dx, dy, dz, tW2 >= 0 ? tW2 : maxD);
+        if (eh) penMult = penWood ? (d.scoped ? 0.8 : 0.55) : 0.4;
       }
     } else if (!eh && dy < -0.001) {
       const tw = (CFG.waterY - oy) / dy;
@@ -5429,17 +5448,27 @@ class WeaponSystem {
 
   releaseNade() {
     const g = this.game, cam = g.camera, P = g.player, type = this.pendingThrow.type; this.pendingThrow = null;
+    if (!P.alive) return;
+    // Commit inventory and projectile together. A swap during the wind-up
+    // takes effect once the projectile has actually left the hand.
+    if (type === 'frag') this.frags--; else this.smokes--;
     const F = cam.getWorldDirection(_v1), R = _v2.setFromMatrixColumn(cam.matrixWorld, 0);
     let ox = cam.position.x + F.x * 0.55 + R.x * 0.2, oy = cam.position.y + F.y * 0.55 - 0.1, oz = cam.position.z + F.z * 0.55 + R.z * 0.2;
     if (!g.world.lineClear(cam.position.x, cam.position.y, cam.position.z, ox, oy, oz)) { ox = cam.position.x; oy = cam.position.y - 0.1; oz = cam.position.z; }
     const sp = 19; g.grenades.spawn(type, ox, oy, oz, F.x * sp + P.body.vel.x * 0.6, F.y * sp + 3.4, F.z * sp + P.body.vel.z * 0.6);
     g.sound.knife();
-    if (WEAPONS[this.current].kind === 'nade' && this.count(this.current) <= 0) this.select(this.inv[this.lastGun].owned ? this.lastGun : 'pistol');
+    if (this.afterThrow && this.available(this.afterThrow)) this.select(this.afterThrow);
+    else if (WEAPONS[this.current].kind === 'nade' && this.count(this.current) <= 0) this.select(this.inv[this.lastGun].owned ? this.lastGun : 'pistol');
+    this.afterThrow = null;
   }
 
   update(dt) {
     const g = this.game, inp = g.input, P = g.player;
-    this.cool = Math.max(0, this.cool - dt); this.throwCool = Math.max(0, this.throwCool - dt);
+    // Keep only the fractional frame across a continuous burst. Idle time
+    // must never be banked for the next trigger press.
+    const carry = this.cool > 0 && inp.fire && !inp.firePressed ? Math.min(0, this.cool - dt) : 0;
+    this.cool = this.cool - dt > 1e-7 ? this.cool - dt : 0;
+    this.throwCool = Math.max(0, this.throwCool - dt);
     this.fireBuf = Math.max(0, this.fireBuf - dt); this.sinceShot += dt;
     this.bloom = Math.max(0, this.bloom - dt * 5.5);
     if (this.sinceShot > 0.22) this.burst = 0;
@@ -5465,17 +5494,21 @@ class WeaponSystem {
     if (P.alive) {
       if (d.kind === 'gun') {
         const st = this.inv[this.current];
-        if (inp.firePressed) this.fireBuf = 0.28;
-        const trigger = d.auto ? inp.fire : this.fireBuf > 0;
-        if (trigger && !busy && !this.reloading && this.cool <= 0 && this.sprintBlend < 0.3) {
+        // A press and release can both land between rendered frames.
+        if (inp.firePressed && !this.pendingThrow) this.fireBuf = d.auto ? 0.18 : 0.28;
+        const trigger = (d.auto && inp.fire) || this.fireBuf > 0;
+        if (trigger && !busy && !this.reloading && !this.pendingThrow && this.cool <= 0 && this.sprintBlend < 0.3) {
           this.fireBuf = 0;
-          if (st.mag > 0) this.fireGun(d, st);
+          if (st.mag > 0) {
+            this.fireGun(d, st);
+            if (d.auto) this.cool += carry;
+          }
           else if (inp.firePressed) {
             g.sound.dryFire(); this.cool = 0.22;
             if (st.reserve > 0) this.reload(); else g.ui.message(tr('msg.outOfAmmo'));
           }
         }
-        if (st.mag === 0 && st.reserve > 0 && !this.reloading && !busy && !inp.fire && this.sinceShot > 0.25) this.reload();
+        if (st.mag === 0 && st.reserve > 0 && !this.reloading && !busy && this.sinceShot > 0.25) this.reload();
       } else if (d.kind === 'melee') {
         if (inp.firePressed && !busy && this.cool <= 0) this.slash();
       } else if (inp.firePressed && !busy) this.throwNade(this.current);
@@ -5525,12 +5558,13 @@ class WeaponSystem {
 
   pose(dt, d) {
     const g = this.game, P = g.player, mdl = this.models[this.current], grp = mdl.group, a = smooth(this.ads), sb = this.sprintBlend * (1 - a);
-    this.swayX = damp(this.swayX, clamp(-P.lookDX * 0.0011, -0.035, 0.035), 10, dt);
-    this.swayY = damp(this.swayY, clamp(P.lookDY * 0.0011, -0.035, 0.035), 10, dt);
+    const motion = g.reduceMotion.matches ? 0 : 1;
+    this.swayX = damp(this.swayX, clamp(-P.lookDX * 0.0011, -0.035, 0.035) * motion, 10, dt);
+    this.swayY = damp(this.swayY, clamp(P.lookDY * 0.0011, -0.035, 0.035) * motion, 10, dt);
     this.kickZ = damp(this.kickZ, 0, 15, dt); this.kickR = damp(this.kickR, 0, 13, dt);
-    const hip = d.hip, tgt = d.ads || hip, bob = P.bob, amp = P.bobAmp * (1 - a * 0.92);
+    const hip = d.hip, tgt = d.ads || hip, bob = P.bob * motion, amp = P.bobAmp * (1 - a * 0.92) * motion;
     let px = lerp(hip[0], tgt[0], a), py = lerp(hip[1], tgt[1], a), pz = lerp(hip[2], tgt[2], a), rx = 0, ry = lerp(0.05, 0, a), rz = 0;
-    this.idleT += dt; px += Math.sin(this.idleT * 0.9) * 0.0012 * (1 - a); py += Math.sin(this.idleT * 1.7) * 0.0018 * (1 - a * 0.8);
+    this.idleT += dt * motion; px += Math.sin(this.idleT * 0.9) * 0.0012 * (1 - a); py += Math.sin(this.idleT * 1.7) * 0.0018 * (1 - a * 0.8);
     px += Math.cos(bob) * 0.0065 * amp; py -= Math.abs(Math.sin(bob)) * 0.009 * amp;
     px += (-0.045 + Math.cos(bob) * 0.022) * sb; py += (-0.045 + Math.sin(bob * 2) * 0.014) * sb; pz += 0.035 * sb;
     ry += (0.5 + Math.cos(bob) * 0.06) * sb; rx -= 0.2 * sb; rz += (0.16 + Math.sin(bob) * 0.05) * sb;
@@ -6218,21 +6252,24 @@ class Enemy {
     this.reloadTick(dt);
     if (this.reloadT > 0) { this.burst = 0; return; }
     if (!this.sees || this.seeT < this.react) { this.burst = 0; return; }
+    const pos = this.body.pos;
+    const turn = angDiff(yawTo(this.aim.x-pos.x, this.aim.z-pos.z), this.yaw);
+    if (Math.abs(turn) > .31 || this.game.grenades.blocks(pos.x,pos.y+1.5-this.kneelK*.4,pos.z,this.aim.x,this.aim.y,this.aim.z)) return;
     if (this.role === 'sniper') {
       if (this.pauseT > 0) { this.pauseT -= dt; return; }
       this.shoot(); this.pauseT = rand(1.4, 2.2); return;
     }
     if (this.burst > 0) {
       this.shotT -= dt;
-      if (this.shotT <= 0) {
-        this.shoot(); this.burst--; this.shotT = this.ai.shotGap;
+      if (this.shotT <= 1e-7) {
+        this.shoot(); this.burst--; this.shotT += this.ai.shotGap;
         if (this.burst === 0) this.pauseT = rand(0.55, 1.3);
       }
     } else {
       this.pauseT -= dt;
       if (this.pauseT <= 0) {
         const bMax = this.role === 'heavy' ? randInt(4, 7) : randInt(3, 5);
-        this.burst = Math.min(this.mag, bMax); this.shotT = 0;
+        this.burst = Math.min(this.mag, bMax); this.shotT = dt;
       }
     }
   }
@@ -6391,6 +6428,8 @@ class EnemyAI {
   constructor(game) {
     this.game = game; this.nav = game.map.nav; this.coverPoints = game.map.coverPoints;
     this.list = []; this._hit = { enemy: null, t: 0, zone: '' }; this.glowTex = game.map.M.glowTex;
+    this.bodyRay = new THREE.Raycaster();
+    this.bodyHits = [];
     this.faction = 't'; this.rifle = 'ak'; this.level = levelDef(1);
     this.tune = { dmg: 14, aim: 1, react: 1, view: 1, hear: 1 };
     this.shotGap = 0.1; this.nadeCool = 0; this.scanT = 0; this.sayAt = -9; this.warnAt = -9; this.aware = 0; this.campT = 0;
@@ -6438,22 +6477,24 @@ class EnemyAI {
 
   raycast(ox, oy, oz, dx, dy, dz, maxT) {
     let best = null, bt = maxT, zone = '';
+    const ray = this.bodyRay, hits = this.bodyHits;
+    ray.ray.origin.set(ox,oy,oz);
+    ray.ray.direction.set(dx,dy,dz);
     for (const e of this.list) {
       if (!e.alive) continue;
       const p = e.body.pos;
       if (raySphere(ox, oy, oz, dx, dy, dz, p.x, p.y + 0.9, p.z, 1.2, bt) < 0) continue;
-      const kn = e.kneelK * 0.42, waist = 0.9 - kn * 0.75;
-      let t = raySphere(ox, oy, oz, dx, dy, dz, p.x, p.y + 1.63 - kn, p.z, 0.165, bt);
-      if (t >= 0 && t < bt) { bt = t; best = e; zone = 'head'; }
-      // rotate ray into enemy's horizontal frame so torso/legs match facing yaw
-      const cs = Math.cos(-e.yaw), sn = Math.sin(-e.yaw), lx = ox - p.x, lz = oz - p.z;
-      const rox = lx * cs - lz * sn, roz = lx * sn + lz * cs;
-      const rdx = dx * cs - dz * sn, rdz = dx * sn + dz * cs;
-      t = rayBox(rox, oy, roz, rdx, dy, rdz, -0.25, p.y + waist, -0.18, 0.25, p.y + 1.5 - kn, 0.18, bt);
-      if (t >= 0 && t < bt) { bt = t; best = e; zone = 'body'; }
-      t = rayBox(rox, oy, roz, rdx, dy, rdz, -0.2, p.y, -0.16, 0.2, p.y + waist, 0.16, bt);
-      if (t >= 0 && t < bt) { bt = t; best = e; zone = 'legs'; }
+      // Only test meshes after the cheap sphere test. Use the same articulated
+      // pose and scale the player sees, including crouching and the running gap.
+      e.group.updateWorldMatrix(true,true);
+      ray.far = bt;
+      hits.length = 0;
+      const hit = ray.intersectObjects(e.rig.damageParts,false,hits)[0];
+      if (hit && hit.distance < bt) {
+        bt = hit.distance; best = e; zone = hit.object.userData.zone;
+      }
     }
+    hits.length = 0;
     if (!best) return null;
     this._hit.enemy = best; this._hit.t = bt; this._hit.zone = zone;
     return this._hit;
@@ -6895,11 +6936,16 @@ class UIManager {
     for (const it of this.timed) if (it.el.parentNode) it.el.parentNode.removeChild(it.el);
     this.timed.length = 0; this.el.msg.classList.remove('on'); this.el.banner.classList.remove('show'); this.el.tip.classList.remove('on');
     this.msgT = 0; this.dmgFlash = 0; this.whiteK = 0; this.tipT = 0; this.ghost = 1; this.radarT = 0; this.helpKey = '';
+    this.hitT = 0; this.el.hit.style.opacity = '0';
     for (const f of this.fbs) { f.on = false; f.el.classList.remove('on'); }
     for (const n of this.nis) { n.on = false; n.el.classList.remove('on'); }
   }
 
-  hitmarker(kill) { const h = this.el.hit; h.classList.remove('show', 'kill'); void h.offsetWidth; if (kill) h.classList.add('kill'); h.classList.add('show'); }
+  hitmarker(kill, precise) {
+    this.hitT = this.hitDuration = kill ? .42 : .2;
+    this.el.hit.classList.toggle('kill', kill);
+    this.el.hit.classList.toggle('precise', precise);
+  }
   killFeed(killer, victim, weapon, tag, byPlayer) {
     const row = document.createElement('div'); row.className = 'kf';
     const add = (cls, txt) => { const s = document.createElement('span'); s.className = cls; s.textContent = txt; row.appendChild(s); };
@@ -6915,7 +6961,8 @@ class UIManager {
   message(text, dur = 1.9) { this.el.msg.textContent = text; this.el.msg.classList.add('on'); this.msgT = dur; }
   damage(amount, ang) {
     this.dmgFlash = clamp(0.32 + amount / 45, 0, 0.9); if (ang === null || ang === undefined) return;
-    const d = document.createElement('div'); d.className = 'dd'; d.style.transform = `rotate(${ang.toFixed(3)}rad)`;
+    const d = document.createElement('div'); d.className = 'dd';
+    d.style.transform = `rotate(${(ang-this.game.player.yaw).toFixed(3)}rad)`;
     while (this.el.dirs.children.length >= 4) this.el.dirs.removeChild(this.el.dirs.firstChild);
     this.transient(this.el.dirs, d, 1.1);
   }
@@ -6941,7 +6988,8 @@ class UIManager {
       for (const e of g.enemies.list) {
         if (!e.alive || e.hpShow <= 0) continue;
         const p = e.body.pos, hy = p.y + 1.66 - e.kneelK * 0.42;
-        if (probe) e.seen = g.world.lineClear(o.x, o.y, o.z, p.x, hy, p.z);
+        if (probe) e.seen = g.world.lineClear(o.x, o.y, o.z, p.x, hy, p.z) &&
+          !g.grenades.blocks(o.x, o.y, o.z, p.x, hy, p.z);
         if (!e.seen || n >= this.fbs.length) continue;
         v.set(p.x, hy + 0.32, p.z).project(cam);
         if (v.z > 1 || v.z < -1 || Math.abs(v.x) > 1.02 || Math.abs(v.y) > 1.02) continue;
@@ -7388,9 +7436,11 @@ class UIManager {
       this.style('objf', E.objFill, 'transform', 'scaleX(' + (total ? down / total : 0).toFixed(3) + ')');
     }
     this.text('wname', E.weapon, weaponName(W.current));
+    this.cls('loading', E.ammo, 'loading', W.reloading);
+    if (W.reloading) this.style('loadingPct', E.ammo, '--reload', (100*W.reloadT/d.reload).toFixed(1)+'%');
     if (d.kind === 'gun') {
       const st = W.inv[W.current];
-      this.text('mag', E.mag, W.reloading ? '··' : String(st.mag)); this.text('res', E.res, String(st.reserve));
+      this.text('mag', E.mag, String(st.mag)); this.text('res', E.res, String(st.reserve));
       this.cls('maglow', E.mag, 'low', !W.reloading && st.mag <= Math.ceil(d.mag * 0.25));
     } else {
       const nade = d.kind === 'nade';
@@ -7404,11 +7454,20 @@ class UIManager {
     const shown = W.pending || W.current;
     for (const id of SLOT_ORDER) { this.cls('sa' + id, this.slots[id], 'active', id === shown); this.cls('sl' + id, this.slots[id], 'locked', !W.available(id)); }
     this.text('foes', E.enemies, String(alive));
-    const pxPerDeg = window.innerHeight / g.camera.fov, target = d.kind === 'gun' ? 3 + W.spreadNow * pxPerDeg * 0.9 : d.kind === 'melee' ? 7 : 12;
+    const focal = window.innerHeight * .5 * g.camera.projectionMatrix.elements[5];
+    const target = d.kind === 'gun' ? 3 + W.spreadNow * DEG * focal : d.kind === 'melee' ? 7 : 12;
     this.gap = damp(this.gap, clamp(target, 3, 90), 20, dt);
     this.style('gap', E.cross, '--gap', this.gap.toFixed(1) + 'px');
-    this.style('crossO', E.cross, 'opacity', !P.alive || W.ads > 0.5 || W.scopeK > 0 ? '0' : '1');
+    this.cls('aimDot', E.cross, 'aiming', W.ads > .5);
+    this.style('crossO', E.cross, 'opacity', !P.alive || W.scopeK > 0 ? '0' : '1');
     this.style('scopeO', E.scope, 'opacity', W.scopeK.toFixed(2));
+    if (this.hitT > 0) {
+      this.hitT = Math.max(0, this.hitT - dt);
+      const life = this.hitT / this.hitDuration;
+      E.hit.style.opacity = Math.min(1,life*2.5).toFixed(2);
+      E.hit.style.transform = g.reduceMotion.matches ? 'none' : 'scale('+(1+.32*life**3).toFixed(2)+')';
+    }
+    if (E.dirs.childElementCount) this.style('hurtYaw', E.dirs, 'transform', 'rotate('+P.yaw.toFixed(3)+'rad)');
     this.dmgFlash = Math.max(0, this.dmgFlash - dt * 1.5);
     const low = P.alive ? clamp((45 - P.health) / 45, 0, 1) * (0.42 + 0.12 * Math.sin(g.clock * 5.5)) : 0.85;
     this.style('vig', E.vig, 'opacity', Math.max(this.dmgFlash, low).toFixed(2));

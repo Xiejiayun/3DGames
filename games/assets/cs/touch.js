@@ -8,25 +8,77 @@ export class TouchPad {
     this.stick = document.getElementById('touch-stick');
     this.knob = this.stick.firstElementChild;
     this.aim = document.querySelector('[data-pad="aim"]');
+    this.slots = document.getElementById('slots');
     this.enabled = matchMedia('(pointer:coarse)').matches;
     this.reset();
     document.documentElement.classList.toggle('touch-mode', this.enabled);
     document.addEventListener('pointerdown', e => this.press(e));
     document.addEventListener('pointermove', e => this.move(e));
     for (const event of ['pointerup','pointercancel','lostpointercapture']) {
-      document.addEventListener(event, e => this.release(e.pointerId));
+      document.addEventListener(event, e => this.release(e.pointerId, event==='pointerup' ? e : null));
     }
     document.getElementById('touch-back').addEventListener('click', () => {
       this.input.keys.delete('Tab');
     });
+    // Open overlays on the completed tap. Changing the layer on pointerdown
+    // lets the browser send the eventual click to a button in the new layer.
+    document.querySelector('.touch-tools').addEventListener('click', e => {
+      const i = this.input, g = i.game;
+      if (!this.enabled || g.state !== 'playing' || i.down('Tab')) return;
+      switch (e.target.closest('[data-pad]')?.dataset.pad) {
+        case 'map': i.release(); i.keys.add('Tab'); break;
+        case 'pause': g.pause(); break;
+        case 'shop': g.openShop(); break;
+      }
+    });
   }
 
   reset() {
-    for (const {target} of this.contacts.values()) target.classList.remove('pressed');
+    for (const {target, timer} of this.contacts.values()) {
+      target.classList.remove('pressed');
+      clearTimeout(timer);
+    }
+    this.hideSlots();
     this.contacts.clear();
     this.forward = this.strafe = 0;
     this.knob.style.transform = '';
+    this.stick.classList.remove('sprint');
     this.aim.classList.remove('pressed');
+  }
+
+  setAim(active) {
+    this.input.ads = active;
+    this.aim.classList.toggle('pressed', active);
+  }
+
+  showSlots(contact) {
+    if (contact.open) return;
+    clearTimeout(contact.timer);
+    contact.open = true;
+    const w = this.input.game.weapons;
+    for (const slot of this.slots.children) {
+      const id = slot.dataset.slot, item = w.inv[id];
+      slot.dataset.stock = !w.available(id) ? '—' : id === 'knife' ? '∞'
+        : item ? item.mag+'/'+item.reserve : String(w.count(id));
+    }
+    this.slots.classList.add('picking');
+  }
+
+  pointSlot(x,y) {
+    let picked = null;
+    for (const slot of this.slots.children) {
+      const box = slot.getBoundingClientRect();
+      const inside = x>=box.left && x<box.right && y>=box.top && y<box.bottom;
+      const active = inside && this.input.game.weapons.available(slot.dataset.slot);
+      slot.classList.toggle('picked', active);
+      if (active) picked = slot.dataset.slot;
+    }
+    return picked;
+  }
+
+  hideSlots() {
+    this.slots.classList.remove('picking');
+    this.slots.querySelector('.picked')?.classList.remove('picked');
   }
 
   press(e) {
@@ -43,18 +95,11 @@ export class TouchPad {
     if (!this.enabled || g.state !== 'playing' || i.down('Tab')) return;
     const target = e.target.closest('[data-pad]') || e.target;
     const action = target === g.canvas ? 'look' : target.dataset.pad;
-    if (!action) return;
+    if (!action || target.closest('.touch-tools')) return;
     e.preventDefault();
     g.sound.resume();
-    if (action === 'map') {
-      i.release(); i.keys.add('Tab');
-      return;
-    }
-    if (action === 'pause') { g.pause(); return; }
-    if (action === 'shop') { g.openShop(); return; }
     if (action === 'aim') {
-      i.ads = !i.ads;
-      target.classList.toggle('pressed',i.ads);
+      this.setAim(!i.ads);
       return;
     }
     if ([...this.contacts.values()].some(c => c.action === action)) return;
@@ -77,7 +122,9 @@ export class TouchPad {
         i.keys.add('KeyC');
         if (i.crouchHold) g.player.crouch(); else g.player.toggleCrouch();
         break;
-      case 'next': g.weapons.cycle(1); break;
+      case 'next':
+        contact.timer = setTimeout(() => this.showSlots(contact), 230);
+        break;
       case 'reload': g.weapons.reload(); break;
       case 'action': i.fire = i.firePressed = true; break;
     }
@@ -89,10 +136,15 @@ export class TouchPad {
     const dx = e.clientX-c.x, dy = e.clientY-c.y;
     if (c.action === 'move') {
       const distance = Math.hypot(dx,dy);
-      const k = distance < c.radius*.13 ? 0 : 1/Math.max(distance,c.radius);
+      const strength = Math.min(1,Math.max(0,(distance/c.radius-.13)/.87));
+      const k = distance ? strength/distance : 0;
       this.strafe = dx*k;
       this.forward = -dy*k;
       this.knob.style.transform = 'translate(' + dx*k*c.radius + 'px,' + dy*k*c.radius + 'px)';
+      this.stick.classList.toggle('sprint',this.forward>.89);
+    } else if (c.action === 'next') {
+      if (dy < -18) this.showSlots(c);
+      if (c.open) this.pointSlot(e.clientX,e.clientY);
     } else if (c.action === 'look' || c.action === 'action') {
       const scale = 3.25 / (this.sensitivity * Math.min(700, Math.max(innerWidth,420)));
       this.input.mdx += dx*scale;
@@ -101,13 +153,23 @@ export class TouchPad {
     }
   }
 
-  release(id) {
+  release(id, end) {
     const c = this.contacts.get(id);
     if (!c) return;
     this.contacts.delete(id);
     c.target.classList.remove('pressed');
+    if (c.action === 'next') {
+      clearTimeout(c.timer);
+      const w = this.input.game.weapons;
+      if (end && c.open) {
+        const picked = this.pointSlot(end.clientX,end.clientY);
+        if (picked) w.select(picked);
+      } else if (end && Math.hypot(end.clientX-c.x,end.clientY-c.y)<18) w.cycle(1);
+      this.hideSlots();
+    }
     if (c.action === 'move') {
       this.forward = this.strafe = 0;
+      this.stick.classList.remove('sprint');
       this.knob.style.transform = '';
     }
     if (c.action === 'action') this.input.fire = false;

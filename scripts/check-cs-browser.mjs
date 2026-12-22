@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { startAssetServer } from './_test-utils.mjs';
 import { checkRescue } from './check-cs-rescue.mjs';
+import { checkCombat } from './check-cs-combat.mjs';
+import { checkTouch } from './check-cs-touch.mjs';
 
 // Run after building the self-hosted Three.js bundle.
 const pw = process.env.PLAYWRIGHT_MODULE
@@ -30,6 +32,8 @@ try {
   await page.waitForFunction(() => !!window.MIDNIGHT_PORT, null, { timeout: 75000 });
   assert.equal(await page.evaluate(() => MIDNIGHT_PORT.error?.message), undefined);
   report.rescue = await checkRescue(page);
+  report.combat = await checkCombat(page);
+  report.touch = await checkTouch(page);
   await page.locator('[data-mode="classic"]').click();
   await page.locator('[data-site="pier"]').click();
   for (const selector of ['.sides', '#diffs', '#start-qual', '#lang-start']) {

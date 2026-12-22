@@ -126,7 +126,7 @@ export function person(cast, name) {
   const root = cast.getObjectByName(name).clone(true);
   root.position.set(0,0,0);
   const joint = key => root.getObjectByName(name + '_' + key);
-  joint('Ready')?.removeFromParent();
+  for (const part of ['Ready','SupportArm','SupportHand']) joint(part)?.removeFromParent();
   const legs = [joint('ThighL'), joint('ThighR')], shins = [joint('ShinL'), joint('ShinR')];
   const boots=[joint('BootL'),joint('BootR')], hips=new T.Group();
   hips.position.y=.92;

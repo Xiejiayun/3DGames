@@ -38,7 +38,7 @@ for name,at in {
     if "CableCar" in name:
         obj.rotation_euler.z = -.139
 for part in bpy.data.collections["cast"].objects:
-    if part.name.endswith(('_Ready','_Lids')):
+    if part.name.endswith(('_Ready','_SupportArm','_SupportHand','_Lids')):
         part.hide_set(True)
         part.hide_render = True
 bpy.ops.wm.save_as_mainfile(filepath=str(ART/'MidnightPort.blend'), compress=True)

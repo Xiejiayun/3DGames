@@ -753,6 +753,7 @@ import { Gait, stepLength } from './assets/cs/gait.js';
 import { ClassicSearch } from './assets/cs/search.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
 import { SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
+import { SupportArm, clipMuzzle } from './assets/cs/weapon-pose.js';
 
 /* ───────────────────────────── helpers & tuning ───────────────────────────── */
 const TAU = Math.PI * 2;
@@ -3306,11 +3307,15 @@ class ModelKit {
     if (!this.cache[key]) {
       const d = this.parts(id), all = [];
       for (const k of Object.keys(d.groups)) if (k !== 'glass' && !k.endsWith('Decal')) for (const p of d.groups[k]) all.push(p);
-      if (d.mag) for (const p of d.mag) all.push(p);
+      if (d.mag) this.cache['mag:' + id] = GK.merge(d.mag, 10);
       if (d.bolt) for (const p of d.bolt) all.push(p);
       this.cache[key] = GK.merge(all, 10);
     }
     return new THREE.Mesh(this.cache[key], this.mat.world);
+  }
+
+  worldMagazine(id) {
+    return new THREE.Mesh(this.cache['mag:' + id],this.mat.world);
   }
 
   displayModel(id) {
@@ -3446,9 +3451,17 @@ class CharacterKit {
     if (lids) { lids.position.y = .112; lids.visible = false; }
     const arms = grp(spine, 0, RIG.shoulderY, 0);
     mount(arms, 'Ready');
+    const joint = key => this.cast.getObjectByName(name + '_' + key).position;
+    const upper = mount(arms,'SupportArm'), forearm = mount(arms,'SupportHand');
+    upper.position.subVectors(joint('SupportArm'),joint('Ready'));
+    forearm.position.subVectors(joint('SupportHand'),joint('Ready'));
     const gun = this.kit.worldMesh(rifle);
     gun.position.set(RIG.gun[0], RIG.gun[1], RIG.gun[2]); gun.scale.setScalar(RIG.gunScale); arms.add(gun);
-    return { root, hips, legL, legR, kneeL, kneeR, spine, head, lids, arms, gun, damageParts, gait };
+    const magazine=this.kit.worldMagazine(rifle), parts=this.kit.parts(rifle);
+    gun.add(magazine);
+    const support=new SupportArm(upper,forearm,gun,magazine,parts);
+    const tip=new THREE.Vector3(...parts.muzzle);
+    return { root, hips, legL, legR, kneeL, kneeR, spine, head, lids, arms, gun, tip, support, damageParts, gait };
   }
 }
 
@@ -3470,6 +3483,11 @@ function poseRig(R, p) {
   R.arms.rotation.y = (back ? 0.35 : -0.45) * d;
   R.arms.rotation.z = lerp(0.1, 0, p.aim) * (1 - d) + 0.3 * d;
   R.arms.position.z = p.kick * 0.025;
+  const reload=p.reload || 0;
+  const tilt=smooth(reload/.14)*(1-smooth((reload-.75)/.25));
+  R.arms.rotation.z+=.22*tilt;
+  R.arms.rotation.x+=.12*tilt;
+  R.support.pose(reload);
 }
 CharacterKit.pose = poseRig;
 
@@ -5554,12 +5572,8 @@ class WeaponSystem {
     g.camera.localToWorld(out);
     // Pull the light and tracer towards the eye along the same projection
     // ray. Their screen position stays on the barrel, even at a corner.
-    const eye=g.camera.position, len=eye.distanceTo(out);
-    if (len>.01) {
-      const hit=g.world.raycast(eye.x,eye.y,eye.z,(out.x-eye.x)/len,(out.y-eye.y)/len,(out.z-eye.z)/len,len+.04);
-      if (hit>=0) out.lerp(eye,clamp(1-(hit-.075)/len,0,.95));
-    }
-    return out;
+    const eye=g.camera.position;
+    return clipMuzzle(g.world,eye.x,eye.y,eye.z,out);
   }
 
   fireGun(d, st) {
@@ -6002,6 +6016,7 @@ class GrenadeSystem {
 /* ───────────────────────────────── EnemyAI ────────────────────────────────── */
 const THROW_TRIALS = [[0.78, 40], [0.78, 54], [0.62, 40], [0.78, 66], [0.62, 54], [1, 54], [1, 66], [0.62, 66], [1, 40]];
 const ROOF_PROBE = [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]];
+const FIELD_RELOAD = 2.1;
 
 class Enemy {
   constructor(ai, idx, name, cfg) {
@@ -6039,6 +6054,7 @@ class Enemy {
     this.sinceHit = 99; this.hpShow = 0; this.seen = false; this.sayT = 0;
     this.flinch = 0; this.lastFire = -99; this.deadT = 0; this.walk = Math.random() * 6; this.stepPh = 0; this.kick = 0;
     this.shotOrigin=new THREE.Vector3();
+    this.muzzle=new THREE.Vector3();
     this.scanPhase = Math.random() * 6; this.hipYaw = 0; this.look = 0;
     this.kneel = false; this.kneelK = 0; this.aimK = 0; this.fallDir = 1;
     this.pose = { walk: 0, stride: 0, run: 0, hip: 0, aim: 0, pitch: 0, kneel: 0, kick: 0, flinch: 0, dead: 0, lean: 0, look: 0, fall: 1, toss: 0 };
@@ -6489,7 +6505,7 @@ class Enemy {
   }
 
   startReload() {
-    this.reloadT = 2.1; this.reloadStage = 0;
+    this.reloadT = FIELD_RELOAD; this.reloadStage = 0;
     this.game.sound.reloadClick(0, this.body.pos);
     if (!this.game.signalMode && (this.state === 'combat' || this.state === 'cover')) this.ai.say(this, 'c.reload');
   }
@@ -6529,11 +6545,32 @@ class Enemy {
     }
   }
 
+  shotMuzzle(ox,oy,oz) {
+    const {gun,tip}=this.rig;
+    return clipMuzzle(this.game.world,ox,oy,oz,gun.localToWorld(this.muzzle.copy(tip)));
+  }
+
+  lightCone() {
+    if (!this.alive || !this.group.visible || this.team==='home') return;
+    const {gun}=this.rig, world=this.game.world, p=this.body.pos;
+    const lens=gun.localToWorld(_v1.copy(this.glare.position));
+    this.glare.visible=world.lineClear(p.x,p.y+1.45-this.kneelK*.4,p.z,lens.x,lens.y,lens.z);
+    this.beam.visible=this.glare.visible && !this.team;
+    if (!this.beam.visible) return;
+    // Scale the cone about the lens so light stops at the first surface,
+    // even if the observer is standing on the other side of the wall.
+    const axis=_v2.setFromMatrixColumn(gun.matrixWorld,2);
+    const range=7*axis.length();
+    axis.normalize().negate();
+    const hit=world.raycast(lens.x,lens.y,lens.z,axis.x,axis.y,axis.z,range);
+    this.beam.scale.setScalar(hit<0 ? 1 : Math.max(.001,(hit-.04)/range));
+  }
+
   shoot() {
     const g = this.game, P = g.player, b = this.body, W = g.world;
-    const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw), kn = this.kneelK * 0.4;
+    const kn = this.kneelK * 0.4;
     const ox = b.pos.x, oy = b.pos.y + 1.5 - kn, oz = b.pos.z;
-    const mx = ox - sn * 0.92 + cs * 0.07, my = b.pos.y + 1.41 - kn + Math.sin(this.aimPitch) * 0.5, mz = oz - cs * 0.92 - sn * 0.07;
+    const {x:mx,y:my,z:mz}=this.shotMuzzle(ox,oy,oz);
     let dx = this.aim.x - ox, dy = this.aim.y - oy, dz = this.aim.z - oz;
     let il = 1 / Math.max(0.001, Math.hypot(dx, dy, dz)); dx *= il; dy *= il; dz *= il;
     const sig = (1.2 + (1 - clamp(this.seeT / 2.2, 0, 1)) * 2.4 + this.flinch * 2.6 + (this.speedNow > 1 ? 1.0 : 0) + (P.speed > 6 ? 0.9 : 0)) * DEG * this.lv.aim * (this.role === 'sniper' ? 0.55 : this.role === 'heavy' ? 1.15 : 1);
@@ -6587,6 +6624,7 @@ class Enemy {
 
   die(info) {
     this.alive = false; this.state = 'dead'; this.deadT = 0;
+    this.pose.reload=0;
     this.sees = false; this.threat = null; this.throwT = 0; this.throwV = null; this.job = null; this.hpShow = 0;
     this.glare.visible = false; this.beam.visible = false; this.blob.visible = false;
     this.body.vel.x += (info.dx || 0) * 2.5; this.body.vel.z += (info.dz || 0) * 2.5;
@@ -6674,6 +6712,7 @@ class Enemy {
     p.walk = this.walk; p.stride = clamp(v / 3.2, 0, 1); p.run = clamp((v - 3.4) / 2.4, 0, 1); p.lean = clamp((v - 2.4) / 2.6, 0, 1); p.hip = this.hipYaw;
     p.aim = this.aimK; p.pitch = this.aimPitch; p.kneel = this.kneelK; p.kick = this.kick; p.flinch = this.flinch; p.dead = 0; p.look = this.look;
     p.idle = g.reduceMotion.matches ? 0 : g.time + this.idx*.83;
+    p.reload = this.reloadT>0 ? 1-this.reloadT/FIELD_RELOAD : 0;
     p.toss = this.throwT > 0 ? Math.sin(clamp(1 - this.throwT / 0.6, 0, 1) * Math.PI) : 0;
     this.group.position.set(b.pos.x, b.pos.y, b.pos.z); this.group.rotation.y = this.yaw;
     p.speed=v;
@@ -8518,6 +8557,7 @@ class Game {
     const r = this.renderer;
     if (r.getContext().isContextLost()) return;
     this.grenades.guide.update(this);
+    for (const actor of this.enemies.list) actor.lightCone();
     r.clear();
     try {
       this.actorDetail.begin(this, Quality.resolve());

@@ -58,7 +58,8 @@ export async function checkRescue(page) {
       check(ar.lh!==pistol.lh && ar.lh.children[0].scale.x<0,'mirrored support hand');
       check(g.weapons.root.children.length===6 && ar.id===(g.faction==='ct'?'m4':'ak'),'wrong equipment after a switch');
       const display = g.fitting.looks[name], joint = part => display.root.getObjectByName(name+'_'+part);
-      check(!joint('Ready') && joint('ForearmL').parent===joint('ArmL') && joint('ArmL').parent===joint('Body'),'preview arm binding');
+      check(!joint('Ready') && !joint('SupportArm') && !joint('SupportHand') &&
+        joint('ForearmL').parent===joint('ArmL') && joint('ArmL').parent===joint('Body'),'preview arm binding');
       check(joint('Face').parent===joint('Head') && joint('Face').material.name==='Complexion','face binding');
       check(joint('Body').material.bumpMap && joint('Face').geometry.attributes.position.count>500,'missing fabric or facial detail');
       if(g.faction==='ct') check(joint('Optics').parent===joint('Head') && joint('Optics').material.name==='Visor','lens binding');
@@ -72,7 +73,7 @@ export async function checkRescue(page) {
       const expected = g.faction === 'ct' ? ['Ember','Dune'] : ['Osprey','Rime'];
       for (const [i,actor] of g.enemies.list.entries()) {
         const prefix=expected[i%2]+'_';
-        for(const part of ['Head','Face','Ready',...(g.faction==='t'?['Optics']:[])]) {
+        for(const part of ['Head','Face','Ready','SupportArm','SupportHand',...(g.faction==='t'?['Optics']:[])]) {
           const model=prefix+part;
           check(actor.group.getObjectByName(model)?.geometry && actor.group.getObjectByName(model).geometry===g.assets.cast.getObjectByName(model)?.geometry,model);
         }

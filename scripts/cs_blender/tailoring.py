@@ -182,12 +182,17 @@ def arms(p):
         sleeve(p,a,s,(0,0,0),(s*.041,-.276,.021),(s*.072,-.515,-.092),True,f)
     if p.guest:
         return
-    # One shared, bent-arm variant for each of the four field characters.
-    m=Mesh(p.name+"_Ready",cloth)
-    for side,elbow,wrist in [(1,(.259,-.25,-.048),(.072,-.112,-.249)),
-                             (-1,(-.126,-.15,-.266),(.068,-.069,-.516))]:
-        sleeve(p,m,side,(side*.192,0,.059*side),elbow,wrist,False)
-    m.build(p.pack.collection,at=(0,1.42,0),radius=.092,parent=p.person)
+    # The trigger hand stays with the rifle. The supporting sleeve pivots
+    # independently at the shoulder and elbow during a magazine change.
+    root=Vector((0,1.42,0))
+    m=p.segment("Ready",root)
+    sleeve(p,m,1,(.192,0,.059),(.259,-.25,-.048),(.072,-.112,-.249),False)
+    shoulder=Vector((-.192,0,-.059))
+    elbow=Vector((-.126,-.15,-.266))
+    wrist=Vector((.068,-.069,-.516))
+    upper=p.segment("SupportArm",root+shoulder)
+    forearm=p.segment("SupportHand",root+elbow)
+    sleeve(p,upper,-1,(0,0,0),elbow-shoulder,wrist-shoulder,False,forearm)
 
 
 def coat(p):

@@ -203,7 +203,7 @@ export class Squad {
       else victim.damage(damage,{by:e.name,weapon:e.faction==='ct'?'M4A1':'AK-47',dx,dz,zone:hit.zone});
     }
     const color=e.team==='home'?0x8edfff:0xff9864;
-    const mx=x+dx*.82, my=y+dy*.82, mz=z+dz*.82;
+    const {x:mx,y:my,z:mz}=e.shotMuzzle(x,y,z);
     g.fx.tracer(mx,my,mz,end.x,end.y,end.z,color,.026);
     g.fx.puff({x:mx,y:my,z:mz,life:.07,s0:.43,s1:.84,a:1,add:true,glow:true,color,fin:0,fout:.82});
     g.sound.shot(e.faction==='ct'?'m4':'ak',p);

@@ -16,6 +16,7 @@ import { checkAudio } from './check-cs-audio.mjs';
 import { checkActorDetail } from './check-cs-detail.mjs';
 import { checkAim } from './check-cs-aim.mjs';
 import { checkSmoke } from './check-cs-smoke.mjs';
+import { checkHandling } from './check-cs-handling.mjs';
 
 // Run after building the self-hosted Three.js bundle.
 const pw = process.env.PLAYWRIGHT_MODULE
@@ -43,6 +44,7 @@ try {
   report.streaming = await checkStreaming(page);
   report.detail = await checkActorDetail(page);
   report.smoke = await checkSmoke(page);
+  report.handling = await checkHandling(page);
   report.rescue = await checkRescue(page);
   report.gait = await checkGait(page);
   report.search = await checkSearch(page);

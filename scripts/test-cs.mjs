@@ -10,6 +10,7 @@ import { CombatReport, reviewContacts } from '../games/assets/cs/combat-report.j
 import { Squad } from '../games/assets/cs/squad.js';
 import { HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
 import { route } from '../games/assets/cs/rescue.js';
+import { leaveRoom, stepAside } from '../games/assets/cs/spacing.js';
 import { PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Cases } from '../games/assets/cs/cases.js';
@@ -495,6 +496,45 @@ test('a teammate entering the line of fire interrupts a burst before consuming a
   squad.tick(guard,1/30);
   assert.equal(guard.mag,29);
   assert.equal(guard.burst,1);
+});
+
+test('escorts leave room when paths merge, without slowing a player or another floor',()=>{
+  for(const hz of [25,30,60,120,240]) {
+    const dt=1/hz;
+    const a={pos:new Vector3(0,0,.72),vel:new Vector3(1,0,-9.65),radius:.29};
+    const b={pos:new Vector3(),vel:new Vector3(0,0,3),radius:.29};
+    const before=b.vel.clone();
+    leaveRoom(a,b,dt);
+    assert.equal(a.vel.x,1);
+    assert.ok(a.pos.z+a.vel.z*dt>=.605-1e-7);
+    assert.ok(before.equals(b.vel));
+    a.pos.y=2;
+    a.vel.z=-9.65;
+    assert.equal(leaveRoom(a,b,dt),false);
+    assert.equal(a.vel.z,-9.65);
+  }
+});
+
+test('a returning player can pass an escort without pushing them through a wall or off a ledge',()=>{
+  for(const hz of [25,30,60,120,240]) for(const blocked of [-1,1]) {
+    const w=new PhysicsWorld(),dt=1/hz;
+    w.addBox(blocked<0?-.45:-4,-1,-8,4,0,8,{ground:true});
+    if(blocked>0) w.addBox(.65,0,-8,4,2,8);
+    const b={pos:new Vector3(),vel:new Vector3(),onGround:true,radius:.29,height:1.8,step:.55,snap:.48};
+    const hero={pos:new Vector3(0,0,3),vel:new Vector3(0,0,-9),radius:.36};
+    let nearest=10;
+    for(let i=0;i<hz*.7;i++){
+      hero.pos.addScaledVector(hero.vel,dt);
+      b.vel.x=b.vel.z=0;
+      stepAside(w,b,hero,false);
+      leaveRoom(b,hero,dt);
+      w.moveBody(b,dt);
+      nearest=Math.min(nearest,b.pos.distanceTo(hero.pos));
+      assert.ok(b.onGround && w.bodyFree(b.pos.x,b.pos.y,b.pos.z,b.radius,b.height));
+    }
+    assert.ok(nearest>.65 && b.pos.x*blocked<0,'clearance '+nearest+' at '+hz+' Hz');
+    assert.equal(hero.vel.z,-9);
+  }
 });
 
 test('two opposing signal routes can pass in a narrow aisle without crossing through each other',()=>{

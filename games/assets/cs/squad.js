@@ -3,6 +3,7 @@ import { route } from './rescue.js';
 import { atBeacon, SIGNAL_ROUTES, SIGNAL } from './signal-rules.js';
 import { inView, clearView } from './perception.js';
 import { recoverActor } from './vitals.js';
+import { leaveRoom } from './spacing.js';
 import { HazardWatch, RETREAT_SPEED } from './blast-escape.js';
 
 const angle = (x,z) => Math.atan2(-x,-z);
@@ -353,33 +354,22 @@ export class Squad {
     }
     // Body separation must be evaluated after all steering. A push
     // from a second teammate can undo the first avoidance correction.
-    if(dt>0 && b.onGround) {
+    if(b.onGround) {
+      b.vel.x=vx; b.vel.z=vz;
       for(let pass=0;pass<3;pass++) {
         let changed=false;
         for(const other of team) {
           if(other===hero || other===e || !other.alive) continue;
-          const q=other.body.pos, dx=p.x-q.x, dz=p.z-q.z;
-          if(Math.abs(p.y-q.y)>=1.2 || dx*dx+dz*dz>2.25) continue;
-          const d=Math.hypot(dx,dz);
-          if(d<.001) continue;
-          const gap=Math.max(0,d-b.radius-other.body.radius-.025);
-          const inward=-(vx*dx+vz*dz)/d;
-          if(inward*dt>gap) {
-            const correction=(inward-gap/dt)/d;
-            vx+=dx*correction;vz+=dz*correction;
-            changed=true;
-          }
+          if(leaveRoom(b,other.body,dt)) changed=true;
         }
         if(!changed) break;
       }
-    }
-    const x=p.x,z=p.z;
-    // Do not cancel a blast impulse on the first airborne frame.
-    if (b.onGround) { b.vel.x=vx; b.vel.z=vz; }
-    else {
+    } else {
+      // Do not cancel a blast impulse on the first airborne frame.
       const control=Math.min(1,2*dt/Math.max(.001,Math.hypot(vx-b.vel.x,vz-b.vel.z)));
       b.vel.x+=(vx-b.vel.x)*control; b.vel.z+=(vz-b.vel.z)*control;
     }
+    const x=p.x,z=p.z;
     g.world.moveBody(b,dt);
     e.speedNow=Math.hypot(p.x-x,p.z-z)/Math.max(dt,.0001);
     if (!near && e.speedNow<.25) {

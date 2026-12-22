@@ -358,7 +358,7 @@ export async function checkRescue(page) {
     // up front wouldn't catch a route that keeps turning back after a junction.
     dt=1/30;
     const audio=g.sound.ready, guided=[];
-    let longestWait=0, maxGap=0;
+    let longestWait=0, maxGap=0, playerGap=Infinity, pairGap=Infinity;
     g.sound.ready=false;
     for(const suit of ['Osprey','Dune']) for(const {key:site} of sites) {
       click('suit',suit); click('site',site); g.start();
@@ -375,7 +375,13 @@ export async function checkRescue(page) {
         }
         g.step(dt);
         if(op.phase==='wait') wait+=dt;
-        for(const person of op.people) if(person.follow) maxGap=Math.max(maxGap,player.pos.distanceTo(person.pos));
+        for(const person of op.people) if(person.follow) {
+          const d=player.pos.distanceTo(person.pos);
+          maxGap=Math.max(maxGap,d);
+          playerGap=Math.min(playerGap,d);
+        }
+        const [a,b]=op.people;
+        if(a.follow && b.follow) pairGap=Math.min(pairGap,a.pos.distanceTo(b.pos));
       }
       longestWait=Math.max(longestWait,wait);
       check(g.state==='won','HUD led to a dead end on the '+g.story+' route');
@@ -387,8 +393,9 @@ export async function checkRescue(page) {
     click('site','pier'); click('mode','classic');
     g.input.fallback = previous;
     check(maxGap<11 && longestWait<1.6,'escort fell behind '+maxGap+' / '+longestWait);
+    check(playerGap>=.65 && pairGap>=.58 && Number.isFinite(pairGap),'escort spacing '+playerGap+' / '+pairGap);
     check(walks===264,'missed turn tests');
-    return {sites,suits,results,split:true,guided,maxGap,longestWait,walks};
+    return {sites,suits,results,split:true,guided,maxGap,longestWait,playerGap,pairGap,walks};
   });
   assert.deepEqual(report.results.map(v=>v.completed),[1,2,2,1,2,2]);
   return report;

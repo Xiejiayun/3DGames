@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { person } from './scenes.js';
 import { stepLength } from './gait.js';
+import { ESCORT_SPEED, leaveRoom, stepAside } from './spacing.js';
 import { TacticalPlot, drawDistrict } from './tactical-map.js';
 
 // Connect moving endpoints to the baked walk graph. A floor test is essential
@@ -252,20 +253,29 @@ class Guest {
         // Route length also catches a follower still rounding the other side
         // of a wall even if it is physically close to the player.
         const trail=lengthFrom(here,this.path);
-        const pace=Math.min(9.65,3.1+Math.max(0,trail-stop)*1.38);
+        const pace=Math.min(ESCORT_SPEED,3.1+Math.max(0,trail-stop)*1.38);
         const room=this.path.length===1 && Math.abs(here.y-target.y)<.85 ? Math.max(0,gap-stop) : gap;
         const speed=Math.min(room/Math.max(dt,.001),pace);
         if(gap>.03){
           b.vel.x=dx*speed/gap; b.vel.z=dz*speed/gap;
-          const facing=this.actor.root.rotation;
-          const turn=Math.atan2(-dx,-dz)-facing.y;
-          facing.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-16*dt));
+        }
+      }
+      if(b.onGround) {
+        stepAside(g.world,b,g.player.body,g.rescue.atExit);
+        leaveRoom(b,g.player.body,dt);
+        for(const other of g.rescue.people) {
+          if(other!==this && other.active && !other.safe) leaveRoom(b,other.body,dt);
         }
       }
       const x=here.x,z=here.z;
       g.world.moveBody(b,dt);
       const moved=Math.hypot(here.x-x,here.z-z);
       speedNow=moved/Math.max(dt,.001);
+      if(speedNow>.1) {
+        // After avoidance and wall slides, face the actual stride.
+        const facing=this.actor.root.rotation, turn=Math.atan2(x-here.x,z-here.z)-facing.y;
+        facing.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-16*dt));
+      }
       this.travel+=Math.PI*moved/stepLength(speedNow);
       stride=Math.min(1,speedNow/3.2);
     } else {

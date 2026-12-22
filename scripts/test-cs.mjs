@@ -8,6 +8,7 @@ import { SmokeVolumes, smokeDepth, smokeBlocks } from '../games/assets/cs/smoke.
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { Squad } from '../games/assets/cs/squad.js';
 import { HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
+import { route } from '../games/assets/cs/rescue.js';
 import { PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Cases } from '../games/assets/cs/cases.js';
@@ -1000,6 +1001,55 @@ test('recoil holds briefly and settles smoothly even when a step crosses the rel
   recoil.sample(0);
   assert.equal(recoil.pitch,0);
   assert.equal(recoil.yaw,0);
+});
+
+test('nearby physics probes reuse cell candidates without freezing positions or prop heights',()=>{
+  const w=new PhysicsWorld();
+  assert.equal(w.groundAt(1,1,.1,2),-1e9);
+  const ground=w.addBox(-64,-1,-64,64,0,64,{ground:true});
+  assert.equal(w.groundAt(1,1,.1,2),0);
+  assert.equal(w._gcol,ground);
+  const drum=w.addBox(2,0,2,3,.9,3);
+  assert.equal(w.groundAt(2.5,2.5,.1,2),.9);
+  const before=w.tick;
+  assert.equal(w.bodyFree(2.5,.5,2.5,.1,1.8),false);
+  assert.equal(w.groundAt(6,6,.1,2),0);
+  assert.equal(w.tick,before);
+  drum.maxY=.42;
+  assert.equal(w.bodyFree(2.5,.5,2.5,.1,1.8),true);
+  assert.equal(w.groundAt(2.5,2.5,.1,2),.42);
+  assert.equal(w.tick,before);
+  const ramp=w.addRamp(6,1,10,3,0,0,2,0,1);
+  assert.equal(w.groundAt(7.25,2,.25,3),.75);
+  assert.equal(w.groundAt(7.99,2,.01,3),1);
+  assert.equal(w.groundAt(8.5,2,.5,3),1.5);
+  assert.equal(w._query(5,1,11,3).filter(c=>c===ramp).length,1);
+  assert.equal(w.groundAt(-2,2,.1,3),0);
+  assert.equal(w.groundAt(2.5,2.5,.1,2),.42);
+});
+
+test('squad routes preserve tie ordering, independent waypoints and dynamic shortcuts',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-32,-1,-32,32,0,32,{ground:true});
+  const barrier=world.addBox(-1,0,-2,1,.9,2);
+  const points=[[0,-6],[-3,-3],[3,-3],[-3,3],[3,3],[0,6]];
+  const nav=new NavGraph(world,points),map={world,nav};
+  const a=new Vector3(0,0,-6),b=new Vector3(0,0,6);
+  const left=route(map,a,b);
+  assert.ok(left[0].x<0);
+  assert.equal(left.at(-1),b);
+  const other=route(map,b,a);
+  const copy=route(map,a,b);
+  assert.deepEqual(copy,left);
+  other.shift();left.shift();
+  assert.equal(copy[0].id,1);
+  assert.equal(other.at(-1),a);
+  assert.equal(route(map,new Vector3(90,0,90),a).length,0);
+  assert.deepEqual(route(map,a,b),copy);
+  barrier.maxY=.42;
+  assert.deepEqual(route(map,a,b),[b]);
+  barrier.maxY=.9;
+  assert.deepEqual(route(map,a,b),copy);
 });
 
 test('stacked ramp seams support both travel directions regardless of collider order', () => {

@@ -3923,9 +3923,11 @@ class PhysicsWorld {
     this.contact = { nx: 0, ny: 1, nz: 0, depth: 0, col: null };
     this._gcol = null;
     this._q = [];
+    this._ix0=this._ix1=this._iz0=this._iz1=NaN;
   }
 
   _index(c) {
+    this._ix0=NaN;
     const cs = this.cell, ix0 = Math.floor(c.minX / cs), ix1 = Math.floor(c.maxX / cs), iz0 = Math.floor(c.minZ / cs), iz1 = Math.floor(c.maxZ / cs);
     if ((ix1 - ix0 + 1) * (iz1 - iz0 + 1) > 40) { this.huge.push(c); return; }
     for (let ix = ix0; ix <= ix1; ix++) {
@@ -3940,6 +3942,10 @@ class PhysicsWorld {
 
   _query(minX, minZ, maxX, maxZ) {
     const cs = this.cell, ix0 = Math.floor(minX / cs), ix1 = Math.floor(maxX / cs), iz0 = Math.floor(minZ / cs), iz1 = Math.floor(maxZ / cs);
+    // Consecutive floor, headroom and foot probes usually visit the
+    // same grid cells. Only reuse candidates, never collision results.
+    if (ix0===this._ix0 && ix1===this._ix1 && iz0===this._iz0 && iz1===this._iz1) return this._q;
+    this._ix0=ix0; this._ix1=ix1; this._iz0=iz0; this._iz1=iz1;
     const out = this._q, tk = ++this.tick;
     out.length = 0;
     for (let i = 0; i < this.huge.length; i++) out.push(this.huge[i]);

@@ -27,34 +27,66 @@ export function lengthFrom(start,path) {
   return length;
 }
 
+// A whole squad may repath on the same frame. Reuse numeric work space
+// per graph, but return a fresh path that each walker can consume.
+const routeBuffers=new WeakMap();
+function buffers(nav,n) {
+  let work=routeBuffers.get(nav);
+  if(!work || work.g.length!==n) {
+    const lengths=new Float64Array(n);
+    work={lengths,nearby:[],byDistance:(i,j)=>lengths[i]-lengths[j],
+      g:new Float32Array(n),exits:new Float64Array(n),prev:new Int32Array(n),
+      closed:new Uint8Array(n),frontier:new Int32Array(n)};
+    routeBuffers.set(nav,work);
+  }
+  return work;
+}
+
 export function route(map, start, target, radius=.36) {
   const {world,nav} = map, nodes=nav.nodes, n=nodes.length;
   const walk = (a,b) => world.walkableLink(a,b,radius,1.8);
   if (distance(start,target)<.2 || walk(start,target)) return [target];
-  const connect = (end,reverse) => {
-    const out=[];
-    const sorted=nodes.map(p=>[p,distance(p,end)]).sort((a,b)=>a[1]-b[1]);
-    for(const [p,d] of sorted) {
-      if(out.length===4 || d>28) break;
-      if(d<.15 || (reverse?walk(p,end):walk(end,p))) out.push([p.id,d]);
-      if(d<.15) break;
+  const {g,closed,prev,exits,frontier,nearby,lengths,byDistance}=buffers(nav,n);
+  let count=0;
+  function connect(end,out,reverse) {
+    out.fill(Infinity);
+    nearby.length=0;
+    for(const p of nodes) {
+      if(Math.abs(p.x-end.x)>28 || Math.abs(p.z-end.z)>28) continue;
+      const d=distance(p,end);
+      if(d<=28) {lengths[p.id]=d; nearby.push(p.id);}
     }
-    return out;
-  };
-  const g = new Float32Array(n).fill(Infinity);
-  const closed = new Uint8Array(n), prev=new Int16Array(n).fill(-1);
-  const exits = new Map(connect(target,true));
-  for (const [id,d] of connect(start,false)) g[id]=d;
+    nearby.sort(byDistance);
+    let found=0;
+    for(const id of nearby) {
+      const p=nodes[id],d=lengths[id];
+      if(d>=.15 && !(reverse?walk(p,end):walk(end,p))) continue;
+      out[id]=d;
+      if(!reverse) frontier[count++]=id;
+      if(++found===4 || d<.15) break;
+    }
+    return found;
+  }
+  if(!connect(target,exits,true) || !connect(start,g,false)) return [];
+  closed.fill(0);prev.fill(-1);
   let best=-1, total=Infinity;
-  for(let j=0;j<n;j++){
-    let id=-1, score=Infinity;
-    for(let i=0;i<n;i++) if(!closed[i] && g[i]<score){ score=g[i]; id=i; }
-    if(id<0 || score>=total) break;
+  // Scan only discovered, unvisited nodes. Break ties by node id so
+  // symmetric routes keep the same first turn as the full-graph search.
+  while(count) {
+    let slot=0,id=frontier[0],score=g[id];
+    for(let i=1;i<count;i++) {
+      const next=frontier[i],cost=g[next];
+      if(cost<score || (cost===score && next<id)) {score=cost;id=next;slot=i;}
+    }
+    if(score>=total) break;
+    frontier[slot]=frontier[--count];
     closed[id]=1;
-    if(exits.has(id) && score+exits.get(id)<total) { best=id; total=score+exits.get(id); }
+    if(score+exits[id]<total) { best=id; total=score+exits[id]; }
     for(const link of nodes[id].links) {
       const next = score + link.d;
-      if(!closed[link.to] && next<g[link.to]) { g[link.to]=next; prev[link.to]=id; }
+      if(closed[link.to] || next>=g[link.to]) continue;
+      if(g[link.to]===Infinity) frontier[count++]=link.to;
+      g[link.to]=next; prev[link.to]=id;
     }
   }
   if(best===-1) return [];
@@ -64,7 +96,7 @@ export function route(map, start, target, radius=.36) {
   }
   // The nearest graph junction can be behind the player. Skip it as soon as
   // the next stretch can be walked directly, including the slope at a landing.
-  while(path.length>1 && walk(start,path.at(-2))) path.pop();
+  while(path.length>2 && walk(start,path.at(-2))) path.pop();
   return path.reverse();
 }
 

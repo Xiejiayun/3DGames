@@ -7,8 +7,8 @@ import { chromium } from 'playwright';
 
 const html = await readFile(new URL('../games/kart.html', import.meta.url), 'utf8');
 const expose = `globalThis.qa = { THREE, scene, camera, renderer, skyMat, TRACKS, CHARS,
-  buildTrackAndWorld, buildKartMesh, buildProceduralKart, startRace, backToMenu, spawnItemEffect, rollWeightedItem, inflictHit,
-  stepRacer, resolveKartCollisions, wrapAngle, updateProjectiles, animate, animateScarf, updateSunShadow, disposeObject, previewRenderers,
+  buildTrackAndWorld, buildKartMesh, pit, pitCamera, displayKarts, startRace, backToMenu, spawnItemEffect, rollWeightedItem, inflictHit,
+  stepRacer, resolveKartCollisions, wrapAngle, updateProjectiles, animate, updateSunShadow, disposeObject,
   updateCornerHint, finishRace, get samples(){return trackSamples},
   get world(){return worldGroup}, get racers(){return racers}, get coins(){return coinPickups},
   get props(){return animatedProps}, get projectiles(){return activeProjectiles},
@@ -42,6 +42,35 @@ try {
   });
   await page.goto(`http://127.0.0.1:${server.address().port}/games/kart.html`);
   await page.waitForFunction(() => !!globalThis.qa, null, { polling: 100, timeout: 60000 });
+  const pitCheck=await page.evaluate(()=>{
+    const failures=[];
+    if(!qa.pit.getObjectByName('PitLane') || !qa.pit.environment) failures.push('garage GLB/environment missing');
+    if(qa.displayKarts.length!==3) failures.push('incomplete display lineup');
+    for(const id of ['charChoices','diffChoices','trackChoices']){
+      if(document.querySelectorAll('#'+id+' button').length!==3)failures.push('missing choices '+id);
+    }
+    for(const [i,kart] of qa.displayKarts.entries()){
+      document.querySelectorAll('#charChoices button')[i].click();
+      qa.animate(performance.now());
+      if(!kart.root.visible || qa.displayKarts.filter(k=>k.root.visible).length!==1) failures.push('wrong vehicle shown');
+      if(!document.querySelector('#kartTitle').textContent.includes(qa.CHARS[i].title))failures.push('wrong model name');
+    }
+    document.querySelector('#charChoices button').click();
+    qa.animate(performance.now());
+    return failures;
+  });
+  assert.deepEqual(pitCheck, []);
+  await page.screenshot({path:join(screenshots,'garage.png'),timeout:60000});
+  await page.locator('#helpBtn').click();
+  assert.ok(await page.locator('#pitGuide').isVisible());
+  await page.keyboard.press('Escape');
+  await page.locator('#langBtn').click();
+  await page.locator('#langBtn').click();
+  await page.locator('#trackChoices button').nth(2).click();
+  await page.locator('#diffChoices button').nth(0).click();
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('tk3d_setup'))),[0,2,0]);
+  await page.locator('#trackChoices button').first().click();
+  await page.locator('#diffChoices button').nth(1).click();
   for (let id = 0; id < 3; id++) {
     const result = await page.evaluate(id => {
       qa.track = id; qa.startRace(); qa.state = 'review';
@@ -157,56 +186,47 @@ try {
       qa.updateProjectiles(1/60);
       if (qa.racers.some(r => !Number.isFinite(r.pos.length()))) failures.push('nonfinite racer');
       for (const r of qa.racers) {
-        if (r.charCfg.charStyle==='dao') {
-          const fallback=qa.buildProceduralKart(r.charCfg);
-          if (!fallback.root.getObjectByName('dao-helmet-stripe') || !fallback.root.getObjectByName('blaze-wing-flap')) failures.push('missing Dao racing kit');
-          const tails = fallback.physParts.find(part=>part.mode==='scarf')?.pivot;
-          const ribbons = tails?.children.find(part=>part.geometry?.type==='BufferGeometry');
-          if (!tails || tails.position.x<=0 || !ribbons?.geometry.attributes.uv) failures.push('scarf must stay on driver left');
-          const intakes = fallback.root.getObjectsByProperty('name','blaze-intake');
-          if (intakes.length!==2 || intakes[0].scale.x*intakes[1].scale.x>=0) failures.push('intakes must be mirrored');
-          const scarf=fallback.physParts.find(part=>part.mode==='scarf');
-          if (scarf) {
-            qa.animateScarf(scarf,1,1,.4);
-            const positions=scarf.ribbon.geometry.attributes.position;
-            for (const vertex of [0,1,22,23]) {
-              if (Math.abs(positions.getX(vertex)-scarf.rest[vertex*3])>1e-7 || Math.abs(positions.getY(vertex)-scarf.rest[vertex*3+1])>1e-7) failures.push('scarf knot detaches');
-            }
-            const firstTip=positions.getY(20);
-            qa.animateScarf(scarf,1.2,1,.4);
-            if (Math.abs(positions.getY(20)-firstTip)<.001) failures.push('scarf tips do not flutter');
+        const v=r.visual;
+        if (v.root.userData.assetId!==r.charCfg.id || !v.bodyGroup.getObjectByName('Fairings')) failures.push('missing authored kart');
+        if (v.wheels.length!==4 || v.wheels.some(w=>w.parent.parent!==v.chassisFrame)) failures.push('wheels outside chassis frame');
+        if (v.headGroup.name!=='Helmet' || v.headGroup.parent!==v.driverGroup ||
+            v.engineGroup.name!=='Motor' || v.engineGroup.parent!==v.bodyGroup) failures.push('detached driver or motor');
+        if (!v.contact.material.map || v.contact.parent!==v.chassisFrame) failures.push('no contact shadow');
+        if (r.charCfg.id==='frost' && (v.fanBlades.length!==2 || v.fanBlades.some(n=>!n.children.some(c=>c.isMesh)))) failures.push('turbine blades detached');
+        if(v.armRigs.length!==2) failures.push('missing sleeves');
+        v.root.updateWorldMatrix(true,true);
+        for (const arm of v.armRigs) {
+          if(arm.glove.parent!==v.steerWheelGroup) failures.push('hands detached from wheel');
+          const wrist=arm.lower.localToWorld(new qa.THREE.Vector3(0,arm.length/2,0));
+          if(wrist.distanceTo(arm.glove.getWorldPosition(new qa.THREE.Vector3()))>.001) failures.push('forearm stretch');
+        }
+        // The live GLBs, including independent wheel pivots, replace the legacy procedural rigs.
+        const model=qa.buildKartMesh(r.charCfg);
+        model.root.updateMatrixWorld(true);
+        for(const wheel of model.wheels) {
+          const bounds=new qa.THREE.Box3().setFromObject(wheel,true);
+          if(Math.abs(bounds.min.y)>.01 || bounds.min.x < -1.22 || bounds.max.x > 1.22) failures.push('bad tyre clearance');
+          if(Math.abs(bounds.max.y/2-wheel.userData.radius)>.01) failures.push('wheel origin not on axle');
+        }
+        const surfaces=new Set();
+        model.root.traverse(node=>{
+          if(!node.isMesh) return;
+          if(node.material.userData.assetShared) surfaces.add(node.material.name);
+          for (const name of ['position','normal']) {
+            const data=node.geometry.getAttribute(name)?.array;
+            if(data&&!data.every(Number.isFinite)) failures.push('invalid vehicle '+name);
           }
-          fallback.root.traverse(part=>{
-            for(const attribute of ['position','normal']) {
-              const values=part.geometry?.attributes[attribute]?.array;
-              if(values && !values.every(Number.isFinite)) failures.push(`invalid vehicle ${attribute}`);
-            }
-          });
-          if(fallback.root.getObjectsByProperty('name','dao-racing-boot').length!==2) failures.push('missing seated boots');
-          // Check actual exterior winding and cockpit depth, not just part names.
-          fallback.bodyGroup.updateWorldMatrix(true,true);
-          const body=fallback.bodyGroup;
-          const down=new qa.THREE.Vector3(0,-1,0).transformDirection(body.matrixWorld);
-          const rayAt=depth=>new qa.THREE.Raycaster(body.localToWorld(new qa.THREE.Vector3(0,2,depth)),down);
-          const nose=body.getObjectByName('blaze-sculpted-nose'), floor=body.getObjectByName('blaze-floorpan');
-          const noseHit=nose && rayAt(1.05).intersectObject(nose)[0];
-          const floorHit=floor && rayAt(0).intersectObject(floor)[0];
-          if(!noseHit || noseHit.face.normal.y<.3) failures.push('nose exterior must face upward');
-          if(!floorHit || body.worldToLocal(floorHit.point.clone()).y>.34) failures.push('cockpit must remain recessed');
-          qa.disposeObject(fallback.root);
+        });
+        for(const label of ['Graphics','Lacquer','Visor','Nomex','Slick','Machined','Weave']){
+          if(!surfaces.has(label)) failures.push('missing surface '+label);
         }
-        if (!r.visual.chassisFrame || r.visual.wheels.some(w=>w.parent.parent!==r.visual.chassisFrame)) failures.push('wheels outside chassis frame');
-        if (r.visual.bodyGroup.getObjectByName('Fairings')) {
-          if (r.visual.headGroup.name!=='Helmet' || r.visual.wheels.length!==4) failures.push('invalid Sprint 27 rig');
-        } else if (r.visual.root.userData.assetId===r.charCfg.id) {
-          const frost=r.charCfg.id==='frost';
-          if(!r.visual.headGroup || !r.visual.bodyGroup.getObjectByName(frost?'frost-airframe':'volt-coachwork')) failures.push('missing packed driver or custom bodywork');
-          if(frost && (r.visual.fanBlades.length!==2 || r.visual.fanBlades.some(rotor=>!rotor.children.some(child=>child.name.startsWith('frost-impeller'))))) failures.push('impeller detached from rotor');
-          if(!frost && !r.visual.engineGroup.getObjectByName('volt-powerplant')) failures.push('V8 detached from engine rig');
-        } else failures.push('kart GLB fallback');
-        for(const rig of r.visual.armRigs) {
-          if(rig.glove.parent!==r.visual.steerWheelGroup) failures.push('hands detached from wheel');
-        }
+        const fairing=model.bodyGroup.getObjectByName('Fairings');
+        const rayAt=z=>new qa.THREE.Raycaster(new qa.THREE.Vector3(0,2,z),new qa.THREE.Vector3(0,-1,0));
+        const nose=rayAt(1.05).intersectObject(fairing,true)[0];
+        const floor=rayAt(.31).intersectObject(fairing,true)[0];
+        if(!nose||nose.point.y<.43||nose.face.normal.y<.3) failures.push('bad nose winding');
+        if(!floor||floor.point.y>.4) failures.push('cockpit must remain recessed');
+        qa.disposeObject(model.root);
       }
       const owner=qa.racers[0];
       const ramp=qa.ramps[0];
@@ -407,6 +427,18 @@ try {
   assert.ok(memory[2].geometries <= memory[1].geometries, `geometry growth: ${JSON.stringify(memory)}`);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => { document.getElementById('ui').style.display = ''; qa.animate(performance.now()); });
+  const layout=await page.evaluate(()=>{
+    const rect=id=>document.getElementById(id).getBoundingClientRect();
+    return {
+      aspect:qa.pitCamera.aspect, target:innerWidth/innerHeight,
+      start:rect('startBtn').bottom, viewport:innerHeight,
+      collision:rect('charChoices').bottom>rect('trackChoices').top,
+      webgl:document.querySelectorAll('body > canvas:not(#speedLines)').length,
+    };
+  });
+  assert.equal(layout.webgl,1,'a second WebGL context should not be needed for race previews');
+  assert.ok(Math.abs(layout.aspect-layout.target)<.01,'garage camera after resize');
+  assert.ok(layout.start<=layout.viewport && !layout.collision,'mobile garage needs a visible start and separate selectors');
   await page.screenshot({ path: join(screenshots, 'mobile-menu.png'), timeout: 60000 });
   await page.locator('#startBtn').click();
   await page.evaluate(() => {qa.state='racing';qa.animate(performance.now()+50)});
@@ -426,11 +458,6 @@ try {
   assert.equal(await page.evaluate(()=>qa.state),'paused');
   await page.keyboard.press('Escape');
   assert.equal(await page.evaluate(()=>qa.state),'racing');
-  const previewAspects=await page.evaluate(()=>qa.previewRenderers.map(p=>({camera:p.camera.aspect,box:p.renderer.domElement.getBoundingClientRect().toJSON(),renderTarget:!!p.scene.environment.isRenderTargetTexture})));
-  for(const p of previewAspects) {
-    assert.ok(Math.abs(p.camera-p.box.width/p.box.height)<.01,'preview aspect after resize');
-    assert.equal(p.renderTarget,false,'previews must not reuse a foreign WebGL render target');
-  }
   await page.screenshot({ path: join(screenshots, 'mobile-race.png') });
   const telemetryCheck = await page.evaluate(() => {
     const failures = [];

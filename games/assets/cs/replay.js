@@ -200,6 +200,7 @@ export class RoundReplay {
     this.state=g.state;
     this.selected=target?.event;
     this.rosterSlot=target?.ally;
+    this.split=target?.split;
     this.allyButton.hidden=!g.signalMode;
     this.world=new ReplayWorld(g,tape);
     g.state='replay';
@@ -225,6 +226,7 @@ export class RoundReplay {
       this.view(true,null,true);
       this.watchThrow(flight);
     } else if(target?.event) this.seek(target.event.time-this.track.startTime);
+    else if(this.split!=null) this.seek(target.at-this.track.startTime);
     this.play(!target && !g.reduceMotion.matches);
     $('replay-play').focus({preventScroll:true});
   }
@@ -330,6 +332,10 @@ export class RoundReplay {
     g.last=-1; g.dirty=true;
     g.ui.showEnd(g.state==='won');
     let button=$('btn-review');
+    if(this.split!=null) {
+      button=$('range-splits').querySelector('[data-split="'+this.split+'"]:enabled') || button;
+      this.split=null;
+    }
     if(this.selected || this.rosterSlot) {
       g.ui.showBoard(true);
       const selector=g.rangeMode ? '.shot-review' : this.rosterSlot ? '[data-ally="'+this.rosterSlot+'"]' :

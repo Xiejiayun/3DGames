@@ -13,7 +13,7 @@ export async function checkThrowDrill(page) {
       souk:[[-14,7],[-20,0],[0,-5],[18,-13],[10,-11]],
       summit:[[-14,7],[-24,-11],[0,-5],[18,0],[14,-10]],
     };
-    let rounds=0,throws=0,links=0,worst=0;
+    let rounds=0,throws=0,links=0,worst=0,splitLinks=0;
     input.fallback=true;g.sound.init=()=>{};g.sound.ready=false;
     try {
       g.setMode('range');
@@ -78,10 +78,20 @@ export async function checkThrowDrill(page) {
           for(let j=0;j<30 && g.state==='playing';j++) g.step(.04);
           check(g.state==='won' && r.points===18 && g.elapsed===30 && g.stats.shots===7 && g.stats.hits===6,'final tally');
           check(range.best===18 && cash===p.cash && !g.lastBonus,'record or cash');
+          const splits=$('range-splits');
+          const scores=Array.from(splits.querySelectorAll('button b'),el=>Number(el.textContent));
+          check(!splits.hidden && scores.length===6 && scores[5]===3 && scores.reduce((a,b)=>a+b,0)===18 &&
+            r.pace.at(-1)[0]===30 && r.last.at>30,'last landing split');
           const tape=replay.tape;
           check(tape.startTime===0 && tape.duration>30 && tape.events.length===7,'clipped run');
           check(tape.events.every(e=>e.time===range.samples[e.shot].at && tape.at(0).time<=e.windup),'wrong bookmark');
           if(diff==='normal') {
+            const final=()=>splits.querySelector('[data-split="5"]');
+            final().click();
+            check(g.state==='replay' && !replay.playing && Math.abs(replay.offset-25)<1e-7,'throw split replay');
+            replay.close();
+            check(document.activeElement===final() && $('end-board').hidden,'return to throw split');
+            splitLinks++;
             $('btn-board').click();
             const board=$('end-board'),review=()=>board.querySelector('.shot-review');
             check(!board.hidden && review().dataset.shot==='6','landing chart');
@@ -105,6 +115,7 @@ export async function checkThrowDrill(page) {
           }
           g.endPrimary();g.step(.04);
           check(!range.round.started && !g.stats.shots && !field.marks.some(m=>m.visible),'retry');
+          check(range.previous?.at(-1)[1]===18 && splits.hidden && $('range-pace').hidden,'retry comparison');
           g.pause();g.toMenu();
           check(!field.root.visible && !range.round && !grenades.list.length,'field leak');
           rounds++;
@@ -123,10 +134,11 @@ export async function checkThrowDrill(page) {
       g.setFaction(faction);g.setDifficulty(difficulty);await g.setSite(site);
       input.fallback=fallback;g.sound.init=init;g.sound.ready=ready;
     }
-    return {rounds,throws,links,worst};
+    return {rounds,throws,links,worst,splitLinks};
   });
   assert.equal(report.rounds,18);
   assert.equal(report.throws,126);
   assert.equal(report.links,12);
+  assert.equal(report.splitLinks,6);
   return report;
 }

@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { test } from 'node:test';
 import { advanceTimer, atBeacon, occupiesBeacon, signalSeconds, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
 import { RANGE, rangeSpawn, RangeRound, ThrowRound } from '../games/assets/cs/range-rules.js';
+import { RangeRecords, scoreAt, rangeSplits } from '../games/assets/cs/range-pace.js';
 import { shotGroup, pickShot, shotOffsets } from '../games/assets/cs/range-report.js';
 import { landingLabel, landingPlot } from '../games/assets/cs/throw-report.js';
 import { PlatePaint } from '../games/assets/cs/plate-paint.js';
@@ -125,6 +126,99 @@ test('throwing waits for the first gesture, accepts one throw and settles it aft
   r.advance(.8);
   assert.ok(r.finished);
   assert.equal(r.remaining,0);
+});
+
+test('practice splits include the opener, close exactly on each boundary and show local gains',()=>{
+  const r=new RangeRound('pier','hard');
+  const hit=bull=>r.shoot({lane:r.active,bull});
+  r.advance(20);
+  hit(true);
+  r.advance(5);
+  hit(false);
+  r.advance(.001);
+  hit(true);
+  r.advance(10);
+  r.shoot(null);
+  r.advance(14.99);
+  hit(true);
+  r.advance(.01);
+  assert.deepEqual(r.pace.map(([t,n])=>[Math.round(t*1000),n]),[[0,3],[5000,4],[5001,7],[29991,10]]);
+  assert.deepEqual([0,4.999,5,5.0005,10,30].map(t=>scoreAt(r.pace,t)),[3,3,4,4,7,10]);
+  const prev=[[.05,1],[5.1,4],[10.5,7],[15,8],[29,9]];
+  const splits=rangeSplits(r,prev);
+  assert.deepEqual(splits.map(s=>s.points),[4,3,0,0,0,3]);
+  assert.deepEqual(splits.map(s=>s.best),[1,3,4,0,0,1]);
+  assert.deepEqual(splits.map(s=>s.at),[0,5,10,15,20,25]);
+  assert.ok(rangeSplits(r,null).every(s=>s.best===null));
+});
+
+test('late throws score at 30s while split links follow the projectile tape',()=>{
+  const r=new ThrowRound('souk','hard');
+  const land=()=>r.settle(r.targets[r.active],2);
+  r.advance(25,.04);
+  r.begin(true);r.advance(4,.04);land();
+  r.begin(false);r.advance(15,.03);land();
+  r.advance(10.9,.109);
+  r.begin(true);r.advance(4,2);
+  const last=land();
+  r.advance(1);
+  assert.deepEqual(r.pace,[[4,3],[19,6],[30,9]]);
+  assert.ok(Math.abs(last.at-2.179)<1e-7);
+  const splits=rangeSplits(r,null);
+  assert.deepEqual(splits.map(s=>s.points),[3,0,0,3,0,3]);
+  assert.deepEqual(splits.map(s=>Math.round(s.at*1000)),[0,42,52,62,80,130]);
+});
+
+test('practice records preserve legacy bests and compare against a fixed snapshot across tabs',()=>{
+  const key='pier/ct/normal',other='throw/'+key,scores='midnight-port.range';
+  const values=new Map([[scores,JSON.stringify({[key]:3})]]);
+  const storage=()=>({getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)});
+  const a=new RangeRecords(storage),b=new RangeRecords(storage);
+  const run=(at,count=1)=>{
+    const r=new RangeRound('pier','normal');
+    if(at) r.shoot(null);
+    r.advance(at);
+    for(let i=0;i<count;i++) {r.shoot({lane:r.active,bull:true});r.advance(.3);}
+    r.advance(30);
+    return r;
+  };
+  assert.equal(a.snapshot(key),null);
+  assert.equal(a.finish(key,run(2)),false);
+  const prev=a.snapshot(key);
+  assert.deepEqual(prev,[[2,3]]);
+  assert.equal(b.finish(key,run(0)),false);
+  assert.deepEqual(b.snapshot(key),prev);
+  assert.equal(b.snapshot(other),null);
+  assert.equal(b.finish(other,run(3)),true);
+  assert.equal(b.finish(key,run(4,3)),true);
+  assert.equal(a.finish(key,run(1,2)),false);
+  assert.deepEqual(prev,[[2,3]]);
+  assert.deepEqual(JSON.parse(values.get(scores)),{[key]:9,[other]:3});
+  assert.deepEqual(a.snapshot(key),run(4,3).pace);
+  assert.deepEqual(new RangeRecords(storage).snapshot(other),[[3,3]]);
+});
+
+test('practice rejects malformed timelines and unfinished scores, retaining records when storage fails',()=>{
+  const key='pier/t/easy';
+  for(const bad of ['{','false','null','{}','[]','[[0,3,0]]','[[0,1]]','[[0,2],[5,3]]',
+    '[[-1,3]]','[[31,3]]','[[1,1],[0,2],[3,3]]','[[0,1],[0,2],[5,3]]','[["5",3]]','[[0,"3"]]']) {
+    const book=new RangeRecords(()=>({getItem:k=>k==='midnight-port.range'?JSON.stringify({[key]:3}):bad}));
+    assert.equal(book.snapshot(key),null,bad);
+    assert.equal(book.scores[key],3);
+  }
+  for(const storage of [()=>{throw Error('blocked');},()=>({getItem:()=>'{',setItem:()=>{throw Error('full');}})]) {
+    const r=new RangeRound('pier','easy'),book=new RangeRecords(storage);
+    r.shoot({lane:r.active,bull:true});
+    assert.equal(book.finish(key,r),false);
+    assert.equal(book.snapshot(key),null);
+    r.advance(30);
+    assert.ok(book.finish(key,r));
+    assert.deepEqual(book.snapshot(key),[[0,3]]);
+    const t=new ThrowRound('pier','easy');
+    t.begin(true);t.advance(2);t.settle(t.targets[t.active],1);
+    t.begin(true);t.advance(28);
+    assert.equal(book.finish('throw/'+key,t),false);
+  }
 });
 
 test('landing rings use the painted boundary at each difficulty in firing-line coordinates',()=>{

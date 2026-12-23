@@ -1,5 +1,63 @@
 import { RANGE } from './range-rules.js';
+import { rangeSplits } from './range-pace.js';
 import { reviewTargets } from './replay-tape.js';
+
+export function signedPoints(points) {
+  return (points>0 ? '+' : points<0 ? '−' : '±')+Math.abs(points);
+}
+
+function difference(points) {
+  const el=document.createElement('strong');
+  el.textContent=signedPoints(points);
+  el.className=points>0?'ahead':points<0?'behind':'';
+  return el;
+}
+
+export function renderSplits(panel,round,best,tr,replay) {
+  panel.hidden=round.remaining>0 || !!round.attempt;
+  panel.replaceChildren();
+  if(panel.hidden) return;
+  const title=document.createElement('span'),heading=document.createElement('div');
+  title.id='split-title';
+  title.textContent=tr('range.splits');
+  heading.append(title);
+  if(best) {
+    const points=best[best.length-1][1],comparison=document.createElement('span');
+    comparison.append(tr('range.compare',{points})+' ',difference(round.points-points));
+    heading.append(comparison);
+  }
+  const row=document.createElement('div'),tape=replay.tape;
+  row.className='split-row';
+  row.classList.toggle('comparing',!!best);
+  const splits=rangeSplits(round,best);
+  const max=Math.max(1,...splits.map(s=>Math.max(s.points,s.best??0)));
+  for(const [i,split] of splits.entries()) {
+    const button=document.createElement('button'),time=document.createElement('span');
+    const score=document.createElement('b'),bar=document.createElement('i');
+    const {start,end,at,points}=split;
+    let label=tr('range.interval',split);
+    button.type='button';
+    button.dataset.split=String(i);
+    time.textContent=start+'–'+end+'s';
+    score.textContent=String(points);
+    button.append(time,score);
+    bar.style.setProperty('--points',points/max*100+'%');
+    if(best) {
+      button.append(difference(points-split.best));
+      bar.style.setProperty('--previous',split.best/max*100+'%');
+      label+=' · '+tr('range.prior',split);
+    }
+    button.append(bar);
+    button.setAttribute('aria-controls','replay');
+    button.setAttribute('aria-label',label);
+    button.title=label;
+    button.disabled=tape.recording || tape.duration<.5 || !Number.isFinite(at) ||
+      at<tape.startTime || at>tape.startTime+tape.duration;
+    button.addEventListener('click',()=>replay.open({track:tape,split:i,at}));
+    row.append(button);
+  }
+  panel.append(heading,row);
+}
 
 const radius=.9, colors={bulls:'#ffd270',outer:'#87eaff',miss:'#ff968c'};
 

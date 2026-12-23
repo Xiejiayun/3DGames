@@ -344,7 +344,13 @@ export async function checkGamepad(browser, origin) {
       tick([7]);frames(2);tick();frames(10);
       w.select('pistol');frames(32);
       tick([7]);frames(2);tick();frames(18);
-      g.finish();tick();tap(2);
+      g.step(.04,g.range.round.remaining+.01);tick();
+      nextRow('[data-split="0"]',12);
+      tap(15);tap(15);tap(0);
+      check(g.state==='replay' && !g.replay.playing && g.replay.offset===10,'open five-second split');
+      tap(1);
+      check(g.state==='won' && document.activeElement.dataset.split==='2','return to split');
+      tap(2);
       check(g.range.samples.length===2 && !$('end-board').hidden,'practice report');
       nextRow('.shot-filters button');tap(15);tap(0);
       check($('end-board').querySelector('[data-gun=pistol]').getAttribute('aria-pressed')==='true','weapon filter');

@@ -673,7 +673,11 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
       <time id="signal-time">A · 40s</time>
       <b id="signal-away">00</b><span data-i18n="signal.them">Them</span>
     </div>
-    <div class="obj-top"><span id="obj-side" class="side-tag ct">CT</span><span id="obj-level">Mission 1</span><time id="obj-time">0:00</time></div>
+    <div class="obj-top">
+      <span id="obj-side" class="side-tag ct">CT</span><span id="obj-level">Mission 1</span>
+      <span id="range-pace" hidden><span data-i18n="range.pace">vs best</span> <b></b></span>
+      <time id="obj-time">0:00</time>
+    </div>
     <div class="obj-main"><span id="obj-task">Eliminate all hostiles</span><b id="obj-count">0 / 8</b></div>
     <div class="obj-bar"><div id="obj-fill"></div></div>
     <div id="landing-guide" hidden></div>
@@ -956,6 +960,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
         <div class="stat"><div class="v" id="st-dmg">0</div><div class="lbl" data-i18n="st.dmg">Damage taken</div></div>
       </div>
       <div class="end-note" id="end-note"></div>
+      <section id="range-splits" aria-labelledby="split-title" hidden></section>
       <div class="end-next" id="end-next" role="status"></div>
     </div>
     <div class="btn-row">
@@ -2275,6 +2280,12 @@ const I18N = {
     'group.stand':'Standing', 'group.crouch':'Crouching', 'group.move':'Moving', 'group.slow':'Crouch walk', 'group.air':'Airborne',
     'group.ads':'Aimed', 'group.hip':'Hip fire', 'group.transition':'Changing zoom', 'group.burst':'Burst shot {n}',
     'range.complete': 'Time’s up', 'range.record': 'New best · {points} pts', 'range.best': 'Best · {points} pts',
+    'range.pace':'vs best', 'range.splits':'Points per 5s · Replay',
+    'range.compare':'vs prior best ({points})', 'range.interval':'Replay {start}–{end}s · {points} pts',
+    'range.prior':'Prior best in this interval · {best} pts',
+    'range.sameTime':'Your best run had {points} pts at {s}s. The number beside the timer shows the difference.',
+    'range.matchBest':'Match or beat this score to compare future runs at the same point in time.',
+    'range.splitHint':'After the run, choose any five-second interval to replay it.',
     'range.hits': 'Hits', 'range.bulls': 'Bullseyes', 'range.longest': 'Best streak', 'range.shots': 'Shots',
     'range.split': '{bulls} bullseyes × 3  +  {outer} outer hits × 1', 'range.again': 'Try again',
     'range.rules': 'Stay inside the firing line. Only the lit target scores. Misses and dark plates break your streak. Each map, side and difficulty has its own record.',
@@ -2698,6 +2709,12 @@ const I18N = {
     'group.stand':'站立', 'group.crouch':'蹲下', 'group.move':'移动', 'group.slow':'蹲行', 'group.air':'腾空',
     'group.ads':'开镜', 'group.hip':'腰射', 'group.transition':'切换瞄准', 'group.burst':'连射第 {n} 发',
     'range.complete': '试射结束', 'range.record': '新纪录 · {points} 分', 'range.best': '最佳 · {points} 分',
+    'range.pace':'较最佳', 'range.splits':'每 5 秒得分 · 回看',
+    'range.compare':'较原最佳（{points} 分）', 'range.interval':'回看第 {start} 至 {end} 秒 · {points} 分',
+    'range.prior':'原最佳在该段获得 {best} 分',
+    'range.sameTime':'个人最佳在 {s} 秒时累计 {points} 分。计时旁显示与它的分差。',
+    'range.matchBest':'追平或超过这个成绩后，下次练习就能看到同一时刻的分差。',
+    'range.splitHint':'结算时可以按每 5 秒的得分，选择想回看的时段。',
     'range.hits': '命中', 'range.bulls': '靶心', 'range.longest': '最多连中', 'range.shots': '开火次数',
     'range.split': '靶心 {bulls} 次 × 3  +  外圈 {outer} 次 × 1', 'range.again': '再练一次',
     'range.rules': '在射击区内移动，只有亮靶计分。脱靶或击中暗靶会中断连中。每张地图、阵营和难度分别记录最高分。',
@@ -6212,6 +6229,13 @@ class Input {
       }
       if (result && g.rangeMode && !e.altKey && !e.ctrlKey && !e.metaKey &&
           (raw==='ArrowLeft' || raw==='ArrowRight')) {
+        const split=document.activeElement.closest('#range-splits button');
+        if(split) {
+          e.preventDefault();
+          const next=raw==='ArrowLeft' ? split.previousElementSibling : split.nextElementSibling;
+          if(next && !next.disabled) next.focus();
+          return;
+        }
         const step=g.ui.$('end-board').querySelector(raw==='ArrowLeft'?'.shot-prev':'.shot-next');
         if(step && !step.disabled) {
           e.preventDefault(); step.click();
@@ -9734,7 +9758,7 @@ class UIManager {
         row(label,tr(g.throwDrill?'drill.throw':'mode.range')+' · '+tr('range.score',r),true) +
         row(tr('help.objective'),tr(prefix+'brief')+' '+tr(prefix+g.difficulty)) +
         row(tr(prefix+'gear'),tr(prefix+'rules')) +
-        row(tr('range.best',{points:g.range.best}),tr(g.throwDrill?'drill.counts':'st.shots',g.stats));
+        row(tr('range.best',{points:g.range.best}),tr(g.throwDrill?'drill.counts':'st.shots',g.stats)+' · '+g.range.paceHelp());
       return;
     }
     if (g.signalMode) {

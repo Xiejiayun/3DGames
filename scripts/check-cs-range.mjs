@@ -11,7 +11,7 @@ export async function checkRange(page) {
     const records=campaign(),best=JSON.stringify(g.best);
     const advance=n=>{for(let j=0;j<n;j++) g.step(.04);};
     const games=[];
-    let seeks=0,lines=0,shotLinks=0;
+    let seeks=0,lines=0,shotLinks=0,splitLinks=0;
     i.fallback=true;
     g.sound.init=()=>{};g.sound.ready=false;
     try {
@@ -122,8 +122,22 @@ export async function checkRange(page) {
           const markers=replay.tape.events.filter(e=>Number.isInteger(e.shot));
           check(markers.length===shots && markers.every(e=>e.time===range.samples[e.shot].at),'shot timestamps');
           check(range.best===round.points && !ui.$('btn-board').hidden && ui.$('st-cash').textContent==='2','scorecard');
+          const splits=ui.$('range-splits');
+          const parts=Array.from(splits.querySelectorAll('button b'),el=>Number(el.textContent));
+          check(!splits.hidden && parts.length===6 && parts.reduce((a,b)=>a+b,0)===round.points,'split scores');
+          if(review) for(const index of [0,2,5]) {
+            const button=()=>splits.querySelector('[data-split="'+index+'"]');
+            button().click();
+            check(g.state==='replay' && !replay.playing && replay.track===replay.tape &&
+              Math.abs(replay.offset-index*5)<1e-7,'split time');
+            replay.update(performance.now(),'low');
+            replay.close();
+            check(button()===document.activeElement && ui.$('end-board').hidden,'return to split');
+            splitLinks++;
+          }
           ui.$('btn-board').click();
           const board=ui.$('end-board');
+          check(!splits.getClientRects().length,'splits over shot chart');
           check(!board.hidden && board.querySelectorAll('[data-gun]').length===4,'missing shot plot');
           board.querySelector('[data-gun="pistol"]').click();
           check(board.querySelector('.shot-stats strong').textContent===g.translate('st.shots',{shots:2,hits:1}),'gun filter');
@@ -195,6 +209,7 @@ export async function checkRange(page) {
           }
           g.endPrimary();advance(1);
           check(range.round!==round && !range.round.started && !range.round.points && !g.stats.shots && !g.elapsed,'retry');
+          check(range.previous?.[0][0]===0 && ui.$('range-pace').hidden && splits.hidden,'retry baseline');
           check(paint.lanes.every(row=>row.value.every(v=>!v)),'stale marks on retry');
           check(!g.fx.fragments.history.length && !g.fx.fragments.dust.visible,'stale particles on retry');
           w.select('sniper');advance(12);i.ads=true;advance(9);
@@ -202,7 +217,17 @@ export async function checkRange(page) {
           shoot({x:t.x+dx*.13,y:.6,z:t.z+dz*.13});
           check(range.round.started && !range.round.points && !g.stats.hits && range.samples[0].result==='range.frame','post scored');
           check(!range.samples[0].point && !paint.count,'mark through steel frame');
-          g.pause();g.toMenu();
+          const pace=ui.$('range-pace');
+          check(!pace.hidden && pace.classList.contains('behind') && pace.lastElementChild.textContent==='−3','opener gap');
+          if(review) {
+            ui.renderHelp(0,0);
+            check(ui.$('help-mission').textContent.includes(g.translate('range.sameTime',{points:3,s:'0.0'})),'pace help');
+            g.step(.04,30);
+            check(g.state==='won' && !range.record && range.best===round.points &&
+              splits.querySelector('strong')?.textContent==='−'+round.points,'zero score comparison');
+          } else g.pause();
+          g.toMenu();
+          check(pace.hidden && splits.hidden && !range.previous,'comparison leaked');
           check(!range.field.root.visible && !range.round && !replay.tape.nodes.length,'range leaked');
           g.fx.update(0); // Motion preferences can change back in the lobby.
         }
@@ -221,11 +246,12 @@ export async function checkRange(page) {
       g.setMode(mode);g.setFaction(faction);g.setDifficulty(difficulty);await g.setSite(site);
       g.sound.init=init;g.sound.ready=ready;i.fallback=fallback;
     }
-    return {games,seeks,lines,shotLinks};
+    return {games,seeks,lines,shotLinks,splitLinks};
   });
   assert.equal(result.games.length,18);
   assert.equal(result.lines,2160);
   assert.equal(result.shotLinks,18);
+  assert.equal(result.splitLinks,9);
   assert.ok(result.seeks>=6);
   return result;
 }

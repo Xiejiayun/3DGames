@@ -3,7 +3,8 @@ import { firingPose } from './handling.js';
 import { RANGE, RangeRound, ThrowRound } from './range-rules.js';
 import { RangeField } from './range-field.js';
 import { ThrowField } from './throw-field.js';
-import { renderGroup } from './range-report.js';
+import { RangeRecords, scoreAt } from './range-pace.js';
+import { renderGroup, renderSplits, signedPoints } from './range-report.js';
 import { renderLandings, landingLabel } from './throw-report.js';
 
 export class ShootingRange {
@@ -11,18 +12,12 @@ export class ShootingRange {
     this.game=game;
     this.screen=new Vector3();
     this.sight=new Vector3();
-    this.records={};
-    try {
-      const saved=JSON.parse(localStorage.getItem('midnight-port.range'));
-      if(saved && typeof saved==='object' && !Array.isArray(saved)) this.records=saved;
-    } catch { /* Practice also works without browser storage. */ }
+    this.book=new RangeRecords();
   }
 
   get key() { return (this.game.throwDrill?'throw/':'')+this.game.scoreKey; }
-  get best() {
-    const points=this.records[this.key];
-    return Number.isSafeInteger(points) && points>0 ? points : 0;
-  }
+  get records() { return this.book.scores; }
+  get best() { return this.records[this.key]||0; }
 
   get field() { return this.game.throwDrill ? this.rings : this.plates; }
   ensureField() {
@@ -34,6 +29,7 @@ export class ShootingRange {
     const g=this.game;
     const Round=g.throwDrill ? ThrowRound : RangeRound;
     this.round=new Round(g.map.key,g.difficulty);
+    this.previous=this.book.snapshot(this.key);
     this.samples=[];
     this.selection={slot:'',shot:null};
     this.ensureField().reset(g.map.key,this.round);
@@ -44,6 +40,13 @@ export class ShootingRange {
   stop() {
     if(this.field) this.field.root.visible=false;
     if(this.rings) this.rings.trace.mesh.visible=false;
+    if(this.round) {
+      this.game.ui.$('range-pace').hidden=true;
+      const splits=this.game.ui.$('range-splits');
+      splits.hidden=true;
+      splits.replaceChildren();
+    }
+    this.previous=null;
     this.round=null;
     this.samples=null;
     this.selection=null;
@@ -53,7 +56,7 @@ export class ShootingRange {
     const r=this.round;
     if(!r.started) return;
     r.advance(elapsed,dt);
-    this.game.elapsed=r.clock??r.elapsed;
+    this.game.elapsed=r.scoreTime;
     this.field.update(r);
     if(r.finished??!r.remaining) this.game.finish();
   }
@@ -135,11 +138,7 @@ export class ShootingRange {
   }
 
   finish() {
-    if(this.round.points<=this.best) return;
-    this.record=true;
-    this.records[this.key]=this.round.points;
-    try { localStorage.setItem('midnight-port.range',JSON.stringify(this.records)); }
-    catch { /* Keep the record for this session. */ }
+    this.record=this.book.finish(this.key,this.round);
   }
 
   plot(plot) {
@@ -148,11 +147,31 @@ export class ShootingRange {
     plot.pin(p,String(p.lane+1),'#ffd27c',14,true);
   }
 
+  get comparison() {
+    const r=this.round;
+    if(!this.previous || !r.started || (!r.remaining && r.attempt)) return null;
+    return scoreAt(this.previous,r.scoreTime);
+  }
+
+  paceHelp() {
+    const tr=this.game.translate,points=this.comparison;
+    if(points!=null) return tr('range.sameTime',{points,s:this.round.scoreTime.toFixed(1)});
+    return tr(this.best && !this.previous ? 'range.matchBest' : 'range.splitHint');
+  }
+
   showHud(ui) {
     const g=this.game, tr=g.translate, r=this.round;
     const p=r.targets[r.active], eye=g.camera.position;
     const meters=Math.round(eye.distanceTo(p));
     ui.text('rScore',ui.el.objLevel,tr('range.score',r));
+    const pace=ui.$('range-pace'),target=this.comparison;
+    pace.hidden=target==null;
+    if(!pace.hidden) {
+      const delta=r.points-target;
+      ui.text('rPace',pace.lastElementChild,signedPoints(delta));
+      ui.cls('rAhead',pace,'ahead',delta>0);
+      ui.cls('rBehind',pace,'behind',delta<0);
+    }
     ui.text('rTime',ui.el.timer,(Math.ceil(r.remaining*10-1e-7)/10).toFixed(1)+'s');
     ui.cls('rLast',ui.el.timer,'late',r.remaining<=5);
     const task=g.throwDrill ? (r.attempt ? r.remaining?'drill.flight':'drill.last' :
@@ -206,6 +225,7 @@ export class ShootingRange {
     ui.$('st-dmg').textContent=String(g.stats.shots);
     ui.$('end-note').textContent=tr('range.split',{outer:r.hits-r.bulls,bulls:r.bulls});
     ui.$('end-next').textContent=tr(this.record?'range.record':'range.best',{points:this.best});
+    renderSplits(ui.$('range-splits'),r,this.previous,tr,g.replay);
     ui.$('btn-next').textContent=tr('range.again');
   }
 }

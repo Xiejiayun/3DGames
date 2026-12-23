@@ -1,6 +1,6 @@
 // All coordinates are relative to the firing line. Right and forward are
 // cardinal axes so the same geometry works at all three sites.
-export const RANGE = { seconds:30, radius:.56, bull:.19, side:1.5, depth:.6 };
+export const RANGE = { seconds:30, split:5, radius:.56, bull:.19, side:1.5, depth:.6 };
 const sites = {
   pier:   { x:-66, z:-51, dx:0, dz:1,  lanes:[17,23,15,23,17] },
   souk:   { x:1,   z:27, dx:-1, dz:0,  lanes:[15,20,15,17,17] },
@@ -22,10 +22,12 @@ class PracticeRound {
     this.line=sites[site];
     this.started=false;
     this.elapsed=this.points=this.hits=this.bulls=this.streak=this.longest=0;
+    this.pace=[];
   }
 
   get active() { return order[this.hits%order.length]; }
-  get remaining() { return RANGE.seconds-this.elapsed; }
+  get scoreTime() { return this.clock??this.elapsed; }
+  get remaining() { return RANGE.seconds-this.scoreTime; }
 
   constrain({pos,vel}) {
     const {x,z,dz}=this.line;
@@ -41,6 +43,7 @@ class PracticeRound {
       this.longest=Math.max(this.longest,++this.streak);
       if(value===3) this.bulls++;
       this.points+=value;
+      this.pace.push([this.scoreTime,this.points]);
     }
     return value;
   }
@@ -125,10 +128,10 @@ export class ThrowRound extends PracticeRound {
       lane,depth,soft:depth<13,x:x+dx*depth-dz*side,y:0,z:z+dz*depth+dx*side,
     }));
     this.clock=0;
+    this.splitTimes=[0];
     this.attempt=this.last=null;
   }
 
-  get remaining() { return RANGE.seconds-this.clock; }
   get finished() {
     return !this.remaining && !this.attempt && (!this.last || this.elapsed-this.last.at>=.75);
   }
@@ -137,8 +140,16 @@ export class ThrowRound extends PracticeRound {
     if(!this.started) return;
     // Score on the wall clock. Keep the tape on the projectile clock,
     // including a wind-up accepted just before the buzzer.
+    const from=this.clock;
     this.clock+=wall;
     if(this.remaining<1e-7) this.clock=RANGE.seconds;
+    // Map each five-second boundary to its position on the tape, even
+    // if one slow frame crosses several boundaries.
+    let next=this.splitTimes.length*RANGE.split;
+    while(wall>0 && next<RANGE.seconds && next<=this.clock+1e-7) {
+      this.splitTimes.push(this.elapsed+dt*Math.min(1,(next-from)/wall));
+      next+=RANGE.split;
+    }
     this.elapsed+=dt;
   }
 

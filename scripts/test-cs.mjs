@@ -26,6 +26,7 @@ import { Footprints } from '../games/assets/cs/footprints.js';
 import { CaseReplay, Cases } from '../games/assets/cs/cases.js';
 import { movePuff, moveSpark, placePuff, riseFrom } from '../games/assets/cs/particles.js';
 import { PierRain, rainStop } from '../games/assets/cs/weather.js';
+import { WaterImpacts, waterHit } from '../games/assets/cs/water-impacts.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from '../games/assets/cs/grenade-flight.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
 import { BLAST, actorBlast, blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
@@ -1933,7 +1934,127 @@ test('replay marks retain the start of a wrapped clip and use independent draw b
   copy.mesh.material.addEventListener('dispose',()=>released++);
   copy.dispose();assert.equal(released,2);
   tape.clear(true);
-  assert.deepEqual(tape.surfaces,{decals:[],scorches:[],prints:[]});
+  assert.deepEqual(tape.surfaces,{decals:[],scorches:[],prints:[],splashes:[]});
+});
+
+test('water starts beyond the concrete quay face and only on the pier',()=>{
+  const map={key:'pier',bounds:{maxZ:42}};
+  const time=(z,dy=-.3,dz=.8,limit=80)=>waterHit(map,-2.6,1.6,z,dy,dz,limit);
+  assert.ok(Math.abs(time(40)-14)<1e-7);
+  assert.equal(time(29),null);
+  assert.equal(time(40,.3),null);
+  assert.equal(time(40,-.3,.8,13.5),null);
+  assert.equal(time(40,-.3,-.8),null);
+  for(const key of ['souk','summit']) {map.key=key;assert.equal(time(40),null);}
+});
+
+test('water rings and drops are bounded, stay on the water and seek exactly across an impact',()=>{
+  const motion={matches:false},fx=new WaterImpacts(new Scene(),motion),copy=fx.copyTo(new Scene());
+  const tape=new ReplayTape();tape.recording=true;
+  let time=4;
+  fx.onMark=poly=>tape.surface(time,'splashes',poly,fx.capacity);
+  fx.hit(time,0,-2.6,43,43,0,-1,0,false);
+  assert.equal(tape.surfaces.splashes.length,0);
+  for(let i=0;i<32;i++) {
+    time=4+i/64;
+    fx.hit(time,i*.3,-2.6,43.001,43,-1,-17,-6,true);
+  }
+  const history=tape.surfaces.splashes;
+  assert.equal(history.length,32);
+  assert.equal(fx.history.length,fx.capacity);
+  const geometry=layer=>{
+    assert.ok(layer.n<=layer.pos.count && layer.k<=layer.indices.count);
+    const index=layer.indices.array.slice(0,layer.k);
+    assert.ok(index.every(i=>i<layer.n));
+    const points=layer.pos.array.slice(0,layer.n*3);
+    for(let i=0;i<points.length;i+=3) {
+      if(!(Number.isFinite(points[i]) && points[i+1]>=-2.6 && points[i+2]>=43)) assert.fail('Spray left the water');
+    }
+    return [points,index,layer.color.array.slice(0,layer.n*4)];
+  };
+  fx.update(4.61);
+  const live=geometry(fx);
+  copy.seek(history,4.61);
+  assert.deepEqual(geometry(copy),live);
+  copy.seek(history,3.99);
+  assert.ok(!copy.mesh.visible && copy.mesh.geometry.drawRange.count===0);
+  copy.seek(history,4.01);
+  assert.ok(copy.mesh.visible && copy.n<fx.n);
+  copy.seek(history,4.61);
+  assert.deepEqual(geometry(copy),live);
+  // Addition of the clip origin can move an exact boundary by one ULP.
+  for(const dt of [.115,.23,.45,.56,.92,1.4]) {
+    copy.seek(history,time+dt-1e-14);
+    const before=geometry(copy);
+    copy.seek(history,time+dt+1e-14);
+    assert.deepEqual(geometry(copy),before);
+  }
+  copy.seek(history,4.61);
+  motion.matches=true;
+  copy.seek(history,4.61);
+  assert.ok(copy.k<fx.k/2);
+  copy.seek(history,6.1);assert.ok(!copy.mesh.visible);
+  assert.ok(fx.mesh.visible);
+  fx.reset();assert.ok(!fx.mesh.visible && !fx.history.length);
+  const scene=copy.scene;copy.dispose();assert.equal(scene.children.length,0);
+});
+
+test('a sinking grenade stops at the water even between two slow display frames',()=>{
+  const path={x:0,y:-2.31,z:63,vx:4,vy:-17,vz:8};
+  const {game,grenades,gr,guide}=throwFixture(path,'frag');
+  game.map={key:'pier',bounds:{maxZ:42}};
+  game.fx={splash(){}};
+  game.player.alive=true;
+  guide.update(game);
+  assert.ok(guide.water && !guide.danger);
+  const last=new Vector3().fromArray(guide.mesh.instanceMatrix.array,(guide.mesh.count-1)*16+12);
+  assert.ok(last.distanceTo(guide.end)<1e-5);
+  const flight=gr.flight=new GrenadeFlight(gr);
+  gr.fuse=3;
+  grenades.update(.05);
+  assert.ok(gr.done && flight.sunk && flight.end===.05 && guide.end.distanceTo(gr)<1e-7);
+  assert.equal(gr.y,-2.6+grenades.R);
+  const mark=flight.keys.at(-1),v=new Vector3();
+  assert.ok(mark.age<flight.end && mark.rest);
+  for(let i=0;i<=50;i++) {
+    flight.position(v,i/1000);
+    assert.ok(v.y>=gr.y && v.z<=gr.z+1e-7);
+  }
+});
+
+test('smoke already open when the canister sinks dissipates and no longer blocks the pier',()=>{
+  const path={x:0,y:-2.38,z:60,vx:1,vy:-12,vz:5};
+  const {game,grenades,gr}=throwFixture(path,'smoke');
+  const splashes=[];
+  game.fx={splash:(...args)=>splashes.push(args)};
+  game.player.alive=false;
+  grenades.pop(gr,0);
+  gr.cloud.age=2;
+  grenades.update(.02);
+  assert.ok(gr.dead && gr.done && gr.cloud.sunk===2);
+  assert.equal(splashes.length,1);
+  assert.equal(splashes[0].at(-1),true);
+  const radius=gr.cloud.r;
+  grenades.update(.32);
+  assert.ok(gr.cloud.r>0 && gr.cloud.r<radius);
+  grenades.update(.43);
+  assert.ok(!grenades.clouds.length && !grenades.list.length);
+  assert.equal(splashes.length,1);
+});
+
+test('a sinking frag does not dislodge a beacon defender',()=>{
+  const {game,scan,guard}=signalHazard();
+  const predict=game.grenades.predict;
+  game.grenades.predict=()=>false;
+  assert.equal(scan(),null);
+  assert.equal(scan(.7),null);
+  game.grenades.predict=predict;
+  assert.ok(scan());
+  assert.ok(scan(.7).goal);
+  guard.repathT=1;
+  game.grenades.predict=()=>false;
+  assert.equal(scan(),null);
+  assert.equal(guard.repathT,0);
 });
 
 test('blast marks follow ramp normals and skip round props and unsupported air bursts', () => {
@@ -3308,6 +3429,7 @@ test('replay distinguishes personal sounds, equipment height and world landings'
     shell(heavy,pos,mat,gain,frequency){events.push([mat,heavy,pos.x,gain,frequency]);},
     pin(pos){events.push(['pin',pos.x,pos.y,pos.z]);},
     throwFoe(pos){events.push(['throw',pos.x,pos.y,pos.z]);},
+    splash(pos,heavy){events.push(['splash',pos.x,pos.y,pos.z,heavy]);},
     hitmarker(kill,head){ events.push(['marker',kill,head]); },
   };
   const game={time:1,player:{eye:new Vector3(5,4.6,0),body:{pos:new Vector3(5,3,0)}},
@@ -3322,11 +3444,12 @@ test('replay distinguishes personal sounds, equipment height and world landings'
   const grip=new Vector3(3,1.2,2);
   play('pin',grip);
   play('throw',grip.set(4,1.6,1));
+  play('splash',grip.set(4,-2.6,58),true);
   grip.set(0,0,0);
   game.player.eye.x=game.player.body.pos.x=-4;
   tape.recording=false;
   const world=[['metal',.7,9,2],['fall',0,10,2],['marker',false,true],['wet',false,8,.4,4310],
-    ['pin',3,1.2,2],['throw',4,1.6,1]];
+    ['pin',3,1.2,2],['throw',4,1.6,1],['splash',4,-2.6,58,true]];
   audio.seek(1);audio.advance(1,view,false);
   assert.deepEqual(events.splice(0),[['wet',.35,undefined,undefined],['reload',2,undefined,undefined],['bolt',0,undefined,undefined],...world]);
   audio.seek(1);audio.advance(1,view,true);

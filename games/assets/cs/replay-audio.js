@@ -56,6 +56,7 @@ export class ReplayAudio {
         case 'reload': fx.reloadClick(cue.value,source); break;
         case 'blast': fx.explosion(cue,cue.value); break;
         case 'smoke': fx.smokeHiss(cue); break;
+        case 'splash': fx.splash(cue,cue.value); break;
         case 'bounce': fx.bounce(cue,cue.value,cue.amount); break;
         case 'pin': fx.pin(source); break;
         case 'throw': fx.throwFoe(cue); break;

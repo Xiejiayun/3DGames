@@ -42,6 +42,7 @@ export class ThrowGuide {
     mesh.visible=selected && g.input.ads && g.player.alive && g.state==='playing' &&
       !w.pending && !w.pendingThrow && w.throwT<0 && w.count(w.current)>0;
     this.danger=false;
+    this.water=false;
     if (!mesh.visible) return;
     const path=w.throwPath();
     mesh.count=0;
@@ -53,7 +54,9 @@ export class ThrowGuide {
     this.opens=end.opens;
     this.end.copy(end);
     this.bounced=end.landed;
-    if(!end.dead) this.dot(end,2.35);
+    this.water=end.dead && g.map?.key==='pier' && end.z>g.map.bounds.maxZ+1;
+    if(this.water) mesh.material.color.setHex(0x77c9ff);
+    if(!end.dead || this.water) this.dot(end,2.35);
     // Compare the player's current stance with the same blast samples
     // used for damage. Do not test or reveal anybody else's position.
     if(!this.smoke && !end.dead && this.end.distanceToSquared(g.player.chest(this.cursor))<BLAST.frag.radius**2) {

@@ -184,6 +184,9 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 #crosshair{transition:opacity .09s linear}
 #crosshair.throw-risk::before{content:"!";position:absolute;left:32px;top:-11px;width:20px;height:20px;
   color:#fff;background:#9e2b16;border:2px solid #ffad87;border-radius:50%;font:900 15px/16px var(--mono);text-align:center;box-shadow:0 1px 3px #000a}
+#crosshair.throw-water::before{content:attr(data-water);position:absolute;left:32px;top:-11px;white-space:nowrap;
+  padding:2px 7px;border:1px solid #71def6;border-radius:5px;color:#cefcff;background:#082c40ec;
+  font:700 12px/16px var(--font);box-shadow:0 1px 3px #000a}
 #set-pattern{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 #set-pattern button{position:relative;overflow:hidden;padding:0 0 5px;line-height:1.25}
 .reticle-field{display:block;position:relative;height:58px;isolation:isolate;
@@ -1206,6 +1209,7 @@ import { SupportArm, clipMuzzle, flashGain, alignSight, makeReticle } from './as
 import { PierRain } from './assets/cs/weather.js';
 import { SurfaceMarks } from './assets/cs/surface-marks.js';
 import { Footprints } from './assets/cs/footprints.js';
+import { WaterImpacts, waterHit } from './assets/cs/water-impacts.js';
 import { movePuff, moveSpark, placePuff, riseFrom } from './assets/cs/particles.js';
 import { Cases } from './assets/cs/cases.js';
 import { Acoustics } from './assets/cs/acoustics.js';
@@ -1838,11 +1842,13 @@ class SoundManager {
     this._nz(bus, { t: t + 0.03, dur: 1.85, type: 'bandpass', f0: 2500, f1: 1300, q: 1.2, peak: 0.26, attack: 0.3 });
   }
 
-  splash(pos) {
+  splash(pos,heavy=false) {
+    this.capture?.('splash',pos,heavy);
     if (!this.ready) return;
-    const sp = this._sp(pos, 12), t = this.ctx.currentTime, bus = this._bus(sp, 0.2);
-    this._nz(bus, { t, dur: 0.5, type: 'bandpass', f0: 1700, f1: 480, q: 0.8, peak: 0.5, attack: 0.01 });
-    this._osc(bus, { t, dur: 0.16, type: 'sine', f0: 210, f1: 80, peak: 0.34 });
+    const sp=this._sp(pos,heavy?18:12),t=this.ctx.currentTime,bus=this._bus(sp,.2);
+    this._nz(bus,{t,dur:heavy?.58:.34,type:'bandpass',f0:heavy?1550:2400,f1:510,q:.8,peak:heavy?.52:.37,attack:.01});
+    this._osc(bus,{t,dur:heavy?.18:.09,type:'sine',f0:heavy?205:340,f1:heavy?75:146,peak:heavy?.35:.17});
+    if(heavy) this._nz(bus,{t:t+.19,dur:.48,type:'highpass',f0:2700,peak:.11,attack:.09});
   }
 
   hitmarker(kill, head) {
@@ -2349,6 +2355,7 @@ const I18N = {
     'touch.arc': 'Arc',
     'hint.arc': 'Right-click to preview. {bindR} switches throw strength. A red ! warns of blast damage here.',
     'throw.soft': 'Short', 'throw.long': 'Long', 'throw.frag': 'Frag', 'throw.smoke': 'Smoke',
+    'throw.water': 'Into water',
     'touch.next': 'Swap',
     'touch.reload': 'Reload',
     'touch.action': 'Fire',
@@ -2721,6 +2728,7 @@ const I18N = {
     'touch.arc': '轨迹',
     'hint.arc': '用右键预览轨迹，按 {bindR} 切换远投或轻抛。红色感叹号表示留在原地可能受伤。',
     'throw.soft': '轻抛', 'throw.long': '远投', 'throw.frag': '破片手雷', 'throw.smoke': '烟雾弹',
+    'throw.water': '落水',
     'touch.next': '切换',
     'touch.reload': '换弹',
     'touch.action': '开火',
@@ -5663,7 +5671,8 @@ class Effects {
     this.decals=new SurfaceMarks(scene,tf.bulletHole(),64);
     this.scorches=new SurfaceMarks(scene,tf.scorch(),6,.85);
     this.prints=new Footprints(scene,game.reduceMotion);
-    for(const kind of ['decals','scorches','prints']) {
+    this.splashes=new WaterImpacts(scene,game.reduceMotion);
+    for(const kind of ['decals','scorches','prints','splashes']) {
       const layer=this[kind];
       layer.onMark=poly=>game.replay.tape.surface(game.time,kind,poly,layer.capacity);
     }
@@ -5688,6 +5697,7 @@ class Effects {
     this.flames.length = 0;
     this.scorches.reset();
     this.prints.reset();
+    this.splashes.reset();
     this.bursts.length = 0;
     for (const r of this.rings) { r.t = 0; r.mesh.visible = false; }
     clearLights(this.lights);
@@ -5755,11 +5765,16 @@ class Effects {
     for (let i = 0; i < 9; i++) this.spark(x, y, z, -dx * rand(0.5, 2.5) + rand(-1.6, 1.6), rand(-0.5, 2.4), -dz * rand(0.5, 2.5) + rand(-1.6, 1.6), rand(0.25, 0.5), 0.55, 0.03, 0.03, 11);
     this.puff({ x, y, z, vx: -dx * 0.6, vy: 0.3, vz: -dz * 0.6, life: 0.4, s0: 0.15, s1: 0.75, a: 0.4, color: 0x5a0d0d, drag: 3, fin: 0.1 });
   }
-  splash(x, z) {
-    const y = CFG.waterY;
-    for (let i = 0; i < 14; i++) this.spark(x, y + 0.05, z, rand(-1.4, 1.4), rand(2.5, 6.5), rand(-1.4, 1.4), rand(0.4, 0.8), 0.55, 0.65, 0.75, 11);
-    this.puff({ x, y: y + 0.3, z, vy: 1.6, life: 0.8, s0: 0.4, s1: 2.2, a: 0.35, color: 0xa9bccb, drag: 1.5 });
-    this.game.sound.splash(_v4.set(x, y, z));
+  splash(x,z,dx,dy,dz,heavy=false) {
+    const g=this.game,shore=g.map.bounds.maxZ+1;
+    if(g.map.key!=='pier' || z<=shore) return;
+    this.splashes.hit(g.rangeMode ? g.range.round.elapsed : g.time,x,CFG.waterY,z,shore,dx,dy,dz,heavy);
+    g.sound.splash(_v4.set(x,CFG.waterY,z),heavy);
+  }
+  waterShot(x,y,z,dx,dy,dz,limit) {
+    const t=waterHit(this.game.map,CFG.waterY,y,z,dy,dz,limit);
+    if(t!=null) this.splash(x+dx*t,z+dz*t,dx,dy,dz);
+    return t;
   }
   explosion(x, y, z, skip, item) {
     this.game.replay.tape.event(this.game.time,'blast',{x,y,z,drum:skip?.drum?.i,item});
@@ -5790,6 +5805,7 @@ class Effects {
   }
   update(dt) {
     const g=this.game, still=g.reduceMotion.matches;
+    this.splashes.update(g.rangeMode ? g.range.round.elapsed : g.time);
     clearLights(this.lights);
     // Test each explosion once for all its flames, ring and point light.
     for (let i=this.bursts.length-1;i>=0;i--) {
@@ -6730,10 +6746,7 @@ class WeaponSystem {
       const {t,nx,ny,nz,col}=surface;
       g.fx.impact(ox+dx*t,oy+dy*t,oz+dz*t,nx,ny,nz,col);
       if (col.drum && !g.rangeMode) g.map.hitDrum(col.drum,d.dmg*penMult);
-    } else if (!eh && dy < -0.001) {
-      const tw = (CFG.waterY - oy) / dy;
-      if (g.map.key === 'pier' && tw > 0 && tw < maxD && oz + dz * tw > g.map.bounds.maxZ) { g.fx.splash(ox + dx * tw, oz + dz * tw); endT = tw; }
-    }
+    } else if(!eh) endT=g.fx.waterShot(ox,oy,oz,dx,dy,dz,maxD)??endT;
 
     if (g.rangeMode) g.range.shot(eh,cam.position,dx,dy,dz,endT);
     else if (eh) {
@@ -7122,10 +7135,12 @@ class GrenadeSystem {
       const speed=Math.hypot(gr.vx,gr.vy,gr.vz)+20*tick;
       const count=Math.max(1,Math.ceil(speed*tick/this.R));
       for (let i=0;i<count && !gr.rest && !gr.dead;i++) this.step(gr,tick/count,sample);
-      if(gr.flight?.touched) gr.flight.contact(gr,gr.age-remaining);
+      // Hold the contact point until the display step removes the item.
+      // A slow frame can include several more ticks after water entry.
+      if(gr.flight && (gr.flight.touched || gr.dead)) gr.flight.contact(gr,gr.age-remaining);
       // Both live and predicted smoke begin on the same 120 Hz tick.
       // Only time after contact contributes to growth on the first frame.
-      if (gr.type==='smoke' && gr.landed && !gr.popped) this.pop(gr,Math.max(0,remaining));
+      if (gr.type==='smoke' && gr.landed && !gr.dead && !gr.popped) this.pop(gr,Math.max(0,remaining));
       if (sample && sample(gr,false,seconds-remaining)===false) {remaining=0;break;}
     }
     gr.remainder=gr.rest || gr.dead ? 0 : Math.max(0,remaining);
@@ -7134,7 +7149,18 @@ class GrenadeSystem {
     const g = this.game, W = g.world, R = this.R;
     if (gr.rest) return;
     gr.x += gr.vx * dt; gr.y += (gr.vy-10*dt)*dt; gr.z += gr.vz * dt; gr.vy -= 20 * dt;
-    if (gr.y < CFG.waterY + 0.1) { if (!gr.ghost) g.fx.splash(gr.x, gr.z); gr.dead = true; return; }
+    const water=CFG.waterY+R;
+    if(gr.y<water) {
+      // End the arc at first contact, within the final physics substep.
+      const back=Math.min(dt,(water-gr.y)/Math.max(.001,-gr.vy-10*dt));
+      gr.x-=gr.vx*back;gr.z-=gr.vz*back;gr.y=water;gr.vy+=20*back;
+      gr.dead=true;
+      if(!gr.ghost) {
+        g.fx.splash(gr.x,gr.z,gr.vx,gr.vy,gr.vz,true);
+        if(gr.cloud) gr.cloud.sunk=gr.cloud.age;
+      }
+      return;
+    }
     for (let it = 0; it < 3; it++) {
       if (!W.sphereContact(gr.x, gr.y, gr.z, R)) break;
       if(gr.flight) gr.flight.touched=true;
@@ -7192,6 +7218,7 @@ class GrenadeSystem {
   predict(gr) {
     const end=gr.rest ? gr : this.simulate(gr.x,gr.y,gr.z,gr.vx,gr.vy,gr.vz,gr.fuse+(gr.remainder||0));
     gr.px=end.x; gr.py=end.y; gr.pz=end.z;
+    return !end.dead;
   }
   explode(gr) {
     const g = this.game; gr.done = true; g.fx.explosion(gr.x, gr.y, gr.z, null, gr.mesh.id); g.sound.explosion(_v4.set(gr.x, gr.y, gr.z));
@@ -7257,7 +7284,8 @@ class GrenadeSystem {
       if (remove) {
         if(gr.flight) {
           gr.flight.end=gr.age;
-          gr.flight.contact(gr,gr.age);
+          gr.flight.sunk=gr.dead && g.map.key==='pier' && gr.z>g.map.bounds.maxZ+1;
+          if(!gr.dead) gr.flight.contact(gr,gr.age);
         }
         gr.done=true;
         g.scene.remove(gr.mesh);
@@ -7269,8 +7297,12 @@ class GrenadeSystem {
       const c = this.clouds[i]; c.age += c.firstStep ?? dt; c.firstStep=null;
       if (c.src && !c.src.dead) { c.x = c.src.x; c.y = c.src.y; c.z = c.src.z; }
       const grow = smooth(c.age / SMOKE.grow), fade = c.age > c.life - 4 ? Math.max(0, (c.life - c.age) / 4) : 1;
-      c.r = SMOKE.radius * grow * fade; c.cy = c.y + Math.min(2.3, c.r * 0.5);
-      if (c.age >= c.life) this.clouds.splice(i, 1);
+      // Once the source sinks, disperse the existing cloud instead
+      // of continuing to inflate it above the water for 18 seconds.
+      const remaining=c.sunk==null ? 1 : Math.max(0,1-(c.age-c.sunk)/.75);
+      c.r=SMOKE.radius*(c.sunk==null ? grow : smooth(c.sunk/SMOKE.grow))*fade*remaining;
+      c.cy=c.y+Math.min(2.3,c.r*.5);
+      if(c.age>=c.life || !remaining) this.clouds.splice(i,1);
     }
     this.smoke.update(this.clouds,Quality.resolve(),g.reduceMotion.matches,g.world);
   }
@@ -7945,6 +7977,7 @@ class Enemy {
       P.takeDamage(dmg, 'bullet', {x:ox,y:oy,z:oz}, this.name, this.role==='sniper' ? WEAPONS.sniper.short : RIFLES[this.ai.rifle].short, this);
     } else {
       if (ally==null && tW >= 0 && tW < 150) { g.fx.impact(ox + dx * tW, oy + dy * tW, oz + dz * tW, wnx, wny, wnz, wcol); if (wcol && wcol.drum) g.map.hitDrum(wcol.drum, 30, this); }
+      if(ally==null && tW<0) end=g.fx.waterShot(ox,oy,oz,dx,dy,dz,limit)??end;
       if (P.alive) g.sound.flyby(ox,oy,oz,dx,dy,dz,end);
     }
     const {x:mx,y:my,z:mz}=this.shotMuzzle(ox,oy,oz,end);
@@ -8261,7 +8294,14 @@ class EnemyAI {
   }
   scanThreats() {
     const g = this.game, T = this.threats; T.length = 0;
-    for (const gr of g.grenades.list) if (gr.type === 'frag' && !gr.dead && !gr.done) { g.grenades.predict(gr); T.push(gr); }
+    for(const gr of g.grenades.list) {
+      if(gr.type!=='frag' || gr.dead || gr.done) continue;
+      if(g.grenades.predict(gr)) T.push(gr);
+      else for(const e of this.list) if(e.threat===gr) {
+        if(e.state==='evade') e.endEvade();
+        else e.threat=null;
+      }
+    }
     for (const d of g.map.drums) if (d.fuse > 0 && !d.done) T.push(d);
     if (!T.length) return;
     for (const e of this.list) {
@@ -8865,6 +8905,7 @@ class UIManager {
 
   setLang(lang, remember) {
     const g = this.game; Lang.set(lang, remember); applyI18n();
+    this.el.cross.dataset.water=tr('throw.water');
     this.screen.sync();
     for (const id of ['start-keys', 'help-keys', 'pause-keys']) this.legend(this.$(id));
     this.markChoice('lang', Lang.current);
@@ -10522,6 +10563,7 @@ class Game {
     if (this.needsWarmUp) this.warmUp();
     this.grenades.guide.update(this);
     this.ui.cls('throwRisk',this.ui.el.cross,'throw-risk',this.grenades.guide.danger);
+    this.ui.cls('throwWater',this.ui.el.cross,'throw-water',this.grenades.guide.water);
     this.loot.models.faceCamera(this,this.loot.items);
     for (const actor of this.enemies.list) actor.lightCone();
     r.clear();

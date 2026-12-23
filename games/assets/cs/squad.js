@@ -449,6 +449,7 @@ export class Squad {
       const playerHit=hero.traceShot(x,y,z,dx,dy,dz,dist);
       if (playerHit>=0) { victim=hero; dist=playerHit; }
     }
+    if(!victim && wall<0 && limit===range) dist=g.fx.waterShot(x,y,z,dx,dy,dz,range)??dist;
     const end=this.ray.at(dist,this.impact);
     if (!victim && wall>=0 && limit===wall) {
       const h=g.world.hit;

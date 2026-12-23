@@ -436,7 +436,8 @@ export class RoundReplay {
     else if(shot && follow && !recent) {
       const age=Math.max(0,Math.min(time,shot.stop)-shot.launch);
       const n=shot.flight.bounces.findLastIndex(p=>p.age<=age+1e-9)+1;
-      note.textContent=tr('review.bounces',{n,time:age.toFixed(1)});
+      note.textContent=shot.flight.sunk && time>=shot.launch+shot.flight.end-1e-7 ? tr('throw.water') :
+        tr('review.bounces',{n,time:age.toFixed(1)});
     }
     else note.textContent=recent ? tr('review.'+recent.kind,recent)+(recent.range!=null?' · '+recent.range+' m':'')+
       (recent.through?' · '+tr('review.through'):'') : '';

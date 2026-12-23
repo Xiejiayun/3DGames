@@ -36,7 +36,7 @@ export class GrenadeFlight {
 
   contact(gr,age,resume=false) {
     const {x,y,z,vx,vy,vz,rest}=gr;
-    this.keys.push({age,x,y,z,vx,vy,vz,rest,resume});
+    this.keys.push({age,x,y,z,vx,vy,vz,rest:gr.dead || rest,resume});
     // A corner can produce two audible impacts in the same tick.
     for(let i=this.bounces.length-1;i>=0 && this.bounces[i].age==null;i--) this.bounces[i].age=age;
     this.touched=false;

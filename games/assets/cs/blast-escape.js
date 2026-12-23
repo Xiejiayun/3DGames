@@ -99,7 +99,15 @@ export class HazardWatch {
     for(const h of g.grenades.list) {
       if(h.type!=='frag' || !live(h)) continue;
       if(!team.some(e=>e.alive && (e.dodge?.source===h || perceive(g,e,h)))) continue;
-      g.grenades.predict(h);
+      if(!g.grenades.predict(h)) {
+        // A collapsing support can change an earlier safe landing to
+        // a water entry. Release only defenders reacting to this frag.
+        for(const actor of team) if(actor.dodge?.source===h) {
+          actor.dodge=null;
+          actor.repathT=0;
+        }
+        continue;
+      }
       sources.push({source:h,x:h.px,y:h.py,z:h.pz,radius:BLAST.frag.actorRadius});
     }
     for(const h of g.map.drums) if(live(h)) {

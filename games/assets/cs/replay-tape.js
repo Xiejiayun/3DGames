@@ -349,6 +349,7 @@ export class ReplayTape extends ReplayTrack {
     }
     if(kind==='hurt' && event.hp===0) this.life++;
     if(this.events.length>1536) this.events.shift();
+    return event;
   }
 
   sound(time,kind,pos,local,value,amount,foot,lag=0) {

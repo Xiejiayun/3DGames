@@ -59,7 +59,7 @@ import { allyTarget, allyVitals, bookmark, recordAllies } from '../games/assets/
 import { groupEvents, nextEvent, hitDetails, bindMarkerTaps, closestMarker } from '../games/assets/cs/replay-moments.js';
 import { replayGrips } from '../games/assets/cs/replay-grip.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
-import { passingPoint, tracerArrival, tracerHead, tracerSpan, sizeTracer, tracerGeometry } from '../games/assets/cs/replay-tracer.js';
+import { passingPoint, tracerArrival, tracerHead, tracerSpan, sizeTracer, tracerGeometry, trackPass } from '../games/assets/cs/replay-tracer.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
 import { ThrowTrack, FlightTrace } from '../games/assets/cs/replay-flight.js';
 import { movePlayer, Recoil, recoverSpread } from '../games/assets/cs/handling.js';
@@ -6120,6 +6120,56 @@ test('a cut keeps in-flight traces without replaying pre-cut hits or gunshots',(
   assert.equal(heard.length,1);
   audio.seek(1.1);audio.advance(1.13,view,true);
   assert.equal(heard.length,1);
+});
+
+test('an incoming miss follows the ear between frames until its tip goes by',()=>{
+  for(const hz of [25,30,60,90,144,240]) for(const side of [-1,1]) for(const speed of [-6,0,6]) {
+    const line={born:2,ox:0,oy:1.5,oz:0,dx:0,dy:0,dz:1,len:90,event:{incoming:true}};
+    const ear={x:side*1.1,y:1.5,z:36,yaw:0};
+    const probe=new Acoustics(),heard=[];
+    const sound={listener:ear,flyby(x,y,z,dx,dy,dz,length,listener,event,lag) {
+      assert.equal(event,line.event);
+      const point=probe.nearMiss(listener,x,y,z,dx,dy,dz,length);
+      if(point) heard.push({point,at:now-lag,x:listener.x});
+    }};
+    let now=line.born;
+    for(let i=0;i<.3*hz;i++) {
+      now=line.born+i/hz;
+      ear.x=side*(1.1+speed*i/hz);
+      ear.z=36+3*i/hz;
+      if(!trackPass(line,sound,now)) break;
+    }
+    const t=(36-2.5)/(340-3);
+    assert.equal(heard.length,Number(speed<=0));
+    if(heard.length) {
+      assert.ok(Math.abs(heard[0].at-line.born-t)<1e-8);
+      assert.ok(Math.abs(heard[0].point.z-36-3*t)<1e-8);
+      assert.ok(Math.abs(heard[0].x-side*(1.1+speed*t))<1e-8);
+    }
+  }
+});
+
+test('switching to a shoulder before an incoming pass can hear it once, never twice',()=>{
+  const heard=[],view={position:new Vector3(-18,1.5,0),rotation:{y:0}};
+  const sound={ready:true,ctx:{state:'running'},acoustics:new Acoustics(),
+    playback:()=>({master:{disconnect(){}},setListener(){},whiz(p){heard.push(p.x);}})};
+  const trace={kind:'line',incoming:true,time:1,ax:-32,ay:1.5,az:.7,bx:36,by:1.5,bz:.7};
+  const cue={kind:'whiz',value:trace,time:1+29.5/340,x:0,y:1.5,z:.7};
+  const audio=new ReplayAudio({sound},{events:[trace],sounds:[cue]});
+  audio.seek(1);
+  audio.advance(1.01,view,false);
+  audio.advance(1.05,view,true);
+  audio.advance(1.1,view,false);
+  assert.deepEqual(heard,[-18]);
+  audio.seek(1);
+  view.position.x=18;
+  audio.advance(1.1,view,false);
+  audio.advance(1.16,view,true);
+  assert.deepEqual(heard,[-18,0]);
+  audio.seek(1);
+  sound.muted=true;audio.advance(1.1,view,false);
+  sound.muted=false;audio.advance(1.16,view,true);
+  assert.deepEqual(heard,[-18,0],'restoring audio repeated a muted pass');
 });
 
 test('following cameras rebuild passes, first person keeps the original cue, and scrubbing stays silent',()=>{

@@ -165,6 +165,14 @@ async function checkReplayMix(page) {
     new ReplayAudio({sound:recorder,time:0},far);
     const distant=recorder.footstep({pos:{x:47,y:0,z:0},mat:'metal',k:.82});
     if(distant || far.sounds.length!==1) throw Error('Distant steps must be recorded silently');
+    // Between two playback frames the player can cross a near miss.
+    // The original cue must still come from the right in first person.
+    const crossed=new g.replay.tape.constructor();
+    crossed.recording=true;
+    new ReplayAudio({sound:recorder,time:0},crossed);
+    recorder.world=null;
+    recorder.flyby(.16,1.6,-12,0,0,1,24);
+    recorder.listener.x=.46;
     return {
       right:await mix(pistol),left:await mix(pistol,{yaw:Math.PI}),
       local:await mix({sounds:[{...gun,local:true}]}),cut:await mix(pistol,{cut:true}),
@@ -172,6 +180,7 @@ async function checkReplayMix(page) {
       steps:await mix(pair({...gun,y:0,kind:'step',value:'metal',amount:.82})),
       bootL:await mix(boot(0)),bootR:await mix(boot(1)),bootFollow:await mix(boot(0),{follow:true}),
       original:await mix(pass),follow:await mix(pass,{follow:true}),
+      crossed:await mix(crossed,{x:.46}),
       obstructed:await mix(pass,{follow:true,world:wall}),
       far:await mix(far,{x:42}),near:await mix(far,{follow:true,x:42}),
     };
@@ -185,6 +194,7 @@ async function checkReplayMix(page) {
   assert.ok(report.bootL[0]>report.bootL[1]*1.1 && report.bootR[1]>report.bootR[0]*1.1);
   assert.ok(report.bootFollow[1]>report.bootFollow[0]*3);
   assert.ok(report.original[0]>3*report.original[1] && report.follow[1]>3*report.follow[0]);
+  assert.ok(report.crossed[1]>3*report.crossed[0],JSON.stringify(report.crossed));
   assert.deepEqual(report.obstructed,[0,0]);
   assert.deepEqual(report.far,[0,0]);
   assert.ok(report.near[1]>3*report.near[0]);

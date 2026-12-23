@@ -89,6 +89,34 @@ export function tracerArrival(distance,end) {
   return Math.max(0,distance-2.5)/tracerSpeed(end);
 }
 
+// Track only an opponent's miss. Compare the tip and the listener's
+// projection along the barrel-to-impact segment. The two move linearly
+// over this step, so their signed distances give the exact crossing time.
+export function trackPass(t,sound,time) {
+  const ear=sound.listener;
+  const along=(ear.x-t.ox)*t.dx+(ear.y-t.oy)*t.dy+(ear.z-t.oz)*t.dz;
+  const left=along-tracerHead(t.len,0,time-t.born);
+  const last=t.ear??={};
+  if(left>1e-7) {
+    last.left=left;last.time=time;
+    last.x=ear.x;last.y=ear.y;last.z=ear.z;last.yaw=ear.yaw;
+    return true;
+  }
+  let listener=ear,lag=0;
+  if(time>t.born && last.left>0 && last.time>=t.born) {
+    const before=Math.max(0,-left)/(last.left-left);
+    lag=before*(time-last.time);
+    last.x=ear.x+(last.x-ear.x)*before;
+    last.y=ear.y+(last.y-ear.y)*before;
+    last.z=ear.z+(last.z-ear.z)*before;
+    const turn=last.yaw-ear.yaw;
+    last.yaw=ear.yaw+Math.atan2(Math.sin(turn),Math.cos(turn))*before;
+    listener=last;
+  }
+  sound.flyby(t.ox,t.oy,t.oz,t.dx,t.dy,t.dz,t.len,listener,t.event,lag);
+  return false;
+}
+
 // Following a body or a grenade changes the ear position. Check only the
 // open segment crossed since the preceding playback sample, never an
 // extension beyond impact or the part inside a penetrated surface.

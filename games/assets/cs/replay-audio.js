@@ -54,16 +54,22 @@ export class ReplayAudio {
     const until=time+1e-7;
     while(this.index<cues.length && cues[this.index].time<=until) {
       const cue=cues[this.index++];
-      // Drop obsolete sounds after a stalled frame. A seek moves the
-      // cursor directly and never replays the span that was skipped.
-      if(silent || time-cue.time>.15) continue;
       if(following ? cue.kind==='whiz' : cue.kind==='distantStep') continue;
+      if(cue.kind==='whiz' && cue.value?.incoming) {
+        // The same shot can pass a shoulder camera before the original
+        // listener. A cut between them must not sound the pass twice.
+        if(this.heard.has(cue.value)) continue;
+        this.heard.add(cue.value);
+      }
+      // Count a pass even during a silent interval. Do not queue the
+      // skipped sound for a later camera or for an audio device restart.
+      if(silent || time-cue.time>.15) continue;
       const fx=this.listen(view,world);
       const source=cue.local && !following ? null : cue;
       switch(cue.kind) {
         case 'shot': fx.shot(cue.value,source); break;
         case 'beacon': fx.beacon(cue.value); break;
-        case 'whiz': fx.whiz(cue); break;
+        case 'whiz': fx.whiz(cue,cue.amount); break;
         case 'tick': fx.nadeTick(cue.value,cue); break;
         case 'drum': fx.drumFire(cue); break;
         case 'distantStep':
@@ -95,18 +101,18 @@ export class ReplayAudio {
     // For a moving camera, match the trace once as its tip goes by.
     const from=Math.max(time-.15,this.previous??-Infinity);
     this.previous=until;
-    // The original mix already accounted for shots fired in first person.
-    // A cut to the other shoulder must not replay the same near miss.
+    // Old instantaneous cues and outgoing shots are finished on a cut.
+    // Incoming rounds can still be in flight and have their own identity.
     if(!following) this.originalThrough=until;
     if(silent || !following || !tape.events || from>=until) return;
     for(let i=tape.events.length-1;i>=0;i--) {
       const e=tape.events[i],age=time-e.time;
-      if(age>TRACER_WINDOW || e.time<=this.originalThrough) break;
+      if(age>TRACER_WINDOW) break;
+      if(e.time<=this.originalThrough && !e.incoming) continue;
       if(e.time>until || e.kind!=='line' || this.heard.has(e)) continue;
       const p=passingPoint(sound.acoustics,view.position,e,from,until);
       if(!p) continue;
-      this.heard.add(e);
-      this.listen(view,world).whiz(p);
+      if(this.listen(view,world).whiz(p)!==false) this.heard.add(e);
     }
   }
 }

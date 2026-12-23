@@ -1282,7 +1282,7 @@ import { SurfaceMarks } from './assets/cs/surface-marks.js';
 import { Footprints, outdoorRoom } from './assets/cs/footprints.js';
 import { WaterImpacts, waterHit } from './assets/cs/water-impacts.js';
 import { ImpactFragments } from './assets/cs/fragments.js';
-import { tracerArrival, tracerGeometry, tracerMaterial, tracerSpan, sizeTracer } from './assets/cs/replay-tracer.js';
+import { tracerArrival, tracerGeometry, tracerMaterial, tracerSpan, sizeTracer, trackPass } from './assets/cs/replay-tracer.js';
 import { movePuff, moveSpark, placePuff } from './assets/cs/particles.js';
 import { Detonations } from './assets/cs/detonations.js';
 import { Cases } from './assets/cs/cases.js';
@@ -2039,15 +2039,18 @@ class SoundManager {
     }
   }
 
-  flyby(ox,oy,oz,dx,dy,dz,length) {
-    const point=this.acoustics.nearMiss(this.listener,ox,oy,oz,dx,dy,dz,length);
-    if(point) this.whiz(point);
+  flyby(ox,oy,oz,dx,dy,dz,length,ear=this.listener,line,lag=0) {
+    const point=this.acoustics.nearMiss(ear,ox,oy,oz,dx,dy,dz,length);
+    if(point) this.whiz(point,ear,line,lag);
   }
 
-  whiz(point) {
-    const sp=this._sp(point);
-    if(sp.cover) return;
-    this.capture?.('whiz',point);
+  whiz(point,ear=this.listener,line,lag=0) {
+    const sp=this.acoustics.sample(this.world,ear,point);
+    if(sp.cover) return false;
+    // A later playback frame may have carried the listener across the
+    // line. Keep the ear position and heading at the actual pass.
+    const {x,y,z,yaw}=ear;
+    this.capture?.('whiz',point,line,{x,y,z,yaw},false,undefined,lag);
     if (!canPlayEffects(this)) return;
     // A replay can move the listener several metres from the original pass.
     sp.vol*=1/(1+1.5*sp.dist*sp.dist);
@@ -6023,7 +6026,7 @@ class Effects {
   }
 
   reset() {
-    for (const t of this.tracers) { t.on = false; t.mesh.visible = false; }
+    for(const t of this.tracers) { t.on=t.passing=t.mesh.visible=false; t.event=null; }
     for (const p of this.puffs) { p.on = false; p.sprite.visible = false; }
     this.decals.reset();
     this.scratches.reset();
@@ -6038,7 +6041,7 @@ class Effects {
   }
 
   tracer(ax, ay, az, bx, by, bz, color = 0xffe2a8, width = 0.028, barrel = null, travel = 0, pathLength = 0) {
-    this.game.replay.tape.event(this.game.time,'line',{ax,ay,az,bx,by,bz,color,width,barrel,travel,pathLength});
+    const event=this.game.replay.tape.event(this.game.time,'line',{ax,ay,az,bx,by,bz,color,width,barrel,travel,pathLength});
     const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.sqrt(dx * dx + dy * dy + dz * dz);
     // An actor tracer starts on the posed gun. The player has a dedicated
     // viewmodel flash, and a penetration exit must not light a second muzzle.
@@ -6049,9 +6052,17 @@ class Effects {
     this.tracerI=(this.tracerI+1)%this.tracers.length;
     t.ox=ax; t.oy=ay; t.oz=az; t.dx=dx/len; t.dy=dy/len; t.dz=dz/len;
     t.len=len; t.travel=travel; t.pathLength=pathLength; t.w=width; t.born=this.surfaceTime;
+    t.passing=false;
+    t.event=event;
     t.mesh.material.color.setHex(color);
     t.mesh.quaternion.setFromUnitVectors(_Z,_v1.set(t.dx,t.dy,t.dz));
     this._placeTracer(t,t.born,this.game.reduceMotion.matches);
+    return t;
+  }
+  watchMiss(t) {
+    if(!t) return;
+    if(t.event) t.event.incoming=true;
+    t.passing=trackPass(t,this.game.sound,t.born);
   }
   _placeTracer(t,time,still) {
     // A new line is already at this tick's time. Advancing it by the
@@ -6139,7 +6150,11 @@ class Effects {
     clearLights(this.lights);
     this.detonations.update(g.world,time,g.camera.position,g.grenades.clouds,Quality.resolve(),this.lights);
     this.sparkPts.material.opacity=still ? .26 : 1;
-    for(const t of this.tracers) if(t.on) this._placeTracer(t,time,still);
+    for(const t of this.tracers) if(t.on) {
+      this._placeTracer(t,time,still);
+      if(t.passing && time>t.born)
+        t.passing=g.player.alive && trackPass(t,g.sound,time) && t.on;
+    }
     const N = this.sparkN, P = this.sPos, V = this.sVel, C = this.sCol, B = this.sBase, L = this.sLife;
     let any = false;
     for (let i = 0; i < N; i++) {
@@ -8460,11 +8475,11 @@ class Enemy {
         if (wcol?.drum) g.map.hitDrum(wcol.drum,30,this);
       }
       if(ally==null && tW<0) end=g.fx.waterShot(ox,oy,oz,dx,dy,dz,limit)??end;
-      if (P.alive) g.sound.flyby(ox,oy,oz,dx,dy,dz,end);
     }
     const {x:mx,y:my,z:mz}=this.shotMuzzle(ox,oy,oz,end);
     const bx=ox+dx*end, by=oy+dy*end, bz=oz+dz*end;
-    g.fx.tracer(mx, my, mz, bx, by, bz, this.role === 'sniper' ? 0xff6b5a : 0xffb070, this.role === 'sniper' ? 0.04 : 0.026);
+    const line=g.fx.tracer(mx, my, mz, bx, by, bz, this.role === 'sniper' ? 0xff6b5a : 0xffb070, this.role === 'sniper' ? 0.04 : 0.026);
+    if(tP<0 && P.alive) g.fx.watchMiss(line);
     g.sound.shot(this.role === 'sniper' ? 'sniper' : this.ai.rifle, this.muzzle);
     this.mag--; this.kick = 1; this.lastFire = g.time;
     this.shotOrigin.copy(b.pos);

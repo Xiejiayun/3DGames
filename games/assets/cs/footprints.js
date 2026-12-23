@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { FootSpray, sprayAt } from './foot-spray.js';
 
 // In the shared metre-scale rig the outsole extends from -183 to +95 mm
 // along Z, with the pivot 150 mm above its base. Paint one left sole and
@@ -109,12 +110,36 @@ export class Footprints {
   reset() {
     this.marks.length=0;
     this.tail=null;
+    this.timed=false;
+    this.spray?.reset();
     if(this.mesh) { this.mesh.visible=false; this.mesh.count=0; }
+  }
+
+  // Practice starts on the first trigger. Rebase surviving prints once,
+  // retaining their age instead of giving them a new life on frame zero.
+  sync(g) {
+    const round=g.rangeMode && g.range.round;
+    if(!round?.started) return g.time;
+    if(!this.timed) {
+      this.timed=true;
+      this.tail=null;
+      for(let i=0;i<this.marks.length;i++) {
+        const old=this.marks[i],lag=g.time-old.time;
+        const mark=this.marks[i]={...old,time:round.elapsed-lag};
+        if(!expired(mark,round.elapsed)) this.onMark?.(mark,lag);
+      }
+    }
+    return round.elapsed;
+  }
+
+  update(g) {
+    this.draw(this.sync(g),g.camera.position,g.grenades.clouds);
   }
 
   stamp(g,gait,contact) {
     const b=gait.body, {landing:landed,foot}=contact;
     if(!contact.surface?.ground || b.pos.distanceToSquared(g.player.body.pos)>32*32) return;
+    const time=this.sync(g);
     const intensity=landed ? Math.min(1,.74+b.landed*.025) : Math.min(.87,.57+Math.hypot(b.vel.x,b.vel.z)*.044);
     for(let i=0;i<2;i++) {
       if(!landed && foot!==i) continue;
@@ -126,7 +151,8 @@ export class Footprints {
       const e=boot.matrixWorld.elements;
       const yaw=Math.atan2(e[8],e[10]);
       const ripple=g.map.key==='pier' ? Math.min(room-.025,.37*intensity) : 0;
-      const mark={x,z,yaw,time:g.time,life:life[g.map.key],weight:i?-intensity:intensity,ripple};
+      const mark={x,z,yaw,time,life:life[g.map.key],weight:i?-intensity:intensity,ripple};
+      mark.spray=sprayAt(mark,b,landed,room,g.map.key);
       if(this.marks.length===this.capacity) this.marks.shift();
       this.marks.push(mark);
       this.onMark?.(mark);
@@ -149,14 +175,16 @@ export class Footprints {
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     mesh.visible=false;
     mesh.count=0;
+    this.spray=new FootSpray(mesh,this.capacity);
     this.scene.add(mesh);
   }
 
-  draw(time) {
+  draw(time,eye,clouds) {
     const a=this.marks;
     while(a.length && expired(a[0],time)) a.shift();
     if(!a.length) {
       if(this.mesh) { this.mesh.visible=false;this.mesh.count=0; }
+      this.spray?.reset();
       return;
     }
     if(!this.mesh) this.build();
@@ -164,6 +192,7 @@ export class Footprints {
     u.now.value=time;
     u.still.value=this.motion.matches;
     mesh.visible=true;
+    this.spray.draw(a,time,u.still.value,eye,clouds);
     if(mesh.count===a.length && this.tail===a.at(-1)) return;
     this.tail=a.at(-1);
     mesh.count=a.length;
@@ -180,7 +209,7 @@ export class Footprints {
     return new Footprints(scene,this.motion);
   }
 
-  seek(history,time) {
+  seek(history,time,world,eye,clouds) {
     let lo=0,hi=history.length;
     while(lo<hi) {
       const mid=(lo+hi)>>1;
@@ -193,11 +222,12 @@ export class Footprints {
       const m=history[i].poly;
       if(!expired(m,time)) a.push(m);
     }
-    this.draw(time);
+    this.draw(time,eye,clouds);
   }
 
   dispose() {
     if(!this.mesh) return;
+    this.spray.dispose();
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();

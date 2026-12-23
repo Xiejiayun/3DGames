@@ -11175,7 +11175,7 @@ class Game {
       this.weapons.handCues();
       p.footfall();
     }
-    this.fx.prints.draw(this.time);
+    this.fx.prints.update(this);
     this.replay.tape.record(this);
     if (this.endT > 0) { this.endT -= dt; if (this.endT <= 0) this.finish(); }
   }
@@ -11248,7 +11248,7 @@ class Game {
       }
       this.sceneQuality();
       this.fx.update(0);
-      this.fx.prints.draw(this.time);
+      this.fx.prints.update(this);
       this.weapons.cases.update(0,this.map,this.sound,this.still);
       this.dirty=true;
     }

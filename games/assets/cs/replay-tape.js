@@ -372,7 +372,7 @@ export class ReplayTape extends ReplayTrack {
     if(!this.recording) return;
     time=this.cueTime(time);
     if(time==null) return;
-    if(this.practice && kind==='prints') poly={...poly,time};
+    if(this.practice && kind==='prints') poly={...poly,time:time-lag};
     const history=this.surfaces[kind];
     insertEffect(history,{time:Math.max(0,time-lag),poly});
     // Retain enough marks to paint the first frame after the ring wraps.

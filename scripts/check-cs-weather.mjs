@@ -145,7 +145,9 @@ export async function checkFootprints(page) {
     scene.background=new T.Color(.28,.28,.28);
     camera.up.set(0,0,-1);
     const previous=r.getRenderTarget(), target=new T.WebGLRenderTarget(96,96);
-    const live=g.fx.prints.copyTo(scene),copy=live.copyTo(scene);
+    const live=g.fx.prints.copyTo(scene);
+    live.motion={matches:false};
+    const copy=live.copyTo(scene);
     const rig=g.chars.rig('Osprey','m4'), gait=rig.gait;
     const b=gait.body={pos:new T.Vector3(),vel:new T.Vector3(),onGround:true,landed:6};
     const capture=()=>{
@@ -182,15 +184,22 @@ export async function checkFootprints(page) {
         const blank=capture();
         live.draw(2.16);
         const image=capture(),count=live.mesh.count;
-        live.mesh.material.uniforms.still.value=true;
+        const spray=live.spray.mesh,grains=spray.geometry.instanceCount;
+        spray.visible=false;
+        const flat=capture();
+        live.motion.matches=true;
+        live.draw(2.16);
+        if(spray.visible || spray.geometry.instanceCount) throw Error('Moving debris on reduced motion');
         const reduced=capture();
+        live.motion.matches=false;
         live.reset();
         copy.seek(history,10);
         const gone=capture();
         copy.seek(history,2.16);
         const replay=capture();
         copy.seek(history,1.99);
-        rows.push({site:map.key,count,ink:diff(reduced,blank),rings:diff(image,reduced),
+        rows.push({site:map.key,count,ink:diff(reduced,blank),rings:diff(flat,reduced),grains,
+          debris:diff(image,flat),
           mismatch:diff(replay,image),expired:diff(gone,blank),early:diff(capture(),blank)});
       }
     } finally {
@@ -201,6 +210,7 @@ export async function checkFootprints(page) {
   assert.equal(rows.length,3);
   for(const row of rows) {
     assert.equal(row.count,2);
+    assert.ok(row.grains>0 && row.grains<=16 && row.debris>0,JSON.stringify(row));
     assert.ok(row.ink>300 && !row.mismatch && !row.expired && !row.early,JSON.stringify(row));
     assert.ok(row.site==='pier' ? row.rings>100 : !row.rings,JSON.stringify(row));
   }

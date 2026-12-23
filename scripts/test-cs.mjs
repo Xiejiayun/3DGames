@@ -34,6 +34,7 @@ import { watchFeet, recordFeet, replayFeet } from '../games/assets/cs/replay-fee
 import { HitPose, hitTwist } from '../games/assets/cs/hit-pose.js';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Footprints } from '../games/assets/cs/footprints.js';
+import { sprayAt, sampleGrain } from '../games/assets/cs/foot-spray.js';
 import { CaseReplay, Cases } from '../games/assets/cs/cases.js';
 import { movePuff, moveSpark, placePuff, riseFrom } from '../games/assets/cs/particles.js';
 import { PierRain, rainStop } from '../games/assets/cs/weather.js';
@@ -3941,6 +3942,67 @@ test('footprints take one contact per stride, including reverse acceleration and
   assert.equal(layer.mesh.visible,false);
   assert.equal(layer.mesh.count,0);
   layer.dispose();
+});
+
+test('only brisk open-air steps and landings scatter material inside the available room',()=>{
+  const body={height:1.8,vel:new Vector3(3,0,1),landed:0};
+  const mark={x:2,z:-3,yaw:.4,weight:.8},point={},copy={};
+  assert.equal(sprayAt(mark,body,false,.3,'pier'),undefined);
+  body.vel.set(7,0,-2);
+  body.height=1.15;
+  assert.equal(sprayAt(mark,body,false,.3,'pier'),undefined);
+  body.height=1.8;
+  const sites=['pier','souk','summit'];
+  for(const site of sites) for(const room of [.17,.241,.42]) for(const sign of [-1,1]) {
+    mark.weight=sign*.85;
+    body.landed=9;
+    mark.spray=sprayAt(mark,body,true,room,site);
+    for(let i=0;i<8;i++) {
+      assert.equal(sampleGrain(point,mark,i,-.01),false);
+      assert.equal(sampleGrain(point,mark,i,.44),false);
+      for(let j=0;j<44;j++) {
+        if(!sampleGrain(point,mark,i,j*.01)) break;
+        const {x,y,z,ax,ay,az,radius}=point,reach=Math.hypot(ax,ay,az);
+        assert.ok(radius>0 && reach>=radius && y>reach);
+        assert.ok(Math.hypot(x-mark.x,z-mark.z)+reach<room);
+        sampleGrain(copy,mark,i,j*.01);
+        assert.deepEqual(copy,point);
+      }
+    }
+  }
+});
+
+test('practice carries the remaining age of warm-up footsteps onto the scoring clock once',()=>{
+  const {layer,follow}=footprintFixture('summit'), tape=new ReplayTape();
+  tape.recording=true;
+  const round=tape.practice=new RangeRound('summit','hard');
+  const game={time:9,rangeMode:true,range:{round}};
+  layer.onMark=(poly,lag)=>tape.surface(game.time,'prints',poly,layer.capacity,lag);
+  follow(.25,1);follow(7,2);follow(8.95,3);
+  assert.equal(tape.surfaces.prints.length,0);
+  assert.equal(layer.sync(game),9);
+  round.shoot(null);
+  layer.draw(layer.sync(game));
+  const history=tape.surfaces.prints;
+  assert.equal(history.length,2);
+  assert.ok(history.every(h=>h.time===0 && h.poly.time<0));
+  const copy=layer.copyTo(new Scene());
+  const read=f=>Array.from(f.spray.mesh.geometry.attributes.center.array.slice(0,
+    4*f.spray.mesh.geometry.instanceCount));
+  for(const t of [0,.05,.4,2,5,6.5]) {
+    round.elapsed=t;game.time=9+.73*t;
+    layer.draw(layer.sync(game));copy.seek(history,t);
+    assert.deepEqual(layer.marks,copy.marks);
+    assert.deepEqual(read(layer),read(copy));
+    assert.equal(history.length,2);
+  }
+  copy.seek(history,0);
+  assert.ok(copy.spray.mesh.visible);
+  copy.seek(history,0,null,new Vector3(0,1,-9),[{x:0,cy:1,z:-4.5,r:5}]);
+  assert.equal(copy.spray.mesh.visible,false);
+  layer.reset();
+  assert.ok(!layer.timed && !layer.spray.mesh.visible);
+  copy.dispose();layer.dispose();
 });
 
 test('backpedalling enters a lengthening stance once and ignores a retreating edge',()=>{

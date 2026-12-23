@@ -137,9 +137,10 @@ async function checkReplayMix(page) {
   const report=await page.evaluate(async()=>{
     const g=MIDNIGHT_PORT, live=g.sound;
     const {ReplayAudio}=await import('./assets/cs/replay-audio.js');
-    const mix=async(tape,{yaw=0,x=0,follow=false,world=null,cut=false}={})=>{
+    const mix=async(tape,{yaw=0,x=0,follow=false,world=null,cut=false,samples=false}={})=>{
       const rate=live.ctx.sampleRate,ctx=new OfflineAudioContext(2,Math.ceil(rate*.3),rate);
       const output=Object.assign(Object.create(live),{ctx,master:ctx.destination,world});
+      if(samples) output.random=()=>.42;
       const sound=Object.create(live);
       sound.playback=()=>output.playback();
       const audio=new ReplayAudio({sound},tape),view={position:{x,y:1.6,z:0},rotation:{y:yaw}};
@@ -147,11 +148,38 @@ async function checkReplayMix(page) {
       audio.advance(.04,view,follow,world);
       if(cut) audio.cut();
       const buffer=await ctx.startRendering();
+      if(samples) return [buffer.getChannelData(0),buffer.getChannelData(1)];
       return [0,1].map(c=>Math.sqrt(buffer.getChannelData(c).reduce((n,x)=>n+x*x,0)/buffer.length));
     };
     const gun={kind:'shot',time:0,x:7,y:1.6,z:0,local:false,value:'pistol'};
     const pair=cue=>({sounds:[cue,{...cue,x:-7}]});
     const pistol={sounds:[gun]};
+    // Null out the centred attack with the same seeded dry signal.
+    // The remaining samples must arrive from the wall, even if the
+    // view has already turned past it by the next playback frame.
+    const ear={x:0,y:1.6,z:0,yaw:0};
+    const shot={sounds:[{...gun,local:true,x:.22,z:-.6,amount:ear}]};
+    const plain=await mix(shot,{samples:true});
+    const reflector=new g.world.constructor();
+    const panel=reflector.addBox(2.5,0,-6,2.8,4,6);
+    const echo=async mat=>{
+      panel.mat=mat;
+      const out=await mix(shot,{samples:true,world:reflector,yaw:Math.PI});
+      let first=-1;
+      const energy=out.map((channel,c)=>{
+        let e=0;
+        for(let i=0;i<channel.length;i++) {
+          const d=channel[i]-plain[c][i];
+          if(Math.abs(d)>1e-5 && (first===-1 || i<first)) first=i;
+          e+=d*d;
+        }
+        return Math.sqrt(e);
+      });
+      return {delay:first/live.ctx.sampleRate,energy};
+    };
+    const metal=await echo('metal'),wood=await echo('wood');
+    const expected=(Math.hypot(5-.22,.6)-Math.hypot(.22,.6))/343;
+    const stopped=await mix(shot,{world:reflector,cut:true});
     const boot=foot=>({sounds:[{...gun,y:0,kind:'step',local:true,value:'metal',amount:.62,foot}]});
     const pass={
       sounds:[{kind:'whiz',time:0,x:-.8,y:1.6,z:0}],
@@ -174,6 +202,7 @@ async function checkReplayMix(page) {
     recorder.flyby(.16,1.6,-12,0,0,1,24);
     recorder.listener.x=.46;
     return {
+      reflections:{metal,wood,expected,stopped},
       right:await mix(pistol),left:await mix(pistol,{yaw:Math.PI}),
       local:await mix({sounds:[{...gun,local:true}]}),cut:await mix(pistol,{cut:true}),
       volley:await mix(pair({...gun,value:'m4'})),
@@ -188,6 +217,13 @@ async function checkReplayMix(page) {
   assert.ok(report.right[1]>report.right[0]*3 && report.left[0]>report.left[1]*3,JSON.stringify(report));
   assert.ok(report.local[0]>0 && Math.abs(report.local[0]-report.local[1])<1e-6);
   assert.deepEqual(report.cut,[0,0]);
+  const {metal,wood,expected,stopped}=report.reflections;
+  for(const sound of [metal,wood]) {
+    assert.ok(Math.abs(sound.delay-expected)<.0003,JSON.stringify(report.reflections));
+    assert.ok(sound.energy[1]>sound.energy[0]*3,JSON.stringify(report.reflections));
+  }
+  assert.ok(metal.energy[1]>1.5*wood.energy[1]);
+  assert.deepEqual(stopped,[0,0]);
   for(const mix of [report.volley,report.steps]) assert.ok(Math.min(...mix)>.3*Math.max(...mix),JSON.stringify(report));
   // Start on either foot, including after a seek. A chase view localizes
   // that same left boot by its world position to the camera's right.

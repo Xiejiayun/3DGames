@@ -49,6 +49,7 @@ import { FlashShadows } from '../games/assets/cs/flash-shadows.js';
 import { PatrolBeam, patrolLamp } from '../games/assets/cs/patrol-beam.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from '../games/assets/cs/grenade-flight.js';
 import { Acoustics, NoiseMeter, SpatialLimiter, canPlayEffects } from '../games/assets/cs/acoustics.js';
+import { shotReflections } from '../games/assets/cs/shot-reflections.js';
 import { FootstepCues } from '../games/assets/cs/footstep-cues.js';
 import { BLAST, actorBlast, blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
 import { clearLights, lightBlast, lightMuzzle } from '../games/assets/cs/combat-lights.js';
@@ -2393,6 +2394,53 @@ test('spatial sound respects floors, muzzle height and cover without replacing t
   assert.equal(w.hit.col,floor); assert.equal(w.hit.t,1);
   assert.equal(sound.step(w,ears,{x:50,y:0,z:0},1).vol,0);
   assert.equal(sound.sample(w,ears,null).vol,1);
+});
+
+test('a shot reflects from the specular point on a clear wall with a path delay and a material-specific tone',()=>{
+  const w=new PhysicsWorld(),ear={x:0,y:1.6,z:0,yaw:0},source={x:0,y:1.6,z:-4};
+  w.addBox(-30,-1,-30,30,0,30,{ground:true});
+  assert.deepEqual(shotReflections(w,ear,source),[]);
+  const wall=w.addBox(3,0,-6,3.3,4,2);
+  w.raycast(0,1.6,0,1,0,0,5);
+  const before={...w.hit};
+  const [metal]=shotReflections(w,ear,source);
+  assert.deepEqual(metal.point,{x:3,y:1.6,z:-2});
+  assert.ok(Math.abs(metal.delay-(Math.hypot(6,4)-4)/343)<1e-9);
+  assert.ok(metal.pan>.6);
+  ear.yaw=Math.PI;
+  wall.mat='concrete';
+  const [stone]=shotReflections(w,ear,source);
+  wall.mat='wood';
+  const [wood]=shotReflections(w,ear,source);
+  assert.ok(stone.pan<-.6 && stone.delay===metal.delay && wood.delay===stone.delay);
+  assert.ok(metal.gain>stone.gain && stone.gain>wood.gain);
+  assert.ok(metal.cutoff>stone.cutoff && stone.cutoff>wood.cutoff);
+  assert.deepEqual({...w.hit},before);
+  assert.equal(w.hit.col,wall);
+  wall.noRay=true;
+  assert.deepEqual(shotReflections(w,ear,source),[]);
+});
+
+test('either leg can block a shot reflection, with no extra taps for duplicate panels or thin rails',()=>{
+  const ear={x:0,y:1.6,z:0,yaw:0},muzzle={x:0,y:1.6,z:-4};
+  const w=new PhysicsWorld();
+  w.addBox(3,0,-6,3.3,4,2);
+  w.addBox(3,0,-6,3.3,4,2);
+  w.addBox(-2,1.5,-6,-1.92,1.7,2);
+  assert.equal(shotReflections(w,ear,muzzle).length,1);
+  for(const z of [-1,-3]) {
+    const stop=w.addBox(1.4,1.3,z-.2,1.6,1.9,z+.2);
+    assert.equal(shotReflections(w,ear,muzzle).length,0);
+    stop.noRay=true;
+  }
+  const roof=w.addBox(-4,3,-6,4,3.25,2);
+  w.addBox(-5,0,-6,-4.7,5,2);
+  const local=shotReflections(w,ear,muzzle);
+  assert.equal(local.length,2);
+  assert.ok(local.some(tap=>tap.wall===roof));
+  assert.equal(shotReflections(w,ear,muzzle,true).length,1);
+  assert.equal(shotReflections(w,ear,{...muzzle,z:-25},true).length,0);
+  assert.equal(shotReflections(null,ear,muzzle).length,0);
 });
 
 test('sound uses the strongest cover in either direction without changing the nearest bullet hit',()=>{
@@ -6086,6 +6134,68 @@ test('the recorded grip rounds a rail without changing arm lengths or moving eit
   assert.ok(seek().distanceTo(blocked)<1e-6);
   assert.deepEqual(left.point.toArray(),[.1,1.1,-.25]);
   assert.deepEqual(right.point.toArray(),[.1,1.7,-.5]);
+});
+
+test('recorded first-person shots retain their ear pose while follow cameras use their own bearing',()=>{
+  const heard=[];
+  const channel={master:{disconnect(){}},
+    setListener(x,y,z,yaw) { this.ear=[x,y,z,yaw]; },
+    shot(model,pos,origin) { heard.push([model,pos?.x,origin.x,this.ear]); },
+  };
+  const sound={ready:true,ctx:{state:'running'},playback:()=>channel};
+  const ear={x:3,y:1.6,z:4,yaw:.15};
+  const tape={sounds:[{time:1,kind:'shot',local:true,value:'m4',amount:ear,x:3.3,y:1.5,z:3.6},
+    {time:1.02,kind:'shot',local:false,value:'ak',amount:{...ear,yaw:.21},x:8,y:1,z:5}]};
+  const audio=new ReplayAudio({sound},tape),view={position:new Vector3(-2,3,6),rotation:{y:1.7}};
+  audio.seek(1);audio.advance(1.06,view,false);
+  assert.deepEqual(heard.splice(0),[['m4',undefined,3.3,[3,1.6,4,.15]],['ak',8,8,[3,1.6,4,.21]]]);
+  audio.seek(1);audio.advance(1.06,view,true);
+  assert.deepEqual(heard,[['m4',3.3,3.3,[-2,3,6,1.7]],['ak',8,8,[-2,3,6,1.7]]]);
+});
+
+test('a barrel breaking between shots restores its cover only for the original listener',()=>{
+  const tape=new ReplayTape(),world=new PhysicsWorld(),heard=[],acoustics=new Acoustics();
+  const drum={i:5,done:false},map={world,drums:[drum]};
+  const col=world.addBox(1.4,0,-.3,2,.9,.3);
+  col.drum=drum;
+  world.addBox(3,0,-3,3.25,4,3);
+  const channel={master:{disconnect(){}},
+    setListener(x,y,z,yaw) { this.ear={x,y,z,yaw}; },
+    shot(model,pos,origin) {
+      const cover=acoustics.sample(this.world,this.ear,pos).cover;
+      heard.push([cover,shotReflections(this.world,this.ear,origin,!!pos).length]);
+    },
+  };
+  const sound={ready:true,muted:true,ctx:{state:'running'},playback:()=>channel};
+  const game={sound,time:1,map},audio=new ReplayAudio(game,tape);
+  const ear={x:0,y:1,z:0,yaw:0},view={position:new Vector3(0,1,0),rotation:{y:0}};
+  const fire=()=>{
+    sound.capture('shot',{x:.35,y:.61,z:0},'pistol',ear,true);
+    sound.capture('shot',{x:2.4,y:.64,z:0},'ak',ear,false);
+  };
+  tape.recording=true;
+  fire();
+  drum.done=true;col.maxY=.42;game.time=1.03;
+  fire();
+  ear.y=2;
+  assert.equal(tape.sounds[0].amount.y,1);
+  assert.equal(tape.sounds[0].amount.drums,0);
+  assert.equal(tape.sounds[2].amount.drums,1<<5);
+  sound.muted=false;
+  const camera=new ReplayCamera(map),current=camera.coverAt(1<<5);
+  const play=follow=>{
+    audio.seek(1);
+    audio.advance(1.05,view,follow,current,camera);
+    return heard.splice(0);
+  };
+  assert.deepEqual(play(false),[[0,0],[1,0],[0,1],[0,1]]);
+  assert.deepEqual(play(true),[[0,1],[0,1],[0,1],[0,1]]);
+  channel.shot=()=>{throw new Error('audio device unavailable');};
+  assert.throws(()=>play(false),/audio device unavailable/);
+  assert.equal(camera.mask,1<<5);
+  assert.equal(camera.broken[0].maxY,.42);
+  assert.equal(channel.world,current);
+  assert.equal(col.maxY,.42);
 });
 
 test('replay distinguishes personal sounds, equipment height and world landings',()=>{

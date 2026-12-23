@@ -560,7 +560,7 @@ export class RoundReplay {
     if(this.playing && dt>0) this.offset=Math.min(this.track.duration,this.offset+dt*this.speed);
     const frame=this.world.render(this.offset,quality,this.orbit);
     if(this.playing) {
-      this.audio.advance(frame.time,this.world.view,this.world.following,this.world.collision);
+      this.audio.advance(frame.time,this.world.view,this.world.following,this.world.collision,this.world.chase);
       // A final shot can be recorded on the very last pose. Let the
       // sound decay when the clock stops. User actions still cut it.
       if(this.offset>=this.track.duration) this.play(false,{ended:true});

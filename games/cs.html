@@ -1287,6 +1287,7 @@ import { movePuff, moveSpark, placePuff } from './assets/cs/particles.js';
 import { Detonations } from './assets/cs/detonations.js';
 import { Cases } from './assets/cs/cases.js';
 import { Acoustics, canPlayEffects, NoiseMeter, SpatialLimiter } from './assets/cs/acoustics.js';
+import { reflectShot } from './assets/cs/shot-reflections.js';
 import { FootstepCues } from './assets/cs/footstep-cues.js';
 import { TacticalPlot, drawDistrict, isOverpass, drawHeight } from './assets/cs/tactical-map.js';
 import { SUPPLY_COLORS, SUPPLY_KEYS, supplyIcon, canCollect, supplyRoute, caseAmmo, caseContents } from './assets/cs/supplies.js';
@@ -1750,27 +1751,38 @@ class SoundManager {
     }
   }
 
-  shot(model, pos) {
-    this.capture?.('shot',pos,model);
-    if (model === 'ak') this.shotAK(pos); else if (model === 'sniper') this.shotSniper(pos); else if (model === 'pistol') this.shotPistol(pos); else this.shotAR(pos);
+  shot(model, pos, muzzle=pos) {
+    // Keep the player's direct sound centred, but locate the source
+    // for wall reflections and cameras away from the shooter.
+    this.capture?.('shot',muzzle,model,this.listener,!pos);
+    if (model==='ak') this.shotAK(pos,muzzle);
+    else if (model==='sniper') this.shotSniper(pos,muzzle);
+    else if (model==='pistol') this.shotPistol(pos,muzzle);
+    else this.shotAR(pos,muzzle);
   }
 
-  shotPistol(pos) {
+  _gunBus(sp,wet,muzzle,remote) {
+    const bus=this._bus(sp,wet);
+    if(!sp.cover && sp.vol>.15) reflectShot(this,bus,muzzle,remote);
+    return bus;
+  }
+
+  shotPistol(pos,muzzle=pos) {
     if (!canPlayEffects(this)) return;
     const sp = this._sp(pos, 16), t = this.ctx.currentTime, k = pos ? 0.72 : 1, det = this.variation(0.95, 1.05);
     if (pos && sp.vol < 0.02) return;
-    const bus = this._bus(sp, pos ? 0.4 : 0.22);
+    const bus = this._gunBus(sp,pos ? .4 : .22,muzzle,!!pos);
     this._nz(bus, { t, dur: 0.09, type: 'bandpass', f0: 2700 * det, f1: 820, q: 0.85, peak: 0.82 * k });
     this._nz(bus, { t, dur: 0.03, type: 'highpass', f0: 4600, q: 0.8, peak: 0.45 * k });
     this._osc(bus, { t, dur: 0.08, type: 'triangle', f0: 250 * det, f1: 68, peak: 0.72 * k });
     this._nz(bus, { t: t + 0.01, dur: 0.24, type: 'lowpass', f0: 1000, f1: 240, q: 0.5, peak: 0.18 * k, buffer: this.brown });
   }
 
-  shotAK(pos) {
+  shotAK(pos,muzzle=pos) {
     if (!canPlayEffects(this)) return;
     const sp = this._sp(pos, 22), t = this.ctx.currentTime, k = pos ? 0.75 : 1, det = this.variation(0.94, 1.06);
     if (pos && !this.rifles.admit(t,sp)) return;
-    const bus = this._bus(sp, pos ? 0.6 : 0.36);
+    const bus = this._gunBus(sp,pos ? .6 : .36,muzzle,!!pos);
     this._nz(bus, { t, dur: 0.21, type: 'bandpass', f0: 1500 * det, f1: 420, q: 0.6, peak: 1.0 * k });
     this._nz(bus, { t, dur: 0.04, type: 'highpass', f0: 3400, q: 0.7, peak: 0.5 * k });
     this._osc(bus, { t, dur: 0.16, type: 'triangle', f0: 150 * det, f1: 40, peak: 1.05 * k });
@@ -1817,21 +1829,21 @@ class SoundManager {
     }
   }
 
-  shotAR(pos) {
+  shotAR(pos,muzzle=pos) {
     if (!canPlayEffects(this)) return;
     const sp = this._sp(pos, 22), t = this.ctx.currentTime, k = pos ? 0.75 : 1, det = this.variation(0.93, 1.07);
     if (pos && !this.rifles.admit(t,sp)) return;
-    const bus = this._bus(sp, pos ? 0.55 : 0.3);
+    const bus = this._gunBus(sp,pos ? .55 : .3,muzzle,!!pos);
     this._nz(bus, { t, dur: 0.17, type: 'bandpass', f0: 2200 * det, f1: 650, q: 0.7, peak: 0.95 * k });
     this._nz(bus, { t, dur: 0.045, type: 'highpass', f0: 4200, q: 0.7, peak: 0.6 * k });
     this._osc(bus, { t, dur: 0.12, type: 'triangle', f0: 200 * det, f1: 52, peak: 0.9 * k });
     this._nz(bus, { t: t + 0.015, dur: 0.42, type: 'lowpass', f0: 1100, f1: 220, q: 0.5, peak: 0.26 * k, buffer: this.brown });
   }
 
-  shotSniper(pos) {
+  shotSniper(pos,muzzle=pos) {
     if (!canPlayEffects(this)) return;
     const sp = this._sp(pos, 30), t = this.ctx.currentTime;
-    const bus = this._bus(sp, 0.9);
+    const bus = this._gunBus(sp,.9,muzzle,!!pos);
     this._nz(bus, { t, dur: 0.035, type: 'highpass', f0: 5200, q: 0.6, peak: 1.2 });
     this._nz(bus, { t, dur: 0.62, type: 'lowpass', f0: 7500, f1: 320, q: 0.8, peak: 1.25 });
     this._osc(bus, { t, dur: 0.5, type: 'sine', f0: 120, f1: 30, peak: 1.3 });
@@ -7229,7 +7241,7 @@ class WeaponSystem {
     this.flashPeak = this.flashPower * Math.min(gain,1-.83*this.wall);
     this.worldFlash.intensity = this.flashPeak;
 
-    g.sound.shot(d.model); P.noise(d.hear, 'shot');
+    g.sound.shot(d.model,null,this.worldFlash.position); P.noise(d.hear, 'shot');
     if (!eh) {
       for (const e of g.enemies.list) {
         if (!e.alive) continue; const p = e.body.pos;

@@ -16,6 +16,15 @@ export class ReplayAudio {
       // provide their own contact point after the final stance update.
       const base=kind==='step' || kind==='land';
       const origin=pos || (base ? game.player.body.pos : game.player.eye);
+      if(kind==='shot' && amount?.yaw!=null) {
+        // Listener is reused every tick. Freeze the ear and the cover
+        // together, including shots recorded with sound switched off.
+        amount={...amount};
+        if(game.map?.drums?.length) {
+          amount.drums=0;
+          for(const d of game.map.drums) if(d.done) amount.drums|=1<<d.i;
+        }
+      }
       tape.sound(game.time,kind,origin,local,value,amount,foot,lag);
     };
   }
@@ -47,7 +56,7 @@ export class ReplayAudio {
     return fx;
   }
 
-  advance(time,view,following,world=this.sound.world) {
+  advance(time,view,following,world=this.sound.world,cover) {
     const {sound,tape}=this, cues=tape.sounds;
     const silent=!canPlayEffects(sound);
     if(silent) this.cut();
@@ -67,7 +76,25 @@ export class ReplayAudio {
       const fx=this.listen(view,world);
       const source=cue.local && !following ? null : cue;
       switch(cue.kind) {
-        case 'shot': fx.shot(cue.value,source); break;
+        case 'shot': {
+          // A turn between playback frames must not put the direct
+          // attack or wall reflection on the other side of the player.
+          const ear=!following && cue.amount;
+          if(ear?.yaw!=null) fx.setListener(ear.x,ear.y,ear.z,ear.yaw);
+          const mask=cover?.mask;
+          if(mask!=null && ear?.drums!=null && mask!==ear.drums) {
+            // A barrel fell between the trigger and this playback frame.
+            // Ray tests happen synchronously, before Web Audio plays.
+            try {
+              fx.world=cover.coverAt(ear.drums);
+              fx.shot(cue.value,source,cue);
+            } finally {
+              cover.coverAt(mask);
+              fx.world=world;
+            }
+          } else fx.shot(cue.value,source,cue);
+          break;
+        }
         case 'beacon': fx.beacon(cue.value); break;
         case 'whiz': fx.whiz(cue,cue.amount); break;
         case 'tick': fx.nadeTick(cue.value,cue); break;

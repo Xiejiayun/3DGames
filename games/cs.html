@@ -1171,6 +1171,7 @@ import { CampaignProgress, stageFits } from './assets/cs/progress.js';
 import { CombatReport } from './assets/cs/combat-report.js';
 import { ThrowGuide } from './assets/cs/throw-guide.js';
 import { THROW, attachDigits, bindDigits, poseThrow, resetThrow } from './assets/cs/throw-pose.js';
+import { GrenadeFlight, grenadeBlink, THROW_STEP } from './assets/cs/grenade-flight.js';
 import { poseReload, resetReload } from './assets/cs/reload-pose.js';
 import { Gait, stepLength } from './assets/cs/gait.js';
 import { FallPose, slideBody } from './assets/cs/fall.js';
@@ -7062,6 +7063,7 @@ class GrenadeSystem {
     this.game.scene.add(mesh);
     const gr = { type, mesh, blink, x, y, z, vx, vy, vz, fuse: BLAST.frag.fuse, age: 0, popped: false, rest: false, dead: false, done: false, cloud: null, life: 0,
       sx: rand(-9, 9), sz: rand(-9, 9), owner: owner || null, landed: false, px: x, py: y, pz: z, tickT: 0 };
+    gr.flight=new GrenadeFlight(gr);
     this.list.push(gr); return gr;
   }
   // Fixed ticks make the live throw and the preview agree even at uneven
@@ -7071,14 +7073,16 @@ class GrenadeSystem {
     // A drum can collapse under a stationary canister or a live grenade.
     if(gr.rest && gr.support && gr.support.maxY!==gr.supportHeight) {
       gr.rest=false;gr.support=null;
+      gr.flight?.contact(gr,gr.age-seconds,true);
     }
-    const tick=1/120;
+    const tick=THROW_STEP;
     let remaining=(gr.remainder||0)+seconds;
     while (remaining>=tick-1e-9 && !gr.rest && !gr.dead) {
       remaining-=tick;
       const speed=Math.hypot(gr.vx,gr.vy,gr.vz)+20*tick;
       const count=Math.max(1,Math.ceil(speed*tick/this.R));
       for (let i=0;i<count && !gr.rest && !gr.dead;i++) this.step(gr,tick/count,sample);
+      if(gr.flight?.touched) gr.flight.contact(gr,gr.age-remaining);
       // Both live and predicted smoke begin on the same 120 Hz tick.
       // Only time after contact contributes to growth on the first frame.
       if (gr.type==='smoke' && gr.landed && !gr.popped) this.pop(gr,Math.max(0,remaining));
@@ -7093,6 +7097,7 @@ class GrenadeSystem {
     if (gr.y < CFG.waterY + 0.1) { if (!gr.ghost) g.fx.splash(gr.x, gr.z); gr.dead = true; return; }
     for (let it = 0; it < 3; it++) {
       if (!W.sphereContact(gr.x, gr.y, gr.z, R)) break;
+      if(gr.flight) gr.flight.touched=true;
       const c = W.contact; gr.x += c.nx * c.depth; gr.y += c.ny * c.depth; gr.z += c.nz * c.depth;
       const vn = gr.vx * c.nx + gr.vy * c.ny + gr.vz * c.nz; if (vn >= 0) continue;
       const hard = -vn > 1.2, fr = hard ? 0.72 : Math.max(0, 1 - 3.2 * dt), e = hard ? 0.42 : 0;
@@ -7177,12 +7182,13 @@ class GrenadeSystem {
       gr.firstStep=null;
       gr.age+=step;
       this.advance(gr,gr.type==='frag' ? Math.min(step,gr.fuse) : step);
+      gr.flight?.spin(gr,gr.age-step);
       gr.mesh.position.set(gr.x, gr.y, gr.z); gr.mesh.rotation.x += gr.sx * step; gr.mesh.rotation.z += gr.sz * step;
       let remove = gr.dead;
       if (!remove && gr.type === 'frag') {
         gr.fuse -= step;
         const hot = gr.fuse <= 1+1e-9;
-        gr.blink.visible = g.reduceMotion.matches || (gr.age * (hot ? 11 : 4)) % 1 < 0.5;
+        gr.blink.visible = g.reduceMotion.matches || grenadeBlink(gr.age,gr.fuse);
         if (gr.fuse>1e-9 && P.alive && Math.hypot(gr.x - P.eye.x, gr.y - P.eye.y, gr.z - P.eye.z) < 12) {
           gr.tickT -= step;
           if (hot && gr.fuse+step>1+1e-9) gr.tickT=gr.fuse-1;
@@ -7197,7 +7203,12 @@ class GrenadeSystem {
         if (!gr.popped && gr.age>=SMOKE.timeout) this.pop(gr,gr.age-SMOKE.timeout);
         if (gr.popped) { gr.life -= gr.cloud.firstStep ?? step; if (gr.life <= 0) remove = true; }
       }
-      if (remove) { gr.done = true; g.scene.remove(gr.mesh); this.list.splice(i, 1); }
+      if (remove) {
+        if(gr.flight) gr.flight.end=gr.age;
+        gr.done=true;
+        g.scene.remove(gr.mesh);
+        this.list.splice(i,1);
+      }
     }
     if (!this.clouds.length) return;
     for (let i = this.clouds.length - 1; i >= 0; i--) {

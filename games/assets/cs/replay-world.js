@@ -4,6 +4,7 @@ import { ReplayCamera } from './replay-camera.js';
 import { SupplyCases } from './supply-cases.js';
 import { flashGain } from './weapon-pose.js';
 import { blastGlow } from './blast-warnings.js';
+import { grenadeBlink } from './grenade-flight.js';
 import { clearLights, lightBlast, lightMuzzle, MUZZLE_TIME, PLAYER_FLASH_TIME, playerFlash, transmission } from './combat-lights.js';
 import { riseFrom } from './particles.js';
 import { CaseReplay } from './cases.js';
@@ -204,11 +205,14 @@ export class ReplayWorld {
           this.scene.add(pool[i]=this.game.kit.worldMesh(item.type));
           if(item.type==='frag') this.lamps[i]=this.game.grenades.attachBlink(pool[i]);
         }
-        this.tape.item(item,pool[i],frame);
+        const age=item.age+Math.max(0,time-a.time);
+        const rest=item.flight.sample(pool[i],age);
+        if(!pool[i].visible) continue;
         if(item.type==='frag') {
-          this.lamps[i].visible=still || item.blink;
+          const fuse=remaining(item.fuse);
+          this.lamps[i].visible=still || grenadeBlink(age,fuse);
           const {x,y,z}=pool[i].position;
-          this.frags.push({x,y,z,type:'frag',rest:item.rest,fuse:remaining(item.fuse)});
+          this.frags.push({x,y,z,type:'frag',rest,fuse});
         }
       }
     }

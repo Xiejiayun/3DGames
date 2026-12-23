@@ -25,6 +25,7 @@ import { Footprints } from '../games/assets/cs/footprints.js';
 import { CaseReplay, Cases } from '../games/assets/cs/cases.js';
 import { movePuff, moveSpark, placePuff, riseFrom } from '../games/assets/cs/particles.js';
 import { PierRain, rainStop } from '../games/assets/cs/weather.js';
+import { GrenadeFlight, grenadeBlink, THROW_STEP } from '../games/assets/cs/grenade-flight.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
 import { blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
 import { clearLights, lightBlast, lightMuzzle } from '../games/assets/cs/combat-lights.js';
@@ -628,7 +629,7 @@ const Grenades=vm.runInNewContext(
   html.match(/const clamp = .+/)[0]+'\n'+
   html.match(/const smooth = .+/)[0]+'\n'+
   html.slice(html.indexOf('class GrenadeSystem {'),html.indexOf('class Enemy {'))+'\nGrenadeSystem',
-  {SMOKE,_v4:new Vector3(),Quality:{resolve:()=>'low'},CFG:{waterY:-2.6}},
+  {SMOKE,GrenadeFlight,grenadeBlink,THROW_STEP,_v4:new Vector3(),Quality:{resolve:()=>'low'},CFG:{waterY:-2.6}},
 );
 
 function signalRange() {
@@ -1646,7 +1647,12 @@ test('equal fuses keep their order through Float32 playback and the three-warnin
 
 test('seeking over simultaneous explosions removes only their sources at the hit time',()=>{
   const tape=new ReplayTape(),hero=new Scene(),camera=new Scene();
-  const item=type=>({mesh:new Scene(),type,rest:true,fuse:.025,blink:{visible:true}});
+  const item=type=>{
+    const gr={mesh:new Scene(),type,age:0,x:0,y:0,z:0,vx:0,vy:0,vz:0,sx:0,sz:0,
+      rest:true,fuse:.025,blink:{visible:true}};
+    gr.flight=new GrenadeFlight(gr);
+    return gr;
+  };
   const frag=item('frag'),other=item('frag'),smoke=item('smoke');
   const drums=[{i:0,fuse:.025},{i:1,fuse:.3}];
   const g={camera,weapons:{root:new Scene(),vmFlash:{intensity:0},scopeK:0},
@@ -2185,6 +2191,40 @@ test('a resting grenade falls again when its supporting drum collapses',()=>{
     grenades.advance(gr,1.25);
     assert.ok(gr.rest && Math.abs(gr.y-.505)<1e-6);
     assert.equal(grenades.clouds.length,type==='smoke'?1:0);
+  }
+});
+
+test('replayed throws follow contacts, spin and rest between poses, including a collapsing support',()=>{
+  const mesh=new Object3D();
+  for(const type of ['frag','smoke']) for(const intervals of [[1/25],[1/144],[1/240],[.035,.009,.021,.017]]) {
+    const drum=type==='smoke';
+    const path=drum ? {x:0,y:1.2,z:0,vx:0,vy:0,vz:0} : {x:0,y:1.4,z:0,vx:21,vy:3,vz:1};
+    const {game,world,grenades,gr}=throwFixture(path,type);
+    const col=world.addBox(-.4,0,-.4,.4,drum?.9:.1,.4);
+    world.addBox(3,0,-3,3.04,5,3);
+    game.player.alive=false;
+    Object.assign(gr,{fuse:3,sx:4.5,sz:-6.3,rest:false,firstStep:.004,blink:{}});
+    gr.mesh.scale.setScalar(1.3);
+    const flight=gr.flight=new GrenadeFlight(gr);
+    const samples=[];
+    for(let i=0;gr.age<2.5;i++) {
+      if(gr.age>.85) col.maxY=.42;
+      grenades.update(intervals[i%intervals.length]);
+      if(i%7===0) assert.equal(flight.capture(gr).flight,flight);
+      samples.push({age:gr.age,fuse:gr.fuse,blink:gr.blink.visible,rest:gr.rest,
+        position:gr.mesh.position.clone(),orientation:gr.mesh.quaternion.clone()});
+    }
+    assert.ok(flight.keys.length>1 && flight.turns.length>1);
+    if(drum) assert.ok(samples.some(s=>s.rest && s.position.y>.9) && gr.rest && gr.y<.51);
+    flight.end=gr.age+.01;
+    flight.sample(mesh,flight.end);
+    assert.ok(!mesh.visible);
+    for(const s of samples.reverse()) {
+      assert.equal(flight.sample(mesh,s.age),s.rest,type+' rest at '+s.age);
+      assert.ok(mesh.visible && mesh.scale.x===1.3 && mesh.position.distanceTo(s.position)<1e-6);
+      assert.ok(mesh.quaternion.angleTo(s.orientation)<1e-6);
+      if(!drum) assert.equal(grenadeBlink(s.age,s.fuse),s.blink);
+    }
   }
 });
 

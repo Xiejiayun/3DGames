@@ -172,11 +172,6 @@ class ReplayTrack {
     }
     return sample;
   }
-
-  item(item,mesh,{b,t}) {
-    const next=b.items?.find(other=>other.id===item.id);
-    pose(mesh,item.data,next?.data||item.data,t,0);
-  }
 }
 
 // Combat retains the last twelve seconds and one earlier fight.
@@ -405,9 +400,9 @@ export class ReplayTape extends ReplayTrack {
     if(!this.recording) return;
     if(this.practice && !this.practice.started && !final) return;
     const time=this.practice?.elapsed ?? g.time, shot=this.shotAt===g.time, due=time+1e-7>=this.next;
-    // A bolt action ejects well after the trigger. Pin the actual
-    // ejection pose without reusing the shot's pre-recoil camera.
-    const pin=shot || !!g.weapons.cases?.ejected;
+    // A bolt can eject well after the trigger. Pin ejections and the
+    // handoff to a projectile without reusing the pre-recoil camera.
+    const pin=shot || !!g.weapons.cases?.ejected || g.grenades.list.some(gr=>!gr.flight.saved);
     if(!due && !final && !pin) return;
     // Move the nearest 20 Hz sample without replacing earlier shots,
     // the first pose, objective changes or respawn boundaries.
@@ -494,11 +489,7 @@ export class ReplayTape extends ReplayTrack {
     frame.dim=!!frame.flames && g.reduceMotion.matches;
     frame.clouds=g.grenades.clouds.length
       ? g.grenades.clouds.map(({x,cy,z,r,age,space})=>({x,cy,z,r,age,space})) : null;
-    frame.items=g.grenades.list.length ? g.grenades.list.map(({mesh,type,fuse,rest,blink})=>{
-      const data=new Float32Array(width);
-      storePose(mesh,data,0);
-      return {id:mesh.id,type,data,fuse,rest,blink:blink?.visible};
-    }) : null;
+    frame.items=g.grenades.list.length ? g.grenades.list.map(gr=>gr.flight.capture(gr)) : null;
     if(!g.rangeMode) this.preserveExchange(time);
     else if(final) {
       // All scoring runs, including a late rally, can win the highlight.

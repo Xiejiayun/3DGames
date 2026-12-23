@@ -13,6 +13,7 @@ export async function checkRoundReplay(page) {
     const w=g.weapons, p=g.player, foe=ai.list[0];
     const steps=n=>{ for(let i=0;i<n;i++) g.advancePlay(.025); };
     let scoped,hurt,throwAt,brassAtShot;
+    const toss=[];
     try {
       ai.update=()=>{};
       steps(4);
@@ -23,7 +24,12 @@ export async function checkRoundReplay(page) {
       throwAt=g.time;
       for(const kind of ['keydown','keyup']) document.dispatchEvent(new KeyboardEvent(kind,{code:'KeyV'}));
       steps(4);
-      w.give('sniper'); w.select('sniper'); steps(32);
+      w.give('sniper');w.select('sniper');
+      for(let n=0;n<32;n++) {
+        steps(1);
+        const smoke=g.grenades.list.find(item=>item.type==='smoke');
+        if(smoke) toss.push({time:g.time,p:smoke.mesh.position.clone(),q:smoke.mesh.quaternion.clone()});
+      }
       g.input.ads=true; steps(24);
       scoped=g.time;
       const source=p.body.pos.clone(); source.x+=5;
@@ -57,6 +63,14 @@ export async function checkRoundReplay(page) {
       !clone(p.avatar.rig.gear.smoke.gun).visible && world.items.smoke.filter(n=>n.visible).length===1 &&
       clone(finger.node).quaternion.angleTo(finger.open)<.001;
     if(!held || !released) throw Error('Replay grenade handoff '+JSON.stringify({held,released}));
+    if(toss.length<20) throw Error('short throw recording');
+    for(const {time,p,q} of toss.reverse()) {
+      world.showHazards(tape.sample(time-tape.startTime,world.targets));
+      const shell=world.items.smoke.find(o=>o.visible);
+      if(!shell || clone(smoke.group).visible && smoke.item.some(n=>clone(n).visible) ||
+         shell.position.distanceTo(p)>1e-6 || shell.quaternion.angleTo(q)>1e-6)
+        throw Error('smoke flight at '+time);
+    }
     seek(scoped);
     const scope=world.camera.fov<30 && +$('replay-lens').style.opacity>.95 && $('replay-aim').hidden;
     const point=replay.offset, eye=world.camera.position.clone(), angle=world.camera.quaternion.clone();

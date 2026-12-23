@@ -1,6 +1,7 @@
 import { PAD as B, PadState, standardDevice } from './pad-state.js';
 import { PadMenu } from './pad-menu.js';
 import { StickSettings } from './stick-settings.js';
+import { PadRumble } from './pad-rumble.js';
 
 export const PAD_LABELS={KeyC:'B', KeyE:'Y', KeyR:'X', KeyQ:'R3', KeyB:'↑', KeyG:'←', KeyV:'→'};
 export const PAD_LEGEND=[
@@ -59,6 +60,16 @@ export class GamepadInput {
     this.game=input.game;
     this.menu=new PadMenu();
     this.sticks=new StickSettings(this.game);
+    let rumble;
+    try { rumble=localStorage.getItem('midnight-port.rumble'); } catch {}
+    this.rumble=new PadRumble(rumble,()=>this.syncRumble());
+    this.feedback=document.getElementById('pad-feedback');
+    this.feedback.addEventListener('click',event=>{
+      const level=event.target.closest('button')?.dataset.rumble;
+      if(!level || this.game.state!=='paused' || this.feedback.hidden || this.suspended || document.hidden) return;
+      this.rumble.select(level,performance.now());
+      try { localStorage.setItem('midnight-port.rumble',this.rumble.level); } catch {}
+    });
     this.state=new PadState(this.sticks.zones);
     this.index=-1;
     this.active=false;
@@ -76,10 +87,11 @@ export class GamepadInput {
     document.addEventListener('pointerdown',switchBack,true);
     document.addEventListener('keydown',switchBack,true);
     document.addEventListener('wheel',switchBack,{capture:true,passive:true});
-    window.addEventListener('blur',()=>{this.suspended=this.waitForNeutral=true;this.sticks.cancel();});
+    window.addEventListener('blur',()=>{this.suspended=this.waitForNeutral=true;this.sticks.cancel();this.rumble.stop();});
     window.addEventListener('focus',()=>{this.suspended=false;this.scanAt=0;});
     document.addEventListener('visibilitychange',()=>{
       this.suspended=document.hidden || !document.hasFocus();
+      this.rumble.stop();
       this.sticks.cancel();
       this.waitForNeutral=true;
       this.scanAt=0;
@@ -87,12 +99,28 @@ export class GamepadInput {
   }
 
   release() {
+    this.rumble.stop();
     if(this.game.state!=='paused') this.sticks.cancel();
     this.state.reset();
     this.map=this.aim=this.fire=this.sprint=this.interact=this.duck=false;
     this.forward=this.strafe=this.turn=this.pitch=0;
     this.nextSeek=0;
     this.menu.reset();
+  }
+
+  syncRumble() {
+    const g=this.game;
+    if(!this.rumble.output && this.feedback.contains(document.activeElement))
+      document.getElementById('btn-resume').focus({preventScroll:true});
+    this.feedback.hidden=!this.rumble.output;
+    if(this.feedback.hidden) return;
+    g.ui.markChoice('rumble',this.rumble.level);
+    document.getElementById('rumble-status').textContent=g.translate(this.rumble.blocked?'rumble.unavailable':'rumble.hint');
+  }
+
+  pulse(action,strength) {
+    if(this.active && !this.suspended && !this.map && this.game.state==='playing')
+      this.rumble.queue(action,strength);
   }
 
   blockFire() {
@@ -114,6 +142,7 @@ export class GamepadInput {
 
   disconnect() {
     this.index=-1;
+    this.rumble.connect(null);
     this.sticks.connect(false);
     if(this.active) {
       const g=this.game;
@@ -131,6 +160,7 @@ export class GamepadInput {
   poll(now) {
     if(this.suspended || document.hidden || this.game.editor.dialog.open) {
       this.sticks.cancel();
+      this.rumble.stop();
       this.waitForNeutral=true;
       return;
     }
@@ -156,6 +186,7 @@ export class GamepadInput {
       if(!pad) {this.waitForNeutral=false;return;}
       this.index=pad.index;
       this.sticks.connect(true);
+      this.rumble.connect(pad);
     }
     const g=this.game, s=this.state;
     const dt=Math.max(0,Math.min(.06,(now-this.last)/1000));

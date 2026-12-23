@@ -858,6 +858,15 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
           <input type="range" id="stick-look" min="5" max="40" value="15">
           <output id="stick-look-val" for="stick-look">15%</output>
         </section>
+        <section id="pad-feedback" aria-labelledby="rumble-label" hidden>
+          <b id="rumble-label" data-i18n="rumble.title">Controller vibration</b>
+          <div class="seg" id="set-rumble" role="group" aria-labelledby="rumble-label" aria-describedby="rumble-status">
+            <button type="button" data-rumble="off" data-i18n="set.off">Off</button>
+            <button type="button" data-rumble="light" data-i18n="rumble.light">Light</button>
+            <button type="button" data-rumble="normal" data-i18n="rumble.normal">Standard</button>
+          </div>
+          <p id="rumble-status" role="status"></p>
+        </section>
         <label for="set-vol" data-i18n="set.vol">Volume</label><input type="range" id="set-vol" min="0" max="100" step="5" value="80"><button type="button" class="audio-toggle val" id="set-vol-val">80%</button>
         <span id="step-label" data-i18n="set.steps">Footstep cues</span>
         <div class="seg" id="set-steps" role="group" aria-labelledby="step-label">
@@ -2438,6 +2447,9 @@ const I18N = {
     'touch.reload': 'Reload',
     'touch.action': 'Fire',
     'pad.lost': 'Controller disconnected · Reconnect or resume with another input',
+    'rumble.title':'Controller vibration', 'rumble.light':'Light', 'rumble.normal':'Standard',
+    'rumble.hint':'Choose Light or Standard to feel a short test pulse. Shots, throws and damage have distinct pulses.',
+    'rumble.unavailable':'Vibration is unavailable. Select a strength to retry.',
     'touch.ready': 'Stick to move · Swipe to look',
     'set.fireSide': 'Fire button', 'set.left': 'Left', 'set.right': 'Right',
     'set.fineDrag': 'Fine aim on slow drags',
@@ -2851,6 +2863,9 @@ const I18N = {
     'touch.reload': '换弹',
     'touch.action': '开火',
     'pad.lost': '手柄已断开，重新连接或换用其他设备后继续',
+    'rumble.title':'手柄震动', 'rumble.light':'轻微', 'rumble.normal':'标准',
+    'rumble.hint':'选择「轻微」或「标准」可试震一次。开火、投掷和受击的震感各不相同。',
+    'rumble.unavailable':'暂时无法震动。重新选择强度可重试。',
     'touch.ready': '摇杆移动 · 滑动转向',
     'set.fireSide': '开火键位置', 'set.left': '左侧', 'set.right': '右侧',
     'set.fineDrag': '慢滑微调瞄准',
@@ -6490,6 +6505,8 @@ class Player {
     this.health -= dmg; this.sinceHit = 0; this.regen = false;
     this.shake = Math.max(this.shake, type === 'bullet' ? 0.3 : 0.5);
     if (plated) g.sound.armorHit(); else g.sound.hurt();
+    const impact=type==='explosion'?'blast':type==='fall'?'fall':plated?'armor':'hurt';
+    g.input.pad.pulse(impact,.25+.75*Math.min(1,lost/45));
     const dx=src ? src.x-this.body.pos.x : 0,dz=src ? src.z-this.body.pos.z : 0;
     if(this.health>0 && type!=='fall') {
       this.hitPose.strike(g.time,lost,contact?.dx??-dx,contact?.dz??-dz,
@@ -6906,6 +6923,7 @@ class WeaponSystem {
     g.replay.tape.captureShot(g.time,cam);
     const bloom = this.bloom;
     st.mag--; this.cool = 60 / d.rpm; this.sinceShot = g.time - time; g.stats.shots++;
+    g.input.pad.pulse(this.current);
     const F = cam.getWorldDirection(_v1), R = _v2.setFromMatrixColumn(cam.matrixWorld, 0), U = _v3.setFromMatrixColumn(cam.matrixWorld, 1);
     const sp = this.currentSpread(d, bloom) * DEG, a = Math.random() * TAU, r = sp * Math.sqrt(Math.random());
     const dx0 = F.x + R.x * Math.cos(a) * r + U.x * Math.sin(a) * r, dy0 = F.y + R.y * Math.cos(a) * r + U.y * Math.sin(a) * r, dz0 = F.z + R.z * Math.cos(a) * r + U.z * Math.sin(a) * r;
@@ -7033,11 +7051,15 @@ class WeaponSystem {
       const killed = best.damage(back ? 250 : d.dmg, { zone: 'body', weapon: tr(back ? 'feed.knifeSilent' : 'feed.knife'), dx: F.x, dz: F.z, silent });
       g.ui.hitmarker(killed,back);
       g.sound.knifeHit('body',_v4.set(q.x,q.y+1.25,q.z),true);
+      g.input.pad.pulse('blade');
       g.sound.hitmarker(killed,back);
       g.player.shake = Math.max(g.player.shake, 0.2); return;
     }
     const tw = g.world.raycast(o.x, o.y, o.z, F.x, F.y, F.z, 1.9);
-    if(tw>=0) g.fx.scrape(_v3.set(o.x+F.x*tw,o.y+F.y*tw,o.z+F.z*tw),g.world.hit,cam);
+    if(tw>=0) {
+      g.fx.scrape(_v3.set(o.x+F.x*tw,o.y+F.y*tw,o.z+F.z*tw),g.world.hit,cam);
+      g.input.pad.pulse('scrape');
+    }
   }
 
   throwPath(soft=this.softThrow) {
@@ -7088,6 +7110,7 @@ class WeaponSystem {
     // release counts towards the trajectory, spin and fuse.
     projectile.firstStep=Math.max(0,this.throwT-THROW.release);
     g.sound.toss(path,true);
+    g.input.pad.pulse(this.tossSoft?'soft':'toss');
     if (this.afterThrow && this.available(this.afterThrow)) this.select(this.afterThrow);
     else if (WEAPONS[this.current].kind === 'nade' && this.count(this.current) <= 0) this.select(this.inv[this.lastGun].owned ? this.lastGun : 'pistol');
     this.afterThrow = null;
@@ -9436,6 +9459,7 @@ class UIManager {
       this.markChoice('hand', g.input.touch.hand);
       this.markChoice('fine', Number(g.input.touch.fine));
       g.input.pad.sticks.sync();
+      g.input.pad.syncRumble();
       this.zoom.value=String(g.input.aimScale);
       this.$('set-zoom-val').textContent=g.input.aimScale.toFixed(2)+'×';
       this.markChoice('ads', Number(g.input.pad.active ? g.input.pad.aimToggle : g.input.touch.enabled ? g.input.touch.aimToggle : g.input.adsToggle));
@@ -10956,6 +10980,7 @@ class Game {
     const frozen = result || help || this.state === 'shop' || this.state === 'paused';
     const active = this.state === 'playing' && !help;
     const dt = active ? this.advancePlay(raw) : clamp(raw, 0, .05);
+    if(active) this.input.pad.rumble.flush(now);
     if (!frozen && !active) this.clock += dt;
     if (this.state === 'menu') this.menuCamera();
     else if (this.state === 'resuming') { this.resumeT += dt; if (this.resumeT > 1.2) this.pause(); }

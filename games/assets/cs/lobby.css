@@ -83,6 +83,15 @@
 #stick-settings :is(input,output){min-width:0}
 #stick-settings output{text-align:right;font:600 12px var(--mono)}
 #stick-settings input{margin:0}
+#pad-feedback:not([hidden]){
+  grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;
+  background:#0c2033;border-left:2px solid var(--c-cool);padding:10px 12px;color:var(--c-fg)
+}
+#rumble-label{margin-right:auto;color:var(--c-cool)}
+#set-rumble{display:flex;gap:4px}
+#set-rumble button{font:600 12px var(--font);min-height:34px;padding:4px 10px;letter-spacing:0}
+#rumble-status{flex-basis:100%;line-height:1.4;font-size:12px;color:#bbd0df;margin:0}
+.touch-mode #set-rumble button{min-height:44px}
 @media(max-width:400px){#stick-heading{flex-basis:100%}}
 #set-fov-val::before{content:'↺';margin-right:4px;color:var(--c-cool)}
 .touch-mode #pause-options :is(button,input[type=range],a.btn){min-height:44px}

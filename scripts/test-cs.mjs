@@ -57,6 +57,7 @@ import { slideBody } from '../games/assets/cs/fall.js';
 import { KeyBindings } from '../games/assets/cs/keys.js';
 import { touchTurn } from '../games/assets/cs/touch.js';
 import { PAD, PadState, standardDevice, DEFAULT_ZONES, RestSample, stickZones } from '../games/assets/cs/pad-state.js';
+import { PadRumble } from '../games/assets/cs/pad-rumble.js';
 import { drawHeight, placeLabel, TacticalPlot } from '../games/assets/cs/tactical-map.js';
 import { layoutRadar } from '../games/assets/cs/signal-radar.js';
 import { canCollect, nearestSupply, supplyRoute, caseContents } from '../games/assets/cs/supplies.js';
@@ -751,6 +752,80 @@ test('player shots cross one crate or one thin panel and stop at the next contac
   const path=playerShot(world,actors,{x:0,y:1,z:0},0,0,-1,true,100);
   assert.equal(path.surface.col,beam);
   assert.ok(!path.target && !path.exit);
+});
+
+test('pad vibration requires an explicit strength and a supported output',()=>{
+  const issued=[];
+  const dual={effects:['dual-rumble'],playEffect:(...args)=>issued.push(args)};
+  const r=new PadRumble('unexpected');
+  assert.equal(r.level,'off');
+  for(const pad of [{},null,{vibrationActuator:{...dual,effects:[]}},
+    {vibrationActuator:{...dual,effects:['trigger-rumble']}},{get vibrationActuator(){throw Error('restricted');}}]) {
+    r.connect(pad);
+    assert.equal(r.output,null);
+  }
+  r.connect({vibrationActuator:dual});
+  r.queue('ar');r.flush(100);
+  assert.deepEqual(issued,[]);
+  r.select('light',100);
+  assert.equal(issued[0][0],'dual-rumble');
+  const quiet=issued[0][1];
+  assert.ok(quiet.duration>0 && quiet.duration<100 && quiet.weakMagnitude>0 && quiet.strongMagnitude>0);
+  r.select('normal',125);
+  assert.equal(issued[1][1].duration,0);
+  assert.ok(issued[2][1].strongMagnitude>quiet.strongMagnitude);
+  r.select('off',130);
+  assert.equal(issued[3][1].duration,0);
+  r.queue('blast');r.flush(300);
+  assert.equal(issued.length,4);
+});
+
+test('one motor command per frame keeps the hardest impact and stops on disconnect',()=>{
+  const issued=[];
+  let stops=0;
+  const r=new PadRumble('normal');
+  r.connect({vibrationActuator:{type:'dual-rumble',playEffect:(key,e)=>issued.push(e),reset:()=>stops++}});
+  r.queue('sniper');r.queue('hurt',.7);r.queue('armor',.32);r.queue('blade');r.flush(500);
+  assert.equal(issued.length,1);
+  assert.equal(issued[0].strongMagnitude,.72*.7);
+  r.queue('pistol');r.flush(516);
+  assert.equal(issued.length,1);
+  r.queue('blast',3);r.flush(524);
+  assert.equal(issued.length,2);
+  assert.ok(issued[1].strongMagnitude<=1 && issued[1].weakMagnitude<=1);
+  r.queue('ar');r.connect(null);r.flush(700);
+  assert.equal(stops,1);
+  assert.equal(issued.length,2);
+  r.connect({hapticActuators:[{pulse:(amplitude,duration)=>issued.push({amplitude,duration})}]});
+  r.queue('toss');r.flush(900);
+  assert.deepEqual(issued.at(-1),{amplitude:.24,duration:36});
+  r.stop();r.stop();
+  assert.equal(issued.length,4);
+  assert.deepEqual(issued.at(-1),{amplitude:0,duration:0});
+});
+
+test('controller failures are isolated, retryable and cannot silence a newer pad',async()=>{
+  let late,played=0;
+  const r=new PadRumble('normal');
+  const device=playEffect=>({vibrationActuator:{type:'dual-rumble',playEffect,reset:()=>Promise.reject(Error('gone'))}});
+  r.connect(device(()=>new Promise((resolve,reject)=>{late=reject;})));
+  r.queue('sniper');r.flush(50);
+  r.connect(device(()=>{played++;return Promise.resolve('complete');}));
+  r.queue('ar');r.flush(90);late(Error('old pad'));
+  await Promise.resolve();
+  assert.ok(!r.blocked && !r.current);
+  r.connect(device(()=>{played++;return Promise.reject(Error('blocked'));}));
+  r.queue('toss');r.flush(120);
+  await Promise.resolve();
+  assert.ok(r.blocked);
+  r.queue('ar');r.flush(180);
+  assert.equal(played,2);
+  r.select('light',200);
+  await Promise.resolve();
+  assert.equal(played,3);
+  r.connect(device(()=>{throw Error('invalid');}));
+  r.queue('blade');r.flush(230);
+  assert.ok(r.blocked);
 });
 
 test('stick calibration uses radial rest values and leaves healthy controls unchanged',()=>{

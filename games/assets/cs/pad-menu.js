@@ -8,7 +8,7 @@ const rows={
   ],
   paused:[
     '#btn-resume','#btn-retry,#btn-restart,#btn-menu',
-    '#set-sens','#set-zoom','#set-fov','#stick-measure,#stick-reset','#stick-move','#stick-look','#set-vol',
+    '#set-sens','#set-zoom','#set-fov','#stick-measure,#stick-reset','#stick-move','#stick-look','#set-rumble button','#set-vol',
     '#set-steps button','#set-motion button','#lang-pause button',
     ...['bars','crouch','ads','invert','cross','pattern','weight','qual'].map(k=>'#set-'+k+' button'),
   ],

@@ -357,6 +357,57 @@ export async function checkGamepad(browser, origin) {
       check(g.state==='replay' && g.replay.throws.picked?.flight.shot===0,'follow practice throw');
       tap(1);tap(2);tap(1);
       check(g.state==='menu' && g.throwDrill,'leave throwing');
+      check($('pad-feedback').hidden,'no motor controls on an unsupported device');
+      controller.slots[2]=null;tick();
+      const pulses=[],stops=[];
+      controller.pad.vibrationActuator={
+        effects:['dual-rumble'],
+        playEffect(kind,effect) {
+          pulses.push({kind,...effect});
+          // Leave completion pending to exercise preemption and reset.
+          return new Promise(()=>{});
+        },
+        reset(){stops.push(pulses.length);},
+      };
+      controller.slots[2]=controller.pad;
+      window.dispatchEvent(new Event('gamepadconnected'));tick();tap(13);
+      g.setDrill('shoot');g.start();
+      const display=(buttons=[],ms=50)=>{
+        controller.set(buttons);g.frame(now+=ms);
+      };
+      display();display([7]);display();
+      check(g.stats.shots===1 && !pulses.length && !stops.length && !pad.feedback.hidden,'vibration defaults off');
+      tap(9);nextRow('#set-rumble button');tap(15);tap(0);
+      check(pulses.length===1 && pulses[0].kind==='dual-rumble' && pad.rumble.level==='light','preview light vibration');
+      tap(15);tap(0);
+      check(pulses[1].weakMagnitude>pulses[0].weakMagnitude && localStorage.getItem('midnight-port.rumble')==='normal','save normal vibration');
+      tap(1);display();display([7],140);display();
+      check(pulses.length===3 && g.stats.shots>=2 && pulses.at(-1).duration===41,'one rifle pulse for a slow frame');
+      w.inv.ar.mag=0;display([7]);display();
+      check(pulses.length===3,'empty rifle stays quiet');
+      g.pause();g.toMenu();g.setMode('classic');g.start();display();
+      const wound=()=>p.takeDamage(20,'bullet',null,'test','test');
+      p.shield=1;wound();display();
+      check(pulses.length===3,'protected player stays quiet');
+      p.shield=0;p.armor=100;wound();display([7]);
+      const plated=pulses.at(-1);
+      check(plated.duration===57 && pulses.length===4,'armor pulse wins over rifle');
+      p.armor=0;wound();display([],100);
+      check(pulses.length===5 && pulses.at(-1).strongMagnitude>plated.strongMagnitude,'unarmored damage');
+      tap(8);
+      check(stops.at(-1)===5 && !pad.rumble.current,'map stops vibration');
+      tap(8);tick();
+      g.pause();g.toMenu();g.setMode('range');g.setDrill('throw');g.start();display();
+      display([2]);display([7]);display();
+      check(pulses.length===5 && w.pendingThrow,'wind-up stays quiet');
+      display();
+      check(pulses.length===6 && pulses.at(-1).duration===28,'soft throw pulse at release');
+      window.dispatchEvent(new Event('blur'));
+      check(g.state==='paused' && stops.at(-1)===6 && !pad.rumble.current,'blur stops vibration');
+      window.dispatchEvent(new Event('focus'));tick();tick();nextRow('#set-rumble button');tap(0);
+      check(pulses.length===7,'test current strength');
+      controller.slots[2]=null;tick();
+      check(stops.at(-1)===7 && pad.feedback.hidden && document.activeElement===$('btn-resume'),'disconnect stops motor and returns focus');
       return {checks,turn:yaws[0]};
     });
     assert.deepEqual(errors,[]);

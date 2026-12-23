@@ -2,6 +2,7 @@ import * as T from 'three';
 import { SmokeVolumes, smokeBlocks } from './smoke.js';
 import { ReplayCamera } from './replay-camera.js';
 import { FlightTrace } from './replay-flight.js';
+import { sizeLanding } from './throw-field.js';
 import { tracerHead } from './replay-tracer.js';
 import { SupplyCases } from './supply-cases.js';
 import { flashGain } from './weapon-pose.js';
@@ -127,9 +128,13 @@ export class ReplayWorld {
         badge:actor.team==='home' ? copy(field.allies[actor.slot-1]) : null,
       }));
     }
-    if(game.rangeMode) {
+    if(game.rangeMode && game.range.field.paint) {
       this.plates=game.range.field.paint.copyTo(tape.nodes,this.targets);
       this.disposables.push(this.plates);
+    }
+    if(game.throwDrill) {
+      const field=game.range.field,clone=node=>this.targets[tape.nodes.indexOf(node)];
+      this.rings={pin:clone(field.pin),edge:clone(field.edge),marks:field.marks.map(clone)};
     }
     this.body={pos:this.hero.position,radius:tape.radius};
     for(const light of game.vmScene.children) if(light.isLight) {
@@ -232,6 +237,7 @@ export class ReplayWorld {
         const rest=item.flight.sample(pool[i],age);
         if(!pool[i].visible) continue;
         if(item.type==='frag') {
+          if(item.flight.training) { this.lamps[i].visible=false;continue; }
           const fuse=remaining(item.fuse);
           this.lamps[i].visible=still || grenadeBlink(age,fuse);
           const {x,y,z}=pool[i].position;
@@ -405,13 +411,16 @@ export class ReplayWorld {
     // All actor transforms (including visibility) are restored on each sample.
     if(foe && this.following && this.chase.atEye) foe.visible=false;
     if(foe && this.following) this.hideObstructions(foe);
-    if(this.projectile && this.following) {
-      this.hideObstructions();
+    if(this.rings) sizeLanding(this.rings,this.view,r.domElement.height);
+    const tracking=this.projectile && this.following;
+    if(tracking || this.rings) {
+      if(tracking) this.hideObstructions();
       if(!this.trace) {
         this.trace=new FlightTrace(this.scene);
         this.disposables.push(this.trace);
       }
-      this.trace.show(this.projectile,time,this.view.position);
+      if(tracking) this.trace.show(this.projectile,time,this.view.position);
+      else this.trace.practice(a.items?.[0],Math.max(0,time-a.time),this.view.position);
     } else if(this.trace) this.trace.mesh.visible=false;
     const fire=playerFlash(a.flashT-Math.max(0,time-a.time),g.reduceMotion.matches);
     this.flash.intensity=3.2*fire;

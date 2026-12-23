@@ -198,7 +198,11 @@ export class RoundReplay {
       (isContact(e) || (g.signalMode && e.kind==='objective')));
     this.selectTrack(target?.track || (quiet ? tape.highlight : tape));
     if(this.rosterSlot) this.view(true,null,false,this.rosterSlot);
-    if(target?.event) this.seek(target.event.time-this.track.startTime);
+    const flight=target?.flight && this.throws.entries.find(item=>item.flight.shot===target.event.shot);
+    if(flight) {
+      this.view(true,null,true);
+      this.watchThrow(flight);
+    } else if(target?.event) this.seek(target.event.time-this.track.startTime);
     this.play(!target && !g.reduceMotion.matches);
     $('replay-play').focus({preventScroll:true});
   }
@@ -503,7 +507,7 @@ export class RoundReplay {
     if(this.orbit.throws) {
       if(shot && follow) {
         const list=this.throws.entries;
-        hint=(shot.flight.thrower || tr('you'))+' · '+tr('throw.'+shot.type)+' · '+(list.indexOf(shot)+1)+'/'+list.length;
+        hint=(shot.flight.thrower || tr('you'))+' · '+tr(shot.flight.training?'drill.item':'throw.'+shot.type)+' · '+(list.indexOf(shot)+1)+'/'+list.length;
         status+=', '+hint;
       } else hint=tr('review.self');
     }
@@ -542,7 +546,16 @@ export class RoundReplay {
       // Score the exact shot even if its bookmark falls between poses.
       const points=recent && recent.time>a.time ? recent.points : a.rangePoints;
       $('replay-vitals').textContent=tr('range.score',{points});
-      if(recent) text=tr('group.shot',{n:recent.shot+1})+' · '+tr(recent.result)+range;
+      if(g.throwDrill) {
+        if(recent && (!shot || shot.flight.shot===recent.shot)) {
+          const s=g.range.samples[recent.shot];
+          text=tr('drill.n',{n:recent.shot+1})+' · '+tr(recent.result)+' · '+s.distance.toFixed(2)+' m';
+        } else if(shot && follow) {
+          const age=Math.max(0,Math.min(time,shot.stop)-shot.launch);
+          const n=shot.flight.bounces.findLastIndex(p=>p.age<=age+1e-9)+1;
+          text=tr('review.bounces',{n,time:age.toFixed(1)});
+        }
+      } else if(recent) text=tr('group.shot',{n:recent.shot+1})+' · '+tr(recent.result)+range;
     } else {
       if(recent) {
         const key=flag ? recent.key : event==='back' ? 'review.backIn' : 'review.'+event;

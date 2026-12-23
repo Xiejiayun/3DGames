@@ -17,16 +17,11 @@ export function rangeSpawn(site) {
   return {x,y:0,z,yaw:Math.atan2(-dx,-dz)};
 }
 
-export class RangeRound {
-  constructor(site,difficulty) {
+class PracticeRound {
+  constructor(site) {
     this.line=sites[site];
-    this.motion=motion[difficulty];
-    this.targets=this.line.lanes.map((depth,i)=>({
-      lane:i,depth,base:slopes[i]*depth,y:heights[i],
-    }));
     this.started=false;
     this.elapsed=this.points=this.hits=this.bulls=this.streak=this.longest=0;
-    this.place();
   }
 
   get active() { return order[this.hits%order.length]; }
@@ -37,6 +32,28 @@ export class RangeRound {
     const rx=dz ? RANGE.side : RANGE.depth, rz=dz ? RANGE.depth : RANGE.side;
     if(Math.abs(pos.x-x)>rx) { pos.x=x+Math.sign(pos.x-x)*rx; vel.x=0; }
     if(Math.abs(pos.z-z)>rz) { pos.z=z+Math.sign(pos.z-z)*rz; vel.z=0; }
+  }
+
+  award(value) {
+    if(!value) this.streak=0;
+    else {
+      this.hits++;
+      this.longest=Math.max(this.longest,++this.streak);
+      if(value===3) this.bulls++;
+      this.points+=value;
+    }
+    return value;
+  }
+}
+
+export class RangeRound extends PracticeRound {
+  constructor(site,difficulty) {
+    super(site);
+    this.motion=motion[difficulty];
+    this.targets=this.line.lanes.map((depth,i)=>({
+      lane:i,depth,base:slopes[i]*depth,y:heights[i],
+    }));
+    this.place();
   }
 
   place() {
@@ -86,15 +103,69 @@ export class RangeRound {
   shoot(hit) {
     if(!this.remaining) return 0;
     this.started=true;
-    if(hit?.lane!==this.active) {
-      this.streak=0;
-      return 0;
-    }
-    this.hits++;
-    this.longest=Math.max(this.longest,++this.streak);
-    if(hit.bull) this.bulls++;
-    const value=hit.bull ? 3 : 1;
-    this.points+=value;
-    return value;
+    return this.award(hit?.lane===this.active ? hit.bull ? 3 : 1 : 0);
+  }
+}
+
+// [side, depth] in metres. The far corner changes sides to clear the
+// market frontage and the stacks on the left of the wharf.
+const rings={
+  pier:  [[-4,15],[-3.5,8],[0,18],[3,10],[6,24]],
+  souk:  [[-6,24],[-3.5,10],[0,18],[2.75,8],[3,15]],
+  summit:[[-6,24],[-3.5,8],[0,18],[3.5,10],[4,15]],
+};
+
+export class ThrowRound extends PracticeRound {
+  constructor(site,difficulty) {
+    super(site);
+    this.radius={easy:2,normal:1.5,hard:1}[difficulty];
+    this.bull=this.radius*.4;
+    const {x,z,dx,dz}=this.line;
+    this.targets=rings[site].map(([side,depth],lane)=>({
+      lane,depth,soft:depth<13,x:x+dx*depth-dz*side,y:0,z:z+dz*depth+dx*side,
+    }));
+    this.clock=0;
+    this.attempt=this.last=null;
+  }
+
+  get remaining() { return RANGE.seconds-this.clock; }
+  get finished() {
+    return !this.remaining && !this.attempt && (!this.last || this.elapsed-this.last.at>=.75);
+  }
+
+  advance(wall,dt=wall) {
+    if(!this.started) return;
+    // Score on the wall clock. Keep the tape on the projectile clock,
+    // including a wind-up accepted just before the buzzer.
+    this.clock+=wall;
+    if(this.remaining<1e-7) this.clock=RANGE.seconds;
+    this.elapsed+=dt;
+  }
+
+  begin(soft) {
+    if(!this.remaining || this.attempt) return false;
+    this.started=true;
+    this.attempt={soft,lane:this.active,start:this.elapsed};
+    return true;
+  }
+
+  measure(end) {
+    const p=this.targets[this.active], {dx,dz}=this.line;
+    const x=end.x-p.x,z=end.z-p.z;
+    const side=z*dx-x*dz,forward=x*dx+z*dz;
+    const distance=Math.hypot(side,forward);
+    const onFloor=!end.dead && end.y>=0 && end.y<.2;
+    const value=!onFloor || distance>this.radius+1e-8 ? 0 : distance<=this.bull+1e-8 ? 3 : 1;
+    return {side,forward,distance,value};
+  }
+
+  settle(end,bounces) {
+    if(!this.attempt) return null;
+    const measure=this.measure(end);
+    const {x,y,z}=end;
+    this.last={...this.attempt,...measure,x,y,z,bounces,at:this.elapsed};
+    this.attempt=null;
+    this.award(measure.value);
+    return this.last;
   }
 }

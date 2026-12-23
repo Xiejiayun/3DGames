@@ -2,7 +2,7 @@ import { PAD as B } from './pad-state.js';
 
 const rows={
   menu:[
-    '#start-audio,#lang-start button','.modes button','.locations button',
+    '#start-audio,#lang-start button','.modes button','#range-drills button','.locations button',
     '.sides button','#diffs button','#start-qual button','.start-keys summary',
     '#btn-continue,#btn-deploy',
   ],

@@ -671,6 +671,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
     <div class="obj-top"><span id="obj-side" class="side-tag ct">CT</span><span id="obj-level">Mission 1</span><time id="obj-time">0:00</time></div>
     <div class="obj-main"><span id="obj-task">Eliminate all hostiles</span><b id="obj-count">0 / 8</b></div>
     <div class="obj-bar"><div id="obj-fill"></div></div>
+    <div id="landing-guide" hidden></div>
     <div id="obj-guide" hidden><i id="guide-turn"></i><span id="guide-name"></span><b id="guide-party"></b></div>
     <div id="manifest"><span id="manifest-label"></span><b id="manifest-range"></b></div>
   </div>
@@ -1063,6 +1064,11 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
         <button type="button" data-mode="signal" data-i18n="mode.signal">Signal Rush</button>
         <button type="button" data-mode="classic" data-i18n="mode.classic">Classic</button>
         <button type="button" data-mode="range" data-i18n="mode.range">Range</button>
+      </div>
+      <div id="range-drills" role="group" aria-labelledby="drill-label" hidden>
+        <span id="drill-label" data-i18n="drill.title">Drill</span>
+        <button type="button" data-drill="shoot" data-i18n="drill.shoot">Shooting</button>
+        <button type="button" data-drill="throw" data-i18n="drill.throw">Throwing</button>
       </div>
       <div class="line-label"><b id="site-label" data-i18n="start.site">Starting location</b><span id="mission-meta"></span></div>
       <div class="locations" role="group" aria-labelledby="site-label">
@@ -2193,6 +2199,27 @@ const I18N = {
     'mode.classic': 'Classic',
     'mode.signal': 'Signal Rush',
     'mode.range': 'Range', 'range.meta': '5 lanes · 30 s', 'range.start': 'Enter range',
+    'drill.title': 'Drill', 'drill.shoot': 'Shooting', 'drill.throw': 'Throwing',
+    'drill.meta': '5 rings · 30 s', 'drill.item': 'Trainer',
+    'drill.brief': 'Land in the gold ring for 1 point or the centre for 3. Each hit moves the target. Your first throw starts the clock.',
+    'drill.gear': 'Unlimited practice grenades · no damage',
+    'drill.easy': 'Wide ring · 2 m radius, 80 cm centre.',
+    'drill.normal': 'Standard ring · 1.5 m radius, 60 cm centre.',
+    'drill.hard': 'Tight ring · 1 m radius, 40 cm centre.',
+    'drill.rules': 'One throw at a time. Short throws work well up close. The preview shows the final offset after bounces. A throw started before zero still counts.',
+    'drill.ready': 'Throw to start', 'drill.last': 'Last throw', 'drill.flight': 'In flight',
+    'drill.near': 'Short range', 'drill.far': 'Long range', 'drill.preview': 'Preview',
+    'drill.complete': 'Throwing complete', 'drill.shots': 'Throws', 'drill.counts': '{hits} hits in {shots} throws',
+    'drill.group': 'Landings', 'drill.n': 'Throw {n}', 'drill.ring': 'Ring {n}',
+    'drill.short': 'Short', 'drill.long': 'Long', 'drill.left': 'Left', 'drill.right': 'Right',
+    'drill.offset': 'Offset', 'drill.bounces': 'Bounces', 'drill.side': 'Side', 'drill.depth': 'Depth',
+    'drill.review': 'Throw replay', 'drill.highlight': 'Best series', 'drill.watch': 'Follow throw {n}',
+    'drill.prev': 'Previous throw', 'drill.next': 'Next throw',
+    'drill.plot': 'Looking down the lane. The line follows your throw through each bounce. Tap a landing to inspect it.',
+    'drill.fire': 'Throw', 'drill.ads': 'Preview arc', 'drill.reload': 'Switch between short and long throws',
+    'drill.keys': '<b>Left</b> Throw &nbsp;·&nbsp; <b>Right</b> Arc &nbsp;·&nbsp; <b>{bindR}</b> Strength',
+    'drill.pad': '<b>RT</b> Throw &nbsp;·&nbsp; <b>LT</b> Arc &nbsp;·&nbsp; <b>X</b> Strength',
+    'drill.touch': 'Drag to aim. Tap Arc to preview the landing. Use Short or Long to change strength, then tap Throw.',
     'range.brief': 'Shoot the lit plate to switch targets. The outer ring is worth 1 point and the bullseye 3. Your first shot starts the clock.',
     'range.gear': 'Three guns · unlimited reserve ammo',
     'range.easy': 'Stationary plates. Take your time lining up the first shot.',
@@ -2585,6 +2612,27 @@ const I18N = {
     'mode.classic': '经典清场',
     'mode.signal': '信标争夺',
     'mode.range': '试射练习', 'range.meta': '5 条靶道 · 30 秒', 'range.start': '进入靶场',
+    'drill.title': '练习项目', 'drill.shoot': '射击', 'drill.throw': '投掷',
+    'drill.meta': '5 个落点 · 30 秒', 'drill.item': '训练弹',
+    'drill.brief': '把训练弹投进金色圆环，外圈得 1 分，靶心得 3 分。命中后换靶，第一次投掷开始计时。',
+    'drill.gear': '训练弹不限量 · 无伤害',
+    'drill.easy': '大靶，外圈半径 2 米，靶心半径 80 厘米。',
+    'drill.normal': '标准靶，外圈半径 1.5 米，靶心半径 60 厘米。',
+    'drill.hard': '小靶，外圈半径 1 米，靶心半径 40 厘米。',
+    'drill.rules': '每次投一枚，近处可以切到轻抛。预览显示反弹后落点的偏差。倒计时结束前开始投出的最后一枚仍计分。',
+    'drill.ready': '首投计时', 'drill.last': '最后一投', 'drill.flight': '飞行中',
+    'drill.near': '近距离', 'drill.far': '远距离', 'drill.preview': '预计',
+    'drill.complete': '投掷练习结束', 'drill.shots': '投掷次数', 'drill.counts': '投掷 {shots} 次，命中 {hits} 次',
+    'drill.group': '落点分布', 'drill.n': '第 {n} 投', 'drill.ring': '{n} 号靶',
+    'drill.short': '偏近', 'drill.long': '偏远', 'drill.left': '偏左', 'drill.right': '偏右',
+    'drill.offset': '偏差', 'drill.bounces': '反弹', 'drill.side': '横向', 'drill.depth': '纵向',
+    'drill.review': '投掷回放', 'drill.highlight': '最佳片段', 'drill.watch': '跟随第 {n} 投',
+    'drill.prev': '上一投', 'drill.next': '下一投',
+    'drill.plot': '上方是投掷区前方，连线经过每次反弹的位置。点落点查看对应投掷。',
+    'drill.fire': '投掷', 'drill.ads': '预览抛物线', 'drill.reload': '切换远投和轻抛',
+    'drill.keys': '<b>左键</b> 投掷 &nbsp;·&nbsp; <b>右键</b> 预览 &nbsp;·&nbsp; <b>{bindR}</b> 切换力度',
+    'drill.pad': '<b>RT</b> 投掷 &nbsp;·&nbsp; <b>LT</b> 预览 &nbsp;·&nbsp; <b>X</b> 切换力度',
+    'drill.touch': '滑动场景瞄准，点「轨迹」预览落点，用「轻抛」或「远投」切换力度，再点「投掷」。',
     'range.brief': '瞄准亮靶，命中后切换目标。外圈 1 分，靶心 3 分，第一枪开始计时。',
     'range.gear': '三把枪可切换 · 备用弹药不限',
     'range.easy': '固定靶。可以先练习瞄准，再开第一枪。',
@@ -6556,14 +6604,15 @@ class WeaponSystem {
     };
     this.frags = 1; this.smokes = 1;
     if(this.game.rangeMode) {
-      this.frags=this.smokes=0;
+      this.frags=this.game.throwDrill?1:0;
+      this.smokes=0;
       this.inv.knife.owned=false;
       for(const id of ['pistol','ar','sniper']) {
         const d=WEAPONS[id];
-        this.inv[id]={owned:true,mag:d.mag,reserve:d.reserveMax};
+        this.inv[id]={owned:!this.game.throwDrill,mag:d.mag,reserve:d.reserveMax};
       }
     }
-    this.current = 'ar'; this.prevWeapon = 'pistol'; this.lastGun = 'ar';
+    this.current = this.game.throwDrill ? 'frag' : 'ar'; this.prevWeapon = 'pistol'; this.lastGun = 'ar';
     this.resetTransient();
   }
 
@@ -6744,7 +6793,7 @@ class WeaponSystem {
   select(id) {
     const g = this.game, d = WEAPONS[id];
     if (!d || !g.player.alive) return;
-    if(g.rangeMode && d.kind!=='gun') return;
+    if(g.rangeMode && (g.throwDrill ? id!=='frag' : d.kind!=='gun')) return;
     if (d.kind === 'nade' && this.count(id) <= 0) { g.ui.message(tr('msg.noNade', { name: weaponName(id) })); g.sound.deny(); return; }
     if (d.kind !== 'nade' && !this.inv[id].owned) { g.ui.message(tr('msg.notOwned', { name: weaponName(id) })); g.sound.deny(); return; }
     if (id==='smoke') g.grenades.prepareSmoke();
@@ -6808,7 +6857,9 @@ class WeaponSystem {
   }
   throwNade(type) {
     const g = this.game;
-    if (g.rangeMode || !g.player.alive || this.throwCool > 0 || this.pendingThrow) return;
+    if (!g.player.alive || this.throwCool > 0 || this.pendingThrow) return;
+    if (g.rangeMode && (!g.throwDrill || type!=='frag' || !g.range.round?.begin(this.softThrow))) return;
+    if (g.throwDrill) g.stats.shots++;
     if (this.count(type) <= 0) { g.ui.message(tr('msg.noNade', { name: weaponName(type) })); g.sound.deny(); return; }
     if (type==='smoke') g.grenades.prepareSmoke();
     this.fireBuf = 0;
@@ -7023,10 +7074,16 @@ class WeaponSystem {
     g.player.avatar.update(dt,g.player.crouchBlend);
     // Commit inventory and projectile together. A swap during the wind-up
     // takes effect once the projectile has actually left the hand.
-    if (type === 'frag') this.frags--; else this.smokes--;
+    if (!g.throwDrill) {
+      if (type === 'frag') this.frags--; else this.smokes--;
+    }
     const path=this.throwPath(this.tossSoft);
     this.released=true;
     const projectile=g.grenades.spawn(type,path.x,path.y,path.z,path.vx,path.vy,path.vz);
+    if(g.throwDrill) {
+      projectile.training=projectile.flight.training=true;
+      projectile.blink.visible=false;
+    }
     // Grenades update later in this step. Only the part after the
     // release counts towards the trajectory, spin and fuse.
     projectile.firstStep=Math.max(0,this.throwT-THROW.release);
@@ -7423,7 +7480,11 @@ class GrenadeSystem {
       gr.flight?.spin(gr,gr.age-step);
       gr.mesh.position.set(gr.x, gr.y, gr.z); gr.mesh.rotation.x += gr.sx * step; gr.mesh.rotation.z += gr.sz * step;
       let remove = gr.dead;
-      if (!remove && gr.type === 'frag') {
+      if (gr.training) {
+        gr.fuse-=step;
+        remove=remove || gr.rest || gr.fuse<=1e-9;
+        if(remove) g.range.land(gr);
+      } else if (!remove && gr.type === 'frag') {
         gr.fuse -= step;
         const hot = gr.fuse <= 1+1e-9;
         gr.blink.visible = g.reduceMotion.matches || grenadeBlink(gr.age,gr.fuse);
@@ -8933,6 +8994,7 @@ class UIManager {
     document.querySelectorAll('[data-suit]').forEach(b => b.addEventListener('click', () => game.setSuit(b.dataset.suit)));
     document.querySelectorAll('[data-site]').forEach(b => b.addEventListener('click', () => game.setSite(b.dataset.site)));
     document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => game.setMode(b.dataset.mode)));
+    document.querySelectorAll('[data-drill]').forEach(b => b.addEventListener('click', () => game.setDrill(b.dataset.drill)));
     document.querySelectorAll('#diffs button').forEach((b) => b.addEventListener('click', () => game.setDifficulty(b.dataset.diff)));
     document.querySelectorAll('#set-steps button').forEach(b=>b.addEventListener('click',()=>{
       this.steps.set(b.dataset.steps);
@@ -9204,10 +9266,12 @@ class UIManager {
     for (const [cap, key] of padHints ? PAD_LEGEND : KEY_LEGEND) {
       const range=this.game.rangeMode;
       if(range && ['k.frag','k.smoke','k.use','k.buy','pad.knife'].includes(key)) continue;
+      if(this.game.throwDrill && ['k.slots','k.quick','pad.cycle'].includes(key)) continue;
       const row = document.createElement('div'), k = document.createElement('kbd');
       k.textContent = range && key==='k.slots' ? '2 – 4' : padHints ? cap : binds.legend(key,tr) || (cap[0] === '@' ? tr(cap.slice(1)) : cap);
       let label=this.game.signalMode && key==='k.use' ? 'signal.command' : key;
       if(range && ['k.slots','k.fire','k.ads'].includes(key)) label='range.'+key.slice(2);
+      if(this.game.throwDrill && ['k.fire','k.ads','k.reload'].includes(key)) label='drill.'+key.slice(2);
       row.append(k,document.createTextNode(tr(label))); el.appendChild(row);
     }
   }
@@ -9268,11 +9332,13 @@ class UIManager {
     this.$('campaign-mode').textContent = tr('mode.' + g.story);
     this.markChoice('suit', g.actorName);
     this.markChoice('mode', g.mode);
+    this.$('range-drills').hidden=!g.rangeMode;
+    this.markChoice('drill',g.drill);
     this.markChoice('site', map.key);
     this.markChoice('diff', current);
     this.$('profile-side').textContent = tr('side.' + g.faction);
     this.$('profile-name').textContent = tr('suit.' + g.actorName);
-    this.$('diff-desc').textContent = g.rangeMode ? tr('range.'+current) : tr('diff.' + current + '.desc') + ' ' + tr('diff.recover', {s: Difficulty.def.regen});
+    this.$('diff-desc').textContent = g.rangeMode ? tr((g.throwDrill?'drill.':'range.')+current) : tr('diff.' + current + '.desc') + ' ' + tr('diff.recover', {s: Difficulty.def.regen});
     const touch = g.input?.touch.enabled;
     this.siteStatus();
     const brief = this.$('mission-brief');
@@ -9320,14 +9386,17 @@ class UIManager {
     this.el.hud.classList.toggle('escorting', g.rescueMode);
     this.el.hud.classList.toggle('signaling', g.signalMode);
     this.el.hud.classList.toggle('practicing',g.rangeMode);
-    this.$('range-cue').hidden=this.$('range-direction').hidden=true;
-    for(const el of document.querySelectorAll('.touch-directions')) el.textContent=tr(g.rangeMode?'range.touch':'touch.play');
-    this.$('btn-review').textContent=this.$('replay-title').textContent=tr(g.rangeMode?'range.review':'review.title');
+    this.el.hud.classList.toggle('throw-drill',g.throwDrill);
+    this.$('range-cue').hidden=this.$('range-direction').hidden=this.$('landing-guide').hidden=true;
+    const practice=g.throwDrill?'drill.':'range.';
+    for(const el of document.querySelectorAll('.touch-directions')) el.textContent=tr(g.rangeMode?practice+'touch':'touch.play');
+    document.querySelector('[data-pad="action"]').textContent=tr(g.throwDrill?'drill.fire':'touch.action');
+    this.$('btn-review').textContent=this.$('replay-title').textContent=tr(g.rangeMode?practice+'review':'review.title');
     this.$('replay-end').textContent=tr(g.rangeMode?'range.full':'review.end');
-    this.$('replay-highlight').textContent=tr(g.rangeMode?'range.highlight':'review.highlight');
+    this.$('replay-highlight').textContent=tr(g.rangeMode?practice+'highlight':'review.highlight');
     this.el.timer.dataset.limit = g.rescueMode ? ' / ' + formatTime(g.rescue.par) : '';
-    this.$('hint').innerHTML = tr(g.rangeMode ? padHints ? 'range.pad' : 'range.keys' : g.signalMode ? 'signal.hotkeys' : g.rescueMode ? 'rescue.hint' : 'hud.hint');
-    this.$('pause-identity').textContent = [tr('site.' + g.map.key), tr('mode.' + (g.rescueMode ? g.story : g.mode)), tr('suit.' + g.actorName)].join(' · ');
+    this.$('hint').innerHTML = tr(g.rangeMode ? practice+(padHints?'pad':'keys') : g.signalMode ? 'signal.hotkeys' : g.rescueMode ? 'rescue.hint' : 'hud.hint');
+    this.$('pause-identity').textContent = [tr('site.' + g.map.key), tr(g.throwDrill?'drill.throw':'mode.' + (g.rescueMode ? g.story : g.mode)), tr('suit.' + g.actorName)].join(' · ');
     this.$('interaction').classList.add('hidden');
     this.$('obj-guide').hidden = true;
     this.cache = {};
@@ -9496,11 +9565,12 @@ class UIManager {
     const label = tr('suit.' + g.actorName) + ' · ' + tr('diff.' + g.difficulty);
     if (g.rangeMode) {
       const r=g.range.round;
+      const prefix=g.throwDrill?'drill.':'range.';
       this.$('help-mission').innerHTML =
-        row(label,tr('mode.range')+' · '+tr('range.score',r),true) +
-        row(tr('help.objective'),tr('range.brief')+' '+tr('range.'+g.difficulty)) +
-        row(tr('range.gear'),tr('range.rules')) +
-        row(tr('range.best',{points:g.range.best}),tr('st.shots',g.stats));
+        row(label,tr(g.throwDrill?'drill.throw':'mode.range')+' · '+tr('range.score',r),true) +
+        row(tr('help.objective'),tr(prefix+'brief')+' '+tr(prefix+g.difficulty)) +
+        row(tr(prefix+'gear'),tr(prefix+'rules')) +
+        row(tr('range.best',{points:g.range.best}),tr(g.throwDrill?'drill.counts':'st.shots',g.stats));
       return;
     }
     if (g.signalMode) {
@@ -9634,7 +9704,7 @@ class UIManager {
     button.hidden=!g.range?.samples?.length && !g.signalMode && !g.combat?.rows.size;
     if(button.hidden) open=false;
     button.setAttribute('aria-expanded',String(open));
-    button.textContent=tr(open?'signal.personal':g.rangeMode?'range.group':g.signalMode?'signal.board':'combat.title');
+    button.textContent=tr(open?'signal.personal':g.throwDrill?'drill.group':g.rangeMode?'range.group':g.signalMode?'signal.board':'combat.title');
     board.hidden=!open;
     this.el.end.classList.toggle('show-board',open);
     if(!open) board.replaceChildren();
@@ -9658,7 +9728,7 @@ class UIManager {
     this.$('end-sub').textContent = win ? tr('end.win.sub', { n: total }) : tr(g.deathType === 'fall' ? 'end.lose.fall' : 'end.lose.sub', { by: g.deathBy, n: alive, total });
     this.$('st-kills').textContent = `${s.kills} / ${total}`;
     this.$('st-hs').textContent = String(s.headshots);
-    const accuracy=this.$('st-acc'), counts=s.shots ? tr('st.shots',s) : tr('st.noShots');
+    const accuracy=this.$('st-acc'), counts=s.shots ? tr(g.throwDrill?'drill.counts':'st.shots',s) : tr('st.noShots');
     accuracy.textContent=s.shots ? Math.round(s.hits*100/s.shots)+'%' : '—';
     accuracy.parentElement.title=counts;
     accuracy.parentElement.setAttribute('aria-label',tr('st.acc')+' · '+counts);
@@ -9666,7 +9736,7 @@ class UIManager {
     this.$('st-cash').textContent = money(g.player.cash); this.$('st-dmg').textContent = String(Math.round(s.damageTaken));
     for(const [id,key] of [['kills','hits'],['hs','bulls'],['cash','longest'],['dmg','shots']]) {
       const label=this.$('st-'+id).nextElementSibling;
-      label.textContent=tr(g.rangeMode?'range.'+key:label.dataset.i18n);
+      label.textContent=tr(g.throwDrill && key==='shots'?'drill.shots':g.rangeMode?'range.'+key:label.dataset.i18n);
     }
     if (g.rangeMode) g.range.result(this);
     else if (g.signalMode) {
@@ -9913,7 +9983,7 @@ class UIManager {
     const loading=P.alive && W.reloading;
     let title=dry ? this.restockHint() : weaponName(W.current);
     const grenade=d.kind==='nade';
-    if(grenade) title=tr('throw.'+W.current)+' · '+tr(W.softThrow?'throw.soft':'throw.long');
+    if(grenade) title=tr(g.throwDrill?'drill.item':'throw.'+W.current)+' · '+tr(W.softThrow?'throw.soft':'throw.long');
     this.cls('throwName',E.weapon,'throw',grenade);
     this.cls('softThrow',E.weapon,'soft',grenade && W.softThrow);
     if (loading) {
@@ -9938,8 +10008,8 @@ class UIManager {
       this.cls('maglow', E.mag, 'low', !W.reloading && st.mag <= Math.ceil(d.mag * 0.25));
     } else {
       const nade = d.kind === 'nade';
-      this.text('mag', E.mag, nade ? String(W.count(W.current)) : '—');
-      this.text('res', E.res, nade ? String(W.current === 'frag' ? CFG.eco.maxFrag : CFG.eco.maxSmoke) : '');
+      this.text('mag', E.mag, g.throwDrill ? (g.range.round.attempt?'0':'1') : nade ? String(W.count(W.current)) : '—');
+      this.text('res', E.res, g.throwDrill ? '∞' : nade ? String(W.current === 'frag' ? CFG.eco.maxFrag : CFG.eco.maxSmoke) : '');
       this.cls('maglow', E.mag, 'low', nade && W.count(W.current) === 0);
     }
     this.cls('melee', E.ammo, 'melee', d.kind === 'melee');
@@ -9978,7 +10048,7 @@ class UIManager {
       if (this.msgT <= 0) E.msg.classList.remove('on');
     }
     if (this.tipT > 0) { this.tipT -= dt; if (this.tipT <= 0) E.tip.classList.remove('on'); }
-    if (g.state === 'playing') { this.foeBars(dt); this.blasts.update(g); }
+    if (g.state === 'playing') { this.foeBars(dt); if(!g.throwDrill) this.blasts.update(g); }
     for (let i = this.timed.length - 1; i >= 0; i--) {
       const it = this.timed[i]; it.t += dt;
       if (it.t >= it.fadeAt) it.el.classList.add('out');
@@ -10029,6 +10099,7 @@ class Game {
     this.loading = new Map();
     this.styles = { ct: SUITS.ct[0], t: SUITS.t[0] };
     if (['classic','signal','range'].includes(pref.mode)) this.mode = pref.mode;
+    this.drill=pref.drill==='throw' ? 'throw' : 'shoot';
     for (const f of ['ct', 't']) if (SUITS[f].includes(pref[f])) this.styles[f] = pref[f];
     if (pref.faction === 't') this.faction = 't';
     WEAPONS.ar = RIFLES[this.faction === 't' ? 'ak' : 'm4'];
@@ -10193,6 +10264,7 @@ class Game {
   }
   get signalMode() { return this.mode === 'signal'; }
   get rangeMode() { return this.mode === 'range'; }
+  get throwDrill() { return this.rangeMode && this.drill==='throw'; }
   get mission() { return this.map.missions[this.faction]; }
   get story() { return this.mission.delivery ? 'delivery' : 'rescue'; }
   get spawn() { return this.rangeMode ? rangeSpawn(this.map.key) : this.signalMode ? this.signal.spawn : this.rescueMode ? (this.stage?.spawn || this.mission.spawn) : this.map.spawn; }
@@ -10303,7 +10375,7 @@ class Game {
     this.cancelContinue();
     try {
       localStorage.setItem('midnight-port.deployment', JSON.stringify({
-        ...this.styles, site: SITES[this.startIndex], mode: this.mode, faction: this.faction,
+        ...this.styles, site: SITES[this.startIndex], mode: this.mode, faction: this.faction, drill:this.drill,
       }));
     } catch { /* settings are optional */ }
     this.sound.ui(1);
@@ -10397,6 +10469,12 @@ class Game {
     for (const id of ['start-keys','help-keys','pause-keys']) this.ui.legend(this.ui.$(id));
     this.player.reset(false); this.enemies.reset(1);
     this.saveDeployment();
+  }
+
+  setDrill(drill) {
+    if(this.state!=='menu' || !this.rangeMode || !['shoot','throw'].includes(drill)) return;
+    this.drill=drill;
+    this.setMode('range');
   }
 
   setSuit(name) {
@@ -10761,7 +10839,7 @@ class Game {
     // Count active play at wall-clock speed, excluding the end animation.
     this.time += dt;
     if (this.rangeMode) {
-      this.range.tick(elapsed);
+      this.range.tick(elapsed,dt);
       if(this.state!=='playing') return;
     } else if (this.endT <= 0) this.elapsed += elapsed;
     const shots = this.stats.shots;
@@ -10894,6 +10972,10 @@ class Game {
     // Coalesce changes between frames, including rapid lobby selections.
     if (this.needsWarmUp) this.warmUp();
     this.grenades.guide.update(this);
+    if(this.throwDrill && this.range.round) {
+      this.range.field.prepareView(this);
+      if(this.state==='playing') this.range.landingGuide(this.grenades.guide);
+    }
     this.ui.cls('throwRisk',this.ui.el.cross,'throw-risk',this.grenades.guide.danger);
     this.ui.cls('throwWater',this.ui.el.cross,'throw-water',this.grenades.guide.water);
     this.loot.models.faceCamera(this,this.loot.items);

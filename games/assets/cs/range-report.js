@@ -28,9 +28,9 @@ export function shotGroup(samples,slot) {
 // The same scale drives rendering and picking. Prefer the nearest point.
 // Repeated taps on indistinguishable marks cycle through their shot numbers.
 const extent=480, pixelsPerMeter=(extent/2-16)/radius;
-export function pickShot(marks,x,y,width,current) {
+export function pickShot(marks,x,y,width,current,units=pixelsPerMeter) {
   if(!width) return;
-  const scale=width/extent*pixelsPerMeter;
+  const scale=width/extent*units;
   let best=Infinity;
   const near=[];
   for(const m of marks) {

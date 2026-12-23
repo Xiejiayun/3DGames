@@ -238,7 +238,9 @@ export class ReplayTape extends ReplayTrack {
     this.clear();
     this.recording=true;
     this.practice=g.rangeMode ? g.range.round : null;
-    this.span=this.practice ? RANGE.seconds : seconds;
+    // A final training throw can still be in the hand at 30 s. Keep the
+    // wind-up, entire fuse and scoring cue without evicting the first one.
+    this.span=this.practice ? RANGE.seconds+(g.throwDrill?5:0) : seconds;
     // Signal can bring an entire squad back on adjacent simulation ticks.
     // Keep one additional slot per computer actor across both tracks.
     const actors=[...g.enemies.list,...g.signal.allies];
@@ -376,7 +378,7 @@ export class ReplayTape extends ReplayTrack {
 
       const clip=new ReplayTrack(this.span,this.extra);
       clip.poses=this.poses;
-      const from=first.time-lead, until=last+tail;
+      const from=Math.min(first.time-lead,first.windup??Infinity), until=last+tail;
       for(let i=0;i<this.count;i++) {
         const frame=this.at(i);
         if(frame.time<from) continue;
@@ -454,7 +456,7 @@ export class ReplayTape extends ReplayTrack {
     // on the actual step. Pin the start, contact and end of a cut too.
     const slash=g.weapons.slashT>=0 ? (g.weapons.slashHit ? 2 : 1) : 0;
     const confirmation=g.ui?.confirmation;
-    let pin=slash!==this.slash || shot || confirmation?.time===time ||
+    let pin=slash!==this.slash || shot || confirmation?.time===time || this.practice?.last?.at===time ||
       this.reloadAt===g.time || !!g.weapons.cases?.ejected || g.grenades.list.some(gr=>!gr.flight.saved);
     this.slash=slash;
     let cuts=null;
@@ -542,7 +544,7 @@ export class ReplayTape extends ReplayTrack {
     frame.life=life;
     frame.hp=displayedHealth(g.player.health);
     frame.rangePoints=g.rangeMode ? g.range.round.points : undefined;
-    frame.plateMarks=g.rangeMode ? g.range.field.paint.marks : null;
+    frame.plateMarks=g.rangeMode ? g.range.field.paint?.marks : null;
     frame.plateTime=g.rangeMode ? g.range.round.elapsed : 0;
     frame.scope=g.weapons.scopeK;
     frame.aiming=g.weapons.ads>.5;

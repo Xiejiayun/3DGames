@@ -1,7 +1,9 @@
 import { Vector3 } from 'three';
-import { RANGE, RangeRound } from './range-rules.js';
+import { RANGE, RangeRound, ThrowRound } from './range-rules.js';
 import { RangeField } from './range-field.js';
+import { ThrowField } from './throw-field.js';
 import { renderGroup } from './range-report.js';
+import { renderLandings, landingLabel } from './throw-report.js';
 
 export class ShootingRange {
   constructor(game) {
@@ -15,17 +17,22 @@ export class ShootingRange {
     } catch { /* Practice also works without browser storage. */ }
   }
 
-  get key() { return this.game.scoreKey; }
+  get key() { return (this.game.throwDrill?'throw/':'')+this.game.scoreKey; }
   get best() {
     const points=this.records[this.key];
     return Number.isSafeInteger(points) && points>0 ? points : 0;
   }
 
-  ensureField() { return this.field??=new RangeField(this.game); }
+  get field() { return this.game.throwDrill ? this.rings : this.plates; }
+  ensureField() {
+    if(this.game.throwDrill) return this.rings??=new ThrowField(this.game);
+    return this.plates??=new RangeField(this.game);
+  }
 
   start() {
     const g=this.game;
-    this.round=new RangeRound(g.map.key,g.difficulty);
+    const Round=g.throwDrill ? ThrowRound : RangeRound;
+    this.round=new Round(g.map.key,g.difficulty);
     this.samples=[];
     this.selection={slot:'',shot:null};
     this.ensureField().reset(g.map.key,this.round);
@@ -35,18 +42,52 @@ export class ShootingRange {
 
   stop() {
     if(this.field) this.field.root.visible=false;
+    if(this.rings) this.rings.trace.mesh.visible=false;
     this.round=null;
     this.samples=null;
     this.selection=null;
   }
 
-  tick(elapsed) {
+  tick(elapsed,dt) {
     const r=this.round;
     if(!r.started) return;
-    r.advance(elapsed);
-    this.game.elapsed=r.elapsed;
+    r.advance(elapsed,dt);
+    this.game.elapsed=r.clock??r.elapsed;
     this.field.update(r);
-    if(!r.remaining) this.game.finish();
+    if(r.finished??!r.remaining) this.game.finish();
+  }
+
+  land(gr) {
+    const g=this.game,r=this.round;
+    const s=r.settle(gr,gr.flight.bounces.length);
+    if(!s) return;
+    s.result=s.value===3 ? 'range.center' : s.value ? 'range.outer' : gr.dead ? 'throw.water' : 'range.miss';
+    gr.flight.shot=this.samples.length;
+    this.samples.push(s);
+    g.replay.tape.event(g.time,s.value?'hit':'miss',{
+      shot:gr.flight.shot,value:s.value,points:r.points,result:s.result,windup:s.start,
+    });
+    this.field.update(r);
+    this.noticeUntil=r.elapsed+1.45;
+    if(s.value) {
+      g.stats.hits++;
+      g.ui.hitmarker(false,s.value===3);
+      g.sound.hitmarker(false,s.value===3);
+    } else g.ui.clearHit();
+  }
+
+  // Called after the preview has sampled the current camera, including
+  // its last input delta. Never show the previous ring's prediction.
+  landingGuide(guide) {
+    const g=this.game,r=this.round,tr=g.translate,ui=g.ui;
+    const el=ui.$('landing-guide');
+    const preview=guide.mesh.visible && guide.grade;
+    const sample=preview || (!r.attempt && r.elapsed<this.noticeUntil && r.last);
+    el.hidden=!sample;
+    if(!sample) return;
+    const value=(preview?tr('drill.preview'):tr(sample.result))+' · '+landingLabel(sample,tr);
+    ui.text('landing',el,value);
+    ui.cls('landingHit',el,'hit',!!sample.value);
   }
 
   raycast(x,y,z,vx,vy,vz,limit) {
@@ -117,11 +158,14 @@ export class ShootingRange {
     ui.text('rScore',ui.el.objLevel,tr('range.score',r));
     ui.text('rTime',ui.el.timer,(Math.ceil(r.remaining*10-1e-7)/10).toFixed(1)+'s');
     ui.cls('rLast',ui.el.timer,'late',r.remaining<=5);
-    ui.text('task',ui.$('obj-task'),tr(r.started?'range.streak':'range.ready',r));
+    const task=g.throwDrill ? (r.attempt ? r.remaining?'drill.flight':'drill.last' :
+      !r.started ? 'drill.ready' : r.elapsed<this.noticeUntil ? r.last.result : p.soft ? 'drill.near' : 'drill.far') :
+      r.started?'range.streak':'range.ready';
+    ui.text('task',ui.$('obj-task'),tr(task,r));
     ui.text('objc',ui.el.objCount,'◎ '+(p.lane+1)+' · '+meters+' m');
     ui.style('objf',ui.el.objFill,'transform','scaleX('+(r.remaining/RANGE.seconds).toFixed(3)+')');
     const cue=ui.$('range-cue');
-    cue.hidden=r.elapsed>=this.noticeUntil;
+    cue.hidden=g.throwDrill || r.elapsed>=this.noticeUntil;
     if(!cue.hidden) ui.text('rCue',cue,tr(this.notice));
 
     // An edge cue only when the next plate is outside the screen or scope.
@@ -142,18 +186,22 @@ export class ShootingRange {
 
   brief(ui) {
     const g=this.game, tr=g.translate, brief=ui.$('mission-brief');
-    ui.$('mission-meta').textContent=tr('range.meta');
-    brief.textContent=tr('range.brief');
+    const prefix=g.throwDrill?'drill.':'range.';
+    ui.$('mission-meta').textContent=tr(prefix+'meta');
+    brief.textContent=tr(prefix+'brief');
     const badge=document.createElement('small');
-    badge.textContent=tr('range.gear')+(this.best?' · '+tr('range.best',{points:this.best}):'');
+    badge.textContent=tr(prefix+'gear')+(this.best?' · '+tr('range.best',{points:this.best}):'');
     brief.appendChild(badge);
   }
 
-  report(board) { renderGroup(board,this.samples,this.game.translate,this.game.replay,this.selection); }
+  report(board) {
+    const render=this.game.throwDrill?renderLandings:renderGroup;
+    render(board,this.samples,this.game.translate,this.game.replay,this.selection,this.round);
+  }
 
   result(ui) {
     const g=this.game, tr=g.translate, r=this.round;
-    ui.$('end-title').textContent=tr('range.complete');
+    ui.$('end-title').textContent=tr(g.throwDrill?'drill.complete':'range.complete');
     ui.$('end-sub').textContent=tr('range.score',r);
     ui.$('st-kills').textContent=String(r.hits);
     ui.$('st-hs').textContent=String(r.bulls);

@@ -40,7 +40,9 @@ export class ThrowGuide {
     const w=g.weapons, mesh=this.mesh;
     const selected=w.current==='frag' || w.current==='smoke';
     mesh.visible=selected && g.input.ads && g.player.alive && g.state==='playing' &&
-      !w.pending && !w.pendingThrow && w.throwT<0 && w.count(w.current)>0;
+      !w.pending && !w.pendingThrow && w.throwT<0 && w.count(w.current)>0 &&
+      (!g.throwDrill || (!g.range.round.attempt && g.range.round.remaining>0));
+    this.grade=null;
     this.danger=false;
     this.water=false;
     if (!mesh.visible) return;
@@ -59,7 +61,10 @@ export class ThrowGuide {
     if(!end.dead || this.water) this.dot(end,2.35);
     // Compare the player's current stance with the same blast samples
     // used for damage. Do not test or reveal anybody else's position.
-    if(!this.smoke && !end.dead && this.end.distanceToSquared(g.player.chest(this.cursor))<BLAST.frag.radius**2) {
+    if(g.throwDrill) {
+      this.grade=g.range.round.measure(end);
+      if(this.grade.value) mesh.material.color.setHex(this.grade.value===3 ? 0xc3ff91 : 0x88f8ff);
+    } else if(!this.smoke && !end.dead && this.end.distanceToSquared(g.player.chest(this.cursor))<BLAST.frag.radius**2) {
       this.danger=blastExposure(g.world,end.x,end.y,end.z,g.player.body)>0;
       if(this.danger) mesh.material.color.setHex(0xff6847);
     }

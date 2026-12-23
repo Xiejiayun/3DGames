@@ -36,6 +36,7 @@ import { checkBackup, checkFieldSupplies, checkSidearmShop, checkSupplyModels } 
 import { checkWeather, checkWeatherReplay, checkFootprints } from './check-cs-weather.mjs';
 import { checkBlastPixels, checkImpactPixels, checkMarks } from './check-cs-marks.mjs';
 import { checkRange } from './check-cs-range.mjs';
+import { checkThrowDrill } from './check-cs-drill.mjs';
 
 // Run after building the self-hosted Three.js bundle.
 const pw = process.env.PLAYWRIGHT_MODULE
@@ -126,6 +127,7 @@ try {
   report.signalLane = await checkSignalLane(page);
   report.signal = await checkSignal(page);
   report.range = await checkRange(page);
+  report.throwDrill = await checkThrowDrill(page);
   report.touch = await checkTouch(page);
   await page.locator('[data-mode="classic"]').click();
   await page.locator('[data-site="pier"]').click();

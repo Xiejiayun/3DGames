@@ -369,7 +369,27 @@ export async function checkTouch(page) {
     await tap('[data-pad="pause"]');
     await tap('#btn-menu');
     await page.locator('#start').waitFor({state:'visible'});
-    return {walk,quiet:true,multitouch:true,map:true,destinations:true,orders:true,throwGuide:true,dragAim:true,roster:true,mirrored:true,rotation:true};
+    await tap('[data-mode="range"]');
+    await tap('[data-drill="throw"]');
+    await tap('#btn-deploy');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing' && MIDNIGHT_PORT.throwDrill);
+    await page.locator('[data-pad="next"]').waitFor({state:'hidden'});
+    await tap('[data-pad="reload"]');
+    const arc=await center('[data-pad="aim"]');
+    await send('touchStart',arc);
+    await page.locator('#landing-guide').waitFor({state:'visible'});
+    await send('touchStart',arc,await center('[data-pad="action"]',2));
+    await send('touchEnd');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.range.samples.length===1);
+    assert.ok(await page.evaluate(()=>MIDNIGHT_PORT.range.samples[0].soft && !MIDNIGHT_PORT.input.fire));
+    await page.evaluate(()=>MIDNIGHT_PORT.finish());
+    await tap('#btn-board');
+    await tap('.shot-review');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.replay.throws?.picked?.flight.shot===0);
+    await tap('#replay-back');
+    await tap('#btn-end-menu');
+    await tap('[data-drill="shoot"]');
+    return {walk,quiet:true,multitouch:true,map:true,destinations:true,orders:true,throwGuide:true,dragAim:true,roster:true,mirrored:true,rotation:true,throwDrill:true};
   } finally {
     await enable(false);
     await cdp.detach();

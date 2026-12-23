@@ -3,8 +3,9 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { test } from 'node:test';
 import { advanceTimer, atBeacon, occupiesBeacon, signalSeconds, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
-import { RANGE, rangeSpawn, RangeRound } from '../games/assets/cs/range-rules.js';
+import { RANGE, rangeSpawn, RangeRound, ThrowRound } from '../games/assets/cs/range-rules.js';
 import { shotGroup, pickShot, shotOffsets } from '../games/assets/cs/range-report.js';
+import { landingLabel, landingPlot } from '../games/assets/cs/throw-report.js';
 import { PlatePaint } from '../games/assets/cs/plate-paint.js';
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
 import { SMOKE, SmokeVolumes, smokeDepth, smokeDensity, smokeBlocks } from '../games/assets/cs/smoke.js';
@@ -91,6 +92,76 @@ test('range waits for a shot, counts only the lit plate and closes before a late
   assert.equal(r.remaining,0);
   assert.equal(r.shoot({lane:r.active,bull:true}),0);
   assert.deepEqual([r.points,r.hits,r.streak],[7,3,1]);
+});
+
+test('throwing waits for the first gesture, accepts one throw and settles it after the buzzer',()=>{
+  const r=new ThrowRound('pier','normal');
+  r.advance(50,.04);
+  assert.deepEqual([r.elapsed,r.remaining,r.finished],[0,30,false]);
+  assert.ok(r.begin(false));
+  assert.ok(!r.begin(true));
+  r.advance(.9,.04);
+  assert.equal(r.elapsed,.04);
+  assert.equal(r.remaining,29.1);
+  const p=r.targets[r.active];
+  const miss=r.settle({...p,x:p.x+2},3);
+  assert.deepEqual([miss.value,miss.soft,miss.bounces,miss.side,r.active],[0,false,3,-2,2]);
+  assert.equal(r.settle(p,2),null);
+  assert.equal(r.points,0);
+  r.advance(29.09,.1);
+  assert.ok(r.begin(true));
+  r.advance(.04);
+  assert.deepEqual([r.remaining,r.finished],[0,false]);
+  assert.ok(!r.begin(false));
+  const last=r.settle(p,2);
+  assert.deepEqual([last.value,r.points,r.hits,r.bulls,r.active],[3,3,1,1,1]);
+  assert.ok(!r.begin(false));
+  r.advance(.8);
+  assert.ok(r.finished);
+  assert.equal(r.remaining,0);
+});
+
+test('landing rings use the painted boundary at each difficulty in firing-line coordinates',()=>{
+  for(const site of ['pier','souk','summit']) for(const [diff,radius] of [['easy',2],['normal',1.5],['hard',1]]) {
+    const r=new ThrowRound(site,diff),{dx,dz}=r.line;
+    assert.equal(r.radius,radius);
+    const seen=new Set();
+    for(let i=0;i<5;i++) {
+      const p=r.targets[r.active];
+      seen.add(p.lane);
+      const point=(s,d)=>({x:p.x-dz*s+dx*d,y:.085,z:p.z+dx*s+dz*d});
+      assert.equal(r.measure(point(-radius*.4,0)).value,3);
+      assert.equal(r.measure(point(0,radius*.4+.0001)).value,1);
+      assert.equal(r.measure(point(radius*.6,-radius*.8)).value,1);
+      assert.equal(r.measure(point(radius+.0001,0)).value,0);
+      assert.equal(r.measure({...p,y:1.5}).value,0);
+      assert.equal(r.measure({...p,dead:true}).value,0);
+      assert.equal(landingLabel(r.measure(point(1,-3)),k=>k),'drill.short 3.00 m');
+      assert.equal(landingLabel(r.measure(point(-4,1)),k=>k),'drill.left 4.00 m');
+      assert.ok(r.begin(p.soft));
+      const hit=r.settle(point(radius*.6,0),2);
+      assert.deepEqual([hit.value,hit.lane,r.streak],[1,p.lane,i+1]);
+    }
+    assert.equal(seen.size,5);
+    r.begin(false);r.settle({...r.targets[r.active],dead:true},1);
+    assert.deepEqual([r.streak,r.longest,r.points],[0,5,5]);
+  }
+});
+
+test('overhead landing plot includes the entire route and cycles coincident throws at phone sizes',()=>{
+  const r=new ThrowRound('summit','hard');
+  const p={x:-2,z:58},bounce={x:44,z:0};
+  const {marks,targets,base}=landingPlot(r,[p,p],[{flight:{shot:0,keys:[r.line],bounces:[bounce]}}]);
+  assert.ok(marks[0].height<base.height && marks[0].side<0);
+  assert.ok(marks[0].path[1].side>0);
+  for(const m of [...marks,...targets,...marks[0].path])
+    assert.ok(Math.abs(m.side)<240 && Math.abs(m.height)<240);
+  for(const width of [92,130,220]) {
+    const x=marks[0].side*width/480,y=-marks[0].height*width/480;
+    assert.equal(pickShot(marks,x,y,width,0,1),1);
+    assert.equal(pickShot(marks,x,y,width,1,1),0);
+    assert.equal(pickShot(marks,x+24,y,width,1,1),undefined);
+  }
 });
 
 test('range sequence covers every direction and never repeats a lane on a hit',()=>{

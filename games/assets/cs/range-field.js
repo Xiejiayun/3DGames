@@ -41,6 +41,14 @@ function brackets(tex) {
   return new T.MeshBasicMaterial({map:tex.tex(canvas),toneMapped:false,fog:false,alphaTest:.45});
 }
 
+export function paintLine(beam,markings) {
+  for(const s of [-1,1]) {
+    beam(markings,0,.009,s*RANGE.depth,2*RANGE.side,.01,.035);
+    beam(markings,s*RANGE.side,.009,0,.035,.01,2*RANGE.depth);
+  }
+  for(let i=-6;i<=6;i++) beam(markings,i*.225,.009,-RANGE.depth+.09,.065,.01,.1);
+}
+
 export class RangeField {
   constructor(game) {
     const root=this.root=new T.Group();
@@ -105,11 +113,7 @@ export class RangeField {
         beam(markings,end,.275,z,.18,.085,.31);
       }
     }
-    for(const s of [-1,1]) {
-      beam(markings,0,.009,s*RANGE.depth,2*RANGE.side,.01,.035);
-      beam(markings,s*RANGE.side,.009,0,.035,.01,2*RANGE.depth);
-    }
-    for(let i=-6;i<=6;i++) beam(markings,i*.225,.009,-RANGE.depth+.09,.065,.01,.1);
+    paintLine(beam,markings);
     for(const mesh of [stands,markings]) {
       mesh.instanceMatrix.needsUpdate=true;
       mesh.computeBoundingSphere();

@@ -281,6 +281,8 @@ export async function checkGamepad(browser, origin) {
         document.activeElement.textContent.includes('RB') && g.signal.ahead,'switch scout and preserve route');
       tap(0);g.ui.update(0);tick();
       check(!g.signal.scout && document.activeElement.dataset.dispatch==='2' && w.current===initial,'A recalls without changing weapon or focus');
+      tap(15);check(document.activeElement===$('guide-switch'),'right to adjacent personal route');
+      tap(15);check(document.activeElement.dataset.dispatch==='1','wrap around compact orders');
       tap(2);g.ui.update(0);
       check(!g.signal.ahead,'restore active beacon');
       tap(8);

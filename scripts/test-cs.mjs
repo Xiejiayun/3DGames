@@ -13,7 +13,8 @@ import { SLASH, poseBladeView } from '../games/assets/cs/knife-pose.js';
 import { clearReach, THROW } from '../games/assets/cs/throw-pose.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { CombatReport, reviewContacts } from '../games/assets/cs/combat-report.js';
-import { Squad, crossingCost } from '../games/assets/cs/squad.js';
+import { Squad } from '../games/assets/cs/squad.js';
+import { crossingCost, runTime, stagingSpot } from '../games/assets/cs/signal-rotation.js';
 import { screenPoint, coversRoute, SmokeSupport } from '../games/assets/cs/signal-cover.js';
 import { HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
 import { Rescue, route } from '../games/assets/cs/rescue.js';
@@ -827,6 +828,61 @@ test('a burning drum has its own collision shape and an expired shield no longer
   assert.ok(scan(.41).goal.z>4);
   drum.done=true;
   assert.equal(scan(),null);
+});
+
+test('a runner breaks distant contact but still faces local threats and defends on arrival',()=>{
+  const {game,match,squad,guard,rival}=signalRange();
+  match.next=new Vector3(0,0,-8);
+  rival.body.pos.z=-25;
+  squad.acquire(guard);
+  assert.equal(guard.target,rival);
+  match.scout=guard;
+  squad.acquire(guard);
+  assert.equal(guard.target,null);
+  rival.body.pos.z=-10;
+  squad.acquire(guard);
+  assert.equal(guard.target,rival);
+  game.grenades.blocks=()=>true;
+  squad.acquire(guard);
+  assert.equal(guard.target,null);
+  game.grenades.blocks=()=>false;
+  guard.body.pos.copy(match.next);
+  rival.body.pos.z=-25;
+  squad.acquire(guard);
+  assert.equal(guard.target,rival);
+});
+
+test('rotation estimates account for protection and wait for the real reinforcement point',()=>{
+  const {game,match,squad,guard}=signalRange();
+  game.world.addBox(-60,-1,-60,60,0,60,{ground:true});
+  match.round.owner='home';
+  match.next=new Vector3(.8,0,-13);
+  guard.faction='ct';
+  const prior=guard.path=[guard.goal];
+  const goal=guard.goal.clone(),pos=guard.body.pos;
+  const first=squad.estimate(guard);
+  assert.ok(first>1 && first<2);
+  assert.equal(guard.path,prior);
+  assert.equal(prior.length,1);
+  assert.deepEqual(guard.goal,goal);
+  squad.sendAhead(guard);
+  assert.equal(squad.estimate(guard),first);
+  guard.shield=2.4;
+  assert.equal(squad.estimate(guard),2.4);
+  pos.copy(match.next);
+  guard.shield=0;
+  guard.body.onGround=false;
+  assert.equal(squad.estimate(guard),Infinity);
+  guard.body.onGround=true;
+  assert.equal(squad.estimate(guard),0);
+  guard.alive=false;guard.respawn=2;
+  const eta=squad.estimate(guard);
+  assert.ok(eta>7 && eta<10);
+  assert.deepEqual(pos,match.next);
+  guard.respawn=.5;
+  assert.ok(Math.abs(eta-squad.estimate(guard)-1.5)<1e-6);
+  match.next=null;
+  assert.equal(squad.estimate(guard),Infinity);
 });
 
 test('signal hearing turns a guard toward a past sound without granting sight', () => {
@@ -3016,6 +3072,38 @@ test('exposure counts only the segment inside the current beacon approach',()=>{
   assert.equal(score(new Vector3(-30,0,22),new Vector3(30,0,22)),0);
   assert.equal(score(new Vector3(-30,23,0),new Vector3(30,23,0)),0);
   assert.equal(score(centre,new Vector3(3,4,0)),12.5);
+});
+
+test('map previews stop at the first supported height and measure horizontal running time',()=>{
+  const point=new Vector3(0,4,0),a=new Vector3(0,0,14),b={x:0,y:4,z:6};
+  const path=[b,point];
+  assert.ok(Math.abs(runTime(a,path,point)-(14-SIGNAL.radius)/8)<.002);
+  assert.equal(runTime(a,[],point),Infinity);
+  assert.equal(runTime(point,[],point),0);
+  const above=new Vector3(0,5.6,2);
+  assert.ok(Math.abs(runTime(above,[point],point)-(2-2*.85/1.6)/8)<.001);
+  assert.deepEqual(path,[b,point]);
+});
+
+test('scouts choose supported cover from public sight lines and leave a safe post alone',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-20,-1,-20,20,0,20,{ground:true});
+  const point=new Vector3(0,0,-10),next=new Vector3(0,0,10),goal=new Vector3(1.7,0,8.72);
+  const match={game:{world},point,next},actor={body:{radius:.36,height:1.8}};
+  assert.equal(stagingSpot(match,actor,goal),goal);
+  world.addBox(-.85,0,4,.85,2.5,4.4);
+  const covered=stagingSpot(match,actor,goal);
+  assert.ok(atBeacon(covered,next) && world.walkableLink(next,covered,.36,1.8));
+  assert.ok(world.lineClear(0,1.45,-10,goal.x,1.42,goal.z));
+  for(const x of [-1.9,0,1.9]) for(const edge of [-.24,0,.24]) {
+    assert.ok(!world.lineClear(x,1.45,-10,covered.x+edge,1.42,covered.z));
+  }
+  assert.equal(stagingSpot(match,actor,covered),covered);
+  assert.deepEqual(goal.toArray(),[1.7,0,8.72]);
+  world.addBox(-.45,0,covered.z-.4,.45,2,covered.z+.4);
+  const alternate=stagingSpot(match,actor,goal);
+  assert.ok(alternate.distanceTo(covered)>.6);
+  assert.ok(world.bodyFree(alternate.x,alternate.y,alternate.z,.36,1.8));
 });
 
 test('only the scout with time in hand takes a flank, even across walkable shortcuts',()=>{

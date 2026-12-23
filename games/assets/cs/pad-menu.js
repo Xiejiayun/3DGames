@@ -70,6 +70,12 @@ export class PadMenu {
       return;
     }
     if(direction==='left' || direction==='right') {
+      if(this.scene==='route' && lines.length===2 && lines[0][0].hasAttribute('data-dispatch') &&
+          Math.abs(lines[0][0].getBoundingClientRect().top-lines[1][0].getBoundingClientRect().top)<2) {
+        const buttons=lines.flat();
+        this.focus(buttons[wrap(buttons.indexOf(current)+step,buttons.length)]);
+        return;
+      }
       if(current.type==='range') {
         current.stepUp(step*(current.id==='set-sens'?5:1));
         current.dispatchEvent(new Event('input',{bubbles:true}));

@@ -750,6 +750,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
     <div class="route-pane">
       <div class="map-title">
         <h3 id="map-name"></h3>
+        <span id="rotation-clock" hidden></span>
         <span data-i18n="map.north">↑ North</span>
       </div>
       <canvas id="route-sheet" width="800" hidden></canvas>
@@ -1185,7 +1186,7 @@ import { Rescue, missionFor } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
 import { GamepadInput, PAD_LABELS, PAD_LEGEND, PAD_TEXT } from './assets/cs/gamepad.js';
 import { SignalMatch } from './assets/cs/signal.js';
-import { SIGNAL } from './assets/cs/signal-rules.js';
+import { SIGNAL, signalSeconds } from './assets/cs/signal-rules.js';
 import { ShootingRange } from './assets/cs/range.js';
 import { rangeSpawn } from './assets/cs/range-rules.js';
 import { CampaignProgress, stageFits } from './assets/cs/progress.js';
@@ -2216,7 +2217,10 @@ const I18N = {
     'signal.revive': 'Downed by {by} · Back in {n}s', 'signal.shield': 'Spawn shield · {n}s',
     'signal.moved': '{tag} online · {site}', 'signal.next': 'Next · {tag} · {site}',
     'signal.route': 'Route to {tag}', 'signal.back': 'Back to {tag}', 'signal.wait': 'Opens in {n}s',
-    'signal.plan': 'The violet route is yours. Send one teammate ahead along the blue dots. Select them again to recall, or give a squad order to bring both back under your command. Only the active beacon scores.',
+    'signal.plan': 'Violet guides you. Blue dots show your teammate’s route. Select them again or issue a squad order to recall. Only the active beacon scores.',
+    'signal.opens': '{tag} in {n}s', 'signal.onSite': 'Ready',
+    'signal.eta': 'Times assume a clear run and include respawns. An amber ! means a teammate may arrive after the switch.',
+    'signal.late': 'May arrive late', 'signal.estimate': 'About {n}s to the ring',
     'signal.assign': 'Send one teammate to {tag}',
     'signal.send': 'Send to {tag}', 'signal.recall': 'Recall',
     'signal.sent': '{slot} · Moving to {next}', 'signal.ready': '{slot} · Ready at {next}',
@@ -2598,7 +2602,10 @@ const I18N = {
     'signal.revive': '被 {by} 击倒 · {n} 秒后返场', 'signal.shield': '返场保护 · {n} 秒',
     'signal.moved': '信标 {tag} 已启用 · {site}', 'signal.next': '下一站 {tag} · {site}',
     'signal.route': '导航至 {tag}', 'signal.back': '返回 {tag} 点', 'signal.wait': '{n} 秒后启用',
-    'signal.plan': '紫线是你的提前路线。可单独派一名队友沿蓝色点线先行，再选一次召回。全队指令也会结束先行。只有当前信标计分。',
+    'signal.plan': '紫线给你指路，蓝色点线是队友路线。再选一次或下达全队指令即可召回。只有当前信标计分。',
+    'signal.opens': '{tag} · {n} 秒后启用', 'signal.onSite': '已就位',
+    'signal.eta': '进圈时间按无交火的路线估算，包含返场等待。橙色感叹号表示可能赶不上换点。',
+    'signal.late': '可能赶不上换点', 'signal.estimate': '约 {n} 秒进圈',
     'signal.assign': '派一名队友先去 {tag} 点',
     'signal.send': '先去 {tag}', 'signal.recall': '召回',
     'signal.sent': '{slot} 号 · 前往 {next} 点', 'signal.ready': '{slot} 号 · 已在 {next} 点就位',
@@ -9241,8 +9248,11 @@ class UIManager {
 
   destinationButtons() {
     const g=this.game, op=g.rescue, options=this.$('guide-options');
+    const clock=this.$('rotation-clock');
+    clock.hidden=!g.signalMode || !g.signal.next;
     if(g.signalMode && g.signal.next) {
       const match=g.signal, tag='ABC'[match.round.leg+1];
+      clock.textContent=tr('signal.opens',{tag,n:match.round.seconds});
       options.hidden=false;
       options.setAttribute('aria-label',tr('signal.assign',{tag}));
       // Keep both controls mounted while the sheet is open so a change
@@ -9259,11 +9269,18 @@ class UIManager {
         const {slot}=actor, button=options.children[slot-1], assigned=match.scout===actor;
         const number=document.createElement('b');
         number.textContent=String(slot);
-        const key=padHints ? (slot===1?'LB':'RB')+' · ' : '';
+        const key=padHints ? (slot===1?'LB':'RB')+' ' : '';
         const action=tr(assigned?'signal.recall':'signal.send',{tag});
+        const label=document.createElement('span'), eta=document.createElement('small');
+        const time=match.squad.estimate(actor), n=signalSeconds(time);
+        const late=Number.isFinite(time) && time>match.round.left;
+        const timing=!Number.isFinite(time) ? '' : n ? tr('signal.estimate',{n}) : tr('signal.onSite');
+        eta.classList.toggle('late',late);
+        eta.textContent=key+(timing ? n ? '≈'+n+'s' : '✓' : '–')+(late?'!':'');
+        label.append(action,eta);
         button.setAttribute('aria-pressed',String(assigned));
-        button.setAttribute('aria-label',slot+' · '+key+action+' · '+actor.name);
-        button.replaceChildren(number,key+action);
+        button.setAttribute('aria-label',[slot,key+action,actor.name,timing,late&&tr('signal.late')].filter(Boolean).join(' · '));
+        button.replaceChildren(number,label);
       }
       return;
     }
@@ -9331,7 +9348,7 @@ class UIManager {
         row(label,tr('mode.signal')+' · '+tr('signal.result',round),true) +
         '<ol class="itinerary">'+stops+'</ol>' +
         row(tr('help.objective'),tr('signal.brief')+' '+tr('signal.rules',SIGNAL)) +
-        (match.next ? row(tr('signal.assign',{tag:'ABC'[round.leg+1]}),tr('signal.plan')) : '') +
+        (match.next ? row(tr('signal.assign',{tag:'ABC'[round.leg+1]}),tr('signal.eta')+' '+tr('signal.plan')) : '') +
         row(tr('help.win'),tr('signal.tie')) +
         row(tr('signal.command'),tr(g.input.touch.enabled?'signal.touch':'signal.pc')+' '+tr('signal.dials')) +
         row(tr('board.assists'),tr('board.rule'));

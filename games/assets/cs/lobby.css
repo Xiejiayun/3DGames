@@ -293,6 +293,7 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 .map-title{margin-bottom:9px}
 .map-title h3{margin:0;letter-spacing:.13em}
 .map-title span{color:var(--c-cool);font-weight:700}
+#rotation-clock{color:#d2baff;white-space:nowrap;font-variant-numeric:tabular-nums}
 #map-scale{flex:none;margin-right:5px;position:relative;display:flex;justify-content:center;padding-bottom:2px;white-space:nowrap;font:11px var(--mono)}
 #map-scale::after{content:"";box-sizing:border-box;position:absolute;bottom:-2px;left:0;width:100%;height:4px;border:1px solid;border-top:none}
 #route-sheet:not([hidden]){display:block;width:100%;max-height:min(60vh,100vh - 154px);object-fit:contain;
@@ -326,6 +327,8 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 #guide-options:has([data-dispatch]):not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 #guide-options button[data-dispatch]{--accent:#83dfec;justify-content:center;min-width:0;padding-inline:4px}
 #guide-options button[data-dispatch][aria-pressed=true]{background:#163f50}
+#guide-options [data-dispatch] small{display:block;color:var(--accent);font:700 11px/1.12 var(--mono);white-space:nowrap}
+#guide-options [data-dispatch] small.late{color:#ffbb79}
 .touch-mode #guide-options button{min-height:42px}
 #route-sheet:has(+#guide-options:not([hidden]),~#guide-switch.signal-route:not([hidden])){pointer-events:auto;cursor:crosshair}
 #guide-switch{
@@ -341,7 +344,9 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
   .route-pane:has([data-dispatch]){display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);column-gap:5px}
   .route-pane:has([data-dispatch])>:not(#guide-options,#guide-switch){grid-column:1/-1}
   #guide-options button[data-dispatch],#guide-switch.signal-route{padding:3px;letter-spacing:normal;text-wrap:balance}
-  #guide-options button[data-dispatch]{gap:4px}
+  #guide-options button[data-dispatch]{gap:3px;font-size:11px}
+  #guide-options [data-dispatch] b{font:800 11px/16px var(--mono);min-width:16px}
+  #guide-options [data-dispatch] small{font-size:10px}
   #guide-switch.signal-route{margin-bottom:8px}
   .touch-mode #route-sheet:has(~#guide-switch.signal-route:not([hidden])){max-height:min(60vh,100vh - 179px);margin-bottom:5px}
 }

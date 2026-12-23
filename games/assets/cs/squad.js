@@ -6,6 +6,7 @@ import { recoverActor } from './vitals.js';
 import { spaceTeam } from './spacing.js';
 import { HazardWatch, RETREAT_SPEED } from './blast-escape.js';
 import { SmokeSupport } from './signal-cover.js';
+import { SCOUT_PACE, runTime, scoutRoute, stagingSpot } from './signal-rotation.js';
 
 const JOG=5.75, BURST_GAP=.12;
 const angle = (x,z) => Math.atan2(-x,-z);
@@ -30,20 +31,6 @@ export function signalSpawn(map, faction, leg=0, slot=0) {
   const [x,z]=faction==='ct' ? west : east;
   const offset=[0,1.45,-1.45][slot];
   return {x,y:0,z:z+offset,yaw:angle(target[0]-x,target[1]-z-offset)};
-}
-
-// Charge for the length of an edge inside the current firefight, even
-// when both junctions lie outside. The centre is public to both teams.
-export function crossingCost(a,b,centre) {
-  const x=b.x-a.x,y=b.y-a.y,z=b.z-a.z;
-  const u=centre.x-a.x,v=centre.y-a.y,w=centre.z-a.z;
-  const d=Math.sqrt(x*x+y*y+z*z);
-  if(d<.001) return 0;
-  const along=(u*x+v*y+w*z)/d;
-  const span=22*22-(u*u+v*v+w*w-along*along);
-  if(span<=0) return 0;
-  const half=Math.sqrt(span);
-  return Math.max(0,Math.min(d,along+half)-Math.max(0,along-half))*2.5;
 }
 
 // Check both legs of a detour. Merely keeping the waypoint clear still
@@ -139,6 +126,7 @@ export class Squad {
   // ammunition, cover cooldown and any dodge already in progress.
   assign(e,point) {
     e.goal=stationOffset(this.match,e,point);
+    if(point===this.match.next) e.goal=stagingSpot(this.match,e,e.goal);
     e.repathT=0;
     e.path=[];
     e.pass=e.wing=null;
@@ -153,23 +141,24 @@ export class Squad {
     if(actor) this.assign(actor,m.next);
   }
 
+  // Map previews cannot consume a waypoint, turn the runner or leave
+  // a plan behind after a different teammate is selected.
+  estimate(actor) {
+    const m=this.match;
+    if(!m.next || (actor.alive && !actor.body.onGround)) return Infinity;
+    const assigned=actor===m.scout;
+    const wait=actor.alive ? 0 : actor.respawn;
+    const shield=actor.alive ? actor.shield : SIGNAL.grace;
+    const goal=assigned ? actor.goal : stagingSpot(m,actor,stationOffset(m,actor,m.next));
+    const body=actor.alive ? actor.body : {...actor.body,pos:new T.Vector3().copy(
+      signalSpawn(this.game.map,actor.faction,m.round.leg,actor.slot))};
+    const path=scoutRoute(m,{body,goal,path:assigned && actor.alive ? actor.path : []},wait);
+    return wait+Math.max(shield,runTime(body.pos,path,m.next));
+  }
+
   approach(e) {
-    const m=this.match, {pos,radius,height}=e.body, map=this.game.map;
-    // Losing and retaking a ring in quick succession must not reverse
-    // a scout at a fork. Reconsider only a blocked or abandoned path.
-    if(e===m.scout && e.path.length && map.world.walkableLink(pos,e.path[0],radius,height)) return e.path;
-    const goal=e.goal.clone();
-    const short=route(map,pos,goal,radius);
-    if(e!==m.scout || !short.length || m.round.owner==='home' ||
-       pos.distanceToSquared(m.point)<12**2 || pos.distanceToSquared(goal)<15**2) return short;
-    const risk=(a,b)=>crossingCost(a,b,m.point);
-    let from=pos, exposure=0;
-    for(const step of short) { exposure+=risk(from,step); from=step; }
-    if(exposure<8) return short;
-    const flank=route(map,pos,goal,radius,risk);
-    // Don't trade an on-time arrival for a long walk around the perimeter.
-    const budget=Math.max(lengthFrom(pos,short)+2,(m.round.left-1)*7.5);
-    return flank.length && lengthFrom(pos,flank)<=budget ? flank : short;
+    if(this.match.scout===e) return scoutRoute(this.match,e);
+    return route(this.game.map,e.body.pos,e.goal.clone(),e.body.radius);
   }
 
   respawn(e) {
@@ -248,10 +237,13 @@ export class Squad {
     const m=this.match;
     let best=null, score=Infinity, goal=0;
     const team=e.team==='home' ? this.away : this.home;
+    // A runner breaks distant contact to cross a long sight line.
+    // Nearby defenders must still pass the normal visibility checks.
+    const crossing=m.scout===e && !atBeacon(e.body.pos,m.next);
     for (const t of team) {
       if (!t.alive || t.shield>0) continue;
       const p=e.body.pos,q=t.body.pos, d=q.distanceTo(p);
-      if (d>=46 || !inView(e,q,d,.42,e.target===t)) continue;
+      if (d>=(crossing ? 12 : 46) || !inView(e,q,d,.42,e.target===t)) continue;
       const base=d-(e.target===t?5:0)-(atBeacon(q,m.point)?7:0);
       if(base>=score) continue;
       for(const shift of bands) {
@@ -394,11 +386,15 @@ export class Squad {
         e.path=follow ? route(g.map,p,hero.body.pos.clone(),b.radius) : this.approach(e);
       }
     }
-    while (e.path.length && p.distanceTo(e.path[0])<(e.wing && e.path.length>1 ? .095 : .32)) e.path.shift();
+    while(e.path.length) {
+      const close=e.path.length===1 ? advance : e.wing;
+      if(p.distanceTo(e.path[0])>=(close ? .095 : .32)) break;
+      e.path.shift();
+    }
     const onPoint=atBeacon(p,advance ? m.next : m.point);
     const near=dodge ? p.distanceTo(dodge.goal)<.09
       : follow ? (e.wing ? p.distanceTo(e.wing)<.38 : range<2.2 && clearShot(g,e,hero))
-      : onPoint && (p.distanceTo(e.goal)<.53 ||
+      : onPoint && (p.distanceTo(e.goal)<(advance ? .14 : .53) ||
         (e.team==='home' && hero.alive && hero.body.pos.distanceTo(e.goal)<1.2 && p.distanceTo(e.goal)<1.7));
     if(e.team==='home' && !follow && !near && e.path.length) this.passPlayer(e);
     const wp=dodge ? dodge.goal : e.path[0];
@@ -407,7 +403,7 @@ export class Squad {
       const dx=wp.x-p.x, dz=wp.z-p.z, gap=Math.hypot(dx,dz);
       let pace=e.sees ? 3.65 : JOG;
       if(dodge) pace=RETREAT_SPEED;
-      else if(advance && !onPoint && !e.sees) pace=8;
+      else if(advance && !onPoint && !e.sees) pace=SCOUT_PACE;
       else if(!follow && !onPoint) pace=approachPace(e,m,pace,dx,dz,gap);
       else if(follow && range>8) pace=8;
       else if(follow && !e.sees) pace=Math.max(pace,Math.min(9,(hero.speed||0)+.55));
@@ -472,7 +468,7 @@ export class Squad {
         }
     } else e.stuckT=0;
     if (!e.sees) {
-      if (e.listenUntil>g.time) e.faceYaw=e.listenYaw;
+      if (e.listenUntil>g.time && !(advance && e.rushing)) e.faceYaw=e.listenYaw;
       else if (e.speedNow>.4) e.faceYaw=angle(vx,vz);
       else if (follow) e.faceYaw=hero.yaw;
       else {
@@ -480,7 +476,7 @@ export class Squad {
         e.faceYaw=angle(spawn.x-p.x,spawn.z-p.z)+Math.sin(g.time+e.idx)*.52;
       }
     }
-    e.kneel=dodge ? near && dodge.duck : !!(onPoint && near && e.slot===2 && e.sees);
+    e.kneel=dodge ? near && dodge.duck : !!(onPoint && near && (advance || (e.slot===2 && e.sees)));
     e.group.visible=e.team==='away' || p.distanceTo(hero.body.pos)>.68;
   }
 

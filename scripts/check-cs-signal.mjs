@@ -214,6 +214,7 @@ export async function checkSignal(page) {
         q.changePoint();
         for(const e of q.actors) q.respawn(e);
         p.body.pos.copy(m.point);
+        const estimate=q.estimate(m.allies[slot-1]);
         i.keys.add('Tab');m.dispatch(slot);i.keys.delete('Tab');
         const a=m.scout,pos=a.body.pos,first=q.approach(a),start=pos.clone();
         a.senseT=30; // Keep shield timing and movement, suspend rifle duels.
@@ -222,13 +223,20 @@ export async function checkSignal(page) {
         // Rapid owner changes would send the runner back and forth at
         // the first fork if we discarded a perfectly usable route.
         const dt=1/30;
-        let travel=0,seconds=0;
-        while(seconds<22 && !m.waiting) {
+        let travel=0,seconds=0,entered=0;
+        while(seconds<22 && (!m.waiting || a.speedNow>.1 || a.kneelK<.98)) {
           g.time+=dt;seconds+=dt;r.elapsed+=dt;
           r.owner=Math.floor(seconds/1.15)%2 ? 'home' : 'away';
           start.copy(pos);q.tick(a,dt);travel+=start.distanceTo(pos);
+          if(!entered && m.waiting) entered=seconds;
         }
+        check(Math.abs(estimate-entered)<.5,'wrong approach time');
         check(m.waiting,'scout '+slot+' did not arrive');
+        check(a.kneelK>=.98 && pos.distanceTo(a.goal)<.16 && a.speedNow<.1,'stopped outside cover');
+        if(g.map.key==='souk' && !leg) {
+          const eye=m.point;
+          check(!g.world.lineClear(eye.x,eye.y+1.45,eye.z,pos.x,pos.y+1.42,pos.z),'exposed at the market');
+        }
         check(travel<=plan+2,'scout '+slot+' walked '+travel+' m on a '+plan+' m route');
         dispatches.push({site:g.map.key,faction:g.faction,leg,slot,seconds:+seconds.toFixed(2)});
       }
@@ -380,6 +388,8 @@ export async function checkSignal(page) {
           const orders=[...document.querySelectorAll('#guide-options [data-dispatch]')];
           const [leader,wing]=m.allies,oldWeapon=g.weapons.current;
           check(orders.length===2 && orders.every(el=>el.getAttribute('aria-pressed')==='false'),'wrong scout controls');
+          check(g.ui.$('rotation-clock').textContent.includes('40') && orders.every(button=>
+            button.querySelector('small').textContent.includes('≈') && !button.querySelector('.late')),'missing time estimates');
           press('Digit1');g.ui.update(.016);
           check(m.scout===leader && atBeacon(leader.goal,m.next) && atBeacon(wing.goal,m.point) &&
             orders[0].getAttribute('aria-pressed')==='true' && !m.ahead,'single scout');
@@ -539,6 +549,9 @@ export async function checkSignal(page) {
             const next=m.next, before=m.round.personal;
             p.body.pos.copy(next);p.body.onGround=true;p.shield=0;
             i.keyDown({code:'Tab',preventDefault(){}});
+            g.ui.helpKey='';g.ui.update(0);
+            const warnings=[...document.querySelectorAll('[data-dispatch] .late')];
+            check(warnings.length===2 && warnings.every(el=>el.textContent.endsWith('!')),'no late arrival warning');
             press('KeyQ');press('Digit1');i.keyUp({code:'Tab'});
             const runner=m.scout;
             runner.body.pos.copy(runner.goal);runner.shield=0;
@@ -553,7 +566,8 @@ export async function checkSignal(page) {
           }
           i.keyDown({code:'Tab',preventDefault(){}});g.ui.update(.016);
           press('KeyQ');press('Digit1');i.keyUp({code:'Tab'});
-          check(toggle.hidden && !m.ahead && !m.scout && g.ui.$('guide-options').hidden,'planned past the last beacon');
+          check(toggle.hidden && !m.ahead && !m.scout && g.ui.$('guide-options').hidden &&
+            g.ui.$('rotation-clock').hidden,'planned past the last beacon');
           g.pause(); g.toMenu();
           check(!m.field.root.visible && !m.allies.length && actors.every(e=>!e.group.parent),'squad leaked into lobby');
           check(!m.radarLabels.size,'previous squad on radar');

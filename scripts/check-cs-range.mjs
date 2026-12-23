@@ -145,6 +145,7 @@ export async function checkRange(page) {
           check(g.state==='replay' && !replay.playing && replay.selected?.shot===2,'review shot');
           replay.update(performance.now(),'low');
           checkPose(replay.selected);
+          check(ui.$('replay-hit').hidden,'dark target confirmation');
           check(ui.$('replay-event').textContent.includes(g.translate('range.dark')) &&
             ui.$('replay-vitals').textContent===g.translate('range.score',{points:4}) &&
             !!ui.$('replay-marks').querySelector('.miss'),'dark plate replay');
@@ -181,6 +182,10 @@ export async function checkRange(page) {
                 replay.seek(hit.time-replay.track.startTime);
                 replay.update(performance.now(),'low');
                 checkPose(hit);
+                const feedback=ui.$('replay-hit');
+                check(!feedback.hidden && +feedback.style.opacity===1 &&
+                  feedback.classList.contains('precise')===(hit.value===3) &&
+                  !feedback.classList.contains('kill') && !feedback.classList.contains('through'),'plate confirmation');
                 check(ui.$('replay-vitals').textContent===g.translate('range.score',hit) &&
                   ui.$('replay-event').textContent.includes('+'+hit.value),'score at hit');
                 seeks++;

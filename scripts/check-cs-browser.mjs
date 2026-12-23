@@ -8,7 +8,7 @@ import { checkRescue } from './check-cs-rescue.mjs';
 import { checkAttribution, checkBlasts, checkCombat, checkCoverShots } from './check-cs-combat.mjs';
 import { checkThrows, checkPatrolThrows, checkFlightReplay } from './check-cs-throws.mjs';
 import { checkWaterReplay } from './check-cs-water.mjs';
-import { checkCrossfire, checkRecoveryTimer, checkReloadCue, checkScopeGlint } from './check-cs-feedback.mjs';
+import { checkCrossfire, checkHitTiming, checkRecoveryTimer, checkReloadCue, checkScopeGlint } from './check-cs-feedback.mjs';
 import { checkTouch } from './check-cs-touch.mjs';
 import { checkStreaming } from './check-cs-streaming.mjs';
 import { checkBoot } from './check-cs-boot.mjs';
@@ -101,6 +101,7 @@ try {
   report.search = await checkSearch(page);
   report.combat = await checkCombat(page);
   report.coverShots = await checkCoverShots(page);
+  report.hitTiming = await checkHitTiming(page);
   report.attribution = await checkAttribution(page);
   report.blasts = await checkBlasts(page);
   report.crossfire = await checkCrossfire(page);

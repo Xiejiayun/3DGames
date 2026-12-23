@@ -181,18 +181,26 @@ export async function checkCoverShots(page) {
       g.time=.8;g.finish();g.replay.open();g.replay.play(false);
       const seek=t=>{g.replay.seek(t);g.replay.update(performance.now(),'low');};
       const view=g.replay.world,{decals,scorches}=view.surfaces;
+      const confirm=document.getElementById('replay-hit');
       seek(.101);
       check(view.lines.filter(m=>m.visible).length===1,'early replay segment');
+      check(confirm.hidden===(back!=='actor') &&
+        confirm.classList.contains('through')===(back==='actor'),'penetration marker');
       check(decals.marks.length===marks.length && decals.marks.every((poly,i)=>poly===g.fx.decals.marks[i]) &&
         decals.mesh.geometry!==g.fx.decals.mesh.geometry && !scorches.mesh.visible,'replay faces');
       seek(.14);
       check(view.lines.filter(m=>m.visible).length===2 && !view.blasts.some(m=>m.visible),
         'unexpected second muzzle flash');
-      if(back==='actor')
+      if(back==='actor') {
         check(document.getElementById('replay-event').textContent.includes(g.translate('review.through')),'replay label');
+        seek(.26);
+        check(+confirm.style.opacity===.5 && !confirm.hidden,'marker fade');
+      }
       seek(.35);
+      check(confirm.hidden,'expired confirmation');
       check(scorches.mesh.visible && scorches.marks[0]===g.fx.scorches.marks[0],'replay scorch');
       seek(.099);
+      check(confirm.hidden && !confirm.classList.contains('through'),'premature confirmation');
       check(!decals.mesh.visible && !scorches.mesh.visible,'scrub before impact');
       check(!view.surfaces.fragments.mesh.visible && !view.surfaces.fragments.dust.visible,'premature splinters');
       g.replay.close();

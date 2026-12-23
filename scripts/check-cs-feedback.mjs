@@ -1,5 +1,63 @@
 import assert from 'node:assert/strict';
 
+export async function checkHitTiming(page) {
+  return page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,{mode,difficulty,input,ui,player:p,replay:r}=g;
+    const {ready}=g.sound,motion=g.reduceMotion.mode;
+    const live=ui.el.hit,back=ui.$('replay-hit');
+    const check=(ok,why)=>{if(!ok) throw Error('Confirmation · '+why);};
+    const seek=time=>{r.seek(time);r.update(performance.now(),'low');};
+    try {
+      g.sound.ready=false;
+      g.setMode('classic');g.beginLevel(1,'new');g.state='playing';
+      p.applyCamera();p.avatar.update(0);r.tape.record(g);
+      g.time=.113;
+      ui.hitmarker(true,true,true);r.tape.record(g);
+      const full=live.style.transform;
+      ui.update(.1);ui.update(.1);
+      check(!live.hidden && live.style.transform===full && +live.style.opacity===1,'extra draw aged marker');
+      g.time+=.336;ui.update(.001);
+      check(+live.style.opacity===.5,'simulation clock');
+      g.time=1;g.finish();r.open();r.play(false);
+      seek(.113);
+      check(!back.hidden && ['kill','precise','through'].every(c=>back.classList.contains(c)) &&
+        back.style.transform===full,'kill at trigger');
+      seek(.112);
+      check(back.hidden,'early kill');
+      g.reduceMotion.mode='reduced';
+      seek(.449);
+      check(+back.style.opacity===.5 && back.style.transform==='none','motion preference');
+      r.toggleFollow();r.update(performance.now(),'low');
+      if(r.world.following) check(back.hidden,'marker in shoulder view');
+      r.view(false);seek(.533);
+      check(back.hidden,'expired kill');
+      r.close();g.toMenu();
+
+      g.setMode('range');g.setDifficulty('easy');g.beginLevel(1,'new');g.state='playing';
+      const round=g.range.round;
+      const advance=n=>{for(let i=0;i<n;i++){g.step(1/120);ui.update(1/120);}};
+      input.ads=true;advance(48);
+      const target=round.targets[round.active],x=target.x-p.eye.x,z=target.z-p.eye.z;
+      p.yaw=Math.atan2(-x,-z);p.pitch=Math.atan2(target.y-p.eye.y,Math.hypot(x,z));
+      input.firePressed=input.fire=true;advance(1);
+      check(!live.hidden && live.classList.contains('precise'),'first bullseye');
+      p.pitch+=.42;advance(16);input.fire=false;
+      const second=g.range.samples[1];
+      check(second?.at<.2 && !second.value && live.hidden,'previous marker on rapid miss');
+      advance(90);g.finish();r.open();r.play(false);
+      seek(second.at);check(back.hidden,'miss at bookmark');
+      seek(0);check(!back.hidden && back.classList.contains('precise'),'rewind to bullseye');
+      r.close();
+      check(back.hidden,'review closed');
+      return {full,second:second.at};
+    } finally {
+      if(r.world) r.close();
+      input.release();g.reduceMotion.mode=motion;
+      g.toMenu();g.setMode(mode);g.setDifficulty(difficulty);g.sound.ready=ready;
+    }
+  });
+}
+
 export async function checkRecoveryTimer(page) {
   return page.evaluate(()=>{
     const g=MIDNIGHT_PORT,{player:p,ui,sound,mode,difficulty}=g;

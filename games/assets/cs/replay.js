@@ -1,6 +1,7 @@
 import { ReplayTape, nearestShooter } from './replay-tape.js';
 import { ReplayWorld } from './replay-world.js';
 import { ReplayAudio } from './replay-audio.js';
+import { showHit } from './reticle.js';
 import { ThrowTrack } from './replay-flight.js';
 import { DamageCues } from './damage-cues.js';
 import { BlastIndicators } from './blast-warnings.js';
@@ -251,6 +252,7 @@ export class RoundReplay {
     this.world.close();
     this.incoming.reset();
     this.blasts.clear();
+    showHit(g.ui.reticle.feedback,null);
     this.world=null;
     this.track=this.audio.tape=this.tape;
     this.view(false);
@@ -448,7 +450,7 @@ export class RoundReplay {
     if(site.textContent!==hint) site.textContent=hint;
     if(scope>0 && (this.lens.width!==g.ui.el.scope.width || this.lens.height!==g.ui.el.scope.height)) g.ui.drawScope(this.lens);
     this.lens.style.opacity=String(scope);
-    g.ui.reticle.review(frame,follow || !a.alive || a.scope>0);
+    g.ui.reticle.review(frame,follow || !a.alive);
     this.nav();
     const clock=label(this.offset)+' / '+label(this.track.duration);
     this.scrub.value=String(this.offset);

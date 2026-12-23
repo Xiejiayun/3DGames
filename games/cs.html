@@ -216,16 +216,16 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
   .reticle-field{height:52px}
 }
 /* Keep the center clear without rasterizing a gradient on the first hit. */
-#hitmarker{position:absolute;left:50%;top:50%;width:0;height:0;opacity:0;color:#fff;--rim:#07111eba}
-#hitmarker i{position:absolute;display:flex;justify-content:space-between;left:-14px;top:-1px;width:28px;height:2px}
-#hitmarker i::before,#hitmarker i::after{content:"";width:31%;background:currentColor}
-#hitmarker i::before,#hitmarker i::after,#hitmarker.precise::after{box-shadow:0 0 0 1px var(--rim)}
-#hitmarker i.a{transform:rotate(45deg)} #hitmarker i.b{transform:rotate(-45deg)}
-#hitmarker.kill{color:#ff6051}
-#hitmarker.kill i{width:36px;height:3px;left:-18px;top:-1.5px}
-#hitmarker.precise{color:#ffdb77}
-#hitmarker.precise::after{content:"";position:absolute;top:-18px;left:-3px;width:6px;height:6px;transform:rotate(45deg);background:currentColor}
-#hitmarker.through::before{content:"";position:absolute;top:-5px;left:-18px;width:2px;height:10px;background:currentColor;
+.hitmark{position:absolute;left:50%;top:50%;width:0;height:0;opacity:0;color:#fff;--rim:#07111eba;pointer-events:none}
+.hitmark i{position:absolute;display:flex;justify-content:space-between;left:-14px;top:-1px;width:28px;height:2px}
+.hitmark i::before,.hitmark i::after{content:"";width:31%;background:currentColor}
+.hitmark i::before,.hitmark i::after,.hitmark.precise::after{box-shadow:0 0 0 1px var(--rim)}
+.hitmark i.a{transform:rotate(45deg)} .hitmark i.b{transform:rotate(-45deg)}
+.hitmark.kill{color:#ff6051}
+.hitmark.kill i{width:36px;height:3px;left:-18px;top:-1.5px}
+.hitmark.precise{color:#ffdb77}
+.hitmark.precise::after{content:"";position:absolute;top:-18px;left:-3px;width:6px;height:6px;transform:rotate(45deg);background:currentColor}
+.hitmark.through::before{content:"";position:absolute;top:-5px;left:-18px;width:2px;height:10px;background:currentColor;
   box-shadow:0 0 0 1px var(--rim),34px 0 currentColor,34px 0 0 1px var(--rim)}
 
 #scope{position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;display:block}
@@ -717,7 +717,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
   <div id="dmg-dirs" aria-hidden="true" hidden></div>
   <div id="nade-inds"></div>
   <div id="crosshair" class="reticle" aria-hidden="true"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="d"></i></div>
-  <div id="hitmarker"><i class="a"></i><i class="b"></i></div>
+  <div id="hitmarker" class="hitmark" aria-hidden="true" hidden><i class="a"></i><i class="b"></i></div>
   <div id="banner"><div class="bn-eyebrow" id="bn-eyebrow"></div><div class="bn-title" id="bn-title"></div><div class="bn-sub" id="bn-sub"></div><div class="bn-tip" id="bn-tip"></div></div>
   <div id="tip"></div>
   <div id="toasts"></div>
@@ -959,6 +959,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
 <div id="replay" role="dialog" aria-modal="true" aria-labelledby="replay-title" hidden>
   <canvas id="replay-lens"></canvas>
   <div id="replay-aim" class="reticle" aria-hidden="true"></div>
+  <div id="replay-hit" class="hitmark" aria-hidden="true" hidden><i class="a"></i><i class="b"></i></div>
   <div id="replay-dir" aria-hidden="true" hidden></div>
   <div id="replay-inds" aria-hidden="true"></div>
   <div class="replay-head">
@@ -1203,7 +1204,7 @@ import { CoverPose } from './assets/cs/cover-pose.js';
 import { PlayerPose } from './assets/cs/player-pose.js';
 import { movePlayer, Recoil, recoverSpread } from './assets/cs/handling.js';
 import { CameraSettings } from './assets/cs/camera-settings.js';
-import { Reticle } from './assets/cs/reticle.js';
+import { Reticle, showHit } from './assets/cs/reticle.js';
 import { BLAST, BlastIndicators, blastExposure, actorBlast, blastFlash } from './assets/cs/blast-warnings.js';
 import { clearLights, lightMuzzle, MUZZLE_TIME, PLAYER_FLASH_TIME, playerFlash, transmission } from './assets/cs/combat-lights.js';
 import { DamageCues, setupVignette } from './assets/cs/damage-cues.js';
@@ -8854,18 +8855,25 @@ class UIManager {
     this.timed.length = 0; this.el.msg.classList.remove('on'); this.el.banner.classList.remove('show'); this.el.tip.classList.remove('on');
     this.reticle.gap=8;
     this.msgT = 0; this.dmgFlash = 0; this.whiteK = 0; this.tipT = 0; this.ghost = 1; this.radarT = 0; this.helpKey = '';
-    this.hitT = 0; this.el.hit.style.opacity = '0'; this.el.hit.classList.remove('kill','precise','through');
+    this.clearHit();
     this.focusIndex=-1; this.aimT=0;
     for (const f of this.fbs) { f.on = false; f.el.classList.remove('on'); }
     this.blasts.clear();
     this.incoming.reset();
   }
 
+  get hitTime() {
+    const g=this.game;
+    return g.rangeMode ? g.range.round.elapsed : g.time;
+  }
+  clearHit() {
+    this.confirmation=null;
+    showHit(this.el.hit,null);
+  }
   hitmarker(kill, precise, through=false) {
-    this.hitT = this.hitDuration = kill ? .42 : .2;
-    this.el.hit.classList.toggle('kill', kill);
-    this.el.hit.classList.toggle('precise', precise);
-    this.el.hit.classList.toggle('through', through);
+    const time=this.hitTime;
+    this.confirmation={time,kill,precise,through};
+    showHit(this.el.hit,this.confirmation,time,this.game.reduceMotion.matches);
   }
   killFeed(killer, victim, weapon, tag, friendly, friendlyVictim=!friendly) {
     const row = document.createElement('div'); row.className = 'kf';
@@ -9740,12 +9748,8 @@ class UIManager {
     this.cls('aimDot', E.cross, 'aiming', W.ads > .5);
     this.style('crossO', E.cross, 'opacity', !P.alive || W.scopeK > 0 ? '0' : '1');
     this.style('scopeO', E.scope, 'opacity', W.scopeK.toFixed(2));
-    if (this.hitT > 0) {
-      this.hitT = Math.max(0, this.hitT - dt);
-      const life = this.hitT / this.hitDuration;
-      E.hit.style.opacity = Math.min(1,life*2.5).toFixed(2);
-      E.hit.style.transform = g.reduceMotion.matches ? 'none' : 'scale('+(1+.32*life**3).toFixed(2)+')';
-    }
+    if(this.confirmation && !showHit(E.hit,P.alive?this.confirmation:null,this.hitTime,g.reduceMotion.matches))
+      this.confirmation=null;
     this.incoming.draw(g.time,P.yaw);
     this.dmgFlash = Math.max(0, this.dmgFlash - dt * 1.5);
     const still=g.reduceMotion.matches;

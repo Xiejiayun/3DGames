@@ -449,7 +449,9 @@ export class ReplayTape extends ReplayTrack {
     // Capture a patrol drawing a grenade, or abandoning it to dodge,
     // on the actual step. Pin the start, contact and end of a cut too.
     const slash=g.weapons.slashT>=0 ? (g.weapons.slashHit ? 2 : 1) : 0;
-    let pin=slash!==this.slash || shot || this.reloadAt===g.time || !!g.weapons.cases?.ejected || g.grenades.list.some(gr=>!gr.flight.saved);
+    const confirmation=g.ui?.confirmation;
+    let pin=slash!==this.slash || shot || confirmation?.time===time ||
+      this.reloadAt===g.time || !!g.weapons.cases?.ejected || g.grenades.list.some(gr=>!gr.flight.saved);
     this.slash=slash;
     let cuts=null;
     for(const grip of this.grips) {
@@ -541,6 +543,7 @@ export class ReplayTape extends ReplayTrack {
     frame.zooming=g.weapons.ads>.1;
     frame.reload=g.weapons.reloadCue??-1;
     frame.gap=g.ui?.reticle?.gap??8;
+    frame.confirmation=confirmation;
     const brass=g.weapons.cases;
     brass?.capture(frame,brass.ejected && frame.alive ? g.player.avatar.ejectionPort() : null);
     // Shots pin a pose. Retain the remaining time (including a partial

@@ -13,6 +13,7 @@ import { SLASH, poseBladeView } from '../games/assets/cs/knife-pose.js';
 import { clearReach, THROW } from '../games/assets/cs/throw-pose.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { CombatReport, reviewContacts } from '../games/assets/cs/combat-report.js';
+import { hitLife, showHit } from '../games/assets/cs/reticle.js';
 import { Squad } from '../games/assets/cs/squad.js';
 import { crossingCost, runTime, stagingSpot } from '../games/assets/cs/signal-rotation.js';
 import { screenPoint, coversRoute, SmokeSupport } from '../games/assets/cs/signal-cover.js';
@@ -2368,6 +2369,40 @@ test('impact batches bound dense fire, react to reduced motion and release only 
   layer.dispose();layer.dispose();
   assert.equal(disposals,6);
   assert.equal(scene.children.length,0);
+});
+
+test('hit confirmations follow clip time, without accumulating age across pauses and seeks',()=>{
+  const classes=new Set();
+  const el={style:{},hidden:true,classList:{
+    toggle(k,v){if(v) classes.add(k);else classes.delete(k);},
+    remove(...names){for(const k of names) classes.delete(k);},
+  }};
+  for(const kill of [false,true]) {
+    const mark=Object.freeze({time:11.72,kill,through:!kill,precise:true});
+    const d=kill ? .42 : .2;
+    assert.equal(hitLife(mark,mark.time-.0001),0);
+    assert.equal(hitLife(mark,mark.time),1);
+    for(const rate of [8,24,60,90,144,240]) {
+      for(let i=0;i<Math.ceil(d*rate);i++) {
+        const t=mark.time+i/rate;
+        assert.ok(Math.abs(hitLife(mark,t)-(1-i/rate/d))<1e-10);
+      }
+    }
+    assert.equal(hitLife(mark,mark.time+d),0);
+    for(const still of [true,false]) for(const f of [0,.3,.8,1,.8,.3,0,-.1]) {
+      showHit(el,mark,mark.time+d*f,still);
+      assert.equal(el.hidden,f<0 || f>=1);
+      if(el.hidden) { assert.equal(classes.size,0);continue; }
+      assert.ok(classes.has('precise'));
+      assert.equal(classes.has('kill'),kill);
+      assert.equal(classes.has('through'),!kill);
+      assert.equal(Number(el.style.opacity),f===.8?.5:1);
+      assert.equal(el.style.transform==='none',still);
+    }
+    showHit(el,mark,mark.time,false);
+    showHit(el,null);
+    assert.ok(el.hidden && !classes.size && el.style.opacity==='0');
+  }
 });
 
 test('patrol lights stop at off-axis posts, ramps and cover between a body and its lens',()=>{

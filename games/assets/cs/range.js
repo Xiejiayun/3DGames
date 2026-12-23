@@ -79,6 +79,9 @@ export class ShootingRange {
     g.replay.tape.event(g.time,value?'hit':'miss',{
       shot,value,points:r.points,result,range:hit ? Math.round(hit.t) : null,
     });
+    // A rifle can hit a bullseye and miss twice within a single marker's
+    // lifetime. Each practice shot should show only its own result.
+    if(!value) g.ui.clearHit();
     if(!hit) { this.noticeUntil=0; return; }
     const {dx,dz}=r.line, target=r.targets[hit.lane];
     g.fx.impact(target.x-dz*hit.side,target.y+hit.height,target.z+dx*hit.side,

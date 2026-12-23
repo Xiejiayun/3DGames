@@ -283,12 +283,29 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
   .turn-hint::before{display:none}
 }
 #pause-identity{color:var(--c-cool);margin:0 0 6px;font-size:13px;font-weight:600}
-.map-supplies:not([hidden]){display:flex;flex-wrap:wrap;gap:5px 12px;margin-top:7px;
-  color:var(--c-dim);font-size:12px;line-height:1.3}
-.map-supplies span{display:inline-flex;align-items:center;gap:4px}
+.supply-panel:has(#map-supplies[hidden]){display:none}
+.supply-panel{min-width:0}
+.map-supplies:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.map-supplies button{display:flex;gap:5px;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;
+  font:600 12px/1.2 var(--font);color:#e4eefa;background:#0d22329c;border:1px solid #a8c6dc55;
+  min-width:0;min-height:36px;padding:4px 1px;letter-spacing:normal}
+.touch-mode .map-supplies button{min-height:44px;touch-action:manipulation}
+.map-supplies button:disabled{cursor:default;opacity:.55}
+.map-supplies button:is(:enabled:hover,.guided){color:#fff;border-color:#f1fbff;background:#233c4c;opacity:1}
 .map-supplies canvas{width:17px;height:17px}
-.map-supplies .guided::before{content:"";width:18px;border-top:3px dotted #fff}
-.map-supplies .guided canvas{outline:1px solid #fff;border-radius:50%}
+.map-supplies:not(.hotkeys) kbd{display:none}
+#help .map-supplies kbd{order:-1;background:none;border:none;padding:0;min-width:0;font:700 11px var(--mono);color:#abc4d6}
+#supply-notice{color:#bed3e2;font:500 12px/1.4 var(--font);margin-top:5px;text-wrap:balance}
+#supply-notice.routed{color:#fff}
+#supply-notice.routed::before{content:"";display:inline-block;width:19px;border-top:3px dotted;vertical-align:middle;margin-right:6px}
+#field-guide:not([hidden]){display:inline-flex;align-items:center;gap:4px;margin-top:3px;padding:2px 5px;white-space:nowrap;
+  background:#08131feb;border:1px solid #c2d7ea55;border-radius:4px;font:600 11px/1.2 var(--mono)}
+#field-guide canvas{width:15px;height:15px}
+@media(max-width:700px){
+  .map-supplies button{gap:3px;font-size:11px}
+  .map-supplies canvas{width:15px;height:15px}
+  #supply-notice{font-size:11px}
+}
 .route-pane{min-width:0;align-self:start}
 .map-title,.map-key{display:flex;align-items:center;justify-content:space-between;gap:10px;
   color:#a9c9dd;font-size:12px;line-height:1.4}
@@ -332,7 +349,21 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 #guide-options [data-dispatch] small{display:block;color:var(--accent);font:700 11px/1.12 var(--mono);white-space:nowrap}
 #guide-options [data-dispatch] small.late{color:#ffbb79}
 .touch-mode #guide-options button{min-height:42px}
-#route-sheet:has(+#guide-options:not([hidden]),~#guide-switch.signal-route:not([hidden])){pointer-events:auto;cursor:crosshair}
+/* Use the space above mission details. The map and its labels keep
+   their full size when the overlay is only a few hundred pixels tall. */
+.help-panel:has(#map-supplies:not([hidden])){grid-template-areas:"map kit" "map brief";grid-template-rows:auto 1fr}
+.help-panel:has(#map-supplies:not([hidden])) .route-pane{grid-area:map}
+.help-panel:has(#map-supplies:not([hidden])) .supply-panel{grid-area:kit}
+.help-panel:has(#map-supplies:not([hidden])) .mission-summary{grid-area:brief}
+@media(min-width:540px) and (max-width:580px) and (orientation:landscape){
+  #help .help-panel:has(#map-supplies:not([hidden])){grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+}
+@media(max-width:760px) and (orientation:portrait),(max-width:539px){
+  .help-panel:has(#map-supplies:not([hidden])){grid-template-areas:"kit" "map" "brief";grid-template-rows:auto auto auto}
+  .help-panel:has(#map-supplies:not([hidden])) #route-sheet{max-height:min(60vh,100vh - 210px)}
+}
+#route-sheet:has(+#guide-options:not([hidden]),~#guide-switch.signal-route:not([hidden])),
+#help:has(#map-supplies:not([hidden]) button:enabled) #route-sheet{pointer-events:auto;cursor:crosshair}
 #guide-switch{
   border:1px solid #6cd7e877;letter-spacing:.03em;background:#13374a80;color:#91ebff;
   width:100%;font-weight:700;font-size:12px;pointer-events:auto;cursor:pointer;padding:9px;margin-bottom:10px;

@@ -56,7 +56,7 @@ import { touchTurn } from '../games/assets/cs/touch.js';
 import { PAD, PadState, standardDevice, DEFAULT_ZONES, RestSample, stickZones } from '../games/assets/cs/pad-state.js';
 import { drawHeight, placeLabel, TacticalPlot } from '../games/assets/cs/tactical-map.js';
 import { layoutRadar } from '../games/assets/cs/signal-radar.js';
-import { canCollect, nearestSupply, supplyRoute } from '../games/assets/cs/supplies.js';
+import { canCollect, nearestSupply, supplyRoute, caseContents } from '../games/assets/cs/supplies.js';
 import { supportPose, checkpointSupplies } from '../games/assets/cs/supply-cases.js';
 import { playerShot } from '../games/assets/cs/cover-shot.js';
 import { poseReload, resetReload } from '../games/assets/cs/reload-pose.js';
@@ -415,6 +415,52 @@ test('low funds mark only a useful supply, including vertical distance',()=>{
   assert.equal(nearestSupply([armor,ammo,above,cash],p,150),cash);
   assert.equal(nearestSupply([armor,ammo,above,cash],{...p,y:6},150),above);
   assert.equal(nearestSupply([cash,{...ammo,x:6}],p,1).type,'ammo');
+});
+
+test('field case previews respect ownership and current capacity without spending or refilling',()=>{
+  const defs={ar:{reserveMax:180},pistol:{reserveMax:75},sniper:{reserveMax:30}};
+  const player={cash:400,armor:88.25};
+  const inv={ar:{owned:true,reserve:169},pistol:{owned:true,reserve:0},sniper:{owned:false,reserve:0}};
+  const contents=(type,cash=325)=>caseContents({type,cash},player,inv,defs,100);
+  const original=structuredClone({player,inv});
+  assert.deepEqual(contents('cash'),{cash:325});
+  assert.deepEqual(contents('armor'),{armor:11.75});
+  assert.deepEqual(contents('ammo'),{ammo:[{id:'ar',count:11},{id:'pistol',count:30}]});
+  assert.deepEqual({player,inv},original);
+  inv.sniper.owned=true;
+  inv.ar.reserve=0;
+  inv.pistol.reserve=75;
+  assert.deepEqual(contents('ammo'),{ammo:[{id:'ar',count:60},{id:'sniper',count:10}]});
+  inv.ar.reserve=180;inv.sniper.reserve=30;
+  assert.deepEqual(contents('ammo'),{cash:150});
+  player.armor=1;
+  assert.deepEqual(contents('armor'),{armor:50});
+  player.armor=100;
+  assert.deepEqual(contents('armor'),{armor:0});
+});
+
+test('seventeen stacked supply tap targets stay distinct when a ring is selected',()=>{
+  for(const [width,height,scale] of [[800,620,.18],[800,600,.32],[800,640,.65]]) {
+    for(const delta of [-4,0,4]) {
+      function marks(selected) {
+        const ctx={canvas:{width,height},save(){},restore(){},beginPath(){},moveTo(){},lineTo(){},stroke(){}};
+        const plot=new TacticalPlot(ctx,(x,z)=>({x,y:z}),{x:400,y:0,z:300},null,scale);
+        const mission=plot.pin({x:54,y:delta,z:height-40},'1','#eee',15,true);
+        const marks=[mission];
+        for(let i=0;i<17;i++)
+          marks.push(plot.pin({x:54,y:delta,z:height-40},'','#fff',13,i===selected,{},18));
+        return marks;
+      }
+      const points=marks(-1);
+      assert.deepEqual(marks(4),points);
+      assert.deepEqual(marks(16),points);
+      for(const [i,p] of points.entries()) {
+        assert.ok(p.x>=0&&p.y>=0&&p.x<=width&&p.y<=height);
+        for(const q of points.slice(0,i))
+          assert.ok(Math.hypot(p.x-q.x,p.y-q.y)*scale>=18);
+      }
+    }
+  }
 });
 
 test('the supply route compares walking distances and skips cash below the shortfall',()=>{

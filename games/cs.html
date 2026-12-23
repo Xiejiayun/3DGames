@@ -63,8 +63,8 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 #radar-wrap{position:absolute;left:var(--edge);top:var(--edge);width:var(--radar-size);height:var(--radar-size);border-radius:50%;
   background:var(--c-panel);border:1px solid var(--c-glass-line);box-shadow:0 0 0 1px #081221}
 #radar{width:100%;height:100%;display:block}
-#zone{position:absolute;left:var(--edge);top:calc(var(--edge) + var(--radar-size) + 6px);width:var(--radar-size);text-align:center;
-  font-size:10px;line-height:1.3;letter-spacing:.1em;text-transform:uppercase;font-weight:700;text-shadow:0 1px 4px #000,0 1px 2px #000}
+#radar-info{position:absolute;left:var(--edge);top:calc(var(--edge) + var(--radar-size) + 6px);width:var(--radar-size);text-align:center}
+#zone{font-size:10px;line-height:1.3;letter-spacing:.1em;text-transform:uppercase;font-weight:700;text-shadow:0 1px 4px #000,0 1px 2px #000}
 
 #topright{position:absolute;right:var(--edge);top:var(--edge);display:flex;flex-direction:column;align-items:flex-end;gap:8px}
 #enemy-count{display:flex;align-items:baseline;gap:10px;padding:7px 14px;background:var(--c-panel);
@@ -327,6 +327,9 @@ h1,h2{margin:0;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
   text-transform:uppercase;color:var(--c-bg);background:var(--c-fg);border:0;border-radius:3px;
   transition:transform .12s ease, background .12s ease}
 .btn:hover{background:var(--c-accent);transform:translateY(-1px)}
+/* A tap can leave :hover active through a viewport change. Keep
+   touch targets in place, including the result bar during rotation. */
+.touch-mode .btn:hover{transform:none}
 .btn:disabled{opacity:.4;cursor:default;transform:none;background:var(--c-dim)}
 
 kbd{font-family:var(--mono);font-size:11px;min-width:54px;text-align:center;padding:3px 7px;color:var(--c-fg);
@@ -654,7 +657,10 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
     <canvas id="radar" width="376" height="376"></canvas>
     <b id="ally-1" class="ally-dial"></b><b id="ally-2" class="ally-dial"></b>
   </div>
-  <div id="zone"></div>
+  <div id="radar-info">
+    <div id="zone"></div>
+    <div id="field-guide" hidden><canvas width="64" height="64" aria-hidden="true"></canvas><b></b></div>
+  </div>
 
   <div id="objective">
     <div id="signal-score">
@@ -760,11 +766,14 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
         <span data-i18n="map.level">⌃ Above you · ⌄ Below you</span>
         <span id="map-scale">20 m</span>
       </div>
-      <div id="map-supplies" class="map-supplies" hidden>
-        <span data-supply="ammo"><span data-i18n="map.ammo">Ammo</span></span>
-        <span data-supply="cash"><span data-i18n="map.cash">Cash</span></span>
-        <span data-supply="armor"><span data-i18n="map.armor">Armor</span></span>
+    </div>
+    <div class="supply-panel">
+      <div id="map-supplies" class="map-supplies" role="group" hidden>
+        <button type="button" data-supply="ammo"><kbd>5</kbd><span data-i18n="map.ammo">Ammo</span></button>
+        <button type="button" data-supply="cash"><kbd>6</kbd><span data-i18n="map.cash">Cash</span></button>
+        <button type="button" data-supply="armor"><kbd>7</kbd><span data-i18n="map.armor">Armor</span></button>
       </div>
+      <div id="supply-notice" role="status" hidden></div>
     </div>
     <div class="mission-summary">
       <div id="help-board" class="match-board" hidden></div>
@@ -1234,7 +1243,7 @@ import { Cases } from './assets/cs/cases.js';
 import { Acoustics, SpatialLimiter } from './assets/cs/acoustics.js';
 import { FootstepCues } from './assets/cs/footstep-cues.js';
 import { TacticalPlot, drawDistrict, isOverpass, drawHeight } from './assets/cs/tactical-map.js';
-import { SUPPLY_COLORS, supplyIcon, canCollect, supplyFloor, supplyRoute } from './assets/cs/supplies.js';
+import { SUPPLY_COLORS, SUPPLY_KEYS, supplyIcon, canCollect, supplyFloor, supplyRoute, caseAmmo, caseContents } from './assets/cs/supplies.js';
 import { SupplyCases, supplyAssets, supportPose, checkpointSupplies } from './assets/cs/supply-cases.js';
 import { playerShot } from './assets/cs/cover-shot.js';
 
@@ -2303,6 +2312,9 @@ const I18N = {
     'guide.here': 'Current location',
     'map.north': '↑ North', 'map.level': '⌃ Above you · ⌄ Below you',
     'map.ammo': 'Ammo', 'map.cash': 'Cash', 'map.armor': 'Armor',
+    'map.supplies':'Field supplies', 'map.pick':'Select a type or a case on the map.',
+    'map.pinned':'{item} · {range} · Select to clear',
+    'map.urgent':'Out of ammo · {item} · {range}', 'map.fullArmor':'Armor full',
     'guide.sweep': 'The last two opponents trigger an orange search area every 7 s. Red pings mark where shots were fired.',
     'guide.cancel': 'Stop tracking manifest',
     'guide.choose': 'Choose a destination',
@@ -2689,6 +2701,9 @@ const I18N = {
     'guide.here': '当前位置',
     'map.north': '↑ 北', 'map.level': '⌃ 比你高 · ⌄ 比你低',
     'map.ammo': '弹药', 'map.cash': '现金', 'map.armor': '护甲',
+    'map.supplies':'场地补给', 'map.pick':'选一种补给，或点地图上的箱子规划路线。',
+    'map.pinned':'{item} · {range} · 再选一次取消',
+    'map.urgent':'应急补给 · {item} · {range}', 'map.fullArmor':'护甲已满',
     'guide.sweep': '剩下两名对手时，橙圈每 7 秒更新一次大致搜索区域。红点标记最近的开火位置。',
     'guide.cancel': '取消货单导航',
     'guide.choose': '指定目的地',
@@ -6099,6 +6114,10 @@ class Input {
     if (this.down('Tab')) {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (code === 'KeyQ') { if (!e.repeat) g.toggleRoute(); return; }
+      if (!e.repeat && /^Digit[5-7]$/.test(code)) {
+        g.loot.select(SUPPLY_KEYS[Number(code.at(-1))-5]);
+        return;
+      }
       if (!e.repeat && /^Digit[0-4]$/.test(code)) {
         const id=Number(code.at(-1));
         if(g.signalMode) g.signal.dispatch(id);
@@ -6666,11 +6685,12 @@ class WeaponSystem {
       if (fresh || (!this.pending && !this.pendingThrow && this.dry(this.current))) this.autoSelect = id;
     }
   }
-  addAmmo() {
-    const out = [], p = this.inv.pistol, a = this.inv.ar, s = this.inv.sniper;
-    if (a.owned) { const n = Math.min(60, WEAPONS.ar.reserveMax - a.reserve); a.reserve += n; if (n > 0) out.push(`+${n} ${WEAPONS.ar.cal}`); }
-    if (p.owned) { const n = Math.min(30, WEAPONS.pistol.reserveMax - p.reserve); p.reserve += n; if (n > 0) out.push(`+${n} ${WEAPONS.pistol.cal}`); }
-    if (s.owned) { const n = Math.min(10, WEAPONS.sniper.reserveMax - s.reserve); s.reserve += n; if (n > 0) out.push(`+${n} ${WEAPONS.sniper.cal}`); }
+  addAmmo(grants=caseAmmo(this.inv,WEAPONS)) {
+    const out=[];
+    for(const {id,count} of grants) {
+      this.inv[id].reserve+=count;
+      out.push('+'+count+' '+WEAPONS[id].cal);
+    }
     return out;
   }
   mobility() { const d = WEAPONS[this.current]; return d.mobility * lerp(1, d.scoped ? 0.42 : 0.6, this.ads); }
@@ -8557,12 +8577,14 @@ class DockManifest {
 /* ──────────────────────────────── LootSystem ──────────────────────────────── */
 class LootSystem {
   constructor(game) {
-    this.game = game; this.items = [];
+    this.game = game; this.items = []; this.pinned=null;
     this.icons={};
-    for (const k of Object.keys(SUPPLY_COLORS)) {
+    for (const k of SUPPLY_KEYS) {
       const icon=this.icons[k]=supplyIcon(k);
       icon.setAttribute('aria-hidden','true');
-      document.querySelector('[data-supply="'+k+'"]').prepend(icon);
+      const button=document.querySelector('[data-supply="'+k+'"]');
+      button.prepend(icon);
+      button.addEventListener('click',()=>this.select(k));
     }
     this.models=new SupplyCases(game.scene,supplyAssets(game,GK,this.icons));
     this.models.setLowDetail(Quality.resolve()==='low');
@@ -8573,15 +8595,56 @@ class LootSystem {
   }
   reset(stage) {
     this.items=checkpointSupplies(stage,this.game.map);
-    this.cached=null;
+    this.cached=this.pinned=null;
     this.models.sync(this.items);
   }
+  get urgent() {
+    const {player,weapons}=this.game;
+    return player.cash<CFG.eco.pistol && weapons.outOfAmmo();
+  }
+  selectable(type) {
+    const p=this.game.player;
+    return p.alive && !this.urgent && (type!=='armor' || p.armor<CFG.player.maxAp) &&
+      this.items.some(it=>it.type===type);
+  }
+  select(choice) {
+    const g=this.game,{pos,radius}=g.player.body;
+    const byType=typeof choice==='string', type=byType?choice:choice.type;
+    if(g.state!=='playing' || !g.input.down('Tab') || !this.selectable(type)) return;
+    if(!byType && !this.items.includes(choice)) return;
+    if(byType ? this.pinned?.type===type : this.pinned===choice) this.pinned=null;
+    else if(byType) {
+      const cases=this.items.filter(it=>it.type===type);
+      this.pinned=supplyRoute(g.map,cases,pos,null,radius).item;
+    } else this.pinned=choice;
+    this.cached=null;
+    g.ui.helpKey='';g.ui.radarT=0;
+    g.sound.ui(1);
+  }
+  contents(item) {
+    const {player,weapons}=this.game;
+    return caseContents(item,player,weapons.inv,WEAPONS,CFG.player.maxAp);
+  }
+  preview(item) {
+    const {ammo,cash,armor}=this.contents(item);
+    const label=tr('map.'+item.type);
+    if(cash) return label+(item.type==='ammo'?' → ':' +')+money(cash);
+    const count=ammo ? ammo.reduce((n,grant)=>n+grant.count,0) : armor;
+    return label+' +'+(count<1?'<1':Math.round(count));
+  }
+  range(guide) {
+    const {item,path}=guide,p=this.foot,dy=item.y-p.y;
+    const metres=Math.ceil(path.length?lengthFrom(p,path):Math.hypot(item.x-p.x,dy,item.z-p.z));
+    return (dy>1.8?'↑':dy< -1.8?'↓':'')+metres+' m';
+  }
   guide() {
-    const {map,player,weapons}=this.game, missing=CFG.eco.pistol-player.cash;
-    if(!this.items.length || !player.alive || missing<=0 || !weapons.outOfAmmo()) {
+    const {map,player}=this.game;
+    if(this.pinned && !this.selectable(this.pinned.type)) this.pinned=null;
+    if(!this.items.length || !player.alive || (!this.pinned && !this.urgent)) {
       this.cached=null;
       return null;
     }
+    const missing=this.pinned ? null : CFG.eco.pistol-player.cash;
     // The weapon label, notice, radar and route sheet share one search.
     // Refresh on a turn behind cover, on a new drop or after a short walk.
     const {pos,radius}=player.body,c=this.cached,p=this.foot.copy(pos);
@@ -8600,7 +8663,7 @@ class LootSystem {
         return c.guide;
       }
     }
-    const guide=supplyRoute(map,this.items,pos,missing,radius,same?c.guide:null);
+    const guide=supplyRoute(map,this.pinned?[this.pinned]:this.items,pos,missing,radius,same?c.guide:null);
     this.cached={map,drums,count:this.items.length,missing,start:p.clone(),checked:p.clone(),guide};
     return guide;
   }
@@ -8611,7 +8674,7 @@ class LootSystem {
     const path=this.guide()?.path;
     if(path?.length) plot.route(path,'#fff',plot.player,true);
   }
-  plot(plot) {
+  plot(plot,pins) {
     if(!this.items.length) return;
     const focus=this.target();
     const mark=(it,selected)=>{
@@ -8619,13 +8682,14 @@ class LootSystem {
         const {x,y}=plot.project(it.x,it.z), {c,range}=plot.clip;
         if(Math.hypot(x-c,y-c)>range) return;
       }
-      const radius=selected ? 16 : plot.clip ? 11 : 13;
-      plot.pin(it,'',SUPPLY_COLORS[it.type],radius,selected,this.icons[it.type]);
+      const radius=plot.clip ? (selected?16:11) : 13;
+      // Reserve the selection ring on every case. Tapping one must
+      // not move the other hit targets under a player's finger.
+      const at=plot.pin(it,'',SUPPLY_COLORS[it.type],radius,selected,this.icons[it.type],18);
+      if(pins) pins.push({supply:it,...at});
     };
-    // Prioritize the supply we can use on the map. Draw it last on
-    // the rotating radar, which deliberately preserves exact positions.
-    if(focus && !plot.clip) mark(focus,true);
-    for(const it of this.items) if(it!==focus) mark(it,false);
+    // Preserve the order on the sheet. On radar the last pin wins.
+    for(const it of this.items) if(!plot.clip || it!==focus) mark(it,it===focus);
     if(focus && plot.clip) mark(focus,true);
   }
   roll() {
@@ -8646,9 +8710,18 @@ class LootSystem {
   }
   collect(it) {
     const g = this.game, P = g.player, W = g.weapons;
-    if (it.type === 'cash') { P.addCash(it.cash); g.ui.toast(tr('loot.cash', { v: money(it.cash) }), 'cash'); }
-    else if (it.type === 'ammo') { const got = W.addAmmo(); if (got.length) g.ui.toast(tr('loot.ammo', { v: got.join(' · ') }), 'ammo'); else { P.addCash(150); g.ui.toast(tr('loot.ammoSold', { v: money(150) }), 'cash'); } }
-    else { const before = P.armor; P.armor = Math.min(CFG.player.maxAp, P.armor + 50); g.ui.toast(tr('loot.armor', { v: Math.round(P.armor - before) }), 'armor'); }
+    if(this.pinned===it) this.pinned=null;
+    const {ammo,cash,armor}=this.contents(it);
+    if(cash) {
+      P.addCash(cash);
+      g.ui.toast(tr(it.type==='ammo'?'loot.ammoSold':'loot.cash',{v:money(cash)}),'cash');
+    } else if(ammo) {
+      const got=W.addAmmo(ammo);
+      g.ui.toast(tr('loot.ammo',{v:got.join(' · ')}),'ammo');
+    } else {
+      P.armor+=armor;
+      g.ui.toast(tr('loot.armor',{v:armor<1?'<1':Math.round(armor)}),'armor');
+    }
     g.replay.tape.collect(g.time,it);
     g.sound.pickup(it);
   }
@@ -8770,6 +8843,7 @@ class UIManager {
       shop: $('shop'), shopCash: $('shop-cash'), start: $('start'), pause: $('pause'), end: $('end'), help: $('help'),
       banner: $('banner'), objLevel: $('obj-level'), objSide: $('obj-side'), objCount: $('obj-count'), objFill: $('obj-fill'),
       zone: $('zone'), timer: $('obj-time'), manifest: $('manifest'), manifestLabel: $('manifest-label'), manifestRange: $('manifest-range'),
+      field:$('field-guide'),fieldIcon:$('field-guide').querySelector('canvas'),fieldRange:$('field-guide').querySelector('b'),
       vitals: $('vitals'), hpGhost: $('hp-ghost'), aware: $('aware'), noise: $('noise'), subs: $('subs'), tip: $('tip'),
       wait: $('hp-wait'), waitTime: $('hp-wait').querySelector('b'),
       foeBars: $('foe-bars'), nadeInds: $('nade-inds'),
@@ -9328,6 +9402,28 @@ class UIManager {
     }
   }
 
+  supplyButtons() {
+    const {loot,input,player}=this.game;
+    const group=this.$('map-supplies'),notice=this.$('supply-notice');
+    notice.hidden=group.hidden=!loot.items.length;
+    if(group.hidden) return;
+    const guide=loot.guide();
+    group.setAttribute('aria-label',tr('map.supplies'));
+    group.classList.toggle('hotkeys',!input.touch.enabled && !padHints);
+    for(const button of group.children) {
+      const type=button.dataset.supply, active=type===guide?.item.type;
+      button.disabled=!loot.selectable(type);
+      button.classList.toggle('guided',active);
+      button.setAttribute('aria-pressed',String(active));
+    }
+    notice.classList.toggle('routed',!!guide?.path.length);
+    notice.textContent=guide ? tr(loot.pinned?'map.pinned':'map.urgent',
+      {item:loot.preview(guide.item),range:loot.range(guide)}) :
+      group.querySelector('button:enabled') ? tr('map.pick') :
+      player.armor>=CFG.player.maxAp ? tr('map.fullArmor') : tr('msg.knife',{cash:CFG.eco.kill});
+    notice.hidden=!notice.textContent;
+  }
+
   renderHelp(down, total) {
     const g = this.game, row = (lbl, txt, big) => `<div class="mi${big ? ' big' : ''}"><span class="lbl">${lbl}</span>${txt}</div>`;
     const board=this.$('help-board');
@@ -9336,10 +9432,7 @@ class UIManager {
     const sheet = this.$('route-sheet');
     sheet.hidden = false;
     this.$('map-name').textContent=tr('site.'+g.map.key);
-    const supplies=this.$('map-supplies'),supply=g.loot.guide();
-    supplies.hidden=!g.loot.items.length;
-    for(const el of supplies.children)
-      el.classList.toggle('guided',!!supply?.path.length && el.dataset.supply===supply.item.type);
+    this.supplyButtons();
     sheet.setAttribute('aria-label',tr('site.'+g.map.key)+' · '+tr('map.level'));
     if (g.rescueMode) g.rescue.guide();
     if (g.mode==='classic') g.search.update(0);
@@ -9423,9 +9516,7 @@ class UIManager {
     const guide=g.loot.guide(),item=guide?.item;
     if (!item) return message ? tr('msg.knife',{cash:CFG.eco.kill}) : tr('hud.switch',{name:tr('slot.knife')});
     if (message) return tr(guide.path.length?'msg.supplyRoute':'msg.findSupply');
-    const p=g.loot.foot,dy=item.y-p.y,dir=dy>1.8?'↑':dy< -1.8?'↓':'';
-    const metres=Math.ceil(guide.path.length?lengthFrom(p,guide.path):Math.hypot(item.x-p.x,dy,item.z-p.z));
-    return tr('hud.findSupply',{item:tr('map.'+item.type),range:dir+metres+' m'});
+    return tr('hud.findSupply',{item:tr('map.'+item.type),range:g.loot.range(guide)});
   }
 
   shopInfo(id) {
@@ -9685,6 +9776,16 @@ class UIManager {
     g.loot.plotRoute(plot);
     if (g.mode==='classic') g.search.draw(plot,k);
     g.loot.plot(plot);
+    E.field.hidden=!g.loot.pinned;
+    if(g.loot.pinned) {
+      const guide=g.loot.guide(),type=guide.item.type;
+      if(E.fieldIcon.dataset.kind!==type) {
+        const pen=E.fieldIcon.getContext('2d');
+        pen.clearRect(0,0,64,64);pen.drawImage(g.loot.icons[type],0,0);
+        E.fieldIcon.dataset.kind=type;
+      }
+      this.text('fieldRange',E.fieldRange,g.loot.range(guide));
+    }
     for (const e of g.enemies.list) {
       if (!e.alive) continue; const age = g.time - e.lastFire; if (age > 2.8) continue;
       toR(e.shotOrigin.x, e.shotOrigin.z, q); let rx = q.x - c, ry = q.y - c;

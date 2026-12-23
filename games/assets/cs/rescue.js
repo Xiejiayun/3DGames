@@ -658,7 +658,7 @@ export class Rescue {
     const {target,found,icon}=this.game.manifest;
     if (target && !found) plot.pin(target,'','#69e5ff',18,false,icon);
     // Mission numbers take precedence when several drops share a position.
-    this.game.loot.plot(plot);
+    this.game.loot.plot(plot,this.sheetPins);
     plot.drawLabels();
     const here=project(pos.x,pos.z);
     ctx.save();ctx.translate(here.x,here.y);ctx.rotate(-player.yaw);ctx.scale(k,k);
@@ -669,7 +669,8 @@ export class Rescue {
   }
 
   pickOnSheet(canvas,x,y) {
-    if((!this.game.signalMode && !this.group.visible) || this.game.input.locked || !this.sheetPins?.length) return;
+    const g=this.game;
+    if(g.input.locked || !g.input.down('Tab') || !this.sheetPins?.length) return;
     // object-fit:contain adds side bars on short landscape screens.
     const box=canvas.getBoundingClientRect();
     const scale=Math.min(box.width/canvas.width,box.height/canvas.height);
@@ -682,7 +683,8 @@ export class Rescue {
       if(d<best) { best=d; found=marker; }
     }
     if(!found) return;
-    if(this.game.signalMode) this.game.signal.selectRoute(found.ahead);
+    if(found.supply) g.loot.select(found.supply);
+    else if(g.signalMode) g.signal.selectRoute(found.ahead);
     else this.selectDestination(found.id);
   }
 }

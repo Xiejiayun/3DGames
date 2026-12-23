@@ -13,7 +13,7 @@ const rows={
     ...['bars','crouch','ads','invert','cross','pattern','weight','qual'].map(k=>'#set-'+k+' button'),
   ],
   shop:['.shop-item','#shop-close'],
-  route:['#guide-options button','#guide-switch'],
+  route:['#guide-options button','#guide-switch','#map-supplies button'],
   result:['#btn-review','#end-board .shot-filters button','#end-board .shot-nav button','#end-board :is([data-ally],[data-opponent])','#btn-next,#btn-board,#btn-end-restart,#btn-end-menu'],
 };
 const defaultFocus={

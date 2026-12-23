@@ -3,6 +3,28 @@ import { lengthFrom, route } from './rescue.js';
 // Keep the same outline and silhouette on the radar, map and legend.
 // Draw once at startup, independently of the 3D scene's quality setting.
 export const SUPPLY_COLORS={ammo:'#ffb23e',cash:'#72f0a4',armor:'#62bbff'};
+export const SUPPLY_KEYS=['ammo','cash','armor'];
+const CASE_ROUNDS={ar:60,pistol:30,sniper:10};
+
+// Planning a detour must leave the inventory untouched. The pickup
+// consumes the same calculation, using the room still available then.
+export function caseAmmo(inventory,definitions) {
+  const grants=[];
+  for(const [id,limit] of Object.entries(CASE_ROUNDS)) {
+    const slot=inventory[id];
+    if(!slot.owned) continue;
+    const count=Math.min(limit,definitions[id].reserveMax-slot.reserve);
+    if(count>0) grants.push({id,count});
+  }
+  return grants;
+}
+
+export function caseContents(item,player,inventory,definitions,maxArmor) {
+  if(item.type==='cash') return {cash:item.cash};
+  if(item.type==='armor') return {armor:Math.max(0,Math.min(50,maxArmor-player.armor))};
+  const ammo=caseAmmo(inventory,definitions);
+  return ammo.length ? {ammo} : {cash:150};
+}
 
 export function supplyIcon(kind) {
   const canvas=document.createElement('canvas');
@@ -44,6 +66,8 @@ export function canCollect(world,p,item) {
 }
 
 function useful(item,shortfall) {
+  // Manual selection supplies a prefiltered list of the requested type.
+  if(shortfall===null) return true;
   return item.type==='ammo' || (item.type==='cash' && item.cash>=shortfall);
 }
 

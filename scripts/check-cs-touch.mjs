@@ -127,8 +127,36 @@ export async function checkTouch(page) {
     assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.time),frozen);
     await tap('#guide-switch');
     await page.waitForFunction(()=>MIDNIGHT_PORT.rescue.focus===MIDNIGHT_PORT.rescue.targets[0].pin);
+    await page.evaluate(()=>{
+      const g=MIDNIGHT_PORT,{loot,map}=g, roll=loot.roll;
+      const node=map.nav.nodes.find(n=>n.y===0 && Math.abs(n.x)<24 && Math.abs(n.z)<24);
+      try {
+        loot.roll=()=>'cash';loot.drop(node.x,node.y,node.z);
+        g.ui.helpKey='';
+      } finally {loot.roll=roll;}
+    });
+    await page.locator('[data-supply="cash"]:enabled').waitFor();
+    await tap('[data-supply="cash"]');
+    await page.locator('[data-supply="cash"][aria-pressed=true]').waitFor();
+    await page.locator('#route-sheet').scrollIntoViewIfNeeded();
+    const supplyPin=await page.locator('#route-sheet').evaluate(canvas=>{
+      const rect=canvas.getBoundingClientRect(),m=MIDNIGHT_PORT.rescue.sheetPins.find(p=>p.supply);
+      const k=Math.min(rect.width/canvas.width,rect.height/canvas.height);
+      return {x:rect.x+rect.width/2+(m.x-canvas.width/2)*k,y:rect.y+rect.height/2+(m.y-canvas.height/2)*k,id:1};
+    });
+    await send('touchStart',supplyPin);await send('touchEnd');
+    await page.locator('[data-supply="cash"][aria-pressed=false]').waitFor();
+    await send('touchStart',supplyPin);await send('touchEnd');
+    await page.locator('[data-supply="cash"][aria-pressed=true]').waitFor();
+    assert.ok(await page.evaluate(t=>{
+      const g=MIDNIGHT_PORT;
+      return g.time===t && g.loot.pinned===g.loot.items[0] && g.rescue.preferred===g.rescue.targets[0].pin;
+    },frozen));
     await tap('#touch-back');
     await page.waitForFunction(t=>MIDNIGHT_PORT.time>t,frozen);
+    await page.locator('#field-guide').waitFor({state:'visible'});
+    await page.evaluate(()=>MIDNIGHT_PORT.loot.reset());
+    await page.locator('#field-guide').waitFor({state:'hidden'});
     const swap = await center('[data-pad="next"]');
     await send('touchStart',swap);
     await page.locator('#slots.picking').waitFor({state:'visible'});

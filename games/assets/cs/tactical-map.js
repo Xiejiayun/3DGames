@@ -85,7 +85,7 @@ export function drawHeight(ctx,x,y,r,delta,color,size=1,opacity=1) {
 
 // The paused map can move the whole pin to provide a usable tap target.
 // The live signal radar keeps the dot fixed and leads to a separate label.
-export function placeLabel(canvas,occupied,anchor,r,delta,size) {
+export function placeLabel(canvas,occupied,anchor,r,delta,size,tap=0) {
   const extra=Math.abs(delta)>1.8 ? 13*size : 0;
   const margin=r+2*size;
   const minY=margin+(delta>0?extra:0), maxY=canvas.height-margin-(delta<0?extra:0);
@@ -106,6 +106,25 @@ export function placeLabel(canvas,occupied,anchor,r,delta,size) {
       if(gap>=5*size) break scan;
     }
   }
+  // Several cases can land on the same corner. If the local search ran
+  // out of room, find a nearby tap target on the sheet, still joined to
+  // its real position by a leader. Never move an existing mission pin.
+  if(tap && occupied.some(q=>Math.hypot(q.x-best.x,q.y-best.y)<tap)) {
+    const w=canvas.width-2*margin,h=maxY-minY;
+    const cols=Math.max(1,Math.ceil(w/(tap*.28))),rows=Math.max(1,Math.ceil(h/(tap*.28)));
+    const room=(px,py)=>{
+      let gap=tap*tap;
+      for(const q of occupied) gap=Math.min(gap,(px-q.x)**2+(py-q.y)**2);
+      return gap;
+    };
+    let space=room(best.x,best.y),cost=(best.x-x)**2+(best.y-y)**2;
+    for(let i=0;i<=cols;i++) for(let j=0;j<=rows;j++) {
+      const px=margin+w*i/cols,py=minY+h*j/rows,d=(px-x)**2+(py-y)**2;
+      if(space===tap*tap && d>=cost) continue;
+      const gap=room(px,py);
+      if(gap>space || (gap===space && d<cost)) {best={x:px,y:py};space=gap;cost=d;}
+    }
+  }
   occupied.push({...best,r:r+extra});
   return best;
 }
@@ -122,6 +141,7 @@ export class TacticalPlot {
     if(!clip) {
       this.occupied=[{...project(player.x,player.z),r:16*this.size}];
       this.labels=[];
+      this.tap=Math.min(24/scale,52*this.size);
     }
   }
 
@@ -157,7 +177,7 @@ export class TacticalPlot {
     return {x:c+dx*ratio,y:c+dy*ratio};
   }
 
-  pin(point,text,color,radius,selected=false,icon=null) {
+  pin(point,text,color,radius,selected=false,icon=null,reserve=0) {
     const {ctx,project,clip,size,player}=this;
     const padding=(radius+(selected?5:0))*size, delta=point.y-player.y;
     const pin={radius,padding,delta,color,text,selected,icon};
@@ -168,7 +188,7 @@ export class TacticalPlot {
     }
     const anchor=project(point.x,point.z);
     const {x,y}=anchor;
-    const at=placeLabel(ctx.canvas,this.occupied,anchor,padding,delta,size);
+    const at=placeLabel(ctx.canvas,this.occupied,anchor,Math.max(padding,reserve*size),delta,size,reserve?this.tap:0);
     if(Math.hypot(at.x-x,at.y-y)>padding) {
       ctx.save();
       ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(at.x,at.y);

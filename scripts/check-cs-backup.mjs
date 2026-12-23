@@ -143,6 +143,59 @@ export async function checkFieldSupplies(page) {
       position.copy(from);loot.update();
       check(!loot.guide() && w.inv.ar.reserve && !loot.items.length,'end of route pickup');
       position.copy(start);
+      const key=(n,opts={})=>{
+        for(const event of ['keydown','keyup']) document.dispatchEvent(new KeyboardEvent(event,
+          {code:'Digit'+n,cancelable:true,bubbles:true,...opts}));
+        ui.update(0);
+      };
+      w.reset();p.cash=900;p.armor=50;
+      const field=ui.$('field-guide');
+      const far=box('ammo',from.x,from.y,from.z);
+      const funds=box('cash',from.x,from.y,from.z);
+      const plates=box('armor',from.x,from.y,from.z);
+      const original=g.time,weapon=w.current;
+      input.keys.add('Tab');ui.update(0);
+      key(5,{ctrlKey:true});key(6,{repeat:true});
+      check(!loot.target(),'ignore shortcuts with modifiers and repeat');
+      for(const [i,it] of [far,funds,plates].entries()) {
+        key(5+i);
+        check(loot.target()===it && loot.pinned===it &&
+          ui.$('map-supplies').querySelector('[aria-pressed=true]')?.dataset.supply===it.type &&
+          ui.$('supply-notice').textContent.includes(loot.range(loot.guide())),'select '+it.type);
+      }
+      check(g.time===original && w.current===weapon && !w.pending && !w.pendingThrow,'no map side effects');
+      check(ui.$('supply-notice').textContent.includes('+50') && p.armor===50,'armor preview only');
+      key(6);check(ui.$('supply-notice').textContent.includes('+$'+funds.cash) && p.cash===900,'cash preview only');
+      w.give('ar');w.give('pistol');
+      key(5);check(ui.$('supply-notice').textContent.includes('→ $150'),'full reserve sale');
+      input.release();ui.update(0);
+      w.inv.ar.reserve-=12;w.inv.pistol.reserve-=7;
+      input.keys.add('Tab');ui.update(0);
+      check(ui.$('supply-notice').textContent.includes('+19'),'reopen recalculates available room');
+      key(7);
+      key(7);check(!loot.target(),'clear by type');
+      key(7);input.release();ui.update(0);ui.drawRadar();
+      check(!field.hidden && field.querySelector('canvas').dataset.kind==='armor' &&
+        field.textContent===loot.range(loot.guide()),'manual radar guide');
+      p.armor=100;ui.drawRadar();
+      check(!loot.pinned && !loot.target() && field.hidden && loot.items.includes(plates),'full armor clears route only');
+      input.keys.add('Tab');ui.update(0);key(7);
+      check(!loot.pinned && ui.$('map-supplies').querySelector('[data-supply="armor"]').disabled,'full armor disabled');
+      key(6);input.release();ui.update(0);
+      const savedCash=p.cash;
+      const closer=box('cash',start.x,start.y,start.z);
+      check(loot.target()===funds,'keep selected case when closer one drops');
+      loot.update();
+      check(loot.target()===funds && p.cash===savedCash+closer.cash,'collect on the way');
+      empty();ui.drawRadar();
+      check(!loot.pinned && loot.target()===far && field.hidden,'automatic route takes priority');
+      input.keys.add('Tab');ui.update(0);key(6);
+      check(loot.target()===far && !loot.pinned,'keep emergency guidance');
+      p.cash=150;key(6);
+      check(loot.pinned===funds,'select again when affordable');
+      input.release();position.copy(from);loot.update();ui.update(0);
+      check(!loot.pinned && !loot.target() && loot.items.length===1,'collect selected case');
+      loot.reset();position.copy(start);
       empty();w.select('knife');for(let i=0;i<50;i++) w.update(.01);
       p.cash=150;g.openShop();
       check(ui.shopSel==='pistol','affordable supply with knife drawn');

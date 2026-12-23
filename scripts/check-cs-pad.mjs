@@ -138,6 +138,22 @@ export async function checkGamepad(browser, origin) {
         tap(2);check(g.routeGuide.cacheRoute,'track manifest');
         tap(2);check(!g.routeGuide.cacheRoute,'return to route');
       }
+      const supplyRoll=g.loot.roll;
+      const dropSpot=g.map.nav.nodes.find(q=>q.y===0 && p.body.pos.distanceTo(q)>8);
+      for(const kind of ['ammo','cash']) {
+        g.loot.roll=()=>kind;g.loot.drop(dropSpot.x,dropSpot.y,dropSpot.z);
+      }
+      g.loot.roll=supplyRoll;
+      g.ui.helpKey='';g.ui.update(0);tick();
+      nextRow('#map-supplies button:enabled');
+      if(document.activeElement.dataset.supply!=='ammo') tap(14);
+      tap(0);g.ui.update(0);tick();
+      check(g.loot.pinned?.type==='ammo' && document.activeElement.dataset.supply==='ammo','pad select ammunition');
+      tap(15);tap(0);g.ui.update(0);tick();
+      check(g.loot.pinned?.type==='cash' && !g.routeGuide.cacheRoute,'pad select cash');
+      tap(0);g.ui.update(0);tick();
+      check(!g.loot.pinned && document.activeElement.dataset.supply==='cash','pad clear supply');
+      g.loot.reset();
       tick([1,7],[0,1,1,0]);tick([7],[0,1,1,0]);
       check(!i.fire && !i.down('Tab') && !pad.forward && !pad.turn,'route exit neutral');
       tick();g.ui.update(0);

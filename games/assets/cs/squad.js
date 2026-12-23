@@ -2,6 +2,7 @@ import * as T from 'three';
 import { route, lengthFrom } from './rescue.js';
 import { advanceTimer, atBeacon, SIGNAL_ROUTES, SIGNAL } from './signal-rules.js';
 import { inView, clearView, teammateBlocks } from './perception.js';
+import { Acoustics } from './acoustics.js';
 import { recoverActor } from './vitals.js';
 import { spaceTeam } from './spacing.js';
 import { HazardWatch, RETREAT_SPEED } from './blast-escape.js';
@@ -87,6 +88,7 @@ export class Squad {
     this.ray=new T.Ray();
     this.impact=new T.Vector3();
     this.sight=new T.Vector3();
+    this.hearing=new Acoustics();
     this.actors=[];
     this.smoke=new SmokeSupport(match);
   }
@@ -200,13 +202,12 @@ export class Squad {
     const g=this.game, loud=kind==='shot'||kind==='blast';
     for (const e of this.actors) {
       if (e.team===team || !e.alive || e.sees) continue;
-      const p=e.body.pos, dx=source.x-p.x, dz=source.z-p.z;
-      const d=Math.hypot(dx,(source.y-p.y)*1.4,dz);
-      if (d>radius || (!loud && d>radius*.65 &&
-          !g.world.lineClear(p.x,p.y+1.45,p.z,source.x,source.y+1,source.z))) continue;
-      const strength=(loud?2:1)-d/radius;
+      const p=e.body.pos, height=1.45-e.kneelK*.34;
+      const heard=this.hearing.audibility(g.world,p,height,source,radius,kind);
+      if(heard<0) continue;
+      const strength=heard+Number(loud);
       if (e.listenUntil>g.time && strength+.08<e.listenStrength) continue;
-      e.listenYaw=angle(dx,dz);
+      e.listenYaw=angle(source.x-p.x,source.z-p.z);
       e.listenUntil=g.time+(loud?.86:.54);
       e.listenStrength=strength;
     }

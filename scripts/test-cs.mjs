@@ -43,7 +43,7 @@ import { PressureFront, pressureFootprint } from '../games/assets/cs/pressure-fr
 import { FlashShadows } from '../games/assets/cs/flash-shadows.js';
 import { PatrolBeam, patrolLamp } from '../games/assets/cs/patrol-beam.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from '../games/assets/cs/grenade-flight.js';
-import { Acoustics, SpatialLimiter } from '../games/assets/cs/acoustics.js';
+import { Acoustics, NoiseMeter, SpatialLimiter } from '../games/assets/cs/acoustics.js';
 import { BLAST, actorBlast, blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
 import { clearLights, lightBlast, lightMuzzle } from '../games/assets/cs/combat-lights.js';
 import { recentDamage } from '../games/assets/cs/damage-cues.js';
@@ -2009,6 +2009,66 @@ test('simultaneous volleys keep a second bearing without muting the next burst o
     assert.ok(!voices.admit(1,right),'two overlapping sounds at most');
     assert.ok(voices.admit(1+gap,right),'extra voice must not postpone the next group');
   }
+});
+
+test('noise bars fall back to quieter contacts once the louder cue expires',()=>{
+  const meter=new NoiseMeter();
+  meter.note(0,46);
+  meter.note(.2,17);
+  meter.note(.4,8);
+  assert.deepEqual([.55,.56,.76,.96].map(t=>meter.level(t)),[3,2,1,0]);
+  for(const radius of [10,7,8]) meter.note(1,radius);
+  assert.equal(meter.level(1.5),2);
+  meter.reset();
+  assert.equal(meter.level(0),0);
+  for(const [radius,level] of [[0,0],[6,1],[9.5,1],[10,2],[22,2],[23,3]]) {
+    meter.note(0,radius);
+    assert.equal(meter.level(0),level);
+  }
+});
+
+test('patrols hear the sole through the strongest cover and keep the weapon hit intact',()=>{
+  const world=new PhysicsWorld(), a=new Acoustics(), p=new Vector3(), step=new Vector3(0,0,-6);
+  const value=(kind='step',radius=8,height=1.5)=>a.audibility(world,p,height,step,radius,kind);
+  assert.equal(value(),.25);
+  assert.ok(value('step',0)<0);
+  const rail=world.addBox(-2,0,-2.1,2,2,-2);
+  world.raycast(0,1,0,0,0,-1,10);
+  const thin=value();
+  world.addBox(-2,0,-3.6,2,2,-3,{mat:'wood'});
+  const wood=value();
+  world.addBox(-2,0,-5,2,.75,-4.5);
+  assert.ok(thin<.25 && thin>wood && wood>0 && value()<0);
+  assert.ok(value('thud')<0 && value('click')<0);
+  assert.equal(value('blast'),.25);
+  assert.equal(value('shot'),.25);
+  assert.equal(world.hit.col,rail);
+  assert.equal(world.hit.t,2);
+  step.set(4,3,0);
+  assert.ok(value('step',5)<0);
+  assert.ok(value('step',6)>0);
+});
+
+test('beacon guards hear a foot below an overhead screen without tracking it through cover',()=>{
+  const {game,squad,guard,rival}=signalRange(), q=rival.body.pos;
+  q.z=-7;
+  game.world.addBox(-1,1.1,-4,1,3,-3);
+  squad.hear('away',q,8,'step');
+  assert.ok(guard.listenUntil>game.time && Math.abs(guard.listenYaw)<1e-6);
+  const first=guard.listenUntil;
+  game.time+=.1;
+  const low=game.world.addBox(-1,0,-4,1,.72,-3.7);
+  guard.kneelK=1;
+  q.x=.5;
+  squad.hear('away',q,8,'step');
+  assert.equal(guard.listenUntil,first);
+  assert.ok(Math.abs(guard.listenYaw)<1e-6 && !guard.target && !guard.sees);
+  low.noRay=true;
+  squad.hear('away',q,8,'step');
+  assert.ok(guard.listenUntil>first && guard.listenYaw<0 && !guard.target);
+  q.x=3;
+  squad.hear('home',q,20,'step');
+  assert.ok(guard.listenYaw>-.1);
 });
 
 test('spatial sound respects floors, muzzle height and cover without replacing the shot hit', () => {

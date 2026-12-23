@@ -1,4 +1,25 @@
 const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));
+const soleHeight=.12;
+
+// Let a footstep outlive a louder shot without extending the shot itself.
+// Levels have independent hold times, even when they arrive in one tick.
+export class NoiseMeter {
+  constructor() {
+    this.last=new Float64Array(3);
+    this.reset();
+  }
+
+  reset() { this.last.fill(-Infinity); }
+
+  note(time,radius) {
+    if(radius>.5) this.last[radius>22 ? 2 : radius>9.5 ? 1 : 0]=time;
+  }
+
+  level(time) {
+    for(let i=2;i>=0;i--) if(time-this.last[i]<=.55) return i+1;
+    return 0;
+  }
+}
 
 // A volley can start on both flanks in one simulation tick. Keep a second
 // voice for a new bearing or a louder arrival, without extending the hold
@@ -29,6 +50,7 @@ export class SpatialLimiter {
 export class Acoustics {
   constructor() {
     this.hit={};
+    this.ear={x:0,y:0,z:0};
     // Keep the strongest material on the path. A thin railing must not
     // conceal a solid wall farther along the same ray, in either direction.
     this.accept=(c,entry,exit)=>{
@@ -45,6 +67,24 @@ export class Acoustics {
     this.cover=0;
     world.raycast(listener.x,listener.y,listener.z,dx/d,dy/d,dz/d,d-.075,null,this.hit,this.accept);
     return this.cover;
+  }
+
+  // Patrols and beacon squads listen to the same surface path as the
+  // player. The distance budget still depends on stance and difficulty,
+  // independently of the local volume setting and stereo mix.
+  audibility(world,p,height,source,radius,kind) {
+    const dx=source.x-p.x,dy=source.y-p.y,dz=source.z-p.z;
+    const distance=Math.hypot(dx,dy*1.4,dz);
+    if(!(radius>0) || distance>radius) return -1;
+    if(kind==='step' || kind==='thud') {
+      const ear=this.ear;
+      ear.x=p.x;ear.y=p.y+height;ear.z=p.z;
+      const rise=source.y+soleHeight-ear.y;
+      const cover=this.obstruction(world,ear,dx,rise,dz,Math.hypot(dx,rise,dz));
+      radius*=1-.35*cover;
+    } else if(kind!=='shot' && kind!=='blast' && distance>radius*.65 &&
+      !world.lineClear(source.x,source.y+1,source.z,p.x,p.y+height,p.z,null,this.hit)) return -1;
+    return 1-distance/radius;
   }
 
   sample(world,listener,pos,ref=16,lift=0) {
@@ -75,7 +115,7 @@ export class Acoustics {
   }
 
   step(world,listener,pos,strength) {
-    const s=this.sample(world,listener,pos,16,.12);
+    const s=this.sample(world,listener,pos,16,soleHeight);
     const fall=clamp(1-s.dist/(10+19*strength),0,1);
     s.vol=1.3*Math.pow(fall,1.6)*s.gain;
     s.lp=Math.min(s.lp,clamp(17000*Math.exp(-s.dist/24),2600,17000));

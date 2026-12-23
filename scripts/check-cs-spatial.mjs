@@ -76,6 +76,7 @@ export async function checkGroundContacts(page) {
   const rows=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT,p=g.player,audio=g.sound,f=g.fx.prints,world=g.world;
     const saved={mode:g.mode,muted:audio.muted,init:audio.init,down:g.input.down};
+    const hearing=g.enemies.hearNoise,heard=[];
     const start=g.map.nav.nodes.find(q=>q.y===0 && Array.from({length:27},(_,j)=>q.z-j*.4)
       .every(z=>world.bodyFree(q.x,0,z,.63,2) && [-.55,0,.55].every(dx=>world.skySurface(q.x+dx,z)===0)));
     if(!start) throw Error('No open lane for contact checks');
@@ -85,6 +86,10 @@ export async function checkGroundContacts(page) {
     try {
       g.setMode('classic');g.beginLevel(1,'new');g.state='playing';
       const tape=g.replay.tape,actor=g.enemies.list[0];
+      g.enemies.hearNoise=function(point,radius,kind,weight) {
+        if(kind==='step') heard.push({time:g.time,point:point.clone(),radius,weight});
+        return hearing.call(this,point,radius,kind,weight);
+      };
       // Keep the rest of the patrol at spawn while simulating one actor.
       const sample=(who,key,pace)=>{
         const player=who==='player',b=player?p.body:actor.body;
@@ -99,7 +104,7 @@ export async function checkGroundContacts(page) {
         if(pace==='low') p.crouch();
         const from=g.time;
         g.input.down=k=>k===key || pace==='low' && k==='KeyC' || pace==='run' && k==='ShiftLeft';
-        tape.sounds.length=0;tape.surfaces.prints.length=0;
+        tape.sounds.length=0;tape.surfaces.prints.length=0;heard.length=0;
         for(let i=0;i<160 && b.pos.distanceTo(start)<8;i++) {
           const dt=1/60;
           if(player) {
@@ -120,13 +125,21 @@ export async function checkGroundContacts(page) {
             Math.hypot(s.x-m.x,s.z-m.z)>.0001 || i>0 &&
               (s.foot===steps[i-1].foot || s.time-steps[i-1].time<.119);
         });
-        rows.push({who,key,pace,base:floor.mat,noise:p.noiseLevel(),strength:p.loud,
+        const audible=player && pace!=='low';
+        const mismatch=heard.filter(({time,point,radius,weight},i)=>{
+          const s=steps[i];
+          return !s || s.time!==time || point.distanceTo(s)>.0001 || !(weight>0 && weight<=1) ||
+            radius!==(pace==='run'?17:8)*(s.value==='metal'?1.25:1);
+        });
+        rows.push({who,key,pace,base:steps.at(-1)?.value,noise:p.noiseLevel(),strength:heard.at(-1)?.radius??0,
+          mismatch:mismatch.length,heard:heard.length,expected:audible?steps.length:0,
           steps:steps.length,marks:marks.length,errors:errors.length});
       };
       sample('player','KeyW','walk');sample('player','KeyS','walk');
       sample('player','KeyW','run');sample('player','KeyW','low');
       sample('patrol','KeyS','variable');
     } finally {
+      g.enemies.hearNoise=hearing;
       g.input.down=saved.down;
       if(g.state==='playing') g.pause();
       g.toMenu();g.setMode(saved.mode);audio.init=saved.init;audio.muted=saved.muted;
@@ -136,6 +149,7 @@ export async function checkGroundContacts(page) {
   });
   for(const r of rows) {
     assert.ok(r.steps>=4 && r.steps===r.marks && !r.errors,JSON.stringify(r));
+    assert.ok(r.heard===r.expected && !r.mismatch,JSON.stringify(r));
     if(r.who==='player') {
       const radius=(r.pace==='low'?0:r.pace==='run'?17:8)*(r.base==='metal'?1.25:1);
       assert.equal(r.strength,radius);

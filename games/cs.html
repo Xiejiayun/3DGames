@@ -1284,7 +1284,7 @@ import { tracerArrival } from './assets/cs/replay-tracer.js';
 import { movePuff, moveSpark, placePuff } from './assets/cs/particles.js';
 import { Detonations } from './assets/cs/detonations.js';
 import { Cases } from './assets/cs/cases.js';
-import { Acoustics, SpatialLimiter } from './assets/cs/acoustics.js';
+import { Acoustics, NoiseMeter, SpatialLimiter } from './assets/cs/acoustics.js';
 import { FootstepCues } from './assets/cs/footstep-cues.js';
 import { TacticalPlot, drawDistrict, isOverpass, drawHeight } from './assets/cs/tactical-map.js';
 import { SUPPLY_COLORS, SUPPLY_KEYS, supplyIcon, canCollect, supplyRoute, caseAmmo, caseContents } from './assets/cs/supplies.js';
@@ -1338,6 +1338,11 @@ const CFG = {
   cont: { L40: 12.2, L20: 6.1, W: 2.44, H: 2.6 },
 };
 const FALL_V0 = Math.sqrt(2 * CFG.gravity * CFG.fall.safe);
+function stepRadius(mat,sprint) {
+  const n=CFG.noise;
+  return (sprint?n.sprint:n.walk)*(mat==='metal'?n.metal:1);
+}
+
 function landingRadius(drop) {
   const {land,hardLand}=CFG.noise, {hard,safe}=CFG.fall;
   return lerp(land,hardLand,clamp((drop-hard)/(safe-hard),0,1));
@@ -6410,6 +6415,7 @@ class Player {
     };
     this.eye = new THREE.Vector3();
     this.routeFeet = new THREE.Vector3();
+    this.meter=new NoiseMeter();
     this.hitPose = new HitPose();
     this.avatar = new PlayerPose(this,poseRig);
     this.headroom=new Headroom();
@@ -6440,9 +6446,10 @@ class Player {
     this.eyeH = P.eyeStand; this.stepOff = 0; this.tilt = 0;
     this.landStart=this.landPeak=this.landDip=0; this.landedAt=-Infinity;
     this.recoil.reset();
-    this.shake = 0; this.bob = 0; this.bobAmp = 0; this.coyote = 0; this.sinceHit = 99; this.stepDist = 0;
+    this.shake = 0; this.bob = 0; this.bobAmp = 0; this.coyote = 0; this.sinceHit = 99;
     this.deathT = 0; this.lookRateX = 0; this.lookRateY = 0; this.speed = 0;
-    this.regen = false; this.stagger = 0; this.tiltKick = 0; this.beatT = 0; this.loud = 0; this.loudAt = -9;
+    this.regen = false; this.stagger = 0; this.tiltKick = 0; this.beatT = 0;
+    this.meter.reset();
     this.eye.set(s.x, s.y + P.eyeStand, s.z);
   }
 
@@ -6470,24 +6477,26 @@ class Player {
   get recY() { return this.recoil.yaw; }
   addRecoil(v, h, time) { this.recoil.kick(time, v * DEG, h * DEG); }
   addCash(n) { this.cash += n; this.game.ui.cashBump(); }
-  surface() { const c = this.body.groundCol; return c ? c.mat : 'concrete'; }
   footfall() {
     const g=this.game, avatar=this.avatar;
     const step=g.groundContact(avatar.rig.gait,avatar.phase);
     if(!step || step.landing) return;
     const k=(this.sprinting ? 1 : this.crouching ? .28 : .62)*Math.min(1,this.speed/1.3);
-    g.sound.footstep({mat:g.map.footMaterial(this.body,step),k,
-      local:true,pos:step.point,foot:step.foot});
+    const mat=g.map.footMaterial(this.body,step);
+    g.sound.footstep({mat,k,local:true,pos:step.point,foot:step.foot});
+    if(!this.crouching && this.speed>.6) {
+      // A shorter stride gives more contacts per metre. Keep the patrol's
+      // suspicion per metre comparable while letting it hear each boot.
+      const weight=stepLength(this.speed)/(this.sprinting?2.5:2.05);
+      this.noise(stepRadius(mat,this.sprinting),'step',step.point,weight);
+    }
   }
-  noise(radius, kind) {
+  noise(radius, kind, source=this.body.pos, weight=1) {
     const g = this.game;
-    if (radius >= this.loud || g.time - this.loudAt > 0.55) { this.loud = radius; this.loudAt = g.time; }
-    g.enemies.hearNoise(this.body.pos, radius, kind);
+    this.meter.note(g.time,radius);
+    g.enemies.hearNoise(source,radius,kind,weight);
   }
-  noiseLevel() {
-    if (this.game.time - this.loudAt > 0.55) return 0;
-    return this.loud > 22 ? 3 : this.loud > 9.5 ? 2 : this.loud > 0.5 ? 1 : 0;
-  }
+  noiseLevel() { return this.meter.level(this.game.time); }
 
   // The falling camera keeps moving after control stops. Settle the
   // last step, sprint, recoil and impact instead of freezing the offsets
@@ -6561,13 +6570,12 @@ class Player {
       }
     }
 
-    const fromX=b.pos.x, fromZ=b.pos.z;
     movePlayer(g.world,b,wx*speed,wz*speed,acc,dt,this.shield>0 ? null : g.enemies.list);
     if(g.rangeMode) g.range.round.constrain(b);
     if (b.landed > 3) {
       const F = CFG.fall, drop = (b.landed * b.landed) / (2 * CFG.gravity);
       this.landedAt=g.time; this.landStart=this.landDip; this.landPeak=Math.min(.24,b.landed*.011);
-      this.stepDist=0; g.landing(b);
+      g.landing(b);
       if (drop > F.safe + 1e-6) {
         const dmg = (drop - F.safe) * F.perM; this.takeDamage(dmg, 'fall', null, '');
         this.stagger = clamp(0.35 + dmg / 60, 0.4, 1.1); this.tiltKick = (Math.random() < 0.5 ? -1 : 1) * clamp(dmg / 220, 0.03, 0.13);
@@ -6585,17 +6593,6 @@ class Player {
     }
 
     this.speed = Math.hypot(b.vel.x, b.vel.z);
-    if (b.onGround && this.speed > 0.6) {
-      const travel=Math.hypot(b.pos.x-fromX,b.pos.z-fromZ);
-      // AI hearing uses distance travelled, independent of stance changes
-      // and how many individual boots the player hears.
-      this.stepDist += travel;
-      const stride = this.sprinting ? 2.5 : this.crouching ? 1.5 : 2.05;
-      if (this.stepDist > stride) {
-        this.stepDist -= stride; const mat = this.surface(), N = CFG.noise, k = mat === 'metal' ? N.metal : 1;
-        if (this.sprinting) this.noise(N.sprint * k, 'step'); else if (!this.crouching) this.noise(N.walk * k, 'step');
-      }
-    }
 
     this.eyeH = damp(this.eyeH, this.crouching ? P.eyeCrouch : P.eyeStand, 12, dt);
     this.tilt = damp(this.tilt, this.tiltKick * 0.35, 10, dt);
@@ -7848,7 +7845,7 @@ class Enemy {
     }
   }
 
-  hear(x, y, z, loud, kind) {
+  hear(x, y, z, loud, kind, weight=1) {
     if (this.sees || (this.state === 'evade' && kind !== 'blast')) return;
     // The bang can prompt a search but does not supersede a fresh sighting.
     if (kind === 'blast' && this.hasLast && this.lostT < 6) return;
@@ -7865,7 +7862,7 @@ class Enemy {
       A.say(this, 'c.shots'); return;
     }
     this.noise.set(x, y, z);
-    this.susp += kind === 'step' ? 0.45 + 0.5 * loud : 0.7 + 0.3 * loud;
+    this.susp += kind === 'step' ? weight*(0.45 + 0.5 * loud) : 0.7 + 0.3 * loud;
     this.game.hint('heard');
     if (this.guard) {
       this.watchYaw = yawTo(x - b.pos.x, z - b.pos.z); this.watchT = 8;
@@ -8586,6 +8583,7 @@ class EnemyAI {
   constructor(game) {
     this.game = game; this.nav = game.map.nav; this.coverPoints = game.map.coverPoints;
     this.list = []; this._hit = { enemy: null, t: 0, zone: '' }; this.glowTex = game.map.M.glowTex;
+    this.hearing = new Acoustics();
     this.bodyRay = new THREE.Raycaster();
     this.bodyHits = [];
     this.faction = 't'; this.rifle = 'ak'; this.level = levelDef(1);
@@ -8668,17 +8666,14 @@ class EnemyAI {
     return this._hit;
   }
 
-  hearNoise(pos, radius, kind = 'step') {
+  hearNoise(pos, radius, kind = 'step', weight=1) {
     if (this.game.signalMode) return this.game.signal.squad.hear('home',pos,radius,kind);
-    const W = this.game.world, r0 = radius * this.tune.hear, big = kind === 'shot' || kind === 'blast';
-    if (!(r0 > 0)) return;
+    const range=radius*this.tune.hear;
     for (const e of this.list) {
-      if (!e.alive) continue;
-      const p = e.body.pos, dx = pos.x - p.x, dy = (pos.y - p.y) * 1.4, dz = pos.z - p.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (d > r0) continue;
-      let r = r0;
-      if (!big && d > r0 * 0.65 && !W.lineClear(pos.x, pos.y + 1.0, pos.z, p.x, p.y + 1.6, p.z)) r = r0 * 0.65;
-      if (d <= r) e.hear(pos.x, pos.y, pos.z, 1 - d / r, kind);
+      if (!e.alive || e.sees) continue;
+      const height=kind==='step'||kind==='thud' ? 1.5-e.kneelK*.4 : 1.6;
+      const heard=this.hearing.audibility(this.game.world,e.body.pos,height,pos,range,kind);
+      if(heard>=0) e.hear(pos.x,pos.y,pos.z,heard,kind,weight);
     }
   }
   hearShot(pos, radius) { this.hearNoise(pos, radius, 'shot'); }
@@ -8719,12 +8714,13 @@ class EnemyAI {
   footfall(e,drop=0,step) {
     const g = this.game, p = step?.point ?? e.body.pos;
     const v=e.speedNow;
+    const mat=drop ? null : g.map.footMaterial(e.body,step);
     if(g.signalMode) {
-      const radius=drop ? landingRadius(drop) : v>4.4 ? CFG.noise.sprint : CFG.noise.walk;
-      g.signal.squad.hear(e.team,e.body.pos,radius,drop?'thud':'step');
+      const radius=drop ? landingRadius(drop) : stepRadius(mat,v>4.4);
+      g.signal.squad.hear(e.team,p,radius,drop?'thud':'step');
     }
     const spatial=drop ? g.landing(e.body)
-      : g.sound.footstep({mat:g.map.footMaterial(e.body,step),k:v>3.3 ? .95 : v>2.3 ? .68 : .55,pos:p,foot:step?.foot});
+      : g.sound.footstep({mat,k:v>3.3 ? .95 : v>2.3 ? .68 : .55,pos:p,foot:step?.foot});
     if (e.team!=='home') g.ui.steps.hear(g,p,spatial);
   }
   scanThreats() {

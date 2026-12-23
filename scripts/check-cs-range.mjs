@@ -56,6 +56,14 @@ export async function checkRange(page) {
             }
           shoot(round.targets[round.active]);
           check(round.points===3 && round.bulls===1 && round.active===1,'opening shot');
+          const marker=ui.el.hit,arm=marker.querySelector('i');
+          check(marker.classList.contains('precise') && Number(marker.style.opacity)>0,'center marker');
+          for(const side of ['::before','::after']) {
+            const segment=getComputedStyle(arm,side);
+            const fraction=parseFloat(segment.width)/(segment.width.endsWith('%') ? 100 : arm.offsetWidth);
+            check(segment.backgroundColor===getComputedStyle(marker).color &&
+              fraction>0 && fraction<.5,'clear sight center');
+          }
           const first=range.samples[0];
           check(Math.hypot(first.aim.side,first.aim.height)<.001 && first.view==='ads' &&
             first.burst===1 && first.stance==='stand','opening sight line');
@@ -67,6 +75,7 @@ export async function checkRange(page) {
           w.select('pistol');advance(12);i.ads=true;advance(6);
           shoot(round.targets[round.active],.36);
           check(round.points===4 && round.streak===2,'outer ring');
+          check(!marker.classList.contains('precise') && Number(marker.style.opacity)>0,'outer marker');
           // The carriage follows the plate, but its rail stays put.
           // Neither should turn into a scoring hit or a hole on the wall.
           for(const q of round.targets) {

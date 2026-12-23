@@ -400,6 +400,7 @@ export async function checkCombat(page) {
     for (let k=0; k<12; k++) w.update(1/60);
     check(w.smokes===1 && g.grenades.list.length===1, 'throw after death');
     begin();
+    g.ui.hideOverlays();
     const markers=()=>[...document.querySelectorAll('.ni.on')];
     const at=(x,z,fuse)=>{
       const grenade=g.grenades.spawn('frag',p.eye.x+x,p.eye.y,p.eye.z+z,0,0,0);
@@ -413,11 +414,14 @@ export async function checkCombat(page) {
     const [hot,other]=markers();
     check(markers().length===2 && hot.classList.contains('hot') && !other.classList.contains('hot'),'clustered grenade bearings');
     check(hot.querySelector('.count').textContent==='×2' && hot.querySelector('b').textContent==='4 m','nearest fuse');
-    const progress=()=>parseFloat(hot.style.getPropertyValue('--fuse'));
+    const dial=()=>getComputedStyle(hot.querySelector('.ic'),'::after');
+    const progress=()=>parseFloat(dial().getPropertyValue('--angle'));
+    check(dial().clipPath.startsWith('polygon(') && dial().borderTopColor===getComputedStyle(hot).color,'visible fuse');
+    const initial=dial().clipPath;
     const turn=progress(), rotation=hot.style.transform;
     p.yaw+=.3;
     g.grenades.update(.03); g.ui.blasts.update(g);
-    check(progress()<turn && rotation!==hot.style.transform,'turn or countdown');
+    check(progress()<turn && dial().clipPath!==initial && rotation!==hot.style.transform,'turn or countdown');
     check(g.replay.tape.sounds.some(e=>e.kind==='tick' && e.value && e.x===urgent.x),'hot fuse cue');
     urgent.done=true; g.ui.blasts.update(g);
     check(!hot.classList.contains('hot') && hot.querySelector('.count').hidden,'group did not separate');

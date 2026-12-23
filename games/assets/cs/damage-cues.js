@@ -14,6 +14,31 @@ export function recentDamage(events,time,selected=[]) {
   return selected;
 }
 
+// Bake the soft edge once. Stretching the square to the viewport preserves
+// the elliptical falloff and the clear center, including after a resize.
+export function setupVignette(canvas) {
+  const draw=()=>{
+    const ctx=canvas.getContext('2d');
+    const r=canvas.width/2,edge=r*Math.SQRT2;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const fade=ctx.createRadialGradient(r,r,edge*.42,r,r,edge*1.35);
+    fade.addColorStop(0,'rgba(190,12,6,0)');
+    fade.addColorStop(1,'rgba(190,12,6,.85)');
+    ctx.fillStyle=fade;
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+  };
+  canvas.addEventListener('contextrestored',draw);
+  draw();
+}
+
+// The three strokes share the same center and sweep about 46°, 25° and
+// 7°. Stroke thickness is independent of the HUD radius on small screens.
+const arc=`<svg viewBox="0 0 200 200" aria-hidden="true">
+  <path d="M61 7.92 A100 100 0 0 1 139 7.92" stroke="#ff3826ab"/>
+  <path d="M78 2.45 A100 100 0 0 1 122 2.45" stroke="#ff492e"/>
+  <path d="M94 .18 A100 100 0 0 1 106 .18" stroke="#ffe5ce"/>
+</svg>`;
+
 export class DamageCues {
   constructor(root) {
     this.root=root;
@@ -23,6 +48,7 @@ export class DamageCues {
       const el=document.createElement('div');
       el.className='dd';
       el.appendChild(document.createElement('i'));
+      el.insertAdjacentHTML('beforeend',arc);
       return el;
     });
     this.reset();

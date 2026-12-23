@@ -30,7 +30,7 @@ startDownloads();
   --c-overlay:rgba(3,6,11,.58); --c-overlay-deep:rgba(3,6,11,.68);
   --c-glass-a:rgba(120,160,205,.18); --c-glass-b:rgba(14,22,34,.60);
   --c-glass-line:rgba(170,210,255,.28); --c-glass-hi:rgba(255,255,255,.22);
-  --c-blood:rgba(190,12,6,.85); --c-white-flash:rgba(255,244,220,.9);
+  --c-white-flash:rgba(255,244,220,.9);
   --c-black:#000;
   --font:"Segoe UI","Helvetica Neue","Roboto","Noto Sans","Microsoft YaHei","PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Source Han Sans SC",Arial,sans-serif;
   --mono:"Consolas","SFMono-Regular","Menlo","DejaVu Sans Mono",monospace;
@@ -89,11 +89,21 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
   font:700 11px var(--mono);letter-spacing:0;color:#ffe0a0}
 #hp-wait:not([hidden])+span{visibility:hidden}
 #hp-wait i{position:relative;width:14px;height:14px;border-radius:50%;
+  box-shadow:inset 0 0 0 2px #536170;
   background:linear-gradient(currentColor,currentColor) center/6px 2px no-repeat,
     linear-gradient(currentColor,currentColor) center/2px 6px no-repeat,#091422}
-#hp-wait i::before{content:"";position:absolute;inset:0;border-radius:50%;
-  background:conic-gradient(currentColor var(--wait),#536170 var(--wait));
-  mask:radial-gradient(closest-side,transparent 60%,#000 72%)}
+/* Clip a circular border at the current time. Four points spaced at
+   most a quarter-turn apart put every outer chord beyond the ring. */
+#hp-wait i::before,.reticle.loading::after,.ni .ic::after{
+  content:"";position:absolute;inset:0;box-sizing:border-box;border-radius:50%;
+  --q1:min(var(--angle),.25turn);--q2:min(var(--angle),.5turn);--q3:min(var(--angle),.75turn);
+  clip-path:polygon(50% 50%,50% -30%,
+    calc(50% + 80% * sin(var(--q1))) calc(50% - 80% * cos(var(--q1))),
+    calc(50% + 80% * sin(var(--q2))) calc(50% - 80% * cos(var(--q2))),
+    calc(50% + 80% * sin(var(--q3))) calc(50% - 80% * cos(var(--q3))),
+    calc(50% + 80% * sin(var(--angle))) calc(50% - 80% * cos(var(--angle))))
+}
+#hp-wait i::before{--angle:var(--wait);--rim-size:2px;border:var(--rim-size) solid currentColor}
 .bar{position:relative;flex:1;height:9px;background:var(--c-track);border:1px solid var(--c-line);overflow:hidden;
   transform:skewX(-16deg)}
 .fill{position:absolute;left:0;top:0;bottom:0;width:100%;transform-origin:0 50%;transition:transform .16s ease-out}
@@ -163,11 +173,12 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 .reticle .r{left:var(--space)}
 .reticle .d{width:var(--cross-dot);height:var(--cross-dot);translate:-50% -50%;border-radius:50%}
 .reticle:is(.aiming,.loading,[data-pattern=dot]) i:not(.d){display:none}
-.reticle.loading::after{content:"";position:absolute;left:-22px;top:-22px;width:44px;height:44px;border-radius:50%;
-  background:radial-gradient(closest-side,#06121ee6 80%,transparent 83% 93%,#06121ee6 96%),
-    conic-gradient(#ffca5f var(--loaded),#24303cd9 var(--loaded));
-  mask:radial-gradient(closest-side,transparent 74%,#000 77% 97%,transparent)}
+.reticle.loading::before,.reticle.loading::after{content:"";position:absolute;inset:-21px auto auto -21px;
+  width:42px;height:42px;box-sizing:border-box;border-radius:50%;border:3px solid #24303c}
+.reticle.loading::before{box-shadow:0 0 0 1px #06121ee6,inset 0 0 0 1px #06121ee6}
+.reticle.loading::after{--angle:var(--loaded);color:#ffca5f;border-color:currentColor}
 @media(max-height:480px){
+  #hud:has(#interaction:not(.hidden),#center-msg.on) #crosshair.loading::before,
   #hud:has(#interaction:not(.hidden),#center-msg.on) #crosshair.loading::after{display:none}
 }
 .reticle.aiming .d{box-shadow:0 0 0 1px #061322,0 0 4px currentColor}
@@ -202,20 +213,21 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 @media(max-height:400px){
   .reticle-field{height:52px}
 }
-#hitmarker{position:absolute;left:50%;top:50%;width:0;height:0;opacity:0;color:#fff;filter:drop-shadow(0 1px 1px #000)}
-#hitmarker i{position:absolute;display:block;left:-14px;top:-1px;width:28px;height:2px;
-  background:linear-gradient(90deg,currentColor 31%,transparent 31% 69%,currentColor 69%)}
+/* Keep the center clear without rasterizing a gradient on the first hit. */
+#hitmarker{position:absolute;left:50%;top:50%;width:0;height:0;opacity:0;color:#fff;--rim:#07111eba}
+#hitmarker i{position:absolute;display:flex;justify-content:space-between;left:-14px;top:-1px;width:28px;height:2px}
+#hitmarker i::before,#hitmarker i::after{content:"";width:31%;background:currentColor}
+#hitmarker i::before,#hitmarker i::after,#hitmarker.precise::after{box-shadow:0 0 0 1px var(--rim)}
 #hitmarker i.a{transform:rotate(45deg)} #hitmarker i.b{transform:rotate(-45deg)}
 #hitmarker.kill{color:#ff6051}
 #hitmarker.kill i{width:36px;height:3px;left:-18px;top:-1.5px}
 #hitmarker.precise{color:#ffdb77}
 #hitmarker.precise::after{content:"";position:absolute;top:-18px;left:-3px;width:6px;height:6px;transform:rotate(45deg);background:currentColor}
-#hitmarker.through::before{content:"";position:absolute;top:-5px;left:-18px;width:32px;height:10px;
-  border-inline:2px solid currentColor;box-sizing:content-box}
+#hitmarker.through::before{content:"";position:absolute;top:-5px;left:-18px;width:2px;height:10px;background:currentColor;
+  box-shadow:0 0 0 1px var(--rim),34px 0 currentColor,34px 0 0 1px var(--rim)}
 
 #scope{position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;display:block}
-#vignette{position:absolute;left:0;top:0;right:0;bottom:0;opacity:0;
-  background:radial-gradient(ellipse at center, transparent 42%, var(--c-blood) 135%)}
+#vignette{position:absolute;inset:0;width:100%;height:100%;opacity:0}
 #flash{position:absolute;left:0;top:0;right:0;bottom:0;opacity:0;background:var(--c-white-flash)}
 /* Leave room for the mission panel and upright elevation badges. Touch
    buttons occupy the corners, so either axis can clear their inner edges. */
@@ -227,9 +239,8 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 .dd{position:absolute;left:0;top:0;translate:-50% -50%;width:var(--span);aspect-ratio:1;
   --weight:clamp(4px,1.1vmin,6px);filter:drop-shadow(0 1px 2px #240d08);pointer-events:none}
 .dd.heavy{--weight:clamp(6px,1.5vmin,9px)}
-.dd::before{content:"";position:absolute;inset:0;border-radius:50%;
-  background:conic-gradient(#ffe5ce,#ff5343 4deg,#ff3020ad 12deg,transparent 23deg 337deg,#ff3020ad 348deg,#ff5343 356deg,#ffe5ce);
-  mask:radial-gradient(closest-side,transparent calc(100% - var(--weight) - 1px),#000 calc(100% - var(--weight)),#000 calc(100% - 1px),transparent)}
+.dd svg{position:absolute;left:0;top:calc(var(--weight)*.5);width:100%;height:100%;overflow:visible;fill:none}
+.dd path{stroke-width:var(--weight);vector-effect:non-scaling-stroke}
 .dd i{position:absolute;top:-18px;left:50%;translate:-50% 0;display:grid;place-items:center;width:17px;height:15px;
   border-radius:4px;background:#251318f0;box-shadow:inset 0 0 0 1px #ff8567}
 .dd i::before{content:"";width:10px;height:7px;background:#fff4db;clip-path:polygon(50% 0,100% 100%,0 100%)}
@@ -247,15 +258,23 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 .fb.regen i{background:var(--c-ok)}
 #nade-inds{position:absolute;left:50%;top:50%;width:0;height:0}
 .ni{--warn:#ffc45c;position:absolute;left:-20px;top:-20px;width:40px;height:40px;display:none;
-  color:var(--warn);filter:drop-shadow(0 1px 2px #0009)}
+  color:var(--warn)}
 .ni.on{display:block}
 .ni .ar{position:absolute;left:13px;top:-9px;width:0;height:0;border-left:7px solid transparent;
   border-right:7px solid transparent;border-bottom:7px solid currentColor}
 .ni .in{position:absolute;inset:0}
 .ni .ic{width:100%;height:100%;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
-  border-radius:50%;background:conic-gradient(currentColor var(--fuse),#394454 var(--fuse));box-shadow:0 0 0 1px #091221}
+  border-radius:50%;background:#394454;box-shadow:0 0 0 1px #091221,0 2px 4px #0009}
 .ni .ic::before{content:"";position:absolute;inset:3px;border-radius:50%;background:#0b1420}
+.ni .ic::after{--angle:var(--fuse);border:3px solid currentColor}
 .ni .ic svg{position:relative;width:16px;height:16px}
+@supports not (width:calc(1px * sin(1turn))){
+  #hp-wait i::before,.reticle.loading::after,.ni .ic::after{
+    clip-path:none;border-color:transparent;
+    background:conic-gradient(currentColor var(--angle),transparent var(--angle)) border-box no-repeat;
+    mask:radial-gradient(closest-side,transparent calc(100% - var(--rim-size,3px)),#000 calc(101% - var(--rim-size,3px)))
+  }
+}
 .ni b{position:relative;font:700 10px/11px var(--mono);letter-spacing:-.05em;color:#fff}
 .ni .count{position:absolute;top:-2px;right:-9px;padding:1px 3px;border-radius:5px;background:var(--warn);color:#101621;
   font:700 10px/12px var(--mono);box-shadow:0 0 0 1px #091221}
@@ -627,7 +646,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
 <!-- ───────── HUD ───────── -->
 <div id="hud" class="hidden" aria-hidden="true">
   <canvas id="scope"></canvas>
-  <div id="vignette"></div>
+  <canvas id="vignette" width="192" height="192" aria-hidden="true"></canvas>
   <div id="flash"></div>
   <div id="radar-wrap"><canvas id="radar" width="376" height="376"></canvas></div>
   <div id="zone"></div>
@@ -1158,7 +1177,7 @@ import { movePlayer, Recoil, recoverSpread } from './assets/cs/handling.js';
 import { CameraSettings } from './assets/cs/camera-settings.js';
 import { Reticle } from './assets/cs/reticle.js';
 import { BLAST, BlastIndicators, blastExposure, blastFlash, blastGlow } from './assets/cs/blast-warnings.js';
-import { DamageCues } from './assets/cs/damage-cues.js';
+import { DamageCues, setupVignette } from './assets/cs/damage-cues.js';
 import { ClassicSearch } from './assets/cs/search.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
 import { ActorShadows } from './assets/cs/actor-shadows.js';
@@ -8398,6 +8417,7 @@ class UIManager {
       foeBars: $('foe-bars'), nadeInds: $('nade-inds'),
     };
     this.rctx = this.el.radar.getContext('2d');
+    setupVignette(this.el.vig);
     this.steps = new FootstepCues();
     this.helpPanel = this.el.help.querySelector('.help-panel');
     this.slots = {};

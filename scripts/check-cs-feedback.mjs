@@ -24,9 +24,10 @@ export async function checkRecoveryTimer(page) {
         const box=timer.getBoundingClientRect(),bar=ui.el.hpFill.parentNode.getBoundingClientRect();
         check(box.width>0 && box.right<bar.left && width===bar.width,'timer displaces HP');
         step(49);
-        check(parseFloat(timer.style.getPropertyValue('--wait'))<1,'wait');
+        const dial=()=>getComputedStyle(timer.querySelector('i'),'::before');
+        check(parseFloat(dial().getPropertyValue('--angle'))<1 && dial().clipPath.startsWith('polygon('),'wait');
         hit(10);
-        check(parseFloat(timer.style.getPropertyValue('--wait'))===1,'second hit');
+        check(parseFloat(dial().getPropertyValue('--angle'))===1,'second hit');
         step(delay*40-1);
         check(p.health===70 && timer.textContent==='1s' && !timer.hidden,'before boundary');
         step(1);
@@ -122,6 +123,7 @@ export async function checkReloadCue(page) {
     const check=(ok,name)=>{if(!ok) throw Error('Reload cue · '+name);};
     const active=el=>el.classList.contains('loading');
     const progress=el=>parseFloat(el.style.getPropertyValue('--loaded'));
+    const ring=el=>getComputedStyle(el,'::after');
     const step=(n,dt=.025)=>{for(let i=0;i<n;i++) g.advancePlay(dt); ui.update(dt);};
     g.sound.init=()=>{};g.sound.ready=false;g.enemies.update=()=>{};
     try {
@@ -138,8 +140,8 @@ export async function checkReloadCue(page) {
           w.reload();ui.update(0);
           const start=title.textContent;
           check(active(cross) && active(ammo) && progress(cross)===0 && !start.includes('{'),id+' start');
-          const mask=getComputedStyle(cross,'::after');
-          check(mask.maskImage.includes('radial-gradient') && mask.backgroundImage.includes('conic-gradient'),id+' ring');
+          check(ring(cross).clipPath.startsWith('polygon(') && ring(cross).borderTopWidth==='3px',id+' ring');
+          const empty=ring(cross).clipPath;
           const model=w.models[id], palm=model.lh.children[0], point=p.eye.clone();
           const settled=()=>[model.lh,model.mag].every(node=>node.position.lengthSq()<1e-10 && Math.abs(node.quaternion.w)>.99999);
           let last=0,checks=0,grip,travel=0;
@@ -149,6 +151,7 @@ export async function checkReloadCue(page) {
             const at=progress(cross);
             check(at>last && at<1 && Math.abs(at-w.reloadProgress)<.0001,id+' progress at '+w.reloadT);
             check(Math.abs(at-parseFloat(ammo.style.getPropertyValue('--reload'))/100)<.001,id+' bar');
+            if(checks===12) check(ring(cross).clipPath!==empty,id+' painted progress');
             if(at>=.15 && at<=.58) {
               // Project the physical contact point back into the moving
               // magazine. A wrist turn must not let the palm slide off it.
@@ -192,7 +195,8 @@ export async function checkReloadCue(page) {
       step(100);g.replay.open();g.replay.play(false);
       const replay=ui.$('replay-aim');
       const seek=t=>{g.replay.seek(t-g.replay.track.startTime);g.replay.update(performance.now(),'low');};
-      seek(at);check(active(replay) && Math.abs(progress(replay)-ready)<.025,'seek loaded portion');
+      seek(at);check(active(replay) && Math.abs(progress(replay)-ready)<.025 &&
+        ring(replay).clipPath.startsWith('polygon('),'seek loaded portion');
       const copy=node=>g.replay.world.targets[g.replay.tape.nodes.indexOf(node)];
       check(copy(gun.mag).position.distanceTo(mag)<.04 && copy(gun.lh).position.distanceTo(hand)<.04,'seek reload pose');
       seek(paused);check(!active(replay),'seek throw');
@@ -232,8 +236,16 @@ export async function checkCrossfire(page) {
       for(let k=0;k<8;k++) {steps(1);shot(-pi*.5+.01*k,0);}
       steps(1);g.ui.update(0);
       const mid=g.time,arcs=read(live);
+      const edge=g.ui.el.vig,{width,height}=edge;
+      const pixels=edge.getContext('2d').getImageData(0,0,width,height).data;
+      const alpha=(u,v)=>pixels[(Math.floor(v*height)*width+Math.floor(u*width))*4+3];
+      const vignette=alpha(.5,.5)===0 && alpha(.75,.5)===0 && alpha(0,.5)>40 &&
+        alpha(0,0)>alpha(0,.5) && Number(edge.style.opacity)>0;
       const show=live.querySelector('[data-level="1"]');
-      const solid=getComputedStyle(show,'::before').maskImage.includes('radial-gradient');
+      const arc=show.querySelector('path');
+      const ink=getComputedStyle(arc);
+      const solid=ink.stroke!=='none' && parseFloat(ink.strokeWidth)>=4 &&
+        ink.vectorEffect==='non-scaling-stroke' && arc.getTotalLength()>75;
       const pulse=Number(show.style.opacity);
       let error=0,lean=0;
       for(const yaw of [0,pi*.47,pi,-2.4,pi*7]) {
@@ -254,7 +266,7 @@ export async function checkCrossfire(page) {
       seek(.04);const early=review.hidden;
       seek(mid);const back=JSON.stringify(read(review))===JSON.stringify(arcs);
       replay.close();
-      return {arcs,solid,error,lean,frozen,faded,same,early,back,cleared:!review.childElementCount};
+      return {arcs,solid,vignette,error,lean,frozen,faded,same,early,back,cleared:!review.childElementCount};
     } finally {
       if(g.state==='replay') g.replay.close();
       g.enemies.update=update;g.state='paused';g.toMenu();g.setMode(mode);
@@ -265,6 +277,6 @@ export async function checkCrossfire(page) {
   assert.deepEqual(result.arcs.map(a=>a[1]).sort(),['-1','0','0','1']);
   assert.equal(result.arcs.filter(a=>a[2]).length,1);
   assert.ok(result.error<.005 && result.lean<.1,JSON.stringify(result));
-  for(const k of ['solid','frozen','faded','same','early','back','cleared']) assert.ok(result[k],k);
+  for(const k of ['solid','vignette','frozen','faded','same','early','back','cleared']) assert.ok(result[k],k);
   return result;
 }

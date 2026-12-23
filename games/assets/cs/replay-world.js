@@ -2,12 +2,14 @@ import * as T from 'three';
 import { SmokeVolumes, smokeBlocks } from './smoke.js';
 import { ReplayCamera } from './replay-camera.js';
 import { SupplyCases } from './supply-cases.js';
-import { flashGain, STILL_FLASH } from './weapon-pose.js';
+import { flashGain } from './weapon-pose.js';
 import { blastGlow } from './blast-warnings.js';
+import { clearLights, lightBlast, lightMuzzle, MUZZLE_TIME, PLAYER_FLASH_TIME, playerFlash, transmission } from './combat-lights.js';
 import { riseFrom } from './particles.js';
 import { CaseReplay } from './cases.js';
 
 const axis=new T.Vector3(0,0,1), delta=new T.Vector3();
+const origin=new T.Vector3();
 const lens=new T.Vector3(), observer=new T.Vector3(), forward=new T.Vector3();
 const reflectionLimit=Math.cos(Math.PI/15);
 
@@ -112,12 +114,15 @@ export class ReplayWorld {
       view.add(clone);
       if(light===game.weapons.vmFlash) this.flash=clone;
     }
-    // Preserve the world's lighting variant without replaying live FX lights.
+    // Reuse the scene's lighting variant. Reserve the player's own
+    // lamp for their gun even when several actors fire at the same time.
+    this.lights=[];
     for(const light of game.scene.children) if(light.isLight && light.visible) {
       const clone=light.clone();
       clone.intensity=0;
       world.add(clone);
       if(light===game.weapons.worldFlash) this.muzzle=clone;
+      else if(game.fx.lights.some(s=>s.light===light)) this.lights.push({light:clone});
     }
     this.scene.add(game.map.scene);
     game.renderer.shadowMap.needsUpdate=true;
@@ -213,20 +218,25 @@ export class ReplayWorld {
     }
   }
 
-  effects(frame) {
+  effects(frame,quality) {
     for(const kind in this.surfaces) this.surfaces[kind].seek(this.tape.surfaces[kind],frame.time);
     this.showHazards(frame);
     let n=0,b=0;
-    const flash=this.game.reduceMotion.matches ? STILL_FLASH : 1;
+    const still=this.game.reduceMotion.matches,eye=this.view.position;
+    const {clouds}=frame.a;
+    clearLights(this.lights);
+    for(const slot of this.lights) slot.light.visible=quality!=='low';
     if(this.muzzle) this.muzzle.intensity=0;
     for(let i=this.tape.events.length-1;i>=0;i--) {
       const e=this.tape.events[i], age=frame.time-e.time;
       if(age<0) continue;
       if(age>.5) break;
       if(e.kind==='blast') {
-        const gain=blastGlow(this.collision,this.view.position,e,frame.a.clouds,this.game.reduceMotion.matches);
+        const gain=blastGlow(this.collision,eye,e,clouds,still);
         if(!gain) continue;
+        if(age<.42 && this.lights.length) lightBlast(this.lights,e,riseFrom(this.collision,e,.6),gain,age);
         const glow=this.blast(b++);
+        glow.material.color.setHex(0xffb561);
         glow.visible=true;
         glow.position.set(e.x,riseFrom(this.collision,e,.5),e.z);
         glow.scale.setScalar(2+14*Math.sqrt(age*gain));
@@ -235,15 +245,33 @@ export class ReplayWorld {
       if(e.kind!=='line') continue;
       const barrel=this.following && e.barrel;
       const x=barrel ? barrel.x : e.ax, y=barrel ? barrel.y : e.ay, z=barrel ? barrel.z : e.az;
-      if(!e.travel && age<.06 && (barrel || !e.barrel)) {
-        const glow=this.blast(b++);
-        glow.visible=true;
-        glow.position.set(x,y,z);
-        glow.scale.setScalar(.52+age*3);
-        glow.material.opacity=flash*(1-age/.06);
-      }
       delta.set(e.bx-x,e.by-y,e.bz-z);
       const len=delta.length();
+      if(!e.travel && age<MUZZLE_TIME) {
+        origin.set(x,y,z);
+        let opacity=0;
+        if(!e.barrel) {
+          opacity=lightMuzzle(this.lights,this.collision,eye,clouds,still,origin,e.color,len,age);
+        } else if(age<PLAYER_FLASH_TIME && this.flash.intensity>0) {
+          const gain=transmission(this.collision,eye,origin,clouds)*this.flash.intensity/3.2;
+          if(this.muzzle) {
+            const {flashPower,flashPeak}=frame.a;
+            this.muzzle.position.copy(origin);
+            // The third-person barrel can be closer to the impact point.
+            const peak=barrel ? Math.min(flashPeak,flashPower*flashGain(len)) : flashPeak;
+            this.muzzle.intensity=peak*gain**2;
+          }
+          if(barrel) opacity=gain;
+        }
+        if(opacity>0) {
+          const glow=this.blast(b++);
+          glow.visible=true;
+          glow.position.copy(origin);
+          glow.material.color.setHex(barrel?0xffc27a:e.color);
+          glow.scale.setScalar(barrel ? .52+age*3 : .45+.45*(1-(1-age/MUZZLE_TIME)**2));
+          glow.material.opacity=opacity;
+        }
+      }
       // Keep even a close shot on screen for two 30 Hz playback frames.
       const travel=e.travel||0;
       const head=2.5+age*Math.min(340,(len+travel+8.5)/.075)-travel, tail=Math.max(0,head-11);
@@ -255,10 +283,6 @@ export class ReplayWorld {
       mesh.quaternion.setFromUnitVectors(axis,delta);
       mesh.scale.set(e.width,e.width,Math.max(.05,tip-tail));
       mesh.material.color.setHex(e.color);
-      if(this.muzzle && age<.06 && !e.travel) {
-        this.muzzle.position.set(x,y,z);
-        this.muzzle.intensity=100*flash*flash*flashGain(len)*(1-age/.06);
-      }
     }
     for(;n<this.lines.length;n++) this.lines[n].visible=false;
     for(;b<this.blasts.length;b++) this.blasts[b].visible=false;
@@ -324,11 +348,12 @@ export class ReplayWorld {
     this.hero.visible=this.following;
     // All actor transforms (including visibility) are restored on each sample.
     if(foe && this.following && this.chase.atEye) foe.visible=false;
-    this.flash.intensity=g.reduceMotion.matches ? Math.min(a.flash,3.2*STILL_FLASH) : a.flash;
-    if(a.flash>0) this.flash.position.fromArray(a.flashPos);
+    const fire=playerFlash(a.flashT-Math.max(0,time-a.time),g.reduceMotion.matches);
+    this.flash.intensity=3.2*fire;
+    if(fire>0) this.flash.position.fromArray(a.flashPos);
     for(const node of this.flashes) {
-      node.material.opacity=Math.min(1,this.flash.intensity/3.2);
-      if(node.visible && a.flash>0) node.material.rotation=a.flashAngle;
+      node.material.opacity=fire;
+      if(node.visible && fire>0) node.material.rotation=a.flashAngle;
     }
     for(const trail of this.trails) trail.visible=false;
     for(const color of this.colors) color.setHex(a.color);
@@ -338,7 +363,7 @@ export class ReplayWorld {
     this.showSupplies(frame,quality);
     this.brass.seek(frame,g.reduceMotion.matches,this.following ? this.collision : null);
     if(this.following) this.adjustOptics(a.clouds);
-    this.effects(frame);
+    this.effects(frame,quality);
     this.smoke.update(a.clouds||[],quality,g.reduceMotion.matches);
     r.clear();
     try {

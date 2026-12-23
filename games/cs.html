@@ -1180,6 +1180,7 @@ import { movePlayer, Recoil, recoverSpread } from './assets/cs/handling.js';
 import { CameraSettings } from './assets/cs/camera-settings.js';
 import { Reticle } from './assets/cs/reticle.js';
 import { BLAST, BlastIndicators, blastExposure, blastFlash, blastGlow } from './assets/cs/blast-warnings.js';
+import { clearLights, lightBlast, lightMuzzle, MUZZLE_TIME, PLAYER_FLASH_TIME, playerFlash, transmission } from './assets/cs/combat-lights.js';
 import { DamageCues, setupVignette } from './assets/cs/damage-cues.js';
 import { ClassicSearch } from './assets/cs/search.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
@@ -1192,7 +1193,7 @@ import { inView, clearView, exposedTorso, teammateBlocks } from './assets/cs/per
 import { placeBars } from './assets/cs/foe-bars.js';
 import { spaceTeam } from './assets/cs/spacing.js';
 import { displayedHealth, recover, recoverActor } from './assets/cs/vitals.js';
-import { SupportArm, clipMuzzle, flashGain, STILL_FLASH, alignSight, makeReticle } from './assets/cs/weapon-pose.js';
+import { SupportArm, clipMuzzle, flashGain, alignSight, makeReticle } from './assets/cs/weapon-pose.js';
 import { PierRain } from './assets/cs/weather.js';
 import { SurfaceMarks } from './assets/cs/surface-marks.js';
 import { Footprints } from './assets/cs/footprints.js';
@@ -5651,7 +5652,7 @@ class Effects {
     this.lights = [];
     for (let i = 0; i < 2; i++) {
       const light = new THREE.PointLight(0xffc27a, 0, 30, 1.8); light.position.set(0, -50, 0); scene.add(light);
-      this.lights.push({ light, t: 0, dur: 1, peak: 0 });
+      this.lights.push({light,t:0,rank:0,burst:null});
     }
     this.rain=new PierRain(scene,mulberry32(13781));
     this.rainLines=this.rain.streaks;
@@ -5667,13 +5668,17 @@ class Effects {
     this.prints.reset();
     this.bursts.length = 0;
     for (const r of this.rings) { r.t = 0; r.mesh.visible = false; }
-    for (const l of this.lights) { l.t = 0; l.light.intensity = 0; }
+    clearLights(this.lights);
     this.sLife.fill(0); this.sPos.fill(-999); this.sparkGeo.attributes.position.needsUpdate = true;
   }
 
   tracer(ax, ay, az, bx, by, bz, color = 0xffe2a8, width = 0.028, barrel = null, travel = 0) {
     this.game.replay.tape.event(this.game.time,'line',{ax,ay,az,bx,by,bz,color,width,barrel,travel});
     const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    // An actor tracer starts on the posed gun. The player has a dedicated
+    // viewmodel flash, and a penetration exit must not light a second muzzle.
+    if(!barrel && !travel) this.puff({x:ax,y:ay,z:az,life:MUZZLE_TIME,s0:.45,s1:.9,
+      add:true,glow:true,color,muzzle:{color,length:len,time:this.game.time}});
     if (len < (travel ? .05 : 1.5)) return;
     const t = this.tracers[this.tracerI]; this.tracerI = (this.tracerI + 1) % this.tracers.length;
     t.on = true; t.ox = ax; t.oy = ay; t.oz = az; t.dx = dx / len; t.dy = dy / len; t.dz = dz / len;
@@ -5704,18 +5709,10 @@ class Effects {
     p.s0 = o.s0; p.s1 = o.s1 === undefined ? o.s0 : o.s1; p.a = o.a === undefined ? 0.6 : o.a;
     p.fin = o.fin === undefined ? 0.12 : o.fin; p.fout = o.fout === undefined ? 0.55 : o.fout;
     p.spin = o.spin || 0; p.drag = o.drag || 0; p.rise = o.rise || 0;
-    p.burst = o.burst; p.flame = o.flame;
+    p.burst = o.burst; p.flame = o.flame; p.muzzle = o.muzzle;
     const source=o.burst || o.source;
     if (source) placePuff(this.game.world,source,p.sprite.position);
     return p;
-  }
-  flash(x, y, z, color, intensity, dur, dist, burst = null) {
-    let L = this.lights[0];
-    for (const l of this.lights) { if (l.t <= 0) { L = l; break; } if (l.t < L.t) L = l; }
-    L.light.color.setHex(color); L.light.position.set(x, y, z); L.light.distance = dist;
-    L.light.intensity = burst ? 0 : intensity;
-    L.peak = intensity; L.t = dur; L.dur = dur;
-    L.burst = burst;
   }
   impact(x, y, z, nx, ny, nz, col, mark=true) {
     const mat=col?.mat || 'concrete';
@@ -5747,7 +5744,7 @@ class Effects {
     const burst={x,y,z,gain:0,life:.7};
     this.bursts.push(burst);
     const world=this.game.world;
-    this.flash(x, riseFrom(world,burst,.6), z, 0xffb060, 5200, 0.42, 46, burst);
+    burst.lampY=riseFrom(world,burst,.6);
     this.puff({ x, y: y + 0.5, z, burst, life: 0.22, s0: 2, s1: 15, a: 1, add: true, glow: true, color: 0xfff0cc, fin: 0.02, fout: 0.3 });
     for (let i = 0; i < 9; i++) {
       const a = Math.random() * TAU, r = rand(0.2, 1.8);
@@ -5771,12 +5768,16 @@ class Effects {
   }
   update(dt) {
     const g=this.game, still=g.reduceMotion.matches;
+    clearLights(this.lights);
     // Test each explosion once for all its flames, ring and point light.
     for (let i=this.bursts.length-1;i>=0;i--) {
       const burst=this.bursts[i];
       burst.life-=dt;
       if (burst.life<=0) this.bursts.splice(i,1);
-      else burst.gain=blastGlow(g.world,g.camera.position,burst,g.grenades.clouds,still);
+      else {
+        burst.gain=blastGlow(g.world,g.camera.position,burst,g.grenades.clouds,still);
+        lightBlast(this.lights,burst,burst.lampY,burst.gain,.7-burst.life);
+      }
     }
     this.sparkPts.material.opacity=still ? .26 : 1;
     for (const t of this.tracers) { if (!t.on) continue; t.head += t.speed * dt; if (t.head - t.seg >= t.len) { t.on = false; t.mesh.visible = false; continue; } this._placeTracer(t); }
@@ -5791,9 +5792,21 @@ class Effects {
     if (any || this._sparkDirty) { this.sparkGeo.attributes.position.needsUpdate = true; this.sparkGeo.attributes.color.needsUpdate = true; this._sparkDirty = any; }
     this.flames.length=0;
     for (const p of this.puffs) {
-      if (!p.on) continue; p.life += dt; const k = p.life / p.max;
+      if (!p.on) continue;
+      // Actor shots are stamped at the end of the step. Avoid ageing
+      // their first flash by one full frame on slow devices.
+      p.life=p.muzzle ? Math.max(0,g.time-p.muzzle.time) : p.life+dt;
+      const k=p.life/p.max;
       if (k >= 1) { p.on = false; p.sprite.visible = false; continue; }
       const s = p.sprite, d = Math.exp(-p.drag * dt); p.vx *= d; p.vz *= d; p.vy = p.vy * d + p.rise * dt;
+      if(p.muzzle) {
+        const opacity=lightMuzzle(this.lights,g.world,g.camera.position,g.grenades.clouds,still,
+          s.position,p.muzzle.color,p.muzzle.length,p.life);
+        s.visible=opacity>0;
+        s.material.opacity=opacity;
+        s.scale.setScalar(lerp(p.s0,p.s1,1-(1-k)**2));
+        continue;
+      }
       movePuff(g.world,s.position,p,dt);
       const gain=p.burst ? p.burst.gain : still && p.flame ? .28 : 1;
       const size=lerp(p.s0,p.s1,(1-(1-k)*(1-k))*Math.sqrt(gain));
@@ -5808,12 +5821,6 @@ class Effects {
       r.mesh.visible=!still && r.burst.gain>0;
       if (!r.mesh.visible) continue;
       const s = lerp(0.6, r.max, 1 - (1 - k) * (1 - k)); r.mesh.scale.set(s, s, 1); r.mesh.material.opacity = 0.55 * (1 - k) * r.burst.gain;
-    }
-    for (const l of this.lights) {
-      if (l.t <= 0) continue;
-      l.t -= dt;
-      const peak=l.burst ? l.peak*l.burst.gain**3 : l.peak;
-      l.light.intensity = l.t > 0 ? peak * Math.pow(l.t / l.dur, 1.6) : 0;
     }
   }
   updateRain(dt) {
@@ -6731,13 +6738,14 @@ class WeaponSystem {
     this.kickR += d.kick * 1.35 * Math.exp(-13*this.sinceShot);
     P.shake = Math.max(P.shake, d.scoped ? 0.5 : 0.16);
 
-    this.flashT = 0.05;
+    this.flashT = PLAYER_FLASH_TIME;
     const mdl = this.models[this.current];
     if (mdl.flash) { mdl.flash.visible = true; mdl.flash.material.opacity = 1; mdl.flash.material.rotation = Math.random() * TAU; const s = d.flash * rand(0.8, 1.25); mdl.flash.scale.set(s, s, 1); }
     this.vmFlash.intensity = 3.2; mdl.muzzle.getWorldPosition(this.vmFlash.position);
     this.worldFlash.position.copy(mz);
     const gain=flashGain(Math.hypot(bx-mz.x,by-mz.y,bz-mz.z));
-    this.flashPeak = (d.scoped ? 420 : 240) * Math.min(gain,1-.83*this.wall);
+    this.flashPower = d.scoped ? 420 : 240;
+    this.flashPeak = this.flashPower * Math.min(gain,1-.83*this.wall);
     this.worldFlash.intensity = this.flashPeak;
 
     g.sound.shot(d.model); P.noise(d.hear, 'shot');
@@ -6926,10 +6934,11 @@ class WeaponSystem {
     }
     if (this.flashT > 0) {
       this.flashT = Math.max(0, this.flashT - Math.min(dt,this.sinceShot));
-      const k = this.flashT / 0.05 * (g.reduceMotion.matches ? STILL_FLASH : 1);
-      this.vmFlash.intensity = 3.2 * k; this.worldFlash.intensity = this.flashPeak * k * k;
+      const k=playerFlash(this.flashT,g.reduceMotion.matches);
+      this.vmFlash.intensity = 3.2 * k;
+      const visible=k>0 ? transmission(g.world,g.camera.position,this.worldFlash.position,g.grenades.clouds) : 0;
+      this.worldFlash.intensity = this.flashPeak * (k*visible)**2;
       for (const id of ['pistol', 'ar', 'sniper']) { const f = this.models[id].flash; f.material.opacity = k; if (k <= 0) f.visible = false; }
-      if (k <= 0) this.worldFlash.intensity = 0;
     }
 
     this.updateFov();
@@ -7859,10 +7868,7 @@ class Enemy {
     }
     const {x:mx,y:my,z:mz}=this.shotMuzzle(ox,oy,oz,end);
     const bx=ox+dx*end, by=oy+dy*end, bz=oz+dz*end;
-    const flash=g.reduceMotion.matches ? STILL_FLASH : 1;
     g.fx.tracer(mx, my, mz, bx, by, bz, this.role === 'sniper' ? 0xff6b5a : 0xffb070, this.role === 'sniper' ? 0.04 : 0.026);
-    g.fx.puff({ x: mx, y: my, z: mz, life: 0.07, s0: 0.5, s1: 0.95, a: flash, add: true, glow: true, color: 0xffc27a, fin: 0, fout: 0.8 });
-    g.fx.flash(mx, my, mz, 0xffb070, 170*flash*flash*flashGain(Math.hypot(bx-mx,by-my,bz-mz)), 0.08, 18);
     g.sound.shot(this.role === 'sniper' ? 'sniper' : this.ai.rifle, this.muzzle);
     this.mag--; this.kick = 1; this.lastFire = g.time;
     this.shotOrigin.copy(b.pos);

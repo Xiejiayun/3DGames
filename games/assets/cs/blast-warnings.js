@@ -1,4 +1,4 @@
-import { smokeDepth } from './smoke.js';
+import { transmission } from './combat-lights.js';
 
 export const BLAST={
   frag:{fuse:3,radius:9.5,actorRadius:10.5,warning:13},
@@ -27,12 +27,9 @@ export function blastFlash(eye,forward,x,y,z) {
 // Use the viewer's actual position, including a moving replay camera.
 // Damage, impulse and warning bearings are independent of this adjustment.
 export function blastGlow(world,eye,origin,clouds,still) {
-  const {x,y,z}=origin;
-  if(!world.lineClear(x,y,z,eye.x,eye.y,eye.z)) return 0;
-  const range=Math.min(1,Math.hypot(x-eye.x,y-eye.y,z-eye.z)/6);
-  let gain=still ? .035+.11*range : .25+.75*range;
-  if(clouds) for(const cloud of clouds) gain*=Math.exp(-smokeDepth(cloud,x,y,z,eye.x,eye.y,eye.z));
-  return gain;
+  const range=Math.min(1,Math.hypot(origin.x-eye.x,origin.y-eye.y,origin.z-eye.z)/6);
+  const gain=still ? .035+.11*range : .25+.75*range;
+  return gain*transmission(world,eye,origin,clouds,true);
 }
 
 // Armed fuel drums and grenades share the same directional display. Use

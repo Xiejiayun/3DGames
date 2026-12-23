@@ -214,7 +214,7 @@ export async function checkCloseShot(page) {
       const distance=(x,y,z)=>Math.hypot(x-eye.x,y-eye.y,z-eye.z);
       const range=distance(line.bx,line.by,line.bz);
       const clear=range-Math.max(distance(line.ax,line.ay,line.az),eye.distanceTo(line.barrel));
-      const flash=w.worldFlash.intensity;
+      const viewFlash=w.vmFlash.intensity,flash=w.worldFlash.intensity;
       const sprite=w.models[w.current].flash,angle=sprite.material.rotation,origin=w.vmFlash.position.clone();
       for(let k=0;k<24;k++) frame();
       // A later shot may move and rotate the shared flash before a seek.
@@ -230,7 +230,7 @@ export async function checkCloseShot(page) {
           throw Error('close tracer origin');
         return lamp.intensity;
       };
-      const lit=r.tape.frames.find(f=>f?.flash>0);
+      const lit=r.tape.frames.find(f=>f?.flashT>0);
       if(!lit) throw Error('missing flash sample');
       r.seek(lit.time-r.track.startTime);
       r.update(performance.now(),'low');
@@ -238,6 +238,14 @@ export async function checkCloseShot(page) {
       if(!saved.visible || saved.material===sprite.material || saved.material.rotation!==angle ||
          r.world.flash.position.distanceTo(origin)>1e-6 || sprite.material.rotation!==angle+.7)
         throw Error('first person flash used end-of-round material');
+      for(const age of [.025,.051,.012,0]) {
+        r.seek(line.time-r.track.startTime+age);
+        r.update(performance.now(),'low');
+        const k=Math.max(0,1-age/.05);
+        if(Math.abs(r.world.muzzle.intensity-flash*k*k)>.0001 ||
+           Math.abs(r.world.flash.intensity-viewFlash*k)>.0001)
+          throw Error('first-person flash duration '+age);
+      }
       const first=light();
       r.view(true);
       let follow;
@@ -259,6 +267,78 @@ export async function checkCloseShot(page) {
   for(const value of [data.flash,data.first,data.follow]) assert.ok(value>0 && value<30,JSON.stringify(data));
   assert.ok(data.reduced<=data.follow,JSON.stringify(data));
   return data;
+}
+
+export async function checkMuzzleReplay(page) {
+  const result=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,{mode,world,map,player:p,fx,replay:r}=g;
+    const motion=g.reduceMotion.mode,visible=fx.lights.map(s=>s.light.visible);
+    try {
+      g.setMode('classic');g.beginLevel(1,'new');g.state='playing';
+      g.ui.hide('start');g.ui.show('hud');
+      g.reduceMotion.mode='full';
+      const w=g.world=map.world=new world.constructor();
+      w.addBox(-1.2,0,-3,-1,3,1);
+      p.body.pos.set(0,0,0);p.yaw=p.pitch=0;p.applyCamera();p.avatar.update(0);
+      // Exercise the same pool even when the browser suite starts on low.
+      for(const {light} of fx.lights) light.visible=true;
+      let live;
+      for(let n=0;n<=23;n++) {
+        g.time=n/20;
+        g.weapons.flashT=0;
+        if(n===6 || n===12) {
+          Object.assign(g.weapons,{flashT:.05,flashPower:240,flashPeak:200});
+          if(n===12) g.grenades.clouds.push({x:0,cy:1.5,z:-2,r:2,age:1});
+          fx.tracer(-2,1.5,-1,-8,1.5,-1,0xff9864);
+          fx.tracer(0,1.5,-4,8,1.5,-4,0x8edfff);
+          fx.tracer(.1,1.45,-.4,.1,1.45,-12,0xffe2a8,.028,{x:.2,y:1.4,z:-.6});
+          fx.tracer(0,1.5,-3,0,1.5,-6,0xffe2a8,.016,null,3);
+        }
+        if(n===14) g.grenades.clouds.length=0;
+        r.tape.record(g);
+        g.time+=.02;
+        fx.update(.02);
+        if(n===6) live=fx.lights.filter(s=>s.t>0).map(s=>s.light.intensity);
+      }
+      g.finish();r.open();r.play(false);
+      const scene=r.world;
+      const sample=(time,quality='med')=>{
+        scene.render(time,quality,r.orbit);
+        const active=scene.lights.filter(s=>s.light.visible && s.light.intensity>0);
+        const halos=scene.blasts.filter(s=>s.visible);
+        return {power:active.map(s=>s.light.intensity),colors:halos.map(s=>s.material.color.getHex()),
+          hero:scene.muzzle.intensity>0?scene.muzzle.position.x:null};
+      };
+      const open=sample(.32),smoke=sample(.62),low=sample(.32,'low'),expired=sample(.4);
+      g.reduceMotion.mode='reduced';
+      const dim=sample(.32);
+      g.reduceMotion.mode='full';r.view(true);
+      const follow=sample(.32);
+      r.orbit.yaw=-.4;
+      const corner=sample(.32);
+      r.view(false);
+      const before=sample(.29),rewound=sample(.32);
+      return {live,open,smoke,low,expired,dim,follow,corner,before,rewound};
+    } finally {
+      g.reduceMotion.mode=motion;r.close();
+      g.world=map.world=world;g.pause();g.toMenu();g.setMode(mode);
+      fx.lights.forEach((s,i)=>s.light.visible=visible[i]);
+    }
+  });
+  const {live,open,smoke,low,expired,dim,follow,corner,before,rewound}=result;
+  assert.equal(live.length,1);
+  assert.deepEqual(open.colors,[0x8edfff]);
+  assert.equal(open.hero,.1);
+  assert.ok(Math.abs(open.power[0]-live[0])<.001,JSON.stringify(result));
+  assert.ok(smoke.power[0]<open.power[0]*.01 && dim.power[0]<open.power[0]*.2);
+  assert.deepEqual(low,{...open,power:[]});
+  assert.deepEqual(expired,{power:[],colors:[],hero:null});
+  assert.deepEqual(before,expired);
+  assert.equal(follow.hero,.2);
+  assert.equal(follow.colors.length,2);
+  assert.ok(corner.colors.includes(0xff9864) && corner.power.length===2,JSON.stringify(result));
+  assert.deepEqual(rewound,open);
+  return result;
 }
 
 export async function checkBlastReplay(page) {

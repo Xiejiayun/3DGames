@@ -18,7 +18,7 @@ import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
 import { exposedTorso, teammateBlocks } from '../games/assets/cs/perception.js';
 import { placeBars } from '../games/assets/cs/foe-bars.js';
 import { clipMuzzle, flashGain } from '../games/assets/cs/weapon-pose.js';
-import { Object3D, PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
+import { Object3D, PerspectiveCamera, PointLight, Quaternion, Scene, Vector3 } from 'three';
 import { Gait, stepLength } from '../games/assets/cs/gait.js';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Footprints } from '../games/assets/cs/footprints.js';
@@ -26,6 +26,7 @@ import { CaseReplay, Cases } from '../games/assets/cs/cases.js';
 import { movePuff, moveSpark, placePuff, riseFrom } from '../games/assets/cs/particles.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
 import { blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
+import { clearLights, lightBlast, lightMuzzle } from '../games/assets/cs/combat-lights.js';
 import { recentDamage } from '../games/assets/cs/damage-cues.js';
 import { displayedHealth, recover, recoverActor } from '../games/assets/cs/vitals.js';
 import { ReplayTape, reviewTargets, nearestShooter } from '../games/assets/cs/replay-tape.js';
@@ -1517,6 +1518,59 @@ test('fire and smoke start inside the room and slide along ceilings and ramps',(
   const p=new Float32Array([2,.55,0]),v=new Float32Array([4,-8,0]);
   moveSpark(w,p,v,0,16,.04);
   assert.ok(p[1]>w.hAt(ramp,p[0],p[2]) && v[1]>0 && v[0]<0);
+});
+
+test('a gun flash is visible only from the clear side of cover, with smoke and motion attenuation',()=>{
+  const w=new PhysicsWorld(),eye=new Vector3(0,1.5,0),origin=new Vector3(0,1.5,-6);
+  const slots=[{light:new PointLight()}];
+  const sample=(clouds=[],still=false,length=8,age=.02)=>{
+    clearLights(slots);
+    const opacity=lightMuzzle(slots,w,eye,clouds,still,origin,0xff9864,length,age);
+    return {opacity,power:slots[0].light.intensity};
+  };
+  const open=sample(),dim=sample([],true),near=sample([],false,.4);
+  assert.ok(open.opacity>.8 && open.power>90);
+  assert.ok(dim.opacity<open.opacity*.5 && dim.power<open.power*.2);
+  assert.ok(near.power>0 && near.power<open.power*.05);
+  const cloud={x:0,cy:1.5,z:-3,r:1};
+  const single=sample([cloud]),double=sample([cloud,cloud]);
+  assert.ok(single.power<open.power*.1 && single.opacity>double.opacity && double.power<single.power);
+  assert.deepEqual(sample([],false,8,.08),{opacity:0,power:0});
+  const wall=w.addBox(-1,0,-3.01,1,3,-3);
+  Object.assign(w.hit,{t:3,nx:1,ny:0,nz:0,col:wall});
+  const saved={...w.hit};
+  assert.deepEqual(sample(),{opacity:0,power:0});
+  assert.deepEqual({...w.hit},saved);
+  eye.x=2.1;
+  assert.deepEqual(sample(),open,'the camera can clear the corner');
+  wall.noRay=true;
+  eye.set(0,1.5,-5.8);
+  assert.ok(sample().power<.1*open.power,'a gun passing close to the camera');
+  w.addBox(-1,1,-6.01,1,2,-5.99);
+  assert.equal(sample().power,0,'embedded tip');
+  slots[0].light.visible=false;
+  origin.z=-5;
+  const low=sample();
+  assert.ok(low.opacity>0 && !low.power,'halo only on low quality');
+});
+
+test('crossfire shares two lights and cannot evict a visible explosion',()=>{
+  const w=new PhysicsWorld(),eye=new Vector3(0,1.5,0);
+  const slots=[{light:new PointLight()},{light:new PointLight()}];
+  const gun=z=>lightMuzzle(slots,w,eye,[],false,new Vector3(0,1.5,z),0x8edfff,8,.01);
+  const blast={x:1,y:.1,z:-1};
+  const positions=()=>slots.map(s=>s.light.position.z).sort((a,b)=>a-b);
+  for(const order of [[-10,-6,-3],[-3,-6,-10]]) {
+    clearLights(slots);
+    for(const z of order) gun(z);
+    assert.deepEqual(positions(),[-6,-3]);
+    lightBlast(slots,blast,.7,1,.1);
+    gun(-8);
+    assert.deepEqual(positions(),[-3,-1]);
+    assert.ok(slots.some(s=>s.burst===blast && s.light.intensity>3000));
+    clearLights(slots);
+    assert.ok(slots.every(s=>!s.t && !s.burst && !s.light.intensity));
+  }
 });
 
 test('blast glow respects camera distance, reduced motion, cover and smoke without changing exposure',()=>{

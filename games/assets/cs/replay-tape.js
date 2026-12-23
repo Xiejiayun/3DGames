@@ -452,8 +452,12 @@ export class ReplayTape extends ReplayTrack {
     frame.gap=g.ui?.reticle?.gap??8;
     const brass=g.weapons.cases;
     brass?.capture(frame,brass.ejected && frame.alive ? g.player.avatar.ejectionPort() : null);
-    frame.flash=g.weapons.vmFlash.intensity;
-    if(frame.flash>0) {
+    // Shots pin a pose. Retain the remaining time (including a partial
+    // automatic-fire step) so the lamp can fade between the 20 Hz poses.
+    frame.flashT=g.weapons.flashT||0;
+    if(frame.flashT>0) {
+      frame.flashPower=g.weapons.flashPower;
+      frame.flashPeak=g.weapons.flashPeak;
       g.weapons.vmFlash.position.toArray(frame.flashPos??=[]);
       frame.flashAngle=g.weapons.models[g.weapons.current].flash?.material.rotation??0;
     }

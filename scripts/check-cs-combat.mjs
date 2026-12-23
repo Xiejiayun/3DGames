@@ -32,7 +32,7 @@ export async function checkBlasts(page) {
         g.fx.update(.04);
         const lamp=g.fx.lights.find(l=>l.t>0 && l.burst);
         const core=g.fx.puffs.find(p=>p.on && p.burst && p.s1===15);
-        const light=lamp.light.intensity,glow=core.sprite.material.opacity;
+        const light=lamp?.light.intensity??0,glow=core.sprite.material.opacity;
         const ring=g.fx.rings.some(r=>r.mesh.visible);
         return {loss:100-p.health,bump:p.body.vel.length(),bot:300-actor.hp,
           botBump:actor.body.vel.length(),flash:g.ui.whiteK,covered,light,glow,ring};
@@ -44,6 +44,11 @@ export async function checkBlasts(page) {
         for(const [from,to] of [[c.maxY,0],[0,c.maxY]]) {
           const s=probe(m.world,[x,from+.11,z],[x,to,z]);
           check(safe(s)&&s.covered&&!s.light&&!s.glow&&!s.ring,m.key+' deck '+from+' to '+to);
+          g.fx.reset();
+          g.fx.tracer(x,from+1.42,z,x+6,from+1.42,z);
+          g.fx.update(0);
+          const muzzle=g.fx.puffs.find(p=>p.on && p.muzzle);
+          check(muzzle && !muzzle.sprite.visible && !g.fx.lights.some(s=>s.t),m.key+' flash crossed deck');
           decks.push([m.key,from,to]);
         }
         // A detonation just below the deck used to place even the
@@ -83,7 +88,7 @@ export async function checkBlasts(page) {
       g.reduceMotion.mode=motion;
       const back=test('back'),shield=test('shield');
       check(open.loss>60 && open.bump>8 && open.bot>120 && open.botBump>6 &&
-        open.flash>.5 && !open.covered,'open range');
+        open.light>0 && open.flash>.5 && !open.covered,'open range');
       check(back.loss===open.loss && !back.flash,'look away');
       check(safe(shield) && !shield.covered,'spawn shield');
       const wall=scene.addBox(-4,0,-1.05,4,.95,-.8);

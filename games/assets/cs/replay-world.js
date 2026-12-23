@@ -5,6 +5,7 @@ import { Headroom, projectView } from './camera-settings.js';
 import { FlightTrace } from './replay-flight.js';
 import { sizeLanding } from './throw-field.js';
 import { tracerHead } from './replay-tracer.js';
+import { ShotPath } from './shot-path.js';
 import { SupplyCases } from './supply-cases.js';
 import { flashGain } from './weapon-pose.js';
 import { grenadeBlink } from './grenade-flight.js';
@@ -271,6 +272,7 @@ export class ReplayWorld {
       const age=Math.max(0,frame.time-e.time);
       if(age>.5) break;
       if(e.kind!=='line') continue;
+      if(this.shot && (e.barrel || e.travel)) continue;
       const barrel=this.following && e.barrel;
       const x=barrel ? barrel.x : e.ax, y=barrel ? barrel.y : e.ay, z=barrel ? barrel.z : e.az;
       delta.set(e.bx-x,e.by-y,e.bz-z);
@@ -417,6 +419,12 @@ export class ReplayWorld {
     else if(foe) this.view=this.chase.shoulder(camera,foe,frame,orbit);
     else this.view=orbit?.enabled ? this.chase.follow(camera,this.hero,frame,orbit) : camera;
     this.following=this.view!==camera;
+    this.shot=orbit?.inspect && a.trigger && Math.abs(time-a.trigger.time)<1e-6 ? a.trigger : null;
+    if(this.shot && this.following && !this.shotPath) {
+      this.shotPath=new ShotPath(this.scene);
+      this.disposables.push(this.shotPath);
+    }
+    this.shotPath?.show(this.following && this.shot,this.view,r.domElement.clientHeight);
     if(nearHero && !this.following) foe.visible=false;
     this.hero.visible=this.following;
     // All actor transforms (including visibility) are restored on each sample.
@@ -433,7 +441,7 @@ export class ReplayWorld {
       if(tracking) this.trace.show(this.projectile,time,this.view.position);
       else this.trace.practice(a.items?.[0],Math.max(0,time-a.time),this.view.position);
     } else if(this.trace) this.trace.mesh.visible=false;
-    const fire=playerFlash(a.flashT-Math.max(0,time-a.time),g.reduceMotion.matches);
+    const fire=this.shot ? 0 : playerFlash(a.flashT-Math.max(0,time-a.time),g.reduceMotion.matches);
     this.flash.intensity=3.2*fire;
     if(fire>0) this.flash.position.fromArray(a.flashPos);
     for(const node of this.flashes) {

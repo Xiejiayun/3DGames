@@ -88,9 +88,9 @@ export class Reticle {
     if(progress>=0) el.style.setProperty('--loaded',Math.min(.9999,progress).toFixed(4)+'turn');
   }
 
-  review({a,b,t,time},hidden) {
+  review({a,b,t,time},hidden,inspecting=false) {
     // The scope replaces the crosshair but keeps the hit confirmation.
-    showHit(this.feedback,hidden?null:a.confirmation,time,this.ui.game.reduceMotion.matches);
+    showHit(this.feedback,hidden || inspecting ? null : a.confirmation,time,this.ui.game.reduceMotion.matches);
     hidden=hidden || a.scope>0;
     const el=this.replay;
     el.hidden=hidden;

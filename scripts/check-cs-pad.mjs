@@ -232,6 +232,9 @@ export async function checkGamepad(browser, origin) {
       $('pause-note').dispatchEvent(new PointerEvent('pointerdown',{pointerType:'touch',bubbles:true}));
       check(!pad.active && i.touch.enabled && document.documentElement.classList.contains('touch-mode'),'touch restored');
       tap(1);
+      w.reset();
+      const savedPitch=p.pitch;p.pitch=1.45;
+      tick([7]);frames(9);tick();p.pitch=savedPitch;
       const from=g.player.body.pos;
       g.grenades.spawn('frag',from.x,from.y+1.6,from.z,0,4,-6);
       frames(45);
@@ -269,6 +272,17 @@ export async function checkGamepad(browser, origin) {
       tick([],[0,0,1,-1]);tick();tap(11);
       check(g.replay.orbit.throws && !g.replay.orbit.yaw && !g.replay.orbit.pitch,'reset flight camera');
       tap(7);check(!g.replay.orbit.enabled,'leave flight camera');
+      g.replay.seek(0);
+      tick([6,2]);tick();g.replay.update(now,'low');
+      const shot=g.replay.world.shot;
+      check(shot && g.replay.orbit.inspect && !g.replay.playing && g.replay.speed===1 &&
+        $('replay-shots').title.includes('LT+X'),'inspect without changing playback rate');
+      tap(5);g.replay.update(now,'low');
+      check(g.replay.world.shot.number===shot.number+1,'next shot');
+      tap(14);g.replay.update(now,'low');
+      check(g.replay.world.shot===shot,'previous shot');
+      tick([6,2]);tick();g.replay.update(now,'low');
+      check(!g.replay.orbit.inspect && !g.replay.world.shot && g.replay.speed===1,'leave shots');
       g.replay.seek(0);
       tap(0);check(g.replay.playing,'play');tap(0);
       tap(15);tap(2);tap(3);tick([],[0,0,1,-1]);
@@ -338,6 +352,7 @@ export async function checkGamepad(browser, origin) {
       check(document.activeElement.matches('.shot-review:enabled'),'review focused shot');
       tap(0);
       check(g.state==='replay' && g.replay.selected?.shot===1,'open practice clip');
+      check($('replay-shots').hidden,'practice has its own shot controls');
       tap(1);
       check(g.state==='won' && document.activeElement.matches('.shot-review[data-shot="1"]'),'return to practice shot');
       tap(2);tap(1);

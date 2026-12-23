@@ -210,6 +210,7 @@ export class ReplayTape extends ReplayTrack {
     if(release) this.frames.length=0;
     this.recording=false;
     this.shotAt=-1;
+    this.trigger=null;
     this.reloadAt=-1;
     this.slash=0;
     this.practice=null;
@@ -299,6 +300,7 @@ export class ReplayTape extends ReplayTrack {
   captureShot(time,camera) {
     if(!this.recording) return;
     this.shotAt=time;
+    this.trigger=null;
     this.shotFov=camera.fov;
     storePose(camera,this.lens??=new Float32Array(width),0);
   }
@@ -555,6 +557,7 @@ export class ReplayTape extends ReplayTrack {
     frame.clock=g.clock??time;
     frame.pinned=pin;
     frame.fov=shot ? this.shotFov : g.camera.fov;
+    frame.trigger=shot ? this.trigger : null;
     frame.alive=g.player.alive;
     frame.height=g.player.body.height;
     frame.lowRoof=lowRoof;

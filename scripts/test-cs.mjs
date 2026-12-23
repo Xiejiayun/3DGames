@@ -48,6 +48,8 @@ import { clearLights, lightBlast, lightMuzzle } from '../games/assets/cs/combat-
 import { recentDamage } from '../games/assets/cs/damage-cues.js';
 import { displayedHealth, recover, recoverActor } from '../games/assets/cs/vitals.js';
 import { ReplayTape, reviewTargets, nearestShooter } from '../games/assets/cs/replay-tape.js';
+import { recordShot, recordedShots, nearestShot, shotLabel, shotDetails, markShot } from '../games/assets/cs/replay-shots.js';
+import { ShotPath } from '../games/assets/cs/shot-path.js';
 import { allyTarget, allyVitals, bookmark, recordAllies } from '../games/assets/cs/replay-team.js';
 import { groupEvents, nextEvent, hitDetails, bindMarkerTaps, closestMarker } from '../games/assets/cs/replay-moments.js';
 import { replayGrips } from '../games/assets/cs/replay-grip.js';
@@ -5449,6 +5451,113 @@ test('replay supply intervals distinguish overlapping drops and ignore inactive 
   assert.deepEqual(tape.drops,[{item:a,start:1,end:Infinity},{item:b,start:1,end:1.01}]);
   tape.clear();
   assert.equal(tape.drops.length,0);
+});
+
+test('combat shots preserve the ray, stance, penetration and the real contact only',()=>{
+  const enemy={alive:true,name:'Hawk'},col={mat:'wood'};
+  const game={camera:new PerspectiveCamera(),stats:{shots:6},player:{speed:2,crouching:true,body:{onGround:true}},
+    weapons:{current:'ar',burst:3,ads:.7},time:1.06};
+  game.camera.position.set(1.3,1.1,-7);
+  const record=(path,water=null)=>recordShot(game,'AK-47',0,0,-1,0,path,water,path.target?12.2:undefined);
+  const entry={t:3,col},exit={t:4,col},target={t:8.12,zone:'head',enemy};
+  const hit=record({entry,exit,target});
+  assert.deepEqual(hit,{time:1.06,number:6,weapon:'AK-47',stance:'slow',view:'transition',burst:4,
+    x:1.3,y:1.1,z:-7,dx:0,dy:0,dz:-1,deviation:0,result:'hit',zone:'head',name:'Hawk',lost:12.2,
+    distance:8.12,entry:3,exit:4,through:'wood'});
+  game.camera.position.x=5;enemy.alive=false;enemy.name='Crow';col.mat='metal';
+  assert.equal(hit.x,1.3);assert.equal(hit.result,'hit');assert.equal(hit.name,'Hawk');assert.equal(hit.through,'wood');
+  assert.equal(record({target}).result,'kill');
+  assert.equal(record({surface:entry}).result,'metal');
+  col.drum={};
+  assert.equal(record({surface:entry}).result,'drum');
+  assert.equal(record({},14.2).result,'water');
+  assert.equal(record({},14.2).distance,14.2);
+  const sky=record({entry,exit});
+  assert.equal(sky.result,'open');
+  assert.equal(sky.distance,null);
+  const tr=(key,{n}={})=>n?key+' '+n:key;
+  assert.ok(!shotLabel(sky,tr).endsWith(' m'));
+  assert.ok(shotLabel(hit,tr).includes('shot.wood → Hawk · review.head −12 HP · 8.1 m'));
+  assert.ok(shotLabel({...hit,lost:.25},tr).includes('−<1 HP'));
+  assert.ok(shotDetails(hit,tr).includes('group.burst 4'));
+  game.player.body.onGround=false;game.weapons.ads=1;game.weapons.current='sniper';
+  assert.equal(record({}).view,'ads');
+  assert.equal(record({}).stance,'air');
+  assert.equal(record({}).burst,0);
+});
+
+test('shot selection survives the ring wrapping and uses the recorded instant on both clips',()=>{
+  const tape=new ReplayTape(),camera=new PerspectiveCamera(),hero=new Scene();
+  const g={camera,time:0,stats:{shots:0},manifest:{group:new Scene()},
+    player:{alive:true,body:{height:1.8},avatar:{update:()=>({root:hero})},health:100},
+    signal:{allies:[]},enemies:{list:[]},map:{drums:[]},grenades:{clouds:[],list:[]},
+    weapons:{root:new Scene(),current:'pistol',ads:0}};
+  const fired=[];
+  tape.start(g);
+  for(let n=0;n<=1800;n++) {
+    const time=g.time=n/60;
+    if(n%13===1) {
+      camera.position.x=n;
+      g.stats.shots++;
+      tape.captureShot(time,camera);
+      tape.trigger=recordShot(g,'P226',0,0,-1,0,{},null);
+      fired.push(tape.trigger);
+      if(n===131) tape.event(time,'kill',{value:64});
+    }
+    tape.record(g,n===1800);
+  }
+  assert.ok(tape.highlight);
+  for(const track of [tape,tape.highlight]) {
+    const list=recordedShots(track);
+    assert.deepEqual(list,fired.filter(s=>s.time>=track.startTime && s.time<=track.end));
+    assert.equal(nearestShot(list,0),list[0]);
+    assert.equal(nearestShot(list,track.end+1),list.at(-1));
+    for(const s of list.toReversed()) {
+      assert.equal(nearestShot(list,Math.round(s.time*100)/100),s);
+      const frame=track.sample(s.time-track.startTime,[camera]);
+      assert.equal(frame.a.trigger,s);
+      assert.equal(camera.position.x,s.x);
+    }
+  }
+  assert.equal(nearestShot([],3),undefined);
+  tape.start(g);tape.record(g,true);
+  assert.deepEqual(recordedShots(tape),[]);
+});
+
+test('shot inspection projects the fired direction and splits a depth-tested line at both faces',()=>{
+  const scene=new Scene(),path=new ShotPath(scene);
+  const shot={x:0,y:1.45,z:0,dx:0,dy:0,dz:-1,entry:3,exit:4.2,distance:10};
+  const camera=new PerspectiveCamera(),dot={style:{},classList:{toggle(){}}};
+  for(const aspect of [.5625,1,16/9,4]) for(const fov of [18,66,84,104]) {
+    camera.fov=fov;camera.aspect=aspect;camera.updateProjectionMatrix();
+    camera.position.copy(shot);
+    camera.rotation.set(.06,.08,.88);
+    camera.updateMatrixWorld();
+    markShot(dot,shot,camera);
+    const v=new Vector3(0,1.45,-10).project(camera);
+    assert.ok(Math.abs(parseFloat(dot.style.left)-(v.x+1)*50)<1e-6);
+    assert.ok(Math.abs(parseFloat(dot.style.top)-(1-v.y)*50)<1e-6);
+    camera.position.set(-2.1,1.45,2);camera.rotation.set(0,0,0);
+    path.show(shot,camera,720);
+    assert.ok(path.root.visible && path.lines.every(m=>m.visible && m.material.depthTest && !m.material.depthWrite));
+    for(const [i,d] of [0,3,4.2,10].entries()) {
+      const pos=path.lines[i>>1].geometry.attributes.position;
+      const a=new Vector3().fromBufferAttribute(pos,2*(i%2));
+      const b=new Vector3().fromBufferAttribute(pos,2*(i%2)+1);
+      assert.ok(a.clone().lerp(b,.5).distanceTo(new Vector3(0,1.45,-d))<1e-6);
+      assert.ok(Math.abs(Math.abs(a.project(camera).y-b.project(camera).y)*360-2.5)<.001);
+    }
+    for(const [i,d] of [3,4.2,10].entries()) {
+      const mark=path.marks[i];
+      assert.ok(mark.visible && mark.position.distanceTo(new Vector3(0,1.45,-d))<.0031);
+    }
+  }
+  path.show({...shot,entry:null,exit:null,distance:null},camera,720);
+  assert.ok(path.lines[0].visible && !path.lines[1].visible && !path.marks.some(m=>m.visible));
+  markShot(dot,null,camera);path.show(null,camera,720);
+  assert.ok(dot.hidden && !path.root.visible);
+  path.dispose();
+  assert.equal(scene.children.length,0);
 });
 
 test('practice preserves every trigger on the scoring clock and reuses its poses for a late highlight',()=>{

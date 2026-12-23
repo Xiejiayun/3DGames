@@ -80,6 +80,11 @@ export async function checkWaterReplay(page) {
         seek(at-.001);
         check(note.textContent!==water,'Water caption shown before contact');
       }
+      r.toggleShots();r.update(performance.now(),'low');
+      const shot=r.world.shot,impact=cues.find(e=>!e.value);
+      check(!r.orbit.throws && r.shots.length===1 && shot.result==='water' &&
+        Math.abs(shot.z+shot.dz*shot.distance-impact.z)<1e-5 &&
+        note.textContent.includes(g.translate('shot.water')),'bullet did not stop at the water');
       return {frames:frames.length,samples,impacts:marks.length,throws:r.throws.entries.length};
     } finally {
       r.close();g.state='paused';g.toMenu();g.setMode(mode);

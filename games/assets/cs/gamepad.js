@@ -254,14 +254,19 @@ export class GamepadInput {
     if(pressed&B.sprint) r.cycleAlly();
     if(pressed&B.fire) r.toggleFlight();
     if(pressed&B.shop) r.switchTrack();
-    if(pressed&B.reload) r.setSpeed(r.speed===1?.5:1);
+    if(pressed&B.reload) {
+      if(held&B.aim && r.shots?.length) r.toggleShots();
+      else r.setSpeed(r.speed===1?.5:1);
+    }
     if(pressed&B.view) g.ui.toggleAudio();
     if(pressed&B.quick && r.orbit.enabled) r.resetView();
     if(pressed&B.prev && (!(held&B.aim) || !r.cycleEvent(-1))) r.jump(-1);
     if(pressed&B.next && (!(held&B.aim) || !r.cycleEvent(1))) r.jump(1);
     const step=B.frag|B.smoke;
     if(held&step && (pressed&step || now>=this.nextSeek)) {
-      r.seek(r.offset+((held&B.frag)?-1:1)*((held&B.aim)?.05:.5));
+      const sign=held&B.frag?-1:1;
+      if(r.orbit.inspect) r.jump(sign);
+      else r.seek(r.offset+sign*((held&B.aim)?.05:.5));
       this.nextSeek=now+(pressed&step?345:125);
     }
     if(r.orbit.enabled && (look.x || look.y)) {

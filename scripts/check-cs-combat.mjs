@@ -203,6 +203,19 @@ export async function checkCoverShots(page) {
       check(confirm.hidden && !confirm.classList.contains('through'),'premature confirmation');
       check(!decals.mesh.visible && !scorches.mesh.visible,'scrub before impact');
       check(!view.surfaces.fragments.mesh.visible && !view.surfaces.fragments.dust.visible,'premature splinters');
+      const r=g.replay;
+      r.toggleShots();r.update(performance.now(),'low');
+      const shot=view.shot;
+      check(r.shots.length===1 && shot===r.shots[0] && shot.through==='wood' &&
+        shot.entry===3 && shot.exit===4.3 && Math.abs(shot.distance+lines[1].bz)<1e-6 &&
+        shot.result===({actor:'hit',wall:'concrete',drum:'drum'})[back],'incorrect shot path');
+      check(!document.getElementById('replay-impact').hidden && !view.lines.some(m=>m.visible) &&
+        !view.flash.intensity && confirm.hidden,'obscured shot inspection');
+      if(back==='actor') check(Math.abs(shot.lost-15.4)<1e-5 &&
+        document.getElementById('replay-event').textContent.includes('−15 HP'),'penetration damage');
+      r.toggleShots();r.update(performance.now(),'low');
+      check(!view.shot && document.getElementById('replay-impact').hidden &&
+        view.lines.some(m=>m.visible) && view.flash.intensity>0,'missing original tracer');
       g.replay.close();
       check(g.fx.decals.mesh.visible && g.fx.scorches.mesh.visible,'preserve live marks');
       g.toMenu();

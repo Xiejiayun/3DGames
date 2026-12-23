@@ -1,5 +1,13 @@
 import { spaceTeam } from './spacing.js';
 
+// Both live practice and combat review describe the stance at the
+// trigger, before the weapon advances the burst and applies recoil.
+export function firingPose({player:p,weapons:w}) {
+  const stance=!p.body.onGround ? 'air' : p.speed>.5 ? p.crouching ? 'slow' : 'move' : p.crouching ? 'crouch' : 'stand';
+  const view=w.ads>=.999 ? 'ads' : w.ads<=.001 ? 'hip' : 'transition';
+  return {stance,view,burst:w.current==='ar' ? w.burst+1 : 0};
+}
+
 // Integrate acceleration until the requested speed is reached, then coast.
 // Use the mean velocity for the sweep. Carry the full end velocity only
 // when a wall or another actor hasn't stopped or redirected the player.

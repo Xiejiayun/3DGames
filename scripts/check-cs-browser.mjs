@@ -8,6 +8,7 @@ import { checkRescue } from './check-cs-rescue.mjs';
 import { checkAttribution, checkBlasts, checkCombat, checkCoverShots } from './check-cs-combat.mjs';
 import { checkThrows, checkPatrolThrows, checkFlightReplay } from './check-cs-throws.mjs';
 import { checkWaterReplay } from './check-cs-water.mjs';
+import { checkShotReview } from './check-cs-shot-review.mjs';
 import { checkCrossfire, checkHitTiming, checkRecoveryTimer, checkReloadCue, checkScopeGlint } from './check-cs-feedback.mjs';
 import { checkTouch } from './check-cs-touch.mjs';
 import { checkStreaming } from './check-cs-streaming.mjs';
@@ -74,6 +75,7 @@ try {
   report.shadows = await checkActorShadows(page);
   report.flashShadows = await checkFlashShadows(page);
   report.replay = await checkRoundReplay(page);
+  report.shotReview = await checkShotReview(page);
   report.closeShot = await checkCloseShot(page);
   report.muzzleReplay = await checkMuzzleReplay(page);
   report.blastReplay = await checkBlastReplay(page);

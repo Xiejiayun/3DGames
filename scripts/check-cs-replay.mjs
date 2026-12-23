@@ -932,6 +932,14 @@ export async function checkReplayHighlights(page) {
       r.play(false);
       for(let i=0;i<10;i++) {r.switchTrack();r.jump(1);}
       select(true);
+      r.toggleShots();r.update(performance.now(),'low');
+      checks.shotInClip=!!world.shot && r.shots.length===1 && world.shot.number===1 && !r.shotButton.hidden;
+      r.shotButton.focus();
+      select(false);r.update(performance.now(),'low');
+      checks.quietEnding=!world.shot && !r.orbit.inspect && r.shotButton.hidden &&
+        r.points.length===(quiet?0:1) && document.activeElement!==r.shotButton;
+      select(true);r.update(performance.now(),'low');
+      checks.returnToClip=!r.orbit.inspect && !r.shotButton.hidden && r.points.length===2;
       r.close();
       checks.stable=r.audio.tape===t && r.track===t && !r.world && g.map.scene.parent===g.scene &&
         !r.audio.channel && t.end===end && JSON.stringify(g.stats)===stats && p.body.pos.equals(position) && saved===inventory();

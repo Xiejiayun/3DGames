@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { firingPose } from './handling.js';
 import { RANGE, RangeRound, ThrowRound } from './range-rules.js';
 import { RangeField } from './range-field.js';
 import { ThrowField } from './throw-field.js';
@@ -112,11 +113,7 @@ export class ShootingRange {
     const lane=r.active,shot=this.samples.length,value=r.shoot(hit);
     const result=value===3 ? 'range.center' : value ? 'range.outer' :
       dark ? 'range.dark' : frame ? 'range.frame' : 'range.miss';
-    const {player:p,weapons:w}=g;
-    const stance=!p.body.onGround ? 'air' : p.speed>.5 ? p.crouching ? 'slow' : 'move' : p.crouching ? 'crouch' : 'stand';
-    const view=w.ads>=.999 ? 'ads' : w.ads<=.001 ? 'hip' : 'transition';
-    const burst=w.current==='ar' ? w.burst+1 : 0;
-    this.samples.push({slot:w.current,point,aim,stance,view,burst,dark,value,lane,at:r.elapsed,result});
+    this.samples.push({slot:g.weapons.current,point,aim,...firingPose(g),dark,value,lane,at:r.elapsed,result});
     g.replay.tape.event(g.time,value?'hit':'miss',{
       shot,value,points:r.points,result,range:hit ? Math.round(hit.t) : null,
     });

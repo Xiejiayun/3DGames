@@ -978,6 +978,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
 <div id="replay" role="dialog" aria-modal="true" aria-labelledby="replay-title" hidden>
   <canvas id="replay-lens"></canvas>
   <div id="replay-aim" class="reticle" aria-hidden="true"></div>
+  <div id="replay-impact" aria-hidden="true" hidden></div>
   <div id="replay-hit" class="hitmark" aria-hidden="true" hidden><i class="a"></i><i class="b"></i></div>
   <div id="replay-dir" aria-hidden="true" hidden></div>
   <div id="replay-inds" aria-hidden="true"></div>
@@ -1031,12 +1032,20 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
   </div>
   <div class="replay-console">
     <div id="replay-pad" hidden></div>
-    <div class="replay-readout">
-      <b id="replay-vitals"></b>
-      <div id="replay-note"><span id="replay-event"></span><span id="replay-detail"></span></div>
-      <button type="button" id="replay-cycle" hidden aria-controls="replay-note" aria-keyshortcuts="E Shift+E">
-        <kbd></kbd><span></span>
+    <div class="replay-info">
+      <button type="button" id="replay-shots" hidden aria-controls="replay-marks replay-note" aria-pressed="false" aria-keyshortcuts="F">
+        <svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <path d="M2 5h7m-4 4h4m-8 4h8m3-8h3q3 0 6 4-3 4-6 4h-3z"/>
+        </svg>
+        <span data-i18n="shot.toggle">Shots</span><kbd></kbd>
       </button>
+      <div class="replay-readout">
+        <b id="replay-vitals"></b>
+        <div id="replay-note"><span id="replay-event"></span><span id="replay-detail"></span></div>
+        <button type="button" id="replay-cycle" hidden aria-controls="replay-note" aria-keyshortcuts="E Shift+E">
+          <kbd></kbd><span></span>
+        </button>
+      </div>
     </div>
     <div class="replay-transport">
       <button type="button" id="replay-prev" class="replay-jump"></button>
@@ -1233,6 +1242,7 @@ import { FallPose, slideBody } from './assets/cs/fall.js';
 import { HitPose, hitTwist } from './assets/cs/hit-pose.js';
 import { CoverPose } from './assets/cs/cover-pose.js';
 import { PlayerPose } from './assets/cs/player-pose.js';
+import { recordShot } from './assets/cs/replay-shots.js';
 import { movePlayer, Recoil, recoverSpread } from './assets/cs/handling.js';
 import { CameraSettings, Headroom, projectView } from './assets/cs/camera-settings.js';
 import { Reticle, showHit } from './assets/cs/reticle.js';
@@ -2584,6 +2594,11 @@ const I18N = {
     'review.dispatch': 'Sent to {tag}', 'review.staged': 'Waiting at {tag}', 'review.recall': 'Recalled',
     'review.bounces': 'Bounces ×{n} · {time}s',
     'review.prevThrow': 'Previous throw', 'review.nextThrow': 'Next throw',
+    'shot.toggle':'Shots', 'shot.hint':'Inspect your shots and where they landed',
+    'shot.pad':'LB / RB Shots · A Play · LT+X Events',
+    'shot.prev':'Previous shot', 'shot.next':'Next shot', 'shot.delta':'Offset {n}°',
+    'shot.drum':'Fuel drum', 'shot.wood':'Wood', 'shot.concrete':'Concrete', 'shot.metal':'Metal',
+    'shot.sand':'Sandbags', 'shot.water':'Water', 'shot.open':'No contact', 'shot.cover':'Cover',
     'review.linked': 'Relay online', 'review.joined': 'Passengers joined · {n}/{total}',
     'review.beacon': 'Beacon {tag} online',
     'review.homeTie': 'We drew level', 'review.awayTie': 'Rivals drew level',
@@ -3000,6 +3015,11 @@ const I18N = {
     'review.dispatch': '先去 {tag} 点', 'review.staged': '已在 {tag} 点就位', 'review.recall': '已召回',
     'review.bounces': '反弹 {n} 次 · {time} 秒',
     'review.prevThrow': '上一次投掷', 'review.nextThrow': '下一次投掷',
+    'shot.toggle':'逐发', 'shot.hint':'逐发查看自己的射击与落点',
+    'shot.pad':'LB / RB 逐发 · A 播放 · LT+X 事件',
+    'shot.prev':'上一发', 'shot.next':'下一发', 'shot.delta':'偏离 {n}°',
+    'shot.drum':'油桶', 'shot.wood':'木板', 'shot.concrete':'混凝土', 'shot.metal':'金属',
+    'shot.sand':'沙袋', 'shot.water':'落水', 'shot.open':'打空', 'shot.cover':'掩体',
     'review.linked': '中继已恢复', 'review.joined': '已接应 {n}/{total} 人',
     'review.beacon': '信标 {tag} 已启用',
     'review.homeTie': '我方扳平比分', 'review.awayTie': '对方扳平比分',
@@ -6970,8 +6990,9 @@ class WeaponSystem {
     const ox = cam.position.x, oy = cam.position.y, oz = cam.position.z, maxD = 420;
 
     const targets=g.rangeMode ? g.range : g.enemies;
-    const {entry,exit,surface,target:eh,scale:penMult}=playerShot(W,targets,cam.position,dx,dy,dz,d.scoped,maxD);
-    let endT=eh?.t ?? surface?.t ?? 160;
+    const path=playerShot(W,targets,cam.position,dx,dy,dz,d.scoped,maxD);
+    const {entry,exit,surface,target:eh,scale:penMult}=path;
+    let endT=eh?.t ?? surface?.t ?? 160, water=null, lost;
     if (entry) {
       g.fx.impact(ox+dx*entry.t,oy+dy*entry.t,oz+dz*entry.t,entry.nx,entry.ny,entry.nz,entry.col);
       // Exit debris follows the outgoing tracer. Only the entry makes a sound.
@@ -6981,7 +7002,10 @@ class WeaponSystem {
       const {t,nx,ny,nz,col}=surface;
       g.fx.impact(ox+dx*t,oy+dy*t,oz+dz*t,nx,ny,nz,col,true,exit ? tracerArrival(t,endT) : 0);
       if (col.drum && !g.rangeMode) g.map.hitDrum(col.drum,d.dmg*penMult);
-    } else if(!eh) endT=g.fx.waterShot(ox,oy,oz,dx,dy,dz,maxD)??endT;
+    } else if(!eh) {
+      water=g.fx.waterShot(ox,oy,oz,dx,dy,dz,maxD);
+      endT=water??endT;
+    }
 
     if (g.rangeMode) g.range.shot(eh,cam.position,dx,dy,dz,endT);
     else if (eh) {
@@ -6989,11 +7013,15 @@ class WeaponSystem {
       const mult = eh.zone === 'head' ? d.head : eh.zone === 'legs' ? d.leg : 1;
       const px = ox + dx * eh.t, py = oy + dy * eh.t, pz = oz + dz * eh.t;
       g.fx.blood(px, py, pz, dx, dy, dz); g.stats.hits++;
+      const before=eh.enemy.hp;
       const killed = eh.enemy.damage(d.dmg * mult * fk * penMult, { zone: eh.zone, weapon: d.short, dx, dz, twist:eh.twist, through: !!exit });
+      lost=before-Math.max(0,eh.enemy.hp);
       if (eh.zone === 'head') g.stats.headshots++;
       g.ui.hitmarker(killed, eh.zone === 'head',!!exit); g.sound.hitmarker(killed, eh.zone === 'head');
     }
 
+    if(!g.rangeMode && g.replay.tape.recording)
+      g.replay.tape.trigger=recordShot(g,d.short,dx,dy,dz,r,path,water,lost);
     const near=entry?.t ?? endT, mz=this.muzzleWorld(_v4,near), width=d.scoped ? .045 : .028;
     const bx=ox+dx*near, by=oy+dy*near, bz=oz+dz*near;
     g.fx.tracer(mz.x, mz.y, mz.z, bx, by, bz, d.tracer, width, P.avatar.muzzle(near));

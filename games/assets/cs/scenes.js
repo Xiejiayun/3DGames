@@ -4,6 +4,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { SITES, modelBytes, rawModelBytes } from './model-files.js';
 import { airParticles } from './weather.js';
+import { Ropeway } from './ropeway.js';
+import { HarbourLaunch } from './harbour-launch.js';
 
 export { SITES };
 export const SUITS = { ct: ['Osprey', 'Rime'], t: ['Ember', 'Dune'] };
@@ -313,12 +315,8 @@ export function districtQuality(map) {
 export function animateLocation(map) {
   const part = id => map.model.getObjectByName(map.key+'_'+id);
   if (map.key==='pier') {
-    const ferry = part('Launch');
-    map.animateScenery = t => {
-      const x = -144 + ((t*3.45+157)%288);
-      ferry.position.set(x,-2.82+.075*Math.sin(t*1.6),91);
-      ferry.rotation.x=.022*Math.sin(t*1.21);
-    };
+    const launch = new HarbourLaunch(map.scene,part('Launch'),map.water.position.y);
+    map.animateScenery = (t,foam=false) => launch.sample(t,foam);
     for (const x of [-78,78]) map.glowSprite(x,76.8,116,0xff6052,6.3,.64);
   } else if (map.key==='souk') {
     const balloon = part('Aerostat');
@@ -329,14 +327,12 @@ export function animateLocation(map) {
     };
   } else {
     const train = part('SkylineExpress');
-    const cabins = [part('CableCar-1'),part('CableCar1')];
+    const ropeway = new Ropeway(part);
     map.animateScenery = t => {
-      train.position.set(159-((t*9+169)%382),22.54,-73);
-      cabins.forEach((cab,i) => {
-        const side=i?1:-1, x=side*86*Math.sin(t*.047+.47);
-        cab.position.set(x,21.04+.00094*x*x,25+.14*x+side*2.32);
-        cab.rotation.set(.024*Math.cos(t*1.21+i*4),-.139,.016*Math.sin(.8*t+side));
-      });
+      // Loop only after all six cars have cleared the last sight line
+      // into the snow sheds, including from the far end of the skywalk.
+      train.position.set(236-((t*9+246)%530),22.54,-73);
+      ropeway.sample(t);
     };
   }
   map.animateScenery(0);

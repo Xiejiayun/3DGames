@@ -5974,7 +5974,7 @@ class MapBuilder {
     if(this.skyDome) this.skyDome.rotation.y=t*.0035;
     this.rain?.sample(t,camera.position,world,this.bounds,weather);
     this.animateWeather?.(t,world,weather);
-    this.animateScenery(t);
+    this.animateScenery(t,weather);
     for(const blinker of this.blinkers) blinker(t);
   }
 }

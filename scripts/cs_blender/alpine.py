@@ -35,16 +35,33 @@ def ropeway(s):
             cab.beam((1.17*j,1.34,0),(0,2.28,0),.09,coal)
             cab.box(j*1.72,-.35,0,.052,.18,1.78,glow,light)
         cab.box(0,2.76,0,.16,1.2,.17,navy)
-        cab.box(0,3.48,0,1.85,.3,.4,coal)
-        for i in [-.64,.64]:
-            cab.beam((i,3.56,-.24),(i,3.56,.24),.29,zinc,n=9)
+        cab.beam((0,3.32,-.12),(0,3.32,.12),.125,coal,n=10)
+    # One shared carriage and one grooved wheel. Each instance rotates
+    # about its axle, independently of the passenger compartment.
+    frame=s.mesh("CableCarTruck",metal)
+    frame.beam((0,-.51,-.28),(0,-.51,.28),.081,gold,n=8)
+    for side in (-1,1):
+        z=side*.205
+        frame.box(0,-.23,z,1.69,.15,.079,navy)
+        for x in (-.64,.64):
+            frame.beam((x,0,z),(x,-.21,z),.073,navy)
+            frame.beam((x,-.21,z),(0,-.51,z),.075,zinc)
+            frame.beam((x,0,side*.14),(x,0,side*.27),.065,gold,n=9)
+    wheel=s.mesh("CableCarWheel",metal)
+    wheel.beam((0,0,-.091),(0,0,.091),.218,coal,n=20)
+    for side in (-1,1):
+        wheel.beam((0,0,.09*side),(0,0,.137*side),.286,zinc,n=20)
+        wheel.beam((0,0,.137*side),(0,0,.159*side),.17,navy,n=12)
+        for i in range(3):
+            angle=i*2*pi/3
+            wheel.beam((0,0,.16*side),(.235*cos(angle),.235*sin(angle),.16*side),.023,ice,n=4)
 
 
 def viaduct(s):
     m=s.mesh('GlacierViaduct')
-    m.box(0,21,-73,270,2.33,8.4,navy)
-    m.box(0,22.32,-73,270,.45,8.8,ice)
-    m.box(0,23.35,-68.75,269,.18,.16,coral)
+    m.box(0,21,-73,612,2.33,8.4,navy)
+    m.box(0,22.32,-73,248,.45,8.8,ice)
+    m.box(0,23.35,-68.75,247,.18,.16,coral)
     for i in range(-6,7):
         x=i*20
         m.box(x,9.64,-73,3.41,21,8.11,'94a4af')
@@ -60,6 +77,31 @@ def viaduct(s):
             m.box(x+j*2,22.98,-68.75,.12,1.46,.13,coral)
         m.box(x+10,23.33,-68.67,9.3,.158,.24,glow,light)
     m.box(0,28.49,-73,270,.082,.073,navy)
+    # Covered approaches at both ends. The train can travel entirely
+    # inside either gallery before it loops to the other side.
+    for side in (-1,1):
+        m.box(0,22.59,-73+side*1.19,248,.09,.18,coal)
+        x=side*215
+        for edge in (-1,1):
+            m.box(x,22.53,-73+edge*1.19,182,.19,.26,coal)
+            m.box(x,25.63,-73+edge*3.9,182,6.29,1.54,'394962')
+            m.box(side*124,24.5,-73+edge*3.98,2.3,4.39,1.83,'8797a4')
+            m.box(side*122.79,24.3,-73+edge*3.92,.18,2.4,.32,coral)
+            m.box(side*122.65,25.91,-73+edge*3.92,.25,.38,.27,glow,light)
+            m.box(x,21,-73+edge*4.08,182,.7,.33,'d65442')
+        m.box(x,29.41,-73,182,1.28,9.8,navy)
+        m.box(x,30.04,-73,182,.5,10.8,ice)
+        m.box(x,22.32,-73,182,.45,9.51,'344058')
+        # The opening clears the train roof and the overhead wire.
+        chord=[(side*123.85,26.34+2.48*sin(i*pi/14),-73+3.52*cos(i*pi/14)) for i in range(15)]
+        m.path(chord,.47,'95a2ae',n=6)
+        m.path([(x-side*.53,y,z) for x,y,z in chord],.084,glow,light)
+        for i in range(15):
+            px=side*(126+i*12)
+            m.box(px,15.1,-68.18,1.75,29.8,1.25,'63758c')
+            m.box(px,30.14,-68.18,2.26,.55,1.69,ice)
+            m.box(px,24.4,-67.55,1.13,.38,.16,white)
+            m.box(side*(132+i*12),9.32,-73,12.1,21.4,8.36,'526077')
     cars=s.mesh('SkylineExpress')
     for i in range(6):
         x=i*11.54
@@ -68,8 +110,16 @@ def viaduct(s):
         cars.box(x,1.02,0,11.36,.61,3.7,coral,bevel=.12)
         for j in range(7):
             cars.box(x-4.26+1.42*j,2.54,1.88,.98,.78,.09,glow if j%4 else blue,light)
-        cars.box(x,.21,0,10.12,.68,2.82,coal)
+        cars.box(x,.425,0,10.12,.68,2.82,coal)
         cars.box(x,3.79,0,8,.29,1.8,zinc)
+        if i<5:
+            cars.box(x+5.77,1.98,0,.47,2.94,2.88,coal)
+        if i in (0,5):
+            side=-1 if i==0 else 1
+            cars.box(x+5.68*side,2.56,0,.14,1.31,2.92,navy,bevel=.053)
+            for z in (-1.16,1.16):
+                cars.box(x+5.71*side,1.23,z,.14,.29,.55,ice if i==0 else 'ff5746',light)
+                cars.box(x+5.76*side,2.53,z*.61,.052,.92,1.23,'22364e')
 
 
 def terminal_wings(s):

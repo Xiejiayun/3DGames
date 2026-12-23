@@ -125,14 +125,20 @@ export async function checkWeatherReplay(page) {
         g.beginLevel(1,'new');g.state='playing';g.ui.hide('start');g.ui.show('hud');
         const mobile=m.model.getObjectByName(m.key+'_'+['Launch','Aerostat','SkylineExpress'][i]);
         const field=m.rain?.streaks || m.weather;
+        const foam=m.scene.getObjectByName('Launch wake');
+        const wheels=m.model.getObjectByName('summit_CableCarWheel');
+        if(m.rain && !foam || m.key==='summit' && wheels?.count!==4) throw Error('missing scenery '+m.key);
         const sample=scene=>{
           if(m.scene.parent!==scene || field.parent!==m.scene) throw Error('missing weather '+m.key);
           const pos=field.geometry.attributes.position.array,n=field.geometry.drawRange.count;
           const bits=new Uint32Array(pos.buffer,pos.byteOffset,n*3);
           let key=0;
           for(const value of bits) key=(Math.imul(key,33)^value)>>>0;
+          const motion=foam?.visible ? foam.geometry.attributes.position : wheels?.instanceMatrix;
+          let pose=0;
+          if(motion) for(const value of new Uint32Array(motion.array.buffer)) pose=(Math.imul(pose,33)^value)>>>0;
           const circles=m.rain?.circles;
-          return {enabled:field.visible,key,n,mobile:mobile.position.x,sky:m.skyDome.rotation.y,
+          return {enabled:field.visible,key,n,pose,mobile:mobile.position.x,sky:m.skyDome.rotation.y,
             water:m.waterNormal?.offset.x,rings:circles?.count,light:m.beacon?.intensity};
         };
         const live=[];
@@ -170,6 +176,8 @@ export async function checkWeatherReplay(page) {
   for(const row of rows) {
     assert.ok(row.old.enabled && row.old.n>100 && row.old.key!==row.later.key,row.site);
     assert.notEqual(row.old.mobile,row.later.mobile);
+    if(row.site!=='souk') assert.notEqual(row.old.pose,row.later.pose);
+    if(row.site==='pier') assert.ok(!row.low.pose && !row.still.pose && row.old.pose);
     assert.ok(!row.low.enabled && !row.still.enabled);
     assert.deepEqual(row.again,row.still);
     assert.deepEqual(row.old,row.expected);

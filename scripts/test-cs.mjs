@@ -39,6 +39,8 @@ import { sprayAt, sampleGrain } from '../games/assets/cs/foot-spray.js';
 import { CaseReplay, Cases } from '../games/assets/cs/cases.js';
 import { movePuff, moveSpark, placePuff, riseFrom } from '../games/assets/cs/particles.js';
 import { PierRain, rainStop } from '../games/assets/cs/weather.js';
+import { HarbourLaunch, launchPeriod } from '../games/assets/cs/harbour-launch.js';
+import { Ropeway, cableHeight } from '../games/assets/cs/ropeway.js';
 import { WaterImpacts, waterHit } from '../games/assets/cs/water-impacts.js';
 import { ImpactFragments } from '../games/assets/cs/fragments.js';
 import { Detonations } from '../games/assets/cs/detonations.js';
@@ -4171,6 +4173,77 @@ test('windblown rain hits railings before a lower ramp and clips above thin roof
   assert.equal(rainStop(w,0,0),6.01);
   w.addBox(-4,7,-4,4,12,4,{noRay:true});
   assert.equal(rainStop(w,0,0),6.01);
+});
+
+test('the launch follows a closed course, keeping the wash off the freighter and under the bow',()=>{
+  const boat=new Object3D(),launch=new HarbourLaunch(new Scene(),boat,-2.6);
+  const {wake}=launch, pos=wake.geometry.attributes.position;
+  const last=new Vector3(),forward=new Vector3(),delta=new Vector3();
+  const n=1200;
+  for(let i=0;i<=n;i++) {
+    launch.sample(launchPeriod*i/n,true);
+    const p=boat.position;
+    if(i) {
+      delta.subVectors(p,last).setY(0);
+      assert.ok(Math.abs(delta.length()*n/launchPeriod-3.45)<.001);
+      forward.set(1,0,0).applyQuaternion(boat.quaternion).setY(0);
+      assert.ok(forward.normalize().dot(delta.normalize())>.999);
+    }
+    assert.ok(wake.visible && wake.position.y===-2.6);
+    for(let j=0;j<pos.count;j+=7) {
+      const z=wake.position.z+pos.getZ(j);
+      assert.ok(pos.getY(j)>0 && pos.getY(j)<.2 && z>74 && z<109.5);
+    }
+    last.copy(p);
+  }
+  assert.ok(Math.abs(last.x+94)<1e-7 && Math.abs(last.z-82)<1e-7);
+  launch.sample(63,true);
+  const bend=pos.array.slice();
+  launch.sample(90,false);
+  assert.ok(!wake.visible);
+  launch.sample(63,true);
+  assert.deepEqual(pos.array,bend);
+});
+
+test('both articulated cabins hang from their pivots and the paired sheaves follow the wire on rewind',async()=>{
+  const T=await import('three'),root=new Scene();
+  const knots=[];
+  for(const side of [-1,1]) for(let x=-90;x<=90;x+=5) for(const dir of [-1,1])
+    knots.push(new Vector3(x,cableHeight(x)+dir*.052,25+.14*x+side*2.32));
+  const wire=new T.Mesh(new T.BufferGeometry().setFromPoints(knots));
+  // Exercise the decoded positions, including a small quantization
+  // offset from the original analytic path.
+  wire.position.set(0,.012,-.01);
+  root.add(wire);
+  const parts={Ropeway:wire};
+  for(const name of ['CableCarTruck','CableCarWheel','CableCar1','CableCar-1']) {
+    const part=parts[name]=new T.Mesh(new T.BoxGeometry(),new MeshBasicMaterial());
+    part.name=name;
+    root.add(part);
+  }
+  const get=name=>parts[name];
+  const rig=new Ropeway(get);
+  const m=new T.Matrix4(),u=new Vector3(),q=new Vector3(),pin=new Vector3();
+  const sample=t=>{
+    rig.sample(t);
+    for(const [i,cab] of rig.cabins.entries()) {
+      rig.trucks.getMatrixAt(i,m);
+      u.setFromMatrixColumn(m,1);
+      pin.set(0,-.51,0).applyMatrix4(m);
+      cab.updateMatrix();
+      assert.ok(q.set(0,3.32,0).applyMatrix4(cab.matrix).distanceTo(pin)<1e-5);
+      for(let j=0;j<2;j++) {
+        rig.wheels.getMatrixAt(i*2+j,m);
+        q.setFromMatrixPosition(m).addScaledVector(u,-.27);
+        assert.ok(Math.abs(q.y-.012-cableHeight(q.x))<1e-5);
+        assert.ok(Math.abs(q.z+.01-25-.14*q.x-(i?2.32:-2.32))<1e-5);
+      }
+    }
+    return rig.wheels.instanceMatrix.array.slice();
+  };
+  const start=sample(13.8);
+  for(let j=0;j<=270;j++) sample(j/2);
+  assert.deepEqual(start,sample(13.8));
 });
 
 test('rain and ripples can seek backwards without sampling random numbers or leaking through a roof',()=>{

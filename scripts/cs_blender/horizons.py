@@ -68,7 +68,7 @@ def harbour_bridge(s):
             for i in range(1,13):
                 for edge in (-1,1):
                     m.beam((x,53+i*1.93,j*1.2),(x+edge*(i*6+3.2),27.73,4.2*j),.102,'a8c2c9',n=5)
-    # A moving harbour launch with a cabin, bow rail and a wake.
+    # Harbour launch. Local +X points toward the bow.
     v=s.mesh("Launch")
     v.loft(0,0,0,[(0,5.8,1.27),(.92,7.1,1.88),(1.23,7.35,1.93)],'a94734',metal,n=14)
     v.loft(0,1.23,0,[(0,7.36,1.95),(.2,7.28,1.9)],white,n=14)
@@ -78,10 +78,25 @@ def harbour_bridge(s):
     v.box(.84,4.38,0,4.24,.18,3.25,white)
     v.cyl(-.2,5.49,0,.074,2.36,zinc)
     v.oval(-.2,6.74,0,.16,.16,.16,'ff5e40',light)
-    for side in [-1,1]:
-        v.beam((-9,.48,2.51*side),(3,.51,1.46*side),.2,'81adbd',end=.03)
+    # Rail follows the gunwale. A break on either side lets the crew
+    # board the launch. The wake is drawn on the sea in the game.
+    for side in (-1,1):
         for i in range(-2,3):
             v.box(i*1.1,2.3,1.36*side,.76,.58,.1,navy,glass)
+        for start,end in ((0,6),(9,14)):
+            rim=[(7*cos(i*pi/14),2.03,side*1.8*sin(i*pi/14)) for i in range(start,end+1)]
+            v.path(rim,.04,white)
+            for x,y,z in rim:
+                if abs(z)>.01 or side==1:
+                    v.beam((x,1.29,z),(x,y,z),.04,zinc)
+        # Recessed side lights and an orange lifebuoy with four white bands.
+        v.box(2.35,4.14,side*1.4,.61,.26,.28,navy)
+        v.box(2.35,4.14,side*1.56,.45,.16,.09,'ff5444' if side<0 else '61ffc2',light)
+        ring=[(-2.84+.35*cos(i*pi/8),1.97+.35*sin(i*pi/8),side*1.48) for i in range(17)]
+        for i in range(16):
+            v.beam(ring[i],ring[i+1],.094,white if i%4==0 else 'f37032')
+    v.beam((-2.7,2.81,0),(-3.16,3.84,0),.32,navy,n=9)
+    v.beam((-3.10,3.71,0),(-3.19,3.9,0),.36,coral,n=9)
 
 
 def port_districts(s):

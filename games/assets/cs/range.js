@@ -8,8 +8,9 @@ import { renderGroup, renderSplits, signedPoints } from './range-report.js';
 import { renderLandings, landingLabel } from './throw-report.js';
 
 export class ShootingRange {
-  constructor(game) {
+  constructor(game,kit) {
     this.game=game;
+    this.kit=kit;
     this.screen=new Vector3();
     this.sight=new Vector3();
     this.book=new RangeRecords();
@@ -22,7 +23,7 @@ export class ShootingRange {
   get field() { return this.game.throwDrill ? this.rings : this.plates; }
   ensureField() {
     if(this.game.throwDrill) return this.rings??=new ThrowField(this.game);
-    return this.plates??=new RangeField(this.game);
+    return this.plates??=new RangeField(this.game,this.kit);
   }
 
   start() {

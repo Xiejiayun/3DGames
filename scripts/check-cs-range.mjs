@@ -86,11 +86,13 @@ export async function checkRange(page) {
           // The carriage follows the plate, but its rail stays put.
           // Neither should turn into a scoring hit or a hole on the wall.
           for(const q of round.targets) {
-            for(const [offset,y] of [[0,.6],[-q.offset,.19]]) {
+            for(const [offset,y] of [[0,.6],[-q.offset,.19],[.143,.3725],[-.143,.3725],[.18,.51]]) {
               const vx=q.x+dx*.13-dz*offset-p.eye.x, vz=q.z+dz*.13+dx*offset-p.eye.z, vy=y-p.eye.y;
               const length=Math.hypot(vx,vy,vz);
               const hit=range.raycast(p.eye.x,p.eye.y,p.eye.z,vx/length,vy/length,vz/length,length);
               check(hit?.normal && hit.lane===undefined && hit.t>length-.22,'missing steel frame');
+              check(Math.abs(hit.normal.length()-1)<1e-6 &&
+                hit.normal.x*vx+hit.normal.y*vy+hit.normal.z*vz<0,'bad metal contact normal');
             }
           }
           advance(20);
@@ -190,6 +192,15 @@ export async function checkRange(page) {
             check(ui.$('replay-end').textContent===g.translate('range.full'),'wrong run label');
             for(const earlier of [true,false]) {
               replay.switchTrack(earlier);
+              const field=range.field, {wheels}=field.rails;
+              const clone=node=>replay.world.targets[replay.tape.nodes.indexOf(node)];
+              check(clone(wheels).instanceMatrix!==wheels.instanceMatrix,'shared wheel transforms');
+              const {time}=replay.track.sample(.143,replay.world.targets);
+              for(const q of round.targets) {
+                const [amplitude,speed]=round.motion;
+                const x=q.base+amplitude*Math.sin(time*speed*(1+.05*q.lane))*(q.lane%2?-1:1);
+                check(Math.abs(clone(field.units[q.lane].cart).position.x-x)<1e-9,'sliding replay target');
+              }
               const hits=replay.track.events.filter(e=>e.kind==='hit' && e.time>=replay.track.startTime);
               check(hits.length,'empty clip');
               for(const hit of hits) {

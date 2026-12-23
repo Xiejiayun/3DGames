@@ -10458,7 +10458,7 @@ class Game {
     this.rescue = new Rescue(this);
     this.search = new ClassicSearch(this);
     this.signal = new SignalMatch(this);
-    this.range = new ShootingRange(this);
+    this.range = new ShootingRange(this,GK);
     this.fitting = new FittingRoom(this.assets.cast);
     this.fitting.choose(this.actorName);
     this.fitting.onChange = () => { this.dirty = true; };

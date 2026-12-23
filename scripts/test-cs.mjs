@@ -8,6 +8,7 @@ import { RangeRecords, scoreAt, rangeSplits } from '../games/assets/cs/range-pac
 import { shotGroup, pickShot, shotOffsets } from '../games/assets/cs/range-report.js';
 import { landingLabel, landingPlot } from '../games/assets/cs/throw-report.js';
 import { PlatePaint } from '../games/assets/cs/plate-paint.js';
+import { RangeRails } from '../games/assets/cs/range-rails.js';
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
 import { SMOKE, SmokeVolumes, smokeDepth, smokeDensity, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { ThrowGuide } from '../games/assets/cs/throw-guide.js';
@@ -310,6 +311,52 @@ test('range front planes match the visible rings, reject misses and obey nearer 
     r.constrain(body);
     assert.deepEqual(body.pos,{x:x+(dx?RANGE.depth:RANGE.side),y:.8,z:z-(dz?RANGE.depth:RANGE.side)});
     assert.deepEqual(body.vel,{x:0,y:2,z:0});
+  }
+});
+
+function geometryKit(THREE) {
+  const data=html.slice(html.indexOf('const GK = {'),html.indexOf('function partList()'));
+  return vm.runInNewContext(data+'; GK;', {THREE});
+}
+
+test('plate wheels follow the rail in either direction without changing live instances on a seek',async()=>{
+  const THREE=await import('three');
+  const rails=new RangeRails(geometryKit(THREE),5), {frames,wheels}=rails;
+  const units=Array.from({length:5},()=>({cart:new Object3D()}));
+  const nodes=[new PerspectiveCamera(),frames,wheels,...units.map(u=>u.cart)];
+  const matrix=new THREE.Matrix4();
+  const close=(a,b)=>assert.ok(Math.abs(a-b)<2e-6,`${a} vs ${b}`);
+  for(const difficulty of ['easy','normal','hard']) {
+    const round=new RangeRound('pier',difficulty);
+    rails.update(units,round.targets);
+    rails.bound(round.motion[0]);
+    const track=rails.track(nodes,units,round);
+    const copy=nodes.map(node=>node.clone());
+    const read=mesh=>mesh.instanceMatrix.array.slice();
+    const initial=[read(frames),read(wheels)];
+    track(copy.slice(0,1),10); // Camera-only review.
+    for(const t of [30,.17,24.06,1.23,.41,0]) {
+      track(copy,t);
+      for(const {lane,base,depth} of round.targets) {
+        const [distance,rate]=round.motion;
+        const offset=distance*Math.sin(t*rate*(1+.05*lane))*(lane%2?-1:1);
+        assert.equal(copy[3+lane].position.x,base+offset);
+        copy[1].getMatrixAt(lane,matrix);
+        close(matrix.elements[12],base+offset);
+        for(const j of [0,1]) {
+          copy[2].getMatrixAt(lane*2+j,matrix);
+          const e=matrix.elements;
+          close(e[0],Math.cos(-offset/.0875));
+          close(e[1],Math.sin(-offset/.0875));
+          close(e[12],base+offset+(j?.143:-.143));
+          close(e[13]-.0875,.285);
+          close(e[14],-depth-.13);
+          assert.ok(Math.abs(e[12]-base)+.0875<.825,'wheel struck the end stop');
+          assert.ok(copy[2].boundingSphere.containsPoint(new Vector3().setFromMatrixPosition(matrix)));
+        }
+      }
+    }
+    assert.deepEqual([read(frames),read(wheels)],initial);
   }
 });
 
@@ -6807,8 +6854,7 @@ test('replay buffer wraps at twelve seconds, interpolates a pose and cuts respaw
 
 test('weapon merging follows shared indices and mirrored faces without expanding a part',async()=>{
   const THREE=await import('three');
-  const data=html.slice(html.indexOf('const GK = {'),html.indexOf('function partList()'));
-  const kit=vm.runInNewContext(data+'; GK;', {THREE});
+  const kit=geometryKit(THREE);
   const shell=new THREE.BoxGeometry(.2,.3,.6);
   const original=shell.index.array.slice(),flat=shell.toNonIndexed();
   const mirrored=kit.mat(.13,.06,-.4,.25,-.3,.1,-1,1.4,.8);

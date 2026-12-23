@@ -12,6 +12,10 @@ const motion={easy:[0,0], normal:[.38,1.9], hard:[.54,3.65]};
 // occurs once per cycle, giving a repeatable mix of small and wide turns.
 const order=[2,1,3,0,4, 1,0,2,3,4, 0,1,2,4,3, 1,4,2,0,3];
 
+export function slideOffset([amplitude,speed],lane,time) {
+  return amplitude*Math.sin(time*speed*(1+.05*lane))*(lane%2 ? -1 : 1);
+}
+
 export function rangeSpawn(site) {
   const {x,z,dx,dz}=sites[site];
   return {x,y:0,z,yaw:Math.atan2(-dx,-dz)};
@@ -60,10 +64,9 @@ export class RangeRound extends PracticeRound {
   }
 
   place() {
-    const {x,z,dx,dz}=this.line, [amplitude,speed]=this.motion;
+    const {x,z,dx,dz}=this.line;
     for(const p of this.targets) {
-      const t=this.elapsed*speed*(1+.05*p.lane);
-      p.offset=amplitude*Math.sin(t)*(p.lane%2 ? -1 : 1);
+      p.offset=slideOffset(this.motion,p.lane,this.elapsed);
       const s=p.base+p.offset;
       p.x=x+dx*p.depth-dz*s;
       p.z=z+dz*p.depth+dx*s;

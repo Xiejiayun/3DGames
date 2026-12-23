@@ -172,6 +172,7 @@ class ReplayTrack {
       for(;i<Math.min(end,targets.length);i++) pose(targets[i],left,right,0,i*width);
     }
     for(;i<targets.length;i++) pose(targets[i],left,right,fraction,i*width);
+    this.rails?.(targets,time);
     if(b.hits && fraction>0 && fraction<1) replayHits(targets,time,a,b,left,right,width);
     if(a.feet && b.feet && fraction>0 && fraction<1) replayFeet(targets,a,b);
     const held=this.afterBlasts(a,b,time);
@@ -219,6 +220,7 @@ export class ReplayTape extends ReplayTrack {
     this.reloadAt=-1;
     this.slash=0;
     this.practice=null;
+    this.rails=null;
     this.exchanges=[];
     this.drops=[];
     this.life=0;
@@ -299,6 +301,10 @@ export class ReplayTape extends ReplayTrack {
     if(g.rescueMode) for(const who of g.rescue.people) {
       const start=this.nodes.indexOf(who.actor?.root);
       if(start>=0) watchFeet(this.feet,who,who.actor,this.nodes,start);
+    }
+    if(this.practice && g.range.field.rails) {
+      const {rails,units}=g.range.field;
+      this.rails=rails.track(this.nodes,units,this.practice);
     }
     this.poses=new PoseStorage(this.nodes);
   }
@@ -381,6 +387,7 @@ export class ReplayTape extends ReplayTrack {
   clip(from,until) {
     const clip=new ReplayTrack(this.span,this.extra);
     clip.poses=this.poses;
+    clip.rails=this.rails;
     for(let i=0;i<this.count;i++) {
       const frame=this.at(i);
       if(frame.time<from) continue;

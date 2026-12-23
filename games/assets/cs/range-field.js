@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { RANGE, rangeSpawn } from './range-rules.js';
 import { PlatePaint } from './plate-paint.js';
+import { RangeRails } from './range-rails.js';
 
 // The scoring boundaries and the painted rings share the same dimensions.
 // The lit face also changes silhouette, so it can be read without color.
@@ -50,7 +51,7 @@ export function paintLine(beam,markings) {
 }
 
 export class RangeField {
-  constructor(game) {
+  constructor(game,kit) {
     const root=this.root=new T.Group();
     root.name='Firing line';
     root.visible=false;
@@ -69,22 +70,25 @@ export class RangeField {
     foot.rotateX(-Math.PI/2);
     const shade=new T.MeshBasicMaterial({map:game.shared.contact,color:0x05101c,transparent:true,
       opacity:.8,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
-    root.add(stands,markings);
-    this.solids=[stands];
+    const rails=this.rails=new RangeRails(kit,5);
+    root.add(stands,markings,rails.frames,rails.wheels);
+    this.solids=[stands,rails.frames,rails.wheels];
     this.caster=new T.Raycaster();
+    this.instance=new T.Matrix4();
+    this.normalMatrix=new T.Matrix3();
     this.contacts=[];
     this.units=Array.from({length:5},(_,lane)=>{
       const cart=new T.Group(),shadow=new T.Mesh(foot,shade);
-      const stem=new T.Mesh(box,steel), back=new T.Mesh(shell,steel);
+      const back=new T.Mesh(shell,steel);
       const on=wear.bind(new T.Mesh(plate,null),lane,lit,true);
       const off=wear.bind(new T.Mesh(plate,null),lane,dark,false);
       const guide=new T.Mesh(crown,trim);
       back.position.z=-.049;
       guide.position.z=.003;
-      cart.add(stem,back,on,off,guide);
-      this.solids.push(stem,back);
+      cart.add(back,on,off,guide);
+      this.solids.push(back);
       root.add(cart,shadow);
-      return {cart,shadow,stem,on,off,guide};
+      return {cart,shadow,on,off,guide};
     });
     game.scene.add(root);
   }
@@ -101,8 +105,6 @@ export class RangeField {
     const beam=(mesh,x,y,z,w,h,d)=>mesh.setMatrixAt(mesh.count++,matrix.makeScale(w,h,d).setPosition(x,y,z));
     for(const p of round.targets) {
       const unit=units[p.lane], x=p.base, z=-p.depth-.13;
-      unit.stem.scale.set(.115,p.y-.32,.1);
-      unit.stem.position.set(0,-p.y/2-.06,-.13);
       unit.shadow.position.set(x,.014,z);
       beam(stands,x,.19,z,2.05,.19,.23);
       beam(markings,x,.215,z+.118,1.76,.034,.01);
@@ -119,6 +121,7 @@ export class RangeField {
       mesh.computeBoundingSphere();
     }
     this.update(round);
+    this.rails.bound(round.motion[0]);
   }
 
   // Raycast only the solid frame, not the illuminated markers, shadows or
@@ -133,7 +136,14 @@ export class RangeField {
     caster.intersectObjects(this.solids,false,contacts);
     const first=contacts[0];
     if(!first || first.distance>=limit) return null;
-    const normal=first.face.normal.clone().transformDirection(first.object.matrixWorld);
+    const {object,instanceId}=first;
+    const world=object.matrixWorld;
+    if(instanceId!=null) {
+      object.getMatrixAt(instanceId,this.instance);
+      this.instance.premultiply(world);
+    }
+    const normal=first.face.normal.clone().applyNormalMatrix(
+      this.normalMatrix.getNormalMatrix(instanceId==null ? world : this.instance));
     return {t:first.distance,point:first.point,normal};
   }
 
@@ -143,9 +153,9 @@ export class RangeField {
 
   update(round) {
     this.paint.seek(this.paint.marks,round.elapsed);
+    this.rails.update(this.units,round.targets);
     for(const p of round.targets) {
       const u=this.units[p.lane],active=p.lane===round.active;
-      u.cart.position.set(p.base+p.offset,p.y,-p.depth);
       u.on.visible=u.guide.visible=active;
       u.off.visible=!active;
     }

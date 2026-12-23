@@ -1,4 +1,5 @@
 import { smokeDensity } from './smoke.js';
+import { drawRadarLeaders } from './radar-layout.js';
 
 // The same district image backs the rotating radar and the north-up map.
 // Keep suspended decks separate so a street under a bridge stays legible.
@@ -84,7 +85,7 @@ export function drawHeight(ctx,x,y,r,delta,color,size=1,opacity=1) {
 }
 
 // The paused map can move the whole pin to provide a usable tap target.
-// The live signal radar keeps the dot fixed and leads to a separate label.
+// The live radar keeps the dot fixed and can lead to a separate label.
 export function placeLabel(canvas,occupied,anchor,r,delta,size,tap=0) {
   const extra=Math.abs(delta)>1.8 ? 13*size : 0;
   const margin=r+2*size;
@@ -129,6 +130,41 @@ export function placeLabel(canvas,occupied,anchor,r,delta,size,tap=0) {
   return best;
 }
 
+// At phone size the check and lightning glyphs can shrink to one
+// dark pixel in a fallback font. Draw these two signs with solid strokes.
+function radarSymbol(ctx,text,r) {
+  ctx.fillStyle=ctx.strokeStyle='#061422';
+  ctx.lineJoin='round';
+  if(text==='✓') {
+    ctx.lineWidth=.33*r;ctx.lineCap='round';
+    ctx.beginPath();
+    ctx.moveTo(-.53*r,-.02*r);
+    ctx.lineTo(-.13*r,.38*r);
+    ctx.lineTo(.52*r,-.39*r);
+    ctx.stroke();
+  } else if(text==='↯' || text.length>1) {
+    // Longer rebinding names still appear over the relay and on the map.
+    ctx.beginPath();
+    ctx.moveTo(-.05*r,-.7*r);
+    ctx.lineTo(.39*r,-.7*r);
+    ctx.lineTo(.1*r,-.16*r);
+    ctx.lineTo(.52*r,-.16*r);
+    ctx.lineTo(-.25*r,.74*r);
+    ctx.lineTo(-.09*r,.12*r);
+    ctx.lineTo(-.52*r,.12*r);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.font='bold '+Math.round(r*1.82)+'px "Segoe UI",Arial,sans-serif';
+    if(text==='1') {
+      ctx.lineWidth=.072*r;
+      ctx.strokeText(text,0,2,1.18*r);
+    }
+    ctx.fillText(text,0,2,1.18*r);
+  }
+}
+
 // Scale symbols independently of the terrain. At the smallest supported
 // viewport a fixed 20-pixel number used to shrink to three CSS pixels.
 export class TacticalPlot {
@@ -138,9 +174,9 @@ export class TacticalPlot {
     this.player=player;
     this.clip=clip;
     this.size=clip ? 1 : Math.min(3.6,Math.max(1,.65/scale));
+    this.labels=[];
     if(!clip) {
       this.occupied=[{...project(player.x,player.z),r:16*this.size}];
-      this.labels=[];
       this.tap=Math.min(24/scale,52*this.size);
     }
   }
@@ -182,9 +218,15 @@ export class TacticalPlot {
     const padding=(radius+(selected?5:0))*size, delta=point.y-player.y;
     const pin={radius,padding,delta,color,text,selected,icon};
     if(clip) {
-      const {x,y}=this.radarPoint(point,padding);
-      this.drawPin(x,y,pin);
-      return;
+      // Project at the original radius. A compact HUD can enlarge the
+      // number without shifting the target or changing a map tap.
+      const at=this.radarPoint(point,padding);
+      if(clip.compact && text) { pin.radius+=4; pin.padding+=4; }
+      // The corners of an unselected supply case extend past its sides.
+      const r=reserve && !selected ? Math.ceil(radius*1.2) : pin.padding;
+      this.labels.push({...at,point,pin,text,color,delta,radius:r,arrowAt:pin.padding,
+        priority:selected ? 0 : reserve ? 2 : 1});
+      return at;
     }
     const anchor=project(point.x,point.z);
     const {x,y}=anchor;
@@ -200,7 +242,14 @@ export class TacticalPlot {
     return at;
   }
 
-  drawLabels() {
+  drawLabels(previous) {
+    if(this.clip) {
+      if(!this.labels.length) { previous.clear(); return; }
+      this.labels.sort((a,b)=>a.priority-b.priority);
+      drawRadarLeaders(this.ctx,this.labels,this.clip,previous);
+      for(const p of this.labels) this.drawPin(p.x+p.dx,p.y+p.dy,p.pin);
+      return;
+    }
     // Paint over connector lines so that a later label cannot cross a digit.
     for(const {at,pin} of this.labels) this.drawPin(at.x,at.y,pin);
   }
@@ -231,9 +280,11 @@ export class TacticalPlot {
       ctx.strokeStyle='#fff';
       ctx.beginPath();ctx.arc(0,0,radius+5,0,Math.PI*2);ctx.stroke();
     }
-    if(text) {
+    if(text && this.clip) radarSymbol(ctx,text,radius);
+    else if(text) {
       ctx.textAlign='center';ctx.textBaseline='middle';
-      ctx.font='bold 20px sans-serif';ctx.fillStyle='#061422';
+      ctx.font='bold 20px sans-serif';
+      ctx.fillStyle='#061422';
       ctx.fillText(text,0,1,2*radius-3);
     }
     ctx.restore();

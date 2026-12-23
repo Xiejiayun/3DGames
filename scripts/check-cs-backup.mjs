@@ -177,6 +177,17 @@ export async function checkFieldSupplies(page) {
       key(7);input.release();ui.update(0);ui.drawRadar();
       check(!field.hidden && field.querySelector('canvas').dataset.kind==='armor' &&
         field.textContent===loot.range(loot.guide()),'manual radar guide');
+      // Stand over three stacked cases without collecting them. The
+      // position dot stays under the player but all icons remain legible.
+      position.copy(from);
+      ui.drawRadar();
+      const center=ui.el.radar.width/2;
+      const labels=[far,funds,plates].map(item=>ui.radarLabels.get(item));
+      check(labels.every(q=>q && q.x===center && q.y===center &&
+        Math.hypot(q.dx,q.dy)>=q.radius+18-1e-6),'case bearings and player clearance');
+      check(labels[2].pin.selected && labels.every((q,i)=>labels.slice(0,i).every(o=>
+        Math.hypot(q.dx-o.dx,q.dy-o.dy)>=q.radius+o.radius+3-1e-6)),'separate stacked cases');
+      position.copy(start);
       p.armor=100;ui.drawRadar();
       check(!loot.pinned && !loot.target() && field.hidden && loot.items.includes(plates),'full armor clears route only');
       input.keys.add('Tab');ui.update(0);key(7);

@@ -9046,9 +9046,7 @@ class LootSystem {
       const at=plot.pin(it,'',SUPPLY_COLORS[it.type],radius,selected,this.icons[it.type],18);
       if(pins) pins.push({supply:it,...at});
     };
-    // Preserve the order on the sheet. On radar the last pin wins.
-    for(const it of this.items) if(!plot.clip || it!==focus) mark(it,it===focus);
-    if(focus && plot.clip) mark(focus,true);
+    for(const it of this.items) mark(it,it===focus);
   }
   roll() {
     const P = this.game.player, W = this.game.weapons, r = Math.random();
@@ -9211,6 +9209,7 @@ class UIManager {
     this.rctx = this.el.radar.getContext('2d', {willReadFrequently:true});
     setupVignette(this.el.vig);
     this.steps = new FootstepCues();
+    this.radarLabels = new Map();
     this.helpPanel = this.el.help.querySelector('.help-panel');
     this.slots = {};
     document.querySelectorAll('.slot').forEach((s) => { this.slots[s.dataset.slot] = s; });
@@ -9344,6 +9343,7 @@ class UIManager {
   transient(parent, el, life, fadeAt) { parent.appendChild(el); this.timed.push({ el, t: 0, life, fadeAt: fadeAt || life }); }
   clearTransient() {
     this.steps.reset();
+    this.radarLabels.clear();
     this.$('end-board').replaceChildren();
     for (const it of this.timed) if (it.el.parentNode) it.el.parentNode.removeChild(it.el);
     this.timed.length = 0; this.el.msg.classList.remove('on'); this.el.banner.classList.remove('show'); this.el.tip.classList.remove('on');
@@ -10147,11 +10147,11 @@ class UIManager {
     const q = this._q || (this._q = { x: 0, y: 0 });
     const north={x:c+sn*(c-16),y:c-cs*(c-16)};
     const steps=this.steps.project(g,c,yaw), contacts=[];
-    const reserve=(x,y,r,lift)=>{
-      contacts.push({x,y,r});
+    const reserve=(x,y,r,lift,shot=null)=>{
+      contacts.push({x,y,r,shot});
       if(lift) contacts.push({x,y:y+lift,r:10});
     };
-    if(g.signalMode) for(const cue of steps) reserve(cue.x,cue.y,17,-20*cue.level);
+    for(const cue of steps) reserve(cue.x,cue.y,17,-20*cue.level);
     const plot=new TacticalPlot(ctx,(x,z)=>toR(x,z,{}),P.guidePosition,{c,range:c-24,north,contacts,compact:this.compactRadar});
     g.loot.plotRoute(plot);
     if (g.mode==='classic') g.search.draw(plot,k);
@@ -10173,10 +10173,8 @@ class UIManager {
       const rl = Math.hypot(rx, ry), lim = c - (high?23:12), edge = rl > lim;
       if (edge) { rx *= lim / rl; ry *= lim / rl; }
       const a = clamp(1 - age / 2.8, 0, 1);
-      ctx.fillStyle = `rgba(255,59,47,${(edge ? 0.6 : 1) * a})`; ctx.beginPath(); ctx.arc(c + rx, c + ry, edge ? 6 : 8, 0, TAU); ctx.fill();
       ctx.strokeStyle = `rgba(255,59,47,${0.7 * a * (1 - (age % 0.7) / 0.7)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(c + rx, c + ry, 8 + ((age % 0.7) / 0.7) * 16, 0, TAU); ctx.stroke();
-      drawHeight(ctx,c+rx,c+ry,8,delta,'#ff7765',1,a);
-      if(g.signalMode) reserve(c+rx,c+ry,8,high?-15*Math.sign(delta):0);
+      reserve(c+rx,c+ry,8,high?-15*Math.sign(delta):0,{a,edge,delta});
     }
     // Projection scale is cot(horizontal FOV / 2), including the actual aspect.
     const half = Math.atan(1 / g.camera.projectionMatrix.elements[0]), cone = ctx.createRadialGradient(c, c, 0, c, c, c * 0.8);
@@ -10189,6 +10187,15 @@ class UIManager {
     if (g.rescueMode) g.rescue.plot(plot);
     if (g.signalMode) g.signal.plot(plot);
     if (g.rangeMode) g.range.plot(plot);
+    plot.drawLabels(this.radarLabels);
+    // Keep the pulse below the labels and the last known shot above
+    // the leaders, even when two sources share a bearing.
+    for(const {x,y,shot} of contacts) if(shot) {
+      const {a,edge,delta}=shot;
+      ctx.fillStyle=`rgba(255,59,47,${(edge ? .6 : 1)*a})`;
+      ctx.beginPath(); ctx.arc(x,y,edge ? 6 : 8,0,TAU); ctx.fill();
+      drawHeight(ctx,x,y,8,delta,'#ff7765',1,a);
+    }
     ctx.fillStyle = '#eef3f8'; ctx.beginPath(); ctx.moveTo(c, c - 13); ctx.lineTo(c + 9, c + 9); ctx.lineTo(c, c + 4); ctx.lineTo(c - 9, c + 9); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = '#0b1520'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = 'rgba(238,243,248,0.85)'; ctx.font = '700 20px "Segoe UI", Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';

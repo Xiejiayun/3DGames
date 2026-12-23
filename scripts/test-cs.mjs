@@ -67,7 +67,7 @@ import { touchTurn } from '../games/assets/cs/touch.js';
 import { PAD, PadState, standardDevice, DEFAULT_ZONES, RestSample, stickZones } from '../games/assets/cs/pad-state.js';
 import { PadRumble } from '../games/assets/cs/pad-rumble.js';
 import { drawHeight, placeLabel, TacticalPlot } from '../games/assets/cs/tactical-map.js';
-import { layoutRadar } from '../games/assets/cs/signal-radar.js';
+import { layoutRadar } from '../games/assets/cs/radar-layout.js';
 import { canCollect, nearestSupply, supplyRoute, caseContents } from '../games/assets/cs/supplies.js';
 import { supportPose, checkpointSupplies } from '../games/assets/cs/supply-cases.js';
 import { playerShot } from '../games/assets/cs/cover-shot.js';
@@ -747,11 +747,10 @@ test('tactical map separates teammates at a beacon without shifting live radar b
     }
   }
   const plot=new TacticalPlot({},(x,z)=>({x,y:z}),{x:0,z:0,y:0},{c:188,range:164});
-  const hits=[];
-  plot.drawPin=(x,y)=>hits.push([x,y]);
   plot.pin({x:188,y:0,z:188},'A','white',18);
   plot.pin({x:188,y:4.5,z:188},'2','white',12);
   plot.pin({x:188,y:4.5,z:600},'3','white',12);
+  const hits=plot.labels.map(({x,y})=>[x,y]);
   assert.deepEqual(hits.slice(0,2),[[188,188],[188,188]]);
   assert.equal(hits[2][0],188);
   assert.ok(hits[2][1]>188 && hits[2][1]+12+14<=376);
@@ -760,6 +759,69 @@ test('tactical map separates teammates at a beacon without shifting live radar b
     beginPath(){},moveTo(){},lineTo(){},stroke(){}};
   for(const dy of [-4,-1.8,0,1.8,4]) drawHeight(ctx,10,10,15,dy,'blue');
   assert.deepEqual(seen,[1,-1]);
+});
+
+test('live radar keeps clear pins centered and paints leaders below crowded mission labels',()=>{
+  const screen={c:188,range:164,north:{x:188,y:16},contacts:[{x:282,y:188,r:17}]};
+  const last=new Map(), actions=[], pen={
+    save(){},restore(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},
+    arc(x,y){actions.push(['dot',x,y]);},
+  };
+  const route={x:188,z:188,y:0}, file={x:100,z:118,y:0}, loot={x:282,z:188,y:4};
+  const gates=[{x:180,z:-105,y:4},{x:181,z:-104,y:-4}];
+  const scene=(compact,points)=>{
+    actions.length=0;
+    const plot=new TacticalPlot(pen,(x,z)=>({x,y:z}),{y:0},{...screen,compact});
+    plot.drawPin=(x,y,pin)=>actions.push([pin.text,x,y]);
+    for(const item of points) {
+      if(item===loot) plot.pin(item,'','blue',11,false,{},18);
+      else if(item===file) plot.pin(item,'','cyan',17,false,{});
+      else if(item===route) plot.pin(item,'1','gold',15,true);
+      else plot.pin(item,'✓','green',16);
+    }
+    assert.equal(actions.length,0);
+    plot.drawLabels(last);
+  };
+  for(const compact of [false,true]) {
+    scene(compact,[loot,route,file,...gates]);
+    assert.deepEqual([...last.keys()],[route,file,...gates,loot]);
+    assert.equal(last.get(route).radius,compact?24:20);
+    assert.equal(last.get(loot).radius,14);
+    assert.equal(last.get(file).dx,0);
+    assert.equal(last.get(file).dy,0);
+    assert.deepEqual(actions.slice(0,4),[route,...gates,loot].map(key=>{
+      const p=last.get(key);return ['dot',p.x,p.y];
+    }));
+    const busy=[{x:188,y:188,r:15},{...screen.north,r:12},...screen.contacts];
+    for(const [i,p] of [...last.values()].entries()){
+      const x=p.x+p.dx,y=p.y+p.dy;
+      assert.deepEqual(actions[i+4],[p.text,x,y]);
+      const parts=[{x,y,r:p.radius}];
+      if(p.delta) parts.push({x,y:y-Math.sign(p.delta)*(p.pin.padding+7),r:10});
+      for(const part of parts) {
+        assert.ok(Math.hypot(part.x-188,part.y-188)+part.r<=185);
+        assert.ok(busy.every(q=>Math.hypot(part.x-q.x,part.y-q.y)>=part.r+q.r+2));
+      }
+      busy.push(...parts);
+    }
+    scene(compact,[]);
+    assert.equal(last.size,0);
+  }
+});
+
+test('a live pin stays on the same side as a contact moves and recenters when space opens',()=>{
+  const point={}, previous=new Map(), clip={c:188,north:{x:188,y:16}};
+  const place=x=>{
+    clip.contacts=[{x,y:104,r:17}];
+    const p={x:188,y:104,point,delta:0,radius:16,text:'1'};
+    layoutRadar([p],clip,previous);
+    return [p.dx,p.dy];
+  };
+  const aside=place(188);
+  assert.ok(aside[0]<0);
+  for(const x of [189,190,188,225,224]) assert.deepEqual(place(x),aside);
+  assert.deepEqual(place(245),[0,0]);
+  assert.deepEqual(place(225),[0,0]);
 });
 
 test('rotating radar keeps crowded squad labels, levels and sound cues apart at both scales',()=>{

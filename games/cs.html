@@ -1183,7 +1183,7 @@ import * as THREE from 'three';
 import { deployment, downloadStats } from './assets/cs/model-files.js';
 import { SITES, SUITS, blink, FittingRoom, loadScenes, loadSite, detailSurfaces, districtQuality, buildDistrict, placeStructures, populate, animateLocation } from './assets/cs/scenes.js';
 import { preparePreview } from './assets/cs/map-preview.js';
-import { Rescue, missionFor } from './assets/cs/rescue.js';
+import { Rescue, missionFor, lengthFrom } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
 import { GamepadInput, PAD_LABELS, PAD_LEGEND, PAD_TEXT } from './assets/cs/gamepad.js';
 import { SignalMatch } from './assets/cs/signal.js';
@@ -1234,7 +1234,7 @@ import { Cases } from './assets/cs/cases.js';
 import { Acoustics, SpatialLimiter } from './assets/cs/acoustics.js';
 import { FootstepCues } from './assets/cs/footstep-cues.js';
 import { TacticalPlot, drawDistrict, isOverpass, drawHeight } from './assets/cs/tactical-map.js';
-import { SUPPLY_COLORS, supplyIcon, canCollect, nearestSupply } from './assets/cs/supplies.js';
+import { SUPPLY_COLORS, supplyIcon, canCollect, supplyFloor, supplyRoute } from './assets/cs/supplies.js';
 import { SupplyCases, supplyAssets, supportPose, checkpointSupplies } from './assets/cs/supply-cases.js';
 import { playerShot } from './assets/cs/cover-shot.js';
 
@@ -2460,6 +2460,7 @@ const I18N = {
     'msg.outOfAmmo': 'Out of ammo — press {bindB} to buy',
     'hud.restock': '{bindB} · Resupply', 'hud.touchRestock': 'Tap Shop', 'hud.backup': 'Switching to {name}',
     'hud.findSupply': '{item} {range}', 'msg.findSupply': 'Out of ammo · Follow the white ring on the radar',
+    'msg.supplyRoute': 'Out of ammo · Follow the white dots on the radar',
     'hud.earn': 'Hold {s}s · ${cash}', 'msg.earn': 'Hold the point for {s}s more to earn ${cash} for ammo',
     'hud.switch': 'Swap · {name}', 'msg.knife': 'Out of ammo · A knife kill earns ${cash}',
     'hud.reloading': 'Reload · {s}s', 'hud.reloadPaused': 'Reload paused',
@@ -2845,6 +2846,7 @@ const I18N = {
     'msg.outOfAmmo': '弹药耗尽 —— 按 {bindB} 购买',
     'hud.restock': '{bindB} · 补给弹药', 'hud.touchRestock': '点商店补给', 'hud.backup': '切换至{name}',
     'hud.findSupply': '{item} {range}', 'msg.findSupply': '弹药耗尽 · 跟随雷达白圈拾取补给',
+    'msg.supplyRoute': '弹药耗尽 · 沿雷达白色点线拾取补给',
     'hud.earn': '守点 {s} 秒 · ${cash}', 'msg.earn': '再守点 {s} 秒可得 ${cash}，用来补充手枪弹药',
     'hud.switch': '切换 · {name}', 'msg.knife': '弹药耗尽 · 用匕首击倒对手可得 ${cash}',
     'hud.reloading': '换弹 · {s} 秒', 'hud.reloadPaused': '换弹暂停',
@@ -4397,6 +4399,7 @@ class PhysicsWorld {
     this.contact = { nx: 0, ny: 1, nz: 0, depth: 0, col: null };
     this._gcol = null;
     this._q = [];
+    this._walkFloors = [];
     this._ix0=this._ix1=this._iz0=this._iz1=NaN;
   }
 
@@ -4700,20 +4703,34 @@ class PhysicsWorld {
     // slightly so grazing edges still run the original checks below.
     if (a.y===b.y && this.corridorClear(a.x,a.z,b.x,b.z,radius+this.EPS,a.y,Math.max(.56,height),'floor')) return true;
     // Sweep flat walls before sampling to catch small diagonal cuts.
-    if (Math.abs(a.y-b.y)<.001 &&
-        !this.corridorClear(a.x,a.z,b.x,b.z,radius,a.y,height,'walls')) return false;
+    const flat=Math.abs(a.y-b.y)<.001;
+    if (flat && !this.corridorClear(a.x,a.z,b.x,b.z,radius,a.y,height,'walls')) return false;
     const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.25));
-    let y = a.y;
+    let y = a.y, support = null;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps, x = lerp(a.x, b.x, t), z = lerp(a.z, b.z, t);
       const floor = this.groundAt(x, z, radius, y + 0.55);
-      if (y - floor > .4201 || !this.bodyFree(x, floor, z, radius, height)) return false;
+      let edgeY=y;
+      // When the feet leave the side of a slope, the last quarter-metre
+      // sample can still be several centimetres below the actual edge.
+      // Measure the drop onto the flat at the end of the footprint.
+      if (support?.kind===1 && this._gcol?.kind===0 && floor < y) {
+        const dx=b.x-a.x,dz=b.z-a.z;
+        const tx=dx ? ((dx>0?support.maxX+radius:support.minX-radius)-a.x)/dx : Infinity;
+        const tz=dz ? ((dz>0?support.maxZ+radius:support.minZ-radius)-a.z)/dz : Infinity;
+        const edge=Math.min(tx,tz);
+        if(edge<=t+1e-9) edgeY=this.topAt(support,a.x+edge*dx,a.z+edge*dz,radius);
+      }
+      if (edgeY - floor > .4201 || !this.bodyFree(x, floor, z, radius, height)) return false;
+      if(!flat) this._walkFloors[i]=floor;
+      support=this._gcol;
       y = floor;
     }
-    return Math.abs(y - b.y) < 0.1;
+    return Math.abs(y - b.y) < 0.1 &&
+      (flat || this.corridorClear(a.x,a.z,b.x,b.z,radius,a.y,height,'walls',steps));
   }
 
-  corridorClear(x0, z0, x1, z1, r, y = 0, height=1.7, test='nav') {
+  corridorClear(x0, z0, x1, z1, r, y = 0, height=1.7, test='nav', steps=0) {
     const left=Math.min(x0,x1)-r, right=Math.max(x0,x1)+r;
     const near=Math.min(z0,z1)-r, far=Math.max(z0,z1)+r;
     const cols=this._query(left,near,right,far);
@@ -4727,7 +4744,7 @@ class PhysicsWorld {
         if (c.maxY<=y || c.minY>=y+height) continue;
       } else {
         if (c.ground || !c.nav || (test==='walls' && c.kind===1)) continue;
-        if (c.minY >= y + height - .001 || c.maxY <= y + 0.58) continue;
+        if (!steps && (c.minY >= y + height - .001 || c.maxY <= y + 0.58)) continue;
       }
       const minX = c.minX - r, maxX = c.maxX + r, minZ = c.minZ - r, maxZ = c.maxZ + r;
       let t0 = 0, t1 = 1;
@@ -4744,6 +4761,14 @@ class PhysicsWorld {
         if (ta > tb) { const q = ta; ta = tb; tb = q; }
         if (ta > t0) t0 = ta; if (tb < t1) t1 = tb;
         if (t0 >= t1) continue;
+      }
+      if(steps) {
+        // A diagonal can graze a column between two probes on a climb.
+        // Longer overlaps already passed bodyFree at a sampled height.
+        const i=Math.min(steps-1,Math.floor(t0*steps+1e-9));
+        if(t1*steps>i+1+1e-9) continue;
+        const a=this._walkFloors[i],b=this._walkFloors[i+1];
+        if(c.minY>=Math.min(a,b)+height-.001 || c.maxY<=Math.max(a,b)+.58) continue;
       }
       return false;
     }
@@ -8541,18 +8566,50 @@ class LootSystem {
     }
     this.models=new SupplyCases(game.scene,supplyAssets(game,GK,this.icons));
     this.models.setLowDetail(Quality.resolve()==='low');
+    this.foot=new THREE.Vector3();
   }
   snapshot() {
     return this.items.map(({type,cash,x,y,z,yaw})=>({type,cash,x,y,z,yaw}));
   }
   reset(stage) {
     this.items=checkpointSupplies(stage,this.game.map);
+    this.cached=null;
     this.models.sync(this.items);
   }
+  guide() {
+    const {map,player,weapons}=this.game, missing=CFG.eco.pistol-player.cash;
+    if(!this.items.length || !player.alive || missing<=0 || !weapons.outOfAmmo()) {
+      this.cached=null;
+      return null;
+    }
+    // The weapon label, notice, radar and route sheet share one search.
+    // Refresh on a turn behind cover, on a new drop or after a short walk.
+    const {pos,radius}=player.body,c=this.cached,p=this.foot.copy(pos);
+    p.y=supplyFloor(map.world,pos,radius)??pos.y;
+    const drums=map.drumMesh?.instanceMatrix.version;
+    const same=c && c.map===map && c.drums===drums && c.count===this.items.length && c.missing===missing;
+    if(same) {
+      if(p.equals(c.checked)) return c.guide;
+      const path=c.guide?.path;
+      const canWalk=step=>map.world.walkableLink(p,step,radius,1.8);
+      // A cached bend must fall away as we round it. Otherwise the
+      // first few steps into the next lane still point back to the turn.
+      if(path?.length>1 && p.distanceToSquared(path[0])<2.25 && canWalk(path[1])) path.shift();
+      if(p.distanceToSquared(c.start)<1.44 && (!path?.length || canWalk(path[0]))) {
+        c.checked.copy(p);
+        return c.guide;
+      }
+    }
+    const guide=supplyRoute(map,this.items,pos,missing,radius,same?c.guide:null);
+    this.cached={map,drums,count:this.items.length,missing,start:p.clone(),checked:p.clone(),guide};
+    return guide;
+  }
   target() {
-    const {player,weapons}=this.game, missing=CFG.eco.pistol-player.cash;
-    if(!player.alive || missing<=0 || !weapons.outOfAmmo()) return null;
-    return nearestSupply(this.items,player.body.pos,missing);
+    return this.guide()?.item||null;
+  }
+  plotRoute(plot) {
+    const path=this.guide()?.path;
+    if(path?.length) plot.route(path,'#fff',plot.player,true);
   }
   plot(plot) {
     if(!this.items.length) return;
@@ -8582,6 +8639,7 @@ class LootSystem {
     const type=this.roll();
     const placement=supportPose(this.game.world,x,y,z,Math.random()*TAU);
     const item={type,...placement,cash:randInt(6,16)*25};
+    this.cached=null;
     this.items.push(item);
     this.game.replay.tape.drop(this.game.time,item);
     this.models.sync(this.items);
@@ -8602,7 +8660,10 @@ class LootSystem {
       if(it.type==='armor' && P.armor>=CFG.player.maxAp) continue;
       if (P.alive && canCollect(this.game.world,p,it)) { this.collect(it); this.items.splice(i, 1); }
     }
-    if(before!==this.items.length) this.models.sync(this.items);
+    if(before!==this.items.length) {
+      this.cached=null;
+      this.models.sync(this.items);
+    }
   }
 }
 
@@ -9275,7 +9336,10 @@ class UIManager {
     const sheet = this.$('route-sheet');
     sheet.hidden = false;
     this.$('map-name').textContent=tr('site.'+g.map.key);
-    this.$('map-supplies').hidden=!g.loot.items.length;
+    const supplies=this.$('map-supplies'),supply=g.loot.guide();
+    supplies.hidden=!g.loot.items.length;
+    for(const el of supplies.children)
+      el.classList.toggle('guided',!!supply?.path.length && el.dataset.supply===supply.item.type);
     sheet.setAttribute('aria-label',tr('site.'+g.map.key)+' · '+tr('map.level'));
     if (g.rescueMode) g.rescue.guide();
     if (g.mode==='classic') g.search.update(0);
@@ -9356,11 +9420,11 @@ class UIManager {
       return tr('hud.switch',{name:WEAPONS[id].short});
     }
     if (g.signalMode) return tr(message?'msg.earn':'hud.earn',{s:g.signal.round.rewardIn,cash:SIGNAL.rewardCash});
-    const item=g.loot.target();
+    const guide=g.loot.guide(),item=guide?.item;
     if (!item) return message ? tr('msg.knife',{cash:CFG.eco.kill}) : tr('hud.switch',{name:tr('slot.knife')});
-    if (message) return tr('msg.findSupply');
-    const p=g.player.body.pos,dy=item.y-p.y,dir=dy>1.8?'↑':dy< -1.8?'↓':'';
-    const metres=Math.ceil(Math.hypot(item.x-p.x,dy,item.z-p.z));
+    if (message) return tr(guide.path.length?'msg.supplyRoute':'msg.findSupply');
+    const p=g.loot.foot,dy=item.y-p.y,dir=dy>1.8?'↑':dy< -1.8?'↓':'';
+    const metres=Math.ceil(guide.path.length?lengthFrom(p,guide.path):Math.hypot(item.x-p.x,dy,item.z-p.z));
     return tr('hud.findSupply',{item:tr('map.'+item.type),range:dir+metres+' m'});
   }
 
@@ -9618,6 +9682,7 @@ class UIManager {
     };
     if(g.signalMode) for(const cue of steps) reserve(cue.x,cue.y,17,-20*cue.level);
     const plot=new TacticalPlot(ctx,(x,z)=>toR(x,z,{}),p,{c,range:c-24,north,contacts,compact:this.compactRadar});
+    g.loot.plotRoute(plot);
     if (g.mode==='classic') g.search.draw(plot,k);
     g.loot.plot(plot);
     for (const e of g.enemies.list) {

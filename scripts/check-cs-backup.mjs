@@ -102,6 +102,47 @@ export async function checkFieldSupplies(page) {
       for(let i=0;i<350;i++) w.update(.01);
       ui.update(0);
       check(w.inv.ar.mag===30 && !w.reloading && !ui.el.msg.classList.contains('on'),'automatic reload clears empty notice');
+      empty();
+      // Find a real corner on the current site. The guided meters must
+      // follow the same bends on Tab and the radar after restoring a checkpoint.
+      const {world,map}=g;
+      const start=position.clone();
+      let guide;
+      for(const q of map.nav.nodes) {
+        if(q.y!==0 || world.walkableLink(start,q,.36,1.8) || !world.bodyFree(q.x,q.y,q.z,.36,1.8)) continue;
+        loot.reset();box('ammo',q.x,q.y,q.z);
+        guide=loot.guide();
+        if(guide.path.length>1 && position.distanceTo(guide.path[0])>2) break;
+      }
+      check(guide?.path.length>1,'route around cover');
+      const saved=loot.snapshot();
+      loot.reset({cleared:[1],supplies:saved});
+      const restored=loot.guide();
+      check(restored && restored.item!==guide.item && restored.path.length===guide.path.length,'restored guidance');
+      let from=start,metres=0;
+      for(const next of restored.path) {
+        check(world.walkableLink(from,next,.36,1.8),'clear route segment');
+        metres+=Math.hypot(from.x-next.x,from.y-next.y,from.z-next.z);
+        from=next;
+      }
+      const hint=ui.restockHint();
+      check(hint.includes(Math.ceil(metres)+' m') && ui.restockHint(true)===g.translate('msg.supplyRoute'),'walking distance');
+      const lines=[];
+      loot.plotRoute({player:position,route:(...args)=>lines.push(args)});
+      check(lines.length===1 && lines[0][0]===restored.path && lines[0][1]==='#fff' &&
+        lines[0][2]===position && lines[0][3],'white dotted route from player');
+      position.y+=1.4;
+      check(loot.guide()===restored && ui.restockHint()===hint,'steady in midair');
+      position.copy(start);
+      input.keys.add('Tab');ui.update(0);
+      check(ui.$('map-supplies').querySelector('[data-supply="ammo"].guided') && sheet.clientWidth,'route key');
+      input.release();ui.update(0);
+      const turn=restored.path[0];
+      position.copy(turn);
+      check(loot.guide().path[0]!==turn,'clear passed turn');
+      position.copy(from);loot.update();
+      check(!loot.guide() && w.inv.ar.reserve && !loot.items.length,'end of route pickup');
+      position.copy(start);
       empty();w.select('knife');for(let i=0;i<50;i++) w.update(.01);
       p.cash=150;g.openShop();
       check(ui.shopSel==='pistol','affordable supply with knife drawn');

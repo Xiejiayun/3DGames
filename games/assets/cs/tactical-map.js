@@ -125,9 +125,9 @@ export class TacticalPlot {
     }
   }
 
-  route(path,color,from=this.player) {
+  route(path,color,from=this.player,dotted=from!==this.player) {
     if(!path.length) return;
-    const {ctx,project,player,size}=this;
+    const {ctx,project,size}=this;
     const start=project(from.x,from.z);
     ctx.save();
     ctx.beginPath();
@@ -141,7 +141,7 @@ export class TacticalPlot {
     ctx.lineWidth=6*size;
     ctx.strokeStyle='#07101ba6';
     ctx.stroke();
-    ctx.setLineDash(from===player ? [7*size,6*size] : [size,6*size]);
+    ctx.setLineDash(dotted ? [size,6*size] : [7*size,6*size]);
     ctx.strokeStyle=color;
     ctx.lineWidth=3*size;
     ctx.stroke();

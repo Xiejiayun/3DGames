@@ -56,7 +56,7 @@ import { touchTurn } from '../games/assets/cs/touch.js';
 import { PAD, PadState, standardDevice, DEFAULT_ZONES, RestSample, stickZones } from '../games/assets/cs/pad-state.js';
 import { drawHeight, placeLabel, TacticalPlot } from '../games/assets/cs/tactical-map.js';
 import { layoutRadar } from '../games/assets/cs/signal-radar.js';
-import { canCollect, nearestSupply } from '../games/assets/cs/supplies.js';
+import { canCollect, nearestSupply, supplyRoute } from '../games/assets/cs/supplies.js';
 import { supportPose, checkpointSupplies } from '../games/assets/cs/supply-cases.js';
 import { playerShot } from '../games/assets/cs/cover-shot.js';
 import { poseReload, resetReload } from '../games/assets/cs/reload-pose.js';
@@ -415,6 +415,58 @@ test('low funds mark only a useful supply, including vertical distance',()=>{
   assert.equal(nearestSupply([armor,ammo,above,cash],p,150),cash);
   assert.equal(nearestSupply([armor,ammo,above,cash],{...p,y:6},150),above);
   assert.equal(nearestSupply([cash,{...ammo,x:6}],p,1).type,'ammo');
+});
+
+test('the supply route compares walking distances and skips cash below the shortfall',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-20,-1,-20,20,0,20,{ground:true});
+  world.addBox(-.35,0,-6,.35,3,6);
+  const map={world,nav:new NavGraph(world,[[-2,-7],[2,-7],[-2,7],[2,7]])};
+  const p={x:-2,y:0,z:0}, ammo={type:'ammo',x:2,y:0,z:0};
+  const cash={...p,type:'cash',cash:150,z:-8};
+  const supplies=[{...p,type:'armor'},ammo,cash];
+  assert.equal(nearestSupply(supplies,p,150),ammo);
+  const shortcut=supplyRoute(map,supplies,p,150);
+  assert.equal(shortcut.item,cash);
+  assert.equal(shortcut.path.length,1);
+  const detour=supplyRoute(map,supplies,p,151);
+  assert.equal(detour.item,ammo);
+  assert.ok(detour.path.length>1);
+  let from=p;
+  for(const step of detour.path) {
+    assert.ok(world.walkableLink(from,step,.36,1.8));
+    from=step;
+  }
+  assert.ok(canCollect(world,from,ammo));
+  assert.equal(supplyRoute(map,[cash,{...cash,type:'ammo'}],p,150).item.type,'ammo');
+  assert.equal(supplyRoute(map,[cash,{...ammo,type:'armor'}],p,151),null);
+});
+
+test('a supply beside a wall can be reached without standing inside its case',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-10,-1,-10,10,0,10,{ground:true});
+  world.addBox(3,0,-5,4,2.4,5);
+  const map={world,nav:new NavGraph(world,[])};
+  const item={type:'ammo',x:2.75,y:0,z:0}, p={x:-6,y:0,z:0};
+  assert.ok(!world.bodyFree(item.x,item.y,item.z,.36,1.8));
+  const guide=supplyRoute(map,[item],p,150);
+  const goal=guide.path.at(-1);
+  assert.ok(goal.x<item.x && world.walkableLink(p,goal,.36,1.8));
+  assert.ok(canCollect(world,goal,item));
+  const blocked={...item,x:4.25};
+  assert.deepEqual(supplyRoute(map,[blocked],p,150),{item:blocked,path:[]});
+});
+
+test('a case on an isolated deck retains its bearing only when no walkable alternative exists',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-20,-1,-20,20,0,20,{ground:true});
+  world.addBox(-4,2.9,-4,4,3.4,4);
+  const map={world,nav:new NavGraph(world,[[0,0],[0,0,3.4],[8,0]])};
+  const p={x:0,y:0,z:0}, upper={...p,type:'ammo',y:3.4}, lower={...p,type:'cash',cash:200,x:8};
+  assert.deepEqual(supplyRoute(map,[upper],p,150),{item:upper,path:[]});
+  assert.equal(supplyRoute(map,[upper,lower],p,150).item,lower);
+  assert.equal(supplyRoute(map,[upper,lower],{...p,y:.9},150).item,lower);
+  assert.equal(supplyRoute(map,[upper,lower],{...p,y:3.4,z:-3},150).item,upper);
 });
 
 test('signal reinforcements and shield timers turn over on the displayed tick',()=>{
@@ -3763,10 +3815,36 @@ test('walking links catch glancing wall corners and distinguish climbing from st
   assert.equal(w.walkableLink(a,b,.36),false);
   assert.equal(w.walkableLink(b,a,.36),false);
   assert.equal(w.walkableLink(a,b,.29),true);
+  // A change in the destination floor must not disable the corner sweep.
+  w.addBox(2,0,2,5,.35,5);
+  const raised=new Vector3(3,.35,3);
+  assert.equal(w.walkableLink(a,raised,.36),false);
+  assert.equal(w.walkableLink(raised,a,.36),false);
+  assert.equal(w.walkableLink(a,raised,.29),true);
+  assert.equal(w.walkableLink(raised,a,.29),true);
   w.addBox(-8,0,-2,-5,.47,2);
   const top=new Vector3(-6,.47,0),road=new Vector3(-3,0,0);
   assert.equal(w.walkableLink(road,top,.36),true);
   assert.equal(w.walkableLink(top,road,.36),false);
+});
+
+test('leaving a ramp sideways uses the drop at the footprint edge regardless of sample spacing',()=>{
+  for(const axis of [0,2]) for(const dir of [-1,1]) {
+    const w=new PhysicsWorld();
+    w.addBox(-12,-1,-12,12,0,12,{ground:true});
+    w.addRamp(-2,-2,axis===0?2:1,axis===0?1:2,0,0,1.6,axis,dir);
+    for(const drop of [.4,.44]) {
+      const point=t=>{
+        const u=dir*(t-1.36-2.36+drop/.4);
+        return axis===0 ? new Vector3(u,0,t) : new Vector3(t,0,u);
+      };
+      for(let i=0;i<=50;i++) {
+        const start=point(-i*.031),end=point(3);
+        assert.equal(w.walkableLink(start,end,.36,1.8),drop<.42);
+        assert.ok(w.walkableLink(end,start,.36,1.8));
+      }
+    }
+  }
 });
 
 test('a local detour never leads an escort over an unsupported edge or through a closed wall',()=>{

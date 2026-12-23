@@ -650,6 +650,7 @@ export class Rescue {
     const project=(x,z)=>({x:(x-map.mapOrigin.x)*s*map.mapScale,y:(z-map.mapOrigin.z)*s*map.mapScale});
     const plot=new TacticalPlot(ctx,project,pos,null,scale), k=plot.size;
     this.sheetPins=[];
+    this.game.loot.plotRoute(plot);
     if (this.game.signalMode) this.game.signal.plot(plot,this.sheetPins);
     else if (this.game.rangeMode) this.game.range.plot(plot);
     else if (this.game.mode==='classic') this.game.search.draw(plot,map.mapScale*s);

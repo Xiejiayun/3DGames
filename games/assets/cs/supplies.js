@@ -1,3 +1,5 @@
+import { lengthFrom, route } from './rescue.js';
+
 // Keep the same outline and silhouette on the radar, map and legend.
 // Draw once at startup, independently of the 3D scene's quality setting.
 export const SUPPLY_COLORS={ammo:'#ffb23e',cash:'#72f0a4',armor:'#62bbff'};
@@ -41,12 +43,85 @@ export function canCollect(world,p,item) {
     world.lineClear(p.x,p.y+.85,p.z,item.x,item.y+.26,item.z);
 }
 
+function useful(item,shortfall) {
+  return item.type==='ammo' || (item.type==='cash' && item.cash>=shortfall);
+}
+
 export function nearestSupply(items,p,shortfall) {
   let target=null, best=Infinity;
   for(const item of items) {
-    if(item.type!=='ammo' && !(item.type==='cash' && item.cash>=shortfall)) continue;
+    if(!useful(item,shortfall)) continue;
     const d=(p.x-item.x)**2+(p.y-item.y)**2+(p.z-item.z)**2;
     if(d<best || (d===best && item.type==='ammo')) { target=item;best=d; }
   }
   return target;
+}
+
+// A case can fit on a narrow ledge, next to a wall or part way up a
+// slope. Route to a place where the player's feet fit and their reach
+// to the lid is clear, using exactly the same check as automatic pickup.
+function approach(map,from,item,radius) {
+  const w=map.world;
+  function tryPoint(x,z) {
+    const y=w.groundAt(x,z,radius,item.y+.55);
+    const goal={x,y,z};
+    if(!canCollect(w,goal,item) || !w.bodyFree(x,y,z,radius,1.8)) return;
+    const path=route(map,from,goal,radius);
+    if(!path.length) return;
+    let last=from;
+    for(const step of path) {
+      if(!w.walkableLink(last,step,radius,1.8)) return;
+      last=step;
+    }
+    return path;
+  }
+  const center=tryPoint(item.x,item.z);
+  if(center) return center;
+  const towards=Math.atan2(from.z-item.z,from.x-item.x);
+  for(const r of [1.35,.65]) for(const turn of [0,1,-1,2,-2,3,-3,4]) {
+    const a=towards+turn*Math.PI/4;
+    const path=tryPoint(item.x+r*Math.cos(a),item.z+r*Math.sin(a));
+    if(path) return path;
+  }
+}
+
+// Keep a normal jump on the lane beneath it. Ignore a distant lower
+// storey when the player is falling past a balcony.
+export function supplyFloor(world,p,radius) {
+  const y=world.groundAt(p.x,p.z,radius,p.y+.55);
+  return p.y-y<=1.65 ? y : null;
+}
+
+export function supplyRoute(map,items,p,shortfall,radius=.36,previous=null) {
+  const near=nearestSupply(items,p,shortfall);
+  if(!near) return null;
+  // Keep just the bearing when the player has no supported route.
+  const fallback={item:near,path:[]};
+  const w=map.world,y=supplyFloor(w,p,radius);
+  if(y===null || !w.bodyFree(p.x,y,p.z,radius,1.8)) return fallback;
+  const from={x:p.x,y,z:p.z};
+  let best=Infinity, choice=null;
+  const gap=it=>Math.hypot(from.x-it.x,from.y-it.y,from.z-it.z);
+  const candidates=items.filter(it=>useful(it,shortfall)).sort((a,b)=>gap(a)-gap(b));
+  for(const item of candidates) {
+    // A pickup stance is at most 2.82 m from the lid in 3D. Allow
+    // another metre of slack to keep close alternatives from flickering.
+    if(gap(item)>best+3.82) break;
+    const keep=item===previous?.item;
+    let path=approach(map,from,item,radius);
+    // Connecting to just the closest graph junctions can temporarily
+    // hide a good approach as the player crosses their boundary. Keep
+    // following the shorter route if its first leg is still open.
+    if(keep && previous.path.length &&
+       w.walkableLink(from,previous.path[0],radius,1.8) &&
+       (!path || lengthFrom(from,previous.path)<=lengthFrom(from,path)))
+      path=previous.path;
+    if(!path) continue;
+    const cost=lengthFrom(from,path)-(keep?1:0);
+    if(cost<best || (cost===best && item.type==='ammo')) {
+      choice={item,path};
+      best=cost;
+    }
+  }
+  return choice||fallback;
 }

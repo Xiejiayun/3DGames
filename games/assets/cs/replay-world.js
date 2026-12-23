@@ -233,11 +233,11 @@ export class ReplayWorld {
       for(const item of a.items) {
         const pool=this.items[item.type], i=used[item.type]++;
         if(!pool[i]) {
-          this.scene.add(pool[i]=this.game.kit.worldMesh(item.type));
+          this.scene.add(pool[i]=this.game.kit.flightMesh(item.type));
           if(item.type==='frag') this.lamps[i]=this.game.grenades.attachBlink(pool[i]);
         }
         const age=item.age+Math.max(0,time-a.time);
-        const rest=item.flight.sample(pool[i],age);
+        const rest=item.flight.sample(pool[i],age,this.collision);
         if(!pool[i].visible) continue;
         if(item.type==='frag') {
           if(item.flight.training) { this.lamps[i].visible=false;continue; }

@@ -203,7 +203,7 @@ export async function checkFlightReplay(page) {
       w.addBox(-10,0,-7.02,10,3,-7);
       for(const other of g.enemies.list) other.body.pos.set(42,0,42);
       p.body.pos.set(0,0,0);p.shield=15;
-      let first,smoke,third;
+      let first,smoke,third,resting;
       for(let i=0;i<=350;i++) {
         g.time=i/50;
         if(i) n.update(.02);
@@ -212,11 +212,23 @@ export async function checkFlightReplay(page) {
           smoke=n.spawn('smoke',4,1.6,-4,-3,4,6,actor);
         }
         if(i===55) third=n.spawn('frag',6,1,-3,-3,2,7,actor);
+        if(i===317) {
+          const body=smoke.mesh.payload;
+          body.updateWorldMatrix(true,false);
+          resting=body.matrixWorld.clone();
+          const a=body.geometry.attributes.position,e=resting.elements;
+          let lowest=Infinity;
+          for(let j=0;j<a.count;j++)
+            lowest=Math.min(lowest,e[1]*a.getX(j)+e[5]*a.getY(j)+e[9]*a.getZ(j)+e[13]);
+          check(smoke.rest && lowest>=0 && lowest<.001,'Canister hovering over the floor');
+        }
         p.yaw=i/120;p.applyCamera();p.avatar.update(0);
         g.fx.update(.02);t.record(g);
       }
       g.finish();r.open();r.seek(0);
       const scene=r.world;
+      const expected=map.surfaceMaterial(w.cols[0],0,0,0);
+      check(t.sounds.some(c=>c.kind==='bounce' && c.value===expected && c.amount>0),'Bounce surface audio');
       let checks=0;
       const update=()=>{g.dirty=true;r.update(performance.now(),'low');};
       const selected=gr=>{
@@ -249,6 +261,9 @@ export async function checkFlightReplay(page) {
       check(JSON.stringify(sample(.8))===JSON.stringify(bounce),'Flight changed on rewind');
       r.seek(6.34);update();
       check(!scene.following && !scene.trace.mesh.visible && !scene.projectile,'Idle flight camera');
+      const body=scene.items.smoke.find(m=>m.visible).payload;
+      body.updateWorldMatrix(true,false);
+      check(body.matrixWorld.elements.every((v,i)=>Math.abs(v-resting.elements[i])<1e-6),'Stale canister pose');
       $('prev').click();selected(third);
       const mark=r.throws.entries[0].mark.getBoundingClientRect();
       for(const name of ['pointerdown','pointerup']) $('scrub').dispatchEvent(new PointerEvent(name,{

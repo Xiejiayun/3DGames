@@ -3744,6 +3744,63 @@ test('replayed throws follow contacts, spin and rest between poses, including a 
   }
 });
 
+test('angular impulses on the contact tick give the same throw at every render rate',()=>{
+  for(const type of ['frag','smoke']) {
+    const path={x:0,y:1.4,z:0,vx:7,vy:1.4,vz:-4};
+    let truth;
+    for(const hz of [20,30,60,90,144,240]) {
+      const {game,world,grenades,gr}=throwFixture(path,type);
+      world.addBox(1.8,0,-3,1.84,4,3);
+      game.player.alive=false;
+      Object.assign(gr,{fuse:6,sx:6,sz:-5,blink:{},rest:false});
+      const f=gr.flight=new GrenadeFlight(gr);
+      for(let k=0;k<4*hz;k++) grenades.update(1/hz);
+      assert.ok(gr.rest && f.bounces.length>=2);
+      const sample=new Object3D(),poses=[];
+      for(let j=0;j<=400;j++) {
+        f.sample(sample,j*.01);
+        poses.push(sample.quaternion.clone());
+      }
+      if(!truth) truth=poses;
+      else for(const [j,q] of poses.entries()) assert.ok(q.angleTo(truth[j])<1e-6);
+      assert.ok(poses.at(-1).angleTo(gr.mesh.quaternion)<1e-6);
+      const longAxis=new Vector3(0,1,0).applyQuaternion(gr.mesh.quaternion);
+      if(type==='smoke') assert.ok(Math.abs(longAxis.y)<1e-6);
+      else assert.ok(longAxis.y>.62);
+    }
+  }
+});
+
+test('a rolling canister clears a narrow slot without moving the predicted centre',()=>{
+  const scene=new Scene(),w=new PhysicsWorld(),mesh=new Object3D();
+  const body=mesh.payload=new Object3D();
+  const shape=body.geometry=new CylinderGeometry(.036,.036,.15,16);
+  scene.add(mesh);mesh.add(body);mesh.scale.setScalar(1.3);
+  w.addBox(-.14,-1,-3,-.091,3,3);
+  w.addBox(.091,-1,-3,.14,3,3);
+  const gr={x:0,y:1,z:0,sx:0,sz:6,mesh,type:'smoke',vx:0,vy:2,vz:0};
+  const flight=new GrenadeFlight(gr);
+  const v=new Vector3(),point=new Vector3();
+  let moved=0;
+  for(let i=0;i<96;i++) {
+    const time=i/240;
+    flight.sample(mesh,time,w);
+    flight.position(point,time);
+    assert.equal(mesh.position.distanceTo(point),0);
+    mesh.updateMatrixWorld();
+    if(body.quaternion.angleTo(new Quaternion())>.05) moved++;
+    const a=shape.attributes.position;
+    for(let j=0;j<a.count;j++) {
+      v.fromBufferAttribute(a,j).applyMatrix4(body.matrixWorld);
+      assert.ok(Math.abs(v.x)<.091);
+    }
+  }
+  assert.ok(moved>10);
+  flight.sample(mesh,0,w);
+  assert.ok(body.quaternion.angleTo(new Quaternion())<1e-6);
+  shape.dispose();
+});
+
 test('flight, bounce and predicted resting position agree across frame rates', () => {
   const grenades=Object.create(Grenades.prototype);
   const world=new PhysicsWorld();

@@ -34,6 +34,7 @@ import { ImpactFragments } from '../games/assets/cs/fragments.js';
 import { Detonations } from '../games/assets/cs/detonations.js';
 import { PressureFront, pressureFootprint } from '../games/assets/cs/pressure-front.js';
 import { FlashShadows } from '../games/assets/cs/flash-shadows.js';
+import { PatrolBeam, patrolLamp } from '../games/assets/cs/patrol-beam.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from '../games/assets/cs/grenade-flight.js';
 import { Acoustics, SpatialLimiter } from '../games/assets/cs/acoustics.js';
 import { BLAST, actorBlast, blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
@@ -2367,6 +2368,60 @@ test('impact batches bound dense fire, react to reduced motion and release only 
   layer.dispose();layer.dispose();
   assert.equal(disposals,6);
   assert.equal(scene.children.length,0);
+});
+
+test('patrol lights stop at off-axis posts, ramps and cover between a body and its lens',()=>{
+  const w=new PhysicsWorld(),gun=new Object3D(),body=new Vector3(),eye=new Vector3(4,1.4,-4);
+  const beam={geometry:new PatrolBeam()},glare=new Object3D();
+  glare.material=new MeshBasicMaterial();
+  glare.userData.tint=0xfafafa;glare.position.set(0,1.4,-.5);gun.add(glare);
+  const fit=clouds=>patrolLamp(w,clouds,eye,body,1.45,glare,beam);
+  const {position,color}=beam.geometry.attributes;
+  const corner=new Vector3(),next=new Vector3();
+  const count=beam.geometry.index.count;
+  const max=()=>Math.max(...Array.from({length:position.count},(_,i)=>-position.getZ(i)));
+  const checkRays=()=>{
+    const index=beam.geometry.index.array;
+    for(let k=0;k<count;k+=3) for(let j=0;j<3;j++) {
+      corner.fromBufferAttribute(position,index[k+j]);
+      next.fromBufferAttribute(position,index[k+(j+1)%3]);
+      corner.lerp(next,.5);
+      assert.equal(w.raycast(0,1.4,-.5,corner.x,corner.y,corner.z,1),-1);
+    }
+  };
+  fit();
+  assert.ok(beam.visible && glare.visible && max()===7);
+  const full=position.array.slice(),version=position.version;
+  fit([{x:20,cy:2,z:20,r:5.8}]);
+  assert.equal(position.version,version);
+  assert.equal(color.version,0);
+  // Deliberately put a very narrow post halfway between two edge rays.
+  const angle=Math.PI/32,x=.5*Math.sin(angle),y=1.4-.5*Math.cos(angle);
+  const post=w.addBox(x-.003,y-.03,-4.01,x+.003,y+.03,-3.99);
+  fit();
+  assert.notDeepEqual(position.array,full);
+  assert.equal(max(),7);
+  checkRays();
+  post.noRay=true;
+  fit();
+  assert.deepEqual(position.array,full);
+  for(const axis of [0,2]) for(const sign of [-1,1]) {
+    const ramp=w.addRamp(-1.1,-6,1.1,-2,0,0,2,axis,sign);
+    fit();
+    assert.notDeepEqual(position.array,full);
+    checkRays();
+    ramp.noRay=true;
+  }
+  fit([{x:0,cy:1.4,z:-3.4,r:1}]);
+  assert.ok(beam.visible && color.array.some(value=>value<.5));
+  fit([{x:0,cy:1.4,z:-3.4,r:5.8}]);
+  assert.ok(!glare.visible);
+  fit();
+  assert.ok(color.array.every(value=>value===1));
+  w.addBox(-1,0,-.49,1,2,-.48);
+  fit();
+  assert.ok(!beam.visible && !glare.visible);
+  beam.geometry.dispose();glare.material.dispose();
 });
 
 test('flash shadow cubes follow lamp and cover changes without invalidating the sun',()=>{

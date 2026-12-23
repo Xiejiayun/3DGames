@@ -30,7 +30,7 @@ import { checkGamepad } from './check-cs-pad.mjs';
 import { checkPlayerPose, checkBladeReplay } from './check-cs-player.mjs';
 import { checkAim, checkSights, checkCameraSettings, checkReticle } from './check-cs-aim.mjs';
 import { checkSmoke } from './check-cs-smoke.mjs';
-import { checkHandling } from './check-cs-handling.mjs';
+import { checkHandling, checkPatrolBeam, checkPatrolReplay } from './check-cs-handling.mjs';
 import { checkPerception } from './check-cs-perception.mjs';
 import { checkBackup, checkFieldSupplies, checkSidearmShop, checkSupplyModels } from './check-cs-backup.mjs';
 import { checkWeather, checkWeatherReplay, checkFootprints } from './check-cs-weather.mjs';
@@ -88,6 +88,8 @@ try {
   report.blade = await checkBladeReplay(page);
   report.smoke = await checkSmoke(page);
   report.handling = await checkHandling(page);
+  report.patrolBeam = await checkPatrolBeam(page);
+  report.patrolReplay = await checkPatrolReplay(page);
   report.perception = await checkPerception(page);
   report.sights = await checkSights(page);
   report.rescue = await checkRescue(page);

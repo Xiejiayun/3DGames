@@ -107,11 +107,12 @@ class PoseStorage {
 function pose(node,a,b,t,i) {
   const j=i+10;
   node.visible=!!a[j];
-  // An ally may have been hidden only to keep the player's own lens
-  // clear. Other cameras still need that body's current position.
-  if(!node.visible && !node.userData.replayAlly) return;
+  // The live camera can hide an ally or a covered lamp. Other views
+  // still need the ally's position and the current size of the glow.
+  const refit=node.userData.replayAlly || node.userData.replayLamp;
+  if(!node.visible && !refit) return;
   // Never slide across the level when a squad member respawns.
-  if((!b[j] && !node.userData.replayAlly) || Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>3) t=0;
+  if((!b[j] && !refit) || Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>3) t=0;
   const p=node.position, s=node.scale;
   p.x=a[i]+(b[i]-a[i])*t; p.y=a[i+1]+(b[i+1]-a[i+1])*t; p.z=a[i+2]+(b[i+2]-a[i+2])*t;
   node.quaternion.slerpQuaternions(from.fromArray(a,i+3),to.fromArray(b,i+3),t);

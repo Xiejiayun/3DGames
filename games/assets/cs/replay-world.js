@@ -8,6 +8,7 @@ import { flashGain } from './weapon-pose.js';
 import { grenadeBlink } from './grenade-flight.js';
 import { clearLights, lightMuzzle, MUZZLE_TIME, PLAYER_FLASH_TIME, playerFlash, transmission } from './combat-lights.js';
 import { CaseReplay } from './cases.js';
+import { PatrolBeam, patrolLamp } from './patrol-beam.js';
 import { allyScale, sizeBeacon } from './signal-field.js';
 
 const axis=new T.Vector3(0,0,1), delta=new T.Vector3();
@@ -32,6 +33,7 @@ export class ReplayWorld {
     this.disposables=[];
     this.flashes=[];
     this.optics=[];
+    this.patrols=[];
     this.colors=[];
     this.fades=[];
     this.lines=[];
@@ -109,8 +111,16 @@ export class ReplayWorld {
         }
       });
     }
+    const copy=node=>this.targets[tape.nodes.indexOf(node)];
+    if(!game.signalMode) for(const [i,e] of game.enemies.list.entries()) {
+      const beam=copy(e.beam),glare=copy(e.glare);
+      // Refit against the recorded cover, leaving the live mesh untouched.
+      glare.userData.replayLamp=true;
+      beam.geometry=new PatrolBeam();
+      this.disposables.push(beam.geometry);
+      this.patrols.push({beam,glare,root:this.actors[i],i});
+    }
     if(field) {
-      const copy=node=>this.targets[tape.nodes.indexOf(node)];
       this.letters=field.letters.map(copy);
       this.squad=game.signal.squad.actors.map((actor,i)=>({
         body:copy(actor.group),shield:copy(field.shields[i]),
@@ -419,6 +429,12 @@ export class ReplayWorld {
     g.map.animateAt(frame.clock,this.view,this.collision,quality);
     this.showSupplies(frame,quality);
     this.brass.seek(frame,g.reduceMotion.matches,this.following ? this.collision : null);
+    for(const {beam,glare,root,i} of this.patrols) {
+      if(!root.visible) continue;
+      const h=a.sights[i*2],next=b.sights[i*2];
+      const height=h>0 ? T.MathUtils.lerp(h,next||h,frame.fraction)-.05 : 0;
+      patrolLamp(this.collision,a.clouds,this.view.position,root.position,height,glare,beam);
+    }
     if(this.following) this.adjustOptics(a.clouds);
     this.effects(frame,quality);
     this.smoke.update(a.clouds||[],quality,g.reduceMotion.matches);

@@ -141,6 +141,14 @@ class ReplayTrack {
   get capacity() { return Math.ceil(this.span*fps)+3+this.extra; }
   index(i) { return (this.head-this.count+i+this.capacity)%this.capacity; }
   at(i) { return this.frames[this.index(i)]; }
+
+  sightAt(i,eye,direction) {
+    // The camera is always first, including on a pinned pre-recoil pose.
+    const lens=this.poses.read(this.at(i),this.poses.left);
+    eye.fromArray(lens);
+    direction.set(0,0,-1).applyQuaternion(from.fromArray(lens,3)).normalize();
+  }
+
   get end() { return this.count ? this.at(this.count-1).time : 0; }
   get startTime() { return this.count ? Math.max(this.at(0).time,this.end-this.span) : 0; }
   get duration() { return this.end-this.startTime; }

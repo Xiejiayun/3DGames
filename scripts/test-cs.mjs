@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { advanceTimer, atBeacon, occupiesBeacon, signalSeconds, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
 import { RANGE, rangeSpawn, RangeRound, ThrowRound } from '../games/assets/cs/range-rules.js';
 import { RangeRecords, scoreAt, rangeSplits } from '../games/assets/cs/range-pace.js';
-import { shotGroup, pickShot, shotOffsets } from '../games/assets/cs/range-report.js';
+import { shotGroup, pickShot, shotOffsets, aimTrail } from '../games/assets/cs/range-report.js';
 import { landingLabel, landingPlot } from '../games/assets/cs/throw-report.js';
 import { PlatePaint } from '../games/assets/cs/plate-paint.js';
 import { RangeRails } from '../games/assets/cs/range-rails.js';
@@ -433,6 +433,40 @@ test('practice separates the crosshair offset from shot drift on the same target
   assert.deepEqual(shotOffsets({aim,point:null}),{aim:.05,shift:null});
   assert.deepEqual(shotOffsets({aim:null,point}),{aim:null,shift:null});
   assert.deepEqual(shotOffsets({}),{aim:null,shift:null});
+});
+
+test('aim trails use the moving plane at each pose and end at the exact trigger',()=>{
+  for(const site of ['pier','souk','summit']) for(const difficulty of ['easy','normal','hard']) {
+    const r=new RangeRound(site,difficulty),{dx,dz}=r.line,spawn=rangeSpawn(site);
+    r.shoot(null);
+    const lane=3, selected={aim:{side:.024,height:-.015},lane,at:.5};
+    const frames=Array.from({length:11},(_,i)=>{
+      r.elapsed=i/20;r.place();
+      const {x,y,z}=r.targets[lane],side=.48-i*.042,height=.11-.01*i;
+      return {time:r.elapsed,side,height,point:new Vector3(x-dz*side,y+height,z+dx*side)};
+    });
+    r.advance(23);
+    const tape={practice:r,count:frames.length,at:i=>frames[i],sightAt(i,eye,dir) {
+      eye.set(spawn.x-.35*dz,1.26,spawn.z+.35*dx);
+      dir.subVectors(frames[i].point,eye).normalize();
+    }};
+    const samples=[{at:.2,value:1},{at:.3,value:0},selected];
+    const trail=aimTrail(samples,2,tape);
+    assert.deepEqual(trail.map(p=>p.time),[.25,.3,.35,.4,.45,.5]);
+    assert.deepEqual(trail.at(-1),{time:.5,...selected.aim});
+    for(const p of trail.slice(0,-1)) {
+      const f=frames[Math.round(p.time*20)];
+      assert.ok(Math.hypot(p.side-f.side,p.height-f.height)<1e-8);
+    }
+    assert.equal(aimTrail([selected],0,tape)[0].time,.1);
+    for(const change of [{at:0},{aim:null},{aim:{side:.91,height:0}}])
+      assert.deepEqual(aimTrail([{...selected,...change}],0,tape),[]);
+    frames[7].point.set(spawn.x-dx,1.5,spawn.z-dz);
+    assert.deepEqual(aimTrail(samples,2,tape).map(p=>p.time),[.4,.45,.5]);
+    tape.count=8;
+    assert.deepEqual(aimTrail(samples,2,tape),[]);
+    assert.equal(r.elapsed,23.5);
+  }
 });
 
 test('practice marks select visible shots without mixing filters, including coincident hits',()=>{
@@ -6261,6 +6295,12 @@ test('practice preserves every trigger on the scoring clock and reuses its poses
   const links=reviewTargets(tape,'shot');
   assert.equal(links.size,shots.length);
   const clone=camera.clone();
+  const eye=new Vector3(),forward=new Vector3();
+  for(let i=0;i<tape.count;i++) {
+    tape.sightAt(i,eye,forward);
+    assert.equal(eye.x,Math.round(tape.at(i).time*100));
+    assert.deepEqual(forward.toArray(),[0,0,-1]);
+  }
   for(const [slot,{time,x,points}] of shots.entries()) {
     const {event,track}=links.get(slot);
     assert.equal(track,tape);

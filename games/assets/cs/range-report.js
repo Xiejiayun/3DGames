@@ -1,4 +1,5 @@
-import { RANGE } from './range-rules.js';
+import { Vector3 } from 'three';
+import { RANGE, slideOffset } from './range-rules.js';
 import { rangeSplits } from './range-pace.js';
 import { reviewTargets } from './replay-tape.js';
 
@@ -148,7 +149,58 @@ function showAim(ctx,aim,selected) {
   ctx.restore();
 }
 
-function draw(canvas,marks,current,aim) {
+// Read the original sight line at each saved pose. All plates move in
+// parallel, so only the sideways distance depends on the sampled time.
+const trailSeconds=.4;
+export function aimTrail(samples,shot,tape) {
+  const {aim,lane,at}=samples[shot],round=tape.practice;
+  if(!aim || at<=0 || !round?.motion || !tape.count || Math.hypot(aim.side,aim.height)>radius) return [];
+  const start=at-trailSeconds;
+  let handoff=-Infinity;
+  for(let i=shot-1;i>=0 && samples[i].at>=start;i--) {
+    // A scoring frame still contains the previous target's trigger pose.
+    if(samples[i].value) { handoff=samples[i].at;break; }
+  }
+  const target=round.targets[lane],eye=new Vector3(),dir=new Vector3();
+  const trail=[{time:at,side:aim.side,height:aim.height}];
+  let previous=at;
+  for(let i=tape.count-1;i>=0;i--) {
+    const {time}=tape.at(i);
+    if(time>=at-1e-7) continue;
+    if(time<start-1e-7 || time<=handoff+1e-7 || previous-time>.1+1e-7) break;
+    tape.sightAt(i,eye,dir);
+    const point=round.project(target,eye.x,eye.y,eye.z,dir.x,dir.y,dir.z,420);
+    if(!point) break;
+    const side=point.side+target.offset-slideOffset(round.motion,lane,time),height=point.height;
+    if(Math.hypot(side,height)>radius) break;
+    trail.push({time,side,height});
+    previous=time;
+  }
+  return trail.length>1 ? trail.reverse() : [];
+}
+
+function drawTrail(ctx,trail) {
+  if(!trail.length) return;
+  const scale=pixelsPerMeter, end=trail[trail.length-1].time;
+  ctx.save();
+  ctx.lineWidth=4;
+  ctx.lineCap='round';
+  ctx.strokeStyle=ctx.fillStyle='#91ffcd';
+  for(let i=1;i<trail.length;i++) {
+    const a=trail[i-1],b=trail[i];
+    ctx.globalAlpha=.88-.64*(end-a.time)/trailSeconds;
+    ctx.beginPath();
+    ctx.moveTo(a.side*scale,-a.height*scale);
+    ctx.lineTo(b.side*scale,-b.height*scale);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(a.side*scale,-a.height*scale,3.5,0,2*Math.PI);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function draw(canvas,marks,current,aim,trail) {
   const ctx=canvas.getContext('2d'), half=canvas.width/2, scale=pixelsPerMeter;
   ctx.setTransform(1,0,0,1,half,half);
   ctx.clearRect(-half,-half,2*half,2*half);
@@ -164,6 +216,7 @@ function draw(canvas,marks,current,aim) {
   ctx.beginPath();ctx.moveTo(0,-half+10);ctx.lineTo(0,half-10);
   ctx.moveTo(-half+10,0);ctx.lineTo(half-10,0);
   ctx.strokeStyle='#b8e3ff59';ctx.stroke();
+  drawTrail(ctx,trail);
   for(const {side,height,kind} of marks) {
     const x=side*scale,y=-height*scale;
     ctx.fillStyle=colors[kind];
@@ -227,7 +280,7 @@ export function renderGroup(board,samples,tr,replay,selection) {
   function inspect(shot) {
     selection.shot=shot;
     const s=samples[shot], values={n:shot+1};
-    draw(canvas,group.marks,shot,s.aim);
+    draw(canvas,group.marks,shot,s.aim,aimTrail(samples,shot,replay.tape));
     const offsets=shotOffsets(s);
     stats.aim.textContent=lengthLabel(offsets.aim);
     stats.shift.textContent=lengthLabel(offsets.shift);

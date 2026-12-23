@@ -17,7 +17,7 @@ export function transmission(world,eye,origin,clouds,blast=false) {
   return Math.exp(-depth);
 }
 
-// Rebuild the two unshadowed lights every frame. Camera motion, smoke,
+// Reassign the two shared lights every frame. Camera motion, smoke,
 // changing the motion setting and backwards seeks can all change visibility.
 export function clearLights(slots) {
   for(const slot of slots) {

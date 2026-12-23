@@ -21,7 +21,7 @@ import { checkSearch } from './check-cs-search.mjs';
 import { checkAudio } from './check-cs-audio.mjs';
 import { checkSpatialSound, checkStepCues, checkLandingAudio } from './check-cs-spatial.mjs';
 import { checkActorDetail } from './check-cs-detail.mjs';
-import { checkActorShadows } from './check-cs-shadows.mjs';
+import { checkActorShadows, checkFlashShadows } from './check-cs-shadows.mjs';
 import { checkRoundReplay, checkCloseShot, checkMuzzleReplay, checkBlastReplay, checkFuseReplay, checkSignalReplay, checkAllyReplay, checkMissionReplay, checkReplayHighlights } from './check-cs-replay.mjs';
 import { checkFullscreen, checkFreeLook } from './check-cs-screen.mjs';
 import { checkMotion, checkTurnSway, checkContact, checkIdleRendering } from './check-cs-motion.mjs';
@@ -71,6 +71,7 @@ try {
   report.blastPixels = await checkBlastPixels(page);
   report.detail = await checkActorDetail(page);
   report.shadows = await checkActorShadows(page);
+  report.flashShadows = await checkFlashShadows(page);
   report.replay = await checkRoundReplay(page);
   report.closeShot = await checkCloseShot(page);
   report.muzzleReplay = await checkMuzzleReplay(page);

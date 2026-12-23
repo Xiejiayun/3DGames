@@ -22,7 +22,7 @@ import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
 import { exposedTorso, teammateBlocks } from '../games/assets/cs/perception.js';
 import { placeBars } from '../games/assets/cs/foe-bars.js';
 import { clipMuzzle, flashGain, SupportArm } from '../games/assets/cs/weapon-pose.js';
-import { Object3D, PerspectiveCamera, PointLight, Quaternion, Scene, Vector3 } from 'three';
+import { CylinderGeometry, InstancedMesh, MeshBasicMaterial, Object3D, PerspectiveCamera, PointLight, Quaternion, Scene, Vector3 } from 'three';
 import { Gait, stepLength } from '../games/assets/cs/gait.js';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Footprints } from '../games/assets/cs/footprints.js';
@@ -33,6 +33,7 @@ import { WaterImpacts, waterHit } from '../games/assets/cs/water-impacts.js';
 import { ImpactFragments } from '../games/assets/cs/fragments.js';
 import { Detonations } from '../games/assets/cs/detonations.js';
 import { PressureFront, pressureFootprint } from '../games/assets/cs/pressure-front.js';
+import { FlashShadows } from '../games/assets/cs/flash-shadows.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from '../games/assets/cs/grenade-flight.js';
 import { Acoustics, SpatialLimiter } from '../games/assets/cs/acoustics.js';
 import { BLAST, actorBlast, blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
@@ -2366,6 +2367,114 @@ test('impact batches bound dense fire, react to reduced motion and release only 
   layer.dispose();layer.dispose();
   assert.equal(disposals,6);
   assert.equal(scene.children.length,0);
+});
+
+test('flash shadow cubes follow lamp and cover changes without invalidating the sun',()=>{
+  const world=new PhysicsWorld(),lamp=new PointLight(0xffc088,100,18);
+  const support=world.addBox(-2,-1,-2,2,0,2,{ground:true});
+  const ramp=world.addRamp(-3,-2,3,2,0,0,1.5,0,-1);
+  const drum=world.addBox(-.3,0,-.3,.3,.9,.3);
+  const shadows=new FlashShadows([lamp]);
+  const shadow=lamp.shadow,pass={enabled:true,needsUpdate:true};
+  let draws=0,released=0;
+  const renderer={shadowMap:pass,getContext:()=>({isContextLost:()=>false}),render(scene){
+    assert.equal(scene,shadows.scene);
+    assert.ok(pass.needsUpdate && shadow.needsUpdate && !shadow.autoUpdate);
+    shadow.map??={dispose(){released++;}};
+    pass.needsUpdate=shadow.needsUpdate=false;
+    draws++;
+  }};
+  lamp.position.set(1,1.5,0);
+  shadows.update(renderer,world);
+  assert.ok(pass.needsUpdate && draws===1);
+  pass.needsUpdate=false;
+  const geo=shadows.solid.geometry;
+  assert.equal(geo.drawRange.count,72);
+  assert.ok(geo.attributes.position.getY(4)===world.hAt(ramp,-3,-2) &&
+    geo.attributes.position.getY(5)===world.hAt(ramp,3,-2));
+  assert.ok(shadows.solid.intersectsFrustum(shadow.getFrustum()));
+  assert.ok(!shadows.solid.intersectsFrustum({}));
+  lamp.intensity*=.2;
+  shadows.update(renderer,world);
+  assert.equal(draws,1);
+  drum.maxY=.42;
+  shadows.update(renderer,world);
+  assert.equal(draws,2);
+  assert.ok(!pass.needsUpdate && Math.abs(geo.attributes.position.getY(12)-.42)<1e-6);
+  const replay=world.copyForReplay();
+  const copy=lamp.clone();
+  replay.cols[2].maxY=.9;
+  shadows.update(renderer,replay,null,[copy]);
+  assert.ok(copy.shadow===shadow && draws===3 && lamp.shadow.map);
+  assert.equal(drum.maxY,.42);
+  lamp.distance=46;
+  shadows.update(renderer,world);
+  assert.equal(draws,4);
+  lamp.position.x+=.2;
+  shadows.update(renderer,world);
+  assert.equal(draws,5);
+  const draw=renderer.render;
+  renderer.render=()=>{throw Error('interrupted shadow draw');};
+  lamp.position.z=4;
+  assert.throws(()=>shadows.update(renderer,world),/interrupted shadow draw/);
+  assert.equal(pass.needsUpdate,false);
+  renderer.render=draw;
+  shadows.update(renderer,world);
+  assert.equal(draws,6);
+  drum.noRay=true;
+  shadows.update(renderer,world);
+  assert.equal(geo.drawRange.count,36);
+  assert.ok(support.ground);
+  shadows.setQuality('high');
+  assert.ok(!shadow.map && released===1 && shadow.mapSize.x===256);
+  shadows.update(renderer,world);
+  shadows.release();shadows.release();
+  assert.equal(released,2);
+  pass.enabled=false;
+  shadows.update(renderer,world);
+  assert.ok(!shadow.map);
+});
+
+test('flash cover uses each barrel instance as a chain reaction plays and rewinds',()=>{
+  const world=new PhysicsWorld(),shadows=new FlashShadows([new PointLight()]);
+  const geom=new CylinderGeometry(.29,.29,.9,14);
+  const barrels=new InstancedMesh(geom,new MeshBasicMaterial(),3);
+  const pose=new Object3D(),point=new Vector3();
+  const keys=[2,0,1];
+  for(const i of keys) {
+    const col=world.addBox(i-.3,0,-.3,i+.3,.9,.3);
+    col.barrelIndex=i;
+  }
+  const replay=world.copyForReplay();
+  const count=geom.attributes.position.count;
+  for(const mask of [0,1,5,1,0]) {
+    for(const c of replay.cols) {
+      const i=c.barrelIndex,broken=mask&(1<<i);
+      pose.position.set(i,broken?.2:.45,0);
+      pose.rotation.set(broken?.12:0,i,broken?.1:0);
+      pose.scale.set(broken?1.12:1,broken?.46:1,broken?1.12:1);
+      pose.updateMatrix();
+      barrels.setMatrixAt(i,pose.matrix);
+    }
+    // Keep all collider heights constant to isolate instance-only changes.
+    barrels.instanceMatrix.needsUpdate=true;
+    shadows.sync(replay,barrels);
+    const batch=shadows.solid.geometry;
+    assert.equal(batch.drawRange.count,3*geom.index.count);
+    for(const [slot,i] of keys.entries()) {
+      barrels.getMatrixAt(i,pose.matrix);
+      for(let j=0;j<count;j++) {
+        point.fromBufferAttribute(geom.attributes.position,j).applyMatrix4(pose.matrix);
+        const actual=new Vector3().fromBufferAttribute(batch.attributes.position,slot*count+j);
+        assert.ok(point.distanceTo(actual)<1e-6);
+      }
+    }
+    const revision=shadows.revision;
+    shadows.sync(replay,barrels);
+    assert.equal(shadows.revision,revision);
+  }
+  shadows.release();
+  barrels.dispose();geom.dispose();barrels.material.dispose();
 });
 
 test('ground pressure stops on its own deck and at thin cover between spoke samples',()=>{

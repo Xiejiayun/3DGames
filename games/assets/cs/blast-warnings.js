@@ -35,7 +35,7 @@ export function blastFlash(eye,forward,x,y,z) {
   return .75*(1-d/16)*Math.max(0,Math.min(1,(facing+.15)/.95));
 }
 
-// The fireball and its unshadowed point light share one visibility test.
+// The fireball and its point light share the camera visibility test.
 // Use the viewer's actual position, including a moving replay camera.
 // Damage, impulse and warning bearings are independent of this adjustment.
 export function blastGlow(world,eye,origin,clouds,still) {

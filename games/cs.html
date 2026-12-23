@@ -1210,6 +1210,7 @@ import { DamageCues, setupVignette } from './assets/cs/damage-cues.js';
 import { ClassicSearch } from './assets/cs/search.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
 import { ActorShadows } from './assets/cs/actor-shadows.js';
+import { FlashShadows } from './assets/cs/flash-shadows.js';
 import { RoundReplay } from './assets/cs/replay.js';
 import { FullscreenControls } from './assets/cs/fullscreen.js';
 import { KeyBindings, KeyEditor } from './assets/cs/keys.js';
@@ -5231,6 +5232,7 @@ class MapBuilder {
   barrel(x, z, hot) {
     const col = this.world.addBox(x - 0.3, 0, z - 0.3, x + 0.3, 0.9, z + 0.3, { mat: 'metal' });
     col.round = true;
+    col.barrelIndex=this.barrels.length;
     const d = { i: this.barrels.length, x, y: 0.45, z, c: this.rng(), hot: !!hot, col, hp: 60, fuse: 0, fxT: 0, done: false, dead: false, foe: null, drum: true, landed: true, px: x, py: 0.45, pz: z };
     if (hot) { col.drum = d; this.drums.push(d); }
     this.barrels.push(d);
@@ -9883,6 +9885,7 @@ class Game {
     this.fx = new Effects(this); this.ui = new UIManager(this); this.input = new Input(this);
     this.editor = new KeyEditor(this,binds,()=>this.ui.setLang(Lang.current,false));
     this.player = new Player(this); this.weapons = new WeaponSystem(this); this.grenades = new GrenadeSystem(this);
+    this.flashShadows = new FlashShadows([this.weapons.worldFlash,...this.fx.lights.map(s=>s.light)]);
     this.sceneQuality();
     this.loot = new LootSystem(this); this.enemies = new EnemyAI(this); this.enemies.reset(1);
     this.envTex = Quality.cfg().env ? buildEnvMap(this.renderer) : null;
@@ -9901,6 +9904,7 @@ class Game {
       // Discard old render targets while their context is lost. Releasing
       // them after restoration would delete handles in a different context.
       this.actorShadows.release();
+      this.flashShadows.release();
       this.envTex?.userData.target.dispose();
       this.scene.environment = this.vmScene.environment = this.fitting.scene.environment = this.envTex = null;
       this.input.release(); this.pause();
@@ -10063,6 +10067,7 @@ class Game {
 
   sceneQuality() {
     const low = Quality.resolve() === 'low';
+    this.flashShadows?.setQuality(Quality.resolve());
     this.map.setLowDetail(low);
     this.loot?.models.setLowDetail(low);
     this.map.animateAt(this.clock);
@@ -10593,7 +10598,7 @@ class Game {
     this.grenades.smoke.update(this.grenades.clouds,Quality.resolve(),this.reduceMotion.matches,this.world);
     this.sceneQuality();
     r.shadowMap.enabled = r.shadowMap.needsUpdate = q.shadows;
-    if (!q.shadows) { this.releasePreview(); this.actorShadows.release(); }
+    if (!q.shadows) { this.releasePreview(); this.actorShadows.release(); this.flashShadows.release(); }
     r.toneMapping = q.tone ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     if (q.env) {
       if (!this.envTex) this.envTex = buildEnvMap(r);
@@ -10681,6 +10686,7 @@ class Game {
     this.ui.cls('throwWater',this.ui.el.cross,'throw-water',this.grenades.guide.water);
     this.loot.models.faceCamera(this,this.loot.items);
     for (const actor of this.enemies.list) actor.lightCone();
+    this.flashShadows.update(r,this.world,this.map.drumMesh);
     r.clear();
     try {
       const quality = Quality.resolve();

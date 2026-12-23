@@ -881,7 +881,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
         <label for="set-vol" data-i18n="set.vol">Volume</label><input type="range" id="set-vol" min="0" max="100" step="5" value="80"><button type="button" class="audio-toggle val" id="set-vol-val">80%</button>
         <span id="step-label" data-i18n="set.steps">Footstep cues</span>
         <div class="seg" id="set-steps" role="group" aria-labelledby="step-label">
-          <button type="button" data-steps="muted" data-i18n="set.ifMuted">If muted</button>
+          <button type="button" data-steps="muted" data-i18n="set.ifMuted">No audio</button>
           <button type="button" data-steps="on" data-i18n="set.on">On</button>
           <button type="button" data-steps="off" data-i18n="set.off">Off</button>
         </div><span></span>
@@ -1285,7 +1285,7 @@ import { tracerArrival } from './assets/cs/replay-tracer.js';
 import { movePuff, moveSpark, placePuff } from './assets/cs/particles.js';
 import { Detonations } from './assets/cs/detonations.js';
 import { Cases } from './assets/cs/cases.js';
-import { Acoustics, NoiseMeter, SpatialLimiter } from './assets/cs/acoustics.js';
+import { Acoustics, canPlayEffects, NoiseMeter, SpatialLimiter } from './assets/cs/acoustics.js';
 import { FootstepCues } from './assets/cs/footstep-cues.js';
 import { TacticalPlot, drawDistrict, isOverpass, drawHeight } from './assets/cs/tactical-map.js';
 import { SUPPLY_COLORS, SUPPLY_KEYS, supplyIcon, canCollect, supplyRoute, caseAmmo, caseContents } from './assets/cs/supplies.js';
@@ -1430,6 +1430,9 @@ const Quality = {
 /* ─────────────────────────────── SoundManager ─────────────────────────────── */
 class SoundManager {
   constructor(parent=null) {
+    // Synthesis must never consume the random draws used by weapon
+    // spread, recoil or patrols, including during silent playback.
+    this.random=parent?.random ?? mulberry32(74631);
     this.listener = { x: 0, y: 0, z: 0, yaw: 0 };
     this.acoustics = new Acoustics();
     this.stepFlip = false;
@@ -1451,7 +1454,7 @@ class SoundManager {
     this.ctx = null;
     this.ready = false;
     this.site = 'pier';
-    this.hornT = rand(14, 26);
+    this.hornT = this.variation(14, 26);
     this.volume = 0.8;
     this.background=document.hidden;
     try {
@@ -1461,16 +1464,23 @@ class SoundManager {
     } catch { /* storage blocked */ }
   }
 
+  variation(low,high) { return low+this.random()*(high-low); }
+
   playback() { return new SoundManager(this); }
 
   init() {
-    if (this.ctx) { this.resume(); return; }
+    if (this.ctx && this.ctx.state!=='closed') { this.resume(); return; }
+    this.ready=false;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     try {
       const ctx = new AC();
       this.ctx = ctx;
+      // Context time restarts at zero after an output device change.
+      this.rifles.reset();
+      this.footfalls.reset();
       this.master = ctx.createGain();
+      this.master.gain.value = 0;
       this.applyVolume();
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -16; comp.knee.value = 20; comp.ratio.value = 8;
@@ -1495,9 +1505,17 @@ class SoundManager {
 
   resume() {
     if (this.background || document.hidden) return;
-    if (this.ctx && ['suspended','interrupted'].includes(this.ctx.state)) {
-      const p = this.ctx.resume();
-      if (p && p.catch) p.catch(() => {});
+    const state=this.ctx?.state;
+    if(state==='closed') {
+      if(!this.muted) this.init();
+      return;
+    }
+    if(state==='suspended' || state==='interrupted') {
+      // A browser can require a fresh gesture. The next key or tap
+      // retries, without enqueuing any action that took place in silence.
+      try {
+        this.ctx.resume()?.catch(()=>{});
+      } catch { /* interrupted by the operating system */ }
     }
   }
 
@@ -1539,7 +1557,10 @@ class SoundManager {
   setVolume(v) {
     if (!Number.isFinite(v)) return;
     this.muted=v<=0;
-    if (!this.muted) this.volume=clamp(v,0,1);
+    if (!this.muted) {
+      this.volume=clamp(v,0,1);
+      this.resume();
+    }
     this.saveAudio();
   }
 
@@ -1553,7 +1574,7 @@ class SoundManager {
     const buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
     let last = 0;
     for (let i = 0; i < n; i++) {
-      const w = Math.random() * 2 - 1;
+      const w = this.random() * 2 - 1;
       if (brown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w;
     }
     return buf;
@@ -1566,12 +1587,12 @@ class SoundManager {
       const d = buf.getChannelData(c);
       for (let i = 0; i < n; i++) {
         const t = i / n;
-        d[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, decay) * (i < 300 ? i / 300 : 1) * 0.6;
+        d[i] = (this.random() * 2 - 1) * Math.pow(1 - t, decay) * (i < 300 ? i / 300 : 1) * 0.6;
       }
       const taps = [0.09, 0.17, 0.31, 0.48, 0.74];
       for (let k = 0; k < taps.length; k++) {
         const at = Math.floor((taps[k] + c * 0.013) * ctx.sampleRate), amp = 0.9 / (k + 1.5);
-        for (let j = 0; j < 500 && at + j < n; j++) d[at + j] += (Math.random() * 2 - 1) * amp * (1 - j / 500);
+        for (let j = 0; j < 500 && at + j < n; j++) d[at + j] += (this.random() * 2 - 1) * amp * (1 - j / 500);
       }
     }
     return buf;
@@ -1622,7 +1643,7 @@ class SoundManager {
     g.gain.linearRampToValueAtTime(Math.max(0.0002, o.peak), t + a);
     g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(a + 0.01, dur));
     src.connect(f); f.connect(g); g.connect(dest);
-    const off = Math.random() * Math.max(0, buffer.duration - dur - 0.08);
+    const off = this.random() * Math.max(0, buffer.duration - dur - 0.08);
     src.start(t, off, dur + 0.05);
   }
 
@@ -1674,7 +1695,9 @@ class SoundManager {
     hum.connect(hf); hf.connect(hg); hg.connect(this.master);
     hum.start();
     this.motor = hg.gain;
+    const covered=this.covered;
     this.setSite(this.site);
+    if(covered) this.setShelter(true);
   }
 
   setShelter(covered) {
@@ -1688,7 +1711,7 @@ class SoundManager {
   setSite(site) {
     this.site = site;
     this.setShelter(false);
-    this.hornT = rand(10, 19);
+    this.hornT = this.variation(10, 19);
     if (!this.ready || !this.wind) return;
     const now = this.ctx.currentTime;
     const [freq,wind,air,hum] = {
@@ -1702,7 +1725,7 @@ class SoundManager {
   }
 
   update(dt) {
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     if (this.site === 'souk' && (this.ambienceT -= dt) <= 0) {
       this.ambienceT = .25;
       const d = Math.hypot(this.listener.x-1, this.listener.z-2);
@@ -1710,16 +1733,16 @@ class SoundManager {
     }
     this.hornT -= dt;
     if (this.hornT > 0) return;
-    this.hornT = rand(32, 59);
+    this.hornT = this.variation(32, 59);
     if (this.site === 'pier') { this.foghorn(); return; }
-    const bus = this._bus({ vol:.36, pan:rand(-.6,.6), lp:3800 },.42);
+    const bus = this._bus({ vol:.36, pan:this.variation(-.6,.6), lp:3800 },.42);
     const t = this.ctx.currentTime;
     if (this.site === 'summit') {
       for (const [i,f0] of [523.25,659.25,783.99,523.25].entries()) {
         this._osc(bus, { t:t+i*.35, f0, dur:1.25, type:'sine', peak:.095, attack:.036 });
       }
     } else {
-      this.hornT = rand(11,21);
+      this.hornT = this.variation(11,21);
       for (const [i,f0] of [1720, 2410, 2040].entries()) {
         this._osc(bus, { t:t+i*.145, f0, f1:f0*1.21, dur:.132, peak:.054, attack:.03 });
       }
@@ -1732,8 +1755,8 @@ class SoundManager {
   }
 
   shotPistol(pos) {
-    if (!this.ready) return;
-    const sp = this._sp(pos, 16), t = this.ctx.currentTime, k = pos ? 0.72 : 1, det = rand(0.95, 1.05);
+    if (!canPlayEffects(this)) return;
+    const sp = this._sp(pos, 16), t = this.ctx.currentTime, k = pos ? 0.72 : 1, det = this.variation(0.95, 1.05);
     if (pos && sp.vol < 0.02) return;
     const bus = this._bus(sp, pos ? 0.4 : 0.22);
     this._nz(bus, { t, dur: 0.09, type: 'bandpass', f0: 2700 * det, f1: 820, q: 0.85, peak: 0.82 * k });
@@ -1743,8 +1766,8 @@ class SoundManager {
   }
 
   shotAK(pos) {
-    if (!this.ready) return;
-    const sp = this._sp(pos, 22), t = this.ctx.currentTime, k = pos ? 0.75 : 1, det = rand(0.94, 1.06);
+    if (!canPlayEffects(this)) return;
+    const sp = this._sp(pos, 22), t = this.ctx.currentTime, k = pos ? 0.75 : 1, det = this.variation(0.94, 1.06);
     if (pos && !this.rifles.admit(t,sp)) return;
     const bus = this._bus(sp, pos ? 0.6 : 0.36);
     this._nz(bus, { t, dur: 0.21, type: 'bandpass', f0: 1500 * det, f1: 420, q: 0.6, peak: 1.0 * k });
@@ -1754,9 +1777,9 @@ class SoundManager {
     this._nz(bus, { t: t + 0.015, dur: 0.5, type: 'lowpass', f0: 900, f1: 180, q: 0.5, peak: 0.3 * k, buffer: this.brown });
   }
 
-  shell(heavy,pos,mat,strength,frequency=heavy?2600:this.ready?rand(4200,5400):4800) {
+  shell(heavy,pos,mat,strength,frequency=heavy?2600:this.ready?this.variation(4200,5400):4800) {
     this.capture?.('shell',pos,{heavy,mat,frequency},strength);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t=this.ctx.currentTime, bus=this._bus(this._sp(pos,5),.08);
     const f=frequency, gain=strength*(heavy?.11:.07);
     if (mat==='snow' || mat==='wood') {
@@ -1770,7 +1793,7 @@ class SoundManager {
 
   boltAction(pos) {
     this.capture?.('bolt',pos);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null, 0.08);
     const clack = (at, f, peak) => {
       this._nz(bus, { t: at, dur: 0.04, type: 'bandpass', f0: f, q: 6, peak });
@@ -1784,7 +1807,7 @@ class SoundManager {
   }
 
   ui(kind) {
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(null);
     if (kind === 0) this._osc(bus, { t, dur: 0.035, type: 'sine', f0: 1500, peak: 0.05 });
     else {
@@ -1794,8 +1817,8 @@ class SoundManager {
   }
 
   shotAR(pos) {
-    if (!this.ready) return;
-    const sp = this._sp(pos, 22), t = this.ctx.currentTime, k = pos ? 0.75 : 1, det = rand(0.93, 1.07);
+    if (!canPlayEffects(this)) return;
+    const sp = this._sp(pos, 22), t = this.ctx.currentTime, k = pos ? 0.75 : 1, det = this.variation(0.93, 1.07);
     if (pos && !this.rifles.admit(t,sp)) return;
     const bus = this._bus(sp, pos ? 0.55 : 0.3);
     this._nz(bus, { t, dur: 0.17, type: 'bandpass', f0: 2200 * det, f1: 650, q: 0.7, peak: 0.95 * k });
@@ -1805,7 +1828,7 @@ class SoundManager {
   }
 
   shotSniper(pos) {
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const sp = this._sp(pos, 30), t = this.ctx.currentTime;
     const bus = this._bus(sp, 0.9);
     this._nz(bus, { t, dur: 0.035, type: 'highpass', f0: 5200, q: 0.6, peak: 1.2 });
@@ -1817,7 +1840,7 @@ class SoundManager {
 
   dryFire(pos) {
     this.capture?.('dry',pos);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null);
     this._nz(bus, { t, dur: 0.03, type: 'bandpass', f0: 3600, q: 6, peak: 0.3 });
     this._osc(bus, { t, dur: 0.025, type: 'square', f0: 1500, peak: 0.07 });
@@ -1825,7 +1848,7 @@ class SoundManager {
 
   knife(pos,local=!pos) {
     this.capture?.('knife',pos,null,null,local);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(local ? null : this._sp(pos,8));
     this._nz(bus, { t, dur: 0.2, type: 'bandpass', f0: 700, f1: 3400, q: 2.2, peak: 0.42, attack: 0.05 });
     this._nz(bus, { t: t + 0.06, dur: 0.16, type: 'highpass', f0: 5200, q: 0.5, peak: 0.12, attack: 0.04 });
@@ -1833,7 +1856,7 @@ class SoundManager {
 
   knifeHit(material,pos,local=!pos) {
     this.capture?.('stab',pos,material,null,local);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(local ? null : this._sp(pos,8), 0.1);
     if (material==='metal') {
       this._osc(bus, { t, dur: 0.22, type: 'triangle', f0: 2900, f1: 2500, peak: 0.22 });
@@ -1853,7 +1876,7 @@ class SoundManager {
 
   reloadClick(kind, pos, local=!pos) {
     this.capture?.('reload',pos,kind,undefined,local);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const sp = local ? null : this._sp(pos,8);
     if (sp && sp.vol < 0.03) return;
     const t = this.ctx.currentTime, bus = this._bus(sp, 0.06);
@@ -1869,7 +1892,7 @@ class SoundManager {
 
   switchWeapon(pos) {
     this.capture?.('switch',pos);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null);
     this._nz(bus, { t, dur: 0.14, type: 'bandpass', f0: 500, f1: 1500, q: 1, peak: 0.16, attack: 0.04 });
     this._nz(bus, { t: t + 0.1, dur: 0.03, type: 'bandpass', f0: 2900, q: 6, peak: 0.2 });
@@ -1877,7 +1900,7 @@ class SoundManager {
 
   pin(pos,local=!pos) {
     this.capture?.('pin',pos,null,null,local);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(local ? null : this._sp(pos,8));
     this._osc(bus, { t, dur: 0.07, type: 'triangle', f0: 3900, f1: 5200, peak: 0.16 });
     this._nz(bus, { t, dur: 0.03, type: 'bandpass', f0: 4800, q: 8, peak: 0.26 });
@@ -1892,24 +1915,24 @@ class SoundManager {
 
   bounce(pos, strength, mat, lag) {
     this.contactCue('bounce',pos,lag,mat,strength);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const sp = this._sp(pos, 9), t = this.ctx.currentTime, bus = this._bus(sp, 0.12), k = clamp(strength, 0.1, 1);
     if (mat==='wet' || mat==='snow') {
       this.surfaceSound(bus,t,mat,k*1.32);
       const snow=mat==='snow';
-      this._osc(bus,{t,dur:snow?.075:.065,type:'triangle',f0:snow?rand(220,320):680,
+      this._osc(bus,{t,dur:snow?.075:.065,type:'triangle',f0:snow?this.variation(220,320):680,
         f1:snow?115:510,peak:(snow?.22:.19)*k});
       return;
     }
     const metal=mat==='metal';
-    this._osc(bus, { t, dur: 0.09, type: 'triangle', f0: metal ? rand(2100, 2600) : rand(700, 900), peak: 0.3 * k });
+    this._osc(bus, { t, dur: 0.09, type: 'triangle', f0: metal ? this.variation(2100, 2600) : this.variation(700, 900), peak: 0.3 * k });
     this._nz(bus, { t, dur: 0.05, type: 'bandpass', f0: metal ? 3200 : 1100, q: 3, peak: 0.36 * k });
-    if (metal) this._osc(bus, { t, dur: 0.22, type: 'sine', f0: rand(380, 520), peak: 0.14 * k });
+    if (metal) this._osc(bus, { t, dur: 0.22, type: 'sine', f0: this.variation(380, 520), peak: 0.14 * k });
   }
 
   explosion(pos, drum) {
     this.capture?.('blast',pos,drum);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const sp = this._sp(pos, 34), t = this.ctx.currentTime, bus = this._bus(sp, 1.0);
     if (drum) {
       this._osc(bus, { t, dur: 0.5, type: 'triangle', f0: 560, f1: 210, peak: 0.5 });
@@ -1921,13 +1944,13 @@ class SoundManager {
     this._osc(bus, { t, dur: 1.3, type: 'sine', f0: 86, f1: 24, peak: 1.6 });
     this._osc(bus, { t, dur: 0.5, type: 'triangle', f0: 150, f1: 38, peak: 0.8 });
     for (let i = 0; i < 5; i++) {
-      this._nz(bus, { t: t + 0.35 + i * rand(0.09, 0.2), dur: 0.06, type: 'bandpass', f0: rand(1800, 4200), q: 5, peak: 0.1 });
+      this._nz(bus, { t: t + 0.35 + i * this.variation(0.09, 0.2), dur: 0.06, type: 'bandpass', f0: this.variation(1800, 4200), q: 5, peak: 0.1 });
     }
   }
 
   smokeHiss(pos,lag) {
     this.contactCue('smoke',pos,lag);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const sp = this._sp(pos, 12), t = this.ctx.currentTime, bus = this._bus(sp, 0.1);
     this._nz(bus, { t, dur: 0.07, type: 'bandpass', f0: 1500, q: 2, peak: 0.6 });
     this._nz(bus, { t: t + 0.03, dur: 1.9, type: 'highpass', f0: 5200, f1: 3000, q: 0.6, peak: 0.42, attack: 0.25 });
@@ -1936,7 +1959,7 @@ class SoundManager {
 
   splash(pos,heavy=false) {
     this.capture?.('splash',pos,heavy);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const sp=this._sp(pos,heavy?18:12),t=this.ctx.currentTime,bus=this._bus(sp,.2);
     this._nz(bus,{t,dur:heavy?.58:.34,type:'bandpass',f0:heavy?1550:2400,f1:510,q:.8,peak:heavy?.52:.37,attack:.01});
     this._osc(bus,{t,dur:heavy?.18:.09,type:'sine',f0:heavy?205:340,f1:heavy?75:146,peak:heavy?.35:.17});
@@ -1945,7 +1968,7 @@ class SoundManager {
 
   hitmarker(kill, head) {
     this.capture?.('marker',null,kill,head);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(null);
     this._osc(bus, { t, dur: 0.045, type: 'square', f0: head ? 2500 : 1750, peak: 0.1 });
     this._osc(bus, { t, dur: 0.06, type: 'sine', f0: head ? 3700 : 2600, peak: 0.2 });
@@ -1958,7 +1981,7 @@ class SoundManager {
 
   beacon(event) {
     this.capture?.('beacon',null,event);
-    if (!this.ready || this.muted || this.background) return;
+    if (!canPlayEffects(this)) return;
     const notes={home:[523,784],away:[440,294],contested:[392,392],count:[880]};
     const t=this.ctx.currentTime, bus=this._bus(null,.05);
     const short=event==='count' || event==='contested';
@@ -1970,7 +1993,7 @@ class SoundManager {
 
   pickup(pos) {
     if(pos) this.capture?.('pickup',pos);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(this._sp(pos,12), 0.14);
     [988, 1319, 1976].forEach((f, i) => {
       this._osc(bus, { t: t + i * 0.065, dur: 0.3, type: 'sine', f0: f, peak: 0.2 });
@@ -1979,7 +2002,7 @@ class SoundManager {
   }
 
   buy() {
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(null, 0.08);
     this._nz(bus, { t, dur: 0.035, type: 'bandpass', f0: 3000, q: 6, peak: 0.34 });
     this._osc(bus, { t: t + 0.04, dur: 0.16, type: 'triangle', f0: 1568, peak: 0.2 });
@@ -1987,7 +2010,7 @@ class SoundManager {
   }
 
   deny() {
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(null);
     this._osc(bus, { t, dur: 0.11, type: 'sawtooth', f0: 170, peak: 0.16 });
     this._osc(bus, { t: t + 0.13, dur: 0.15, type: 'sawtooth', f0: 128, peak: 0.16 });
@@ -1995,25 +2018,23 @@ class SoundManager {
 
   impact(pos, mat) {
     this.capture?.('impact',pos,mat);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const sp = this._sp(pos, 7);
     if (sp.vol < 0.03) return;
     const t = this.ctx.currentTime, bus = this._bus(sp);
-    // Keep the base surface's random draws (noise offsets included).
-    // The horizontal recoil kick is sampled just after this sound.
     if (mat === 'wet') {
       this._nz(bus, { t, dur:.045, type:'bandpass', f0:1250, f1:420, q:.9, peak:.46 });
       this._nz(bus, { t:t+.009, dur:.16, attack:.012, type:'bandpass', f0:4200, f1:1900, q:1.3, peak:.23 });
     } else if (mat === 'snow') {
-      this._nz(bus, { t, dur:.082, type:'lowpass', f0:rand(820,1120), f1:240, q:.7, peak:.72 });
+      this._nz(bus, { t, dur:.082, type:'lowpass', f0:this.variation(820,1120), f1:240, q:.7, peak:.72 });
       this._nz(bus, { t:t+.006, dur:.19, attack:.009, type:'bandpass', f0:2100, f1:620, q:.9, peak:.13 });
     } else if (mat === 'metal') {
-      this._osc(bus, { t, dur: 0.13, type: 'triangle', f0: rand(2300, 3900), f1: rand(1500, 2100), peak: 0.2 });
+      this._osc(bus, { t, dur: 0.13, type: 'triangle', f0: this.variation(2300, 3900), f1: this.variation(1500, 2100), peak: 0.2 });
       this._nz(bus, { t, dur: 0.035, type: 'highpass', f0: 3600, peak: 0.3 });
     } else if (mat === 'wood') {
-      this._nz(bus, { t, dur: 0.07, type: 'bandpass', f0: rand(600, 950), q: 2.5, peak: 0.5 });
+      this._nz(bus, { t, dur: 0.07, type: 'bandpass', f0: this.variation(600, 950), q: 2.5, peak: 0.5 });
     } else {
-      this._nz(bus, { t, dur: 0.06, type: 'bandpass', f0: rand(1500, 2400), q: 1.2, peak: 0.36 });
+      this._nz(bus, { t, dur: 0.06, type: 'bandpass', f0: this.variation(1500, 2400), q: 1.2, peak: 0.36 });
     }
   }
 
@@ -2026,11 +2047,11 @@ class SoundManager {
     const sp=this._sp(point);
     if(sp.cover) return;
     this.capture?.('whiz',point);
-    if (!this.ready || this.muted) return;
+    if (!canPlayEffects(this)) return;
     // A replay can move the listener several metres from the original pass.
     sp.vol*=1/(1+1.5*sp.dist*sp.dist);
     const t=this.ctx.currentTime, bus=this._bus(sp);
-    this._nz(bus, { t, dur: 0.11, type: 'bandpass', f0: rand(3200, 5200), f1: rand(900, 1500), q: 5, peak: 0.34, attack: 0.012 });
+    this._nz(bus, { t, dur: 0.11, type: 'bandpass', f0: this.variation(3200, 5200), f1: this.variation(900, 1500), q: 5, peak: 0.34, attack: 0.012 });
   }
 
   surfaceSound(bus,t,mat,k) {
@@ -2053,7 +2074,7 @@ class SoundManager {
     const mat = o.mat || 'concrete';
     const k = clamp(o.k, 0.05, 1.2) * (mat === 'metal' ? 1.15 : mat === 'wood' ? 1.35 : 1.6);
     let sp=pos ? this.acoustics.step(this.world,this.listener,pos,k) : null;
-    if (!this.ready || this.muted) return sp;
+    if (!canPlayEffects(this)) return sp;
     const t=this.ctx.currentTime;
     if (pos) {
       if (!this.footfalls.admit(t,sp)) return sp;
@@ -2061,7 +2082,7 @@ class SoundManager {
       this.stepFlip = o.foot==null ? !this.stepFlip : o.foot===1;
       sp = { vol: 1, pan: this.stepFlip ? 0.12 : -0.12, lp: 20000 };
     }
-    const bus = this._bus(sp, pos ? 0.12 : 0.05), f = (pos ? 0.88 : this.stepFlip ? 1 : 0.93) * rand(0.95, 1.05);
+    const bus = this._bus(sp, pos ? 0.12 : 0.05), f = (pos ? 0.88 : this.stepFlip ? 1 : 0.93) * this.variation(0.95, 1.05);
     this._nz(bus, { t, dur: 0.07, type: 'lowpass', f0: 420 * f, f1: 140, q: 1, peak: 0.42 * k, buffer: this.brown });
     if (mat==='wet' || mat==='snow') this.surfaceSound(bus,t,mat,k);
     else if (mat === 'metal') {
@@ -2084,7 +2105,7 @@ class SoundManager {
     const k=clamp(strength,.2,1);
     this.capture?.('land',pos,mat,k);
     const sp=pos ? this.acoustics.step(this.world,this.listener,pos,.45+.85*k) : null;
-    if(!this.ready || this.muted || (sp && sp.vol<.005)) return sp;
+    if(!canPlayEffects(this) || (sp && sp.vol<.005)) return sp;
     const t=this.ctx.currentTime, bus=this._bus(sp,.06);
     this._nz(bus, { t, dur: 0.16, type: 'lowpass', f0: 520, f1: 90, q: 0.9, peak: 0.75 * k, buffer: this.brown });
     this._osc(bus, { t, dur: 0.13, type: 'sine', f0: 112, f1: 46, peak: 0.45 * k });
@@ -2115,7 +2136,7 @@ class SoundManager {
 
   crunch(pos) {
     this.capture?.('crunch',pos);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null, 0.05);
     this._nz(bus, { t, dur: 0.05, type: 'bandpass', f0: 1100, q: 2.5, peak: 0.6 });
     this._nz(bus, { t: t + 0.03, dur: 0.04, type: 'bandpass', f0: 2600, q: 4, peak: 0.3 });
@@ -2125,7 +2146,7 @@ class SoundManager {
   }
 
   heartbeat(k) {
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(null), p = 0.3 + 0.4 * clamp(k, 0, 1);
     for (const [at, a] of [[0, 1], [0.17, 0.7]]) {
       this._osc(bus, { t: t + at, dur: 0.14, type: 'sine', f0: 72, f1: 42, peak: p * a });
@@ -2134,14 +2155,14 @@ class SoundManager {
   }
 
   voice(pos, urgency = 0.7) {
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const sp = this._sp(pos, 14, 1.5);
     if (sp.vol < 0.04) return;
-    const t = this.ctx.currentTime, bus = this._bus(sp, 0.35), base = rand(105, 150), n = urgency > 0.9 ? 3 : 2;
+    const t = this.ctx.currentTime, bus = this._bus(sp, 0.35), base = this.variation(105, 150), n = urgency > 0.9 ? 3 : 2;
     for (let i = 0; i < n; i++) {
-      const at = t + i * rand(0.15, 0.2), f0 = base * rand(1.0, 1.3) * (1 + urgency * 0.25);
-      this._vox(bus, { t: at, dur: rand(0.11, 0.17), f0, f1: f0 * rand(0.75, 0.95), formant: rand(650, 900), q: 4, peak: 0.6 * urgency });
-      this._vox(bus, { t: at, dur: 0.12, f0, f1: f0 * 0.85, formant: rand(1300, 1900), q: 6, peak: 0.34 * urgency });
+      const at = t + i * this.variation(0.15, 0.2), f0 = base * this.variation(1.0, 1.3) * (1 + urgency * 0.25);
+      this._vox(bus, { t: at, dur: this.variation(0.11, 0.17), f0, f1: f0 * this.variation(0.75, 0.95), formant: this.variation(650, 900), q: 4, peak: 0.6 * urgency });
+      this._vox(bus, { t: at, dur: 0.12, f0, f1: f0 * 0.85, formant: this.variation(1300, 1900), q: 6, peak: 0.34 * urgency });
       this._nz(bus, { t: at, dur: 0.03, type: 'highpass', f0: 3200, q: 0.6, peak: 0.09 * urgency });
     }
     this._nz(bus, { t: t + n * 0.18 + 0.04, dur: 0.07, type: 'bandpass', f0: 2300, q: 1.5, peak: 0.07 * urgency });
@@ -2149,14 +2170,14 @@ class SoundManager {
 
   nadeTick(hot,pos) {
     this.capture?.('tick',pos,hot);
-    if (!this.ready || this.muted) return;
+    if (!canPlayEffects(this)) return;
     const t=this.ctx.currentTime, bus=this._bus(this._sp(pos,22));
     this._osc(bus, { t, dur: 0.04, type: 'square', f0: hot ? 2400 : 1900, peak: 0.07 });
     this._osc(bus, { t, dur: 0.05, type: 'sine', f0: hot ? 4800 : 3800, peak: 0.08 });
   }
 
   ring(k) {
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(null), dur = 1.2 + 1.6 * clamp(k, 0, 1);
     this._osc(bus, { t, dur, type: 'sine', f0: 3650, peak: 0.05 * k, attack: 0.05 });
     this._osc(bus, { t, dur: dur * 0.8, type: 'sine', f0: 3722, peak: 0.03 * k, attack: 0.08 });
@@ -2164,7 +2185,7 @@ class SoundManager {
 
   bodyFall(pos) {
     this.capture?.('fall',pos);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const sp = this._sp(pos, 8);
     if (sp.vol < 0.04) return;
     const t = this.ctx.currentTime, bus = this._bus(sp, 0.1);
@@ -2176,7 +2197,7 @@ class SoundManager {
 
   drumFire(pos) {
     this.capture?.('drum',pos);
-    if (!this.ready || this.muted) return;
+    if (!canPlayEffects(this)) return;
     const sp = this._sp(pos, 12);
     if (sp.vol < 0.03) return;
     const t = this.ctx.currentTime, bus = this._bus(sp, 0.15);
@@ -2187,7 +2208,7 @@ class SoundManager {
 
   toss(pos,local=!pos) {
     this.capture?.('throw',pos,null,null,local);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const sp=local ? null : this._sp(pos,10);
     if(sp && sp.vol<.04) return;
     const t = this.ctx.currentTime, bus = this._bus(sp, 0.1);
@@ -2197,7 +2218,7 @@ class SoundManager {
 
   hurt(pos) {
     this.capture?.('hurt',pos);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null);
     this._nz(bus, { t, dur: 0.1, type: 'lowpass', f0: 1000, f1: 200, q: 1, peak: 0.6 });
     this._osc(bus, { t, dur: 0.14, type: 'sine', f0: 135, f1: 52, peak: 0.6 });
@@ -2205,16 +2226,16 @@ class SoundManager {
 
   armorHit(pos) {
     this.capture?.('armor',pos);
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null);
     this._nz(bus, { t, dur: 0.05, type: 'bandpass', f0: 2600, q: 3, peak: 0.3 });
     this._osc(bus, { t, dur: 0.09, type: 'triangle', f0: 760, f1: 520, peak: 0.2 });
   }
 
   foghorn() {
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const ctx = this.ctx, t = ctx.currentTime;
-    const bus = this._bus({ vol: 0.5, pan: rand(-0.6, 0.6), lp: 900 }, 0.8);
+    const bus = this._bus({ vol: 0.5, pan: this.variation(-0.6, 0.6), lp: 900 }, 0.8);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(0.085, t + 0.5);
@@ -2229,7 +2250,7 @@ class SoundManager {
   }
 
   stinger(win) {
-    if (!this.ready) return;
+    if (!canPlayEffects(this)) return;
     const t = this.ctx.currentTime, bus = this._bus(null, 0.5);
     const notes = win ? [392, 523.3, 659.3, 784] : [220, 207.7, 174.6, 130.8];
     notes.forEach((f, i) => {
@@ -2622,7 +2643,7 @@ const I18N = {
     'set.fov': 'Vertical FOV', 'set.resetFov': 'Reset field of view to {v}°',
     'set.motion': 'Motion', 'set.system': 'System', 'set.reduced': 'Reduced',
     'set.bars': 'Enemy health bars', 'set.on': 'On', 'set.off': 'Off', 'set.diff': 'Difficulty',
-    'set.steps': 'Footstep cues', 'set.ifMuted': 'If muted',
+    'set.steps': 'Footstep cues', 'set.ifMuted': 'No audio',
     'set.crouch': 'Crouch', 'set.ads': 'Aim mode', 'set.toggle': 'Toggle', 'set.hold': 'Hold', 'set.cross': 'Crosshair color',
     'set.pattern': 'Style', 'set.dynamic': 'Dynamic', 'set.fixed': 'Fixed', 'set.dot': 'Dot',
     'set.weight': 'Size', 'set.fine': 'Small', 'set.regular': 'Medium', 'set.bold': 'Large',
@@ -3061,7 +3082,7 @@ const I18N = {
     'set.fov': '垂直视野', 'set.resetFov': '将视野恢复为 {v}°',
     'set.motion': '动态效果', 'set.system': '跟随系统', 'set.reduced': '始终减弱',
     'set.bars': '敌人血条', 'set.on': '开', 'set.off': '关', 'set.diff': '难度',
-    'set.steps': '脚步方位', 'set.ifMuted': '静音时',
+    'set.steps': '脚步方位', 'set.ifMuted': '无声时',
     'set.crouch': '下蹲方式', 'set.ads': '开镜方式', 'set.toggle': '切换', 'set.hold': '按住', 'set.cross': '准星颜色',
     'set.pattern': '准星样式', 'set.dynamic': '动态', 'set.fixed': '固定', 'set.dot': '圆点',
     'set.weight': '准星大小', 'set.fine': '小', 'set.regular': '中', 'set.bold': '大',
@@ -6247,6 +6268,7 @@ class Input {
   keyDown(e) {
     const g = this.game, raw = codeOf(e);
     if (g.editor.dialog.open) return g.editor.key(e,raw);
+    if(!e.repeat && !g.sound.muted && (g.state==='playing' || g.state==='replay')) g.sound.resume();
     const code = g.state==='playing' || g.state==='shop' ? this.action(raw) : raw;
     if (g.state==='replay') return g.replay.key(e,code);
     const typing = e.target && e.target.tagName === 'INPUT';
@@ -6630,7 +6652,9 @@ class Player {
   }
 
   applyCamera() {
-    const g = this.game, cam = g.camera, b = this.body, t = g.clock, still = g.reduceMotion.matches;
+    // Shots follow the camera. Time kick from the match so a longer stay
+    // in the lobby cannot change the direction of the next round.
+    const g = this.game, cam = g.camera, b = this.body, t = g.time, still = g.reduceMotion.matches;
     const room=this.headroom, wasTight=room.tight;
     if(this.crouching || this.stepOff>.01) room.measure(g.world,b.pos,b.radius,b.height);
     else room.reset();

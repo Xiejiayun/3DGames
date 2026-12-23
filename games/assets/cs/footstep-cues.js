@@ -1,3 +1,5 @@
+import { canPlayEffects } from './acoustics.js';
+
 const sector=Math.PI/4, life=.7;
 const modes=['muted','on','off'];
 const storageKey='midnight-port.footsteps';
@@ -22,7 +24,7 @@ export class FootstepCues {
   }
 
   enabled(g) {
-    return this.mode==='on' || (this.mode==='muted' && (g.sound.muted || !g.sound.ready));
+    return this.mode==='on' || (this.mode==='muted' && !canPlayEffects(g.sound));
   }
 
   reset() { this.cues.length=0; }

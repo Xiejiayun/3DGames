@@ -68,9 +68,68 @@ export async function checkAudio(page) {
   await level(.45);
   await page.evaluate(()=>MIDNIGHT_PORT.sound.setShelter(false));
   await page.waitForFunction(()=>MIDNIGHT_PORT.sound.outdoorGain.gain.value>.98);
-  return {mute:true,reload:true,background:true,restored:.45,shelter:true,mix:await checkReplayMix(page)};
+  const recovery=await checkAudioRecovery(page);
+  await level(.45);
+  return {mute:true,reload:true,background:true,restored:.45,shelter:true,recovery,mix:await checkReplayMix(page)};
 }
 
+// Keep the test mix off the speakers. Use a live context here because an
+// offline context is deliberately allowed to schedule cues before rendering.
+async function checkAudioRecovery(page) {
+  const result=await page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT, live=g.sound, fx=live.playback();
+    fx.master.disconnect();
+    fx.world=null;
+    const pos={x:2,y:0,z:0}, bus=fx._bus;
+    let buses=0, events=0, draws=0;
+    fx._bus=function(...args){ buses++; return bus.apply(this,args); };
+    fx.capture=()=>events++;
+    const burst=()=>{
+      const random=Math.random;
+      buses=events=draws=0;
+      Math.random=()=>{ draws++; return random(); };
+      try {
+        fx.footstep({pos,mat:'metal',k:.8});
+        fx.shot('ak',pos);
+        fx.shell(false,pos,'wood',.75);
+        fx.land(.6,'wet',pos);
+        fx.impact(pos,'snow');
+      } finally { Math.random=random; }
+      return [events,buses,draws];
+    };
+    await fx.ctx.suspend();
+    const suspended=burst();
+    await fx.ctx.resume();
+    fx.muted=true;
+    const muted=burst();
+    fx.muted=false;
+    const running=burst();
+
+    // Even tiny changes in the phase of camera shake affect shot direction.
+    const player=g.player, clock=g.clock, shake=player.shake;
+    player.shake=.5;
+    player.applyCamera();
+    const pose=g.camera.quaternion.clone();
+    g.clock+=19.25;
+    player.applyCamera();
+    const steady=pose.equals(g.camera.quaternion);
+    g.clock=clock;
+    player.shake=shake;
+    player.applyCamera();
+
+    live.setShelter(true);
+    for(const limiter of [live.rifles,live.footfalls]) limiter.admit(live.ctx.currentTime,{vol:1,pan:0});
+    const old=live.ctx;
+    await old.close();
+    live.resume();
+    const restored=live.ctx!==old && live.ready && live.covered &&
+      [live.rifles,live.footfalls].every(limiter=>limiter.admit(0,{vol:1,pan:0}));
+    live.setShelter(false);
+    return {suspended,muted,running,steady,restored};
+  });
+  assert.deepEqual(result,{suspended:[5,0,0],muted:[5,0,0],running:[5,5,0],steady:true,restored:true});
+  return result;
+}
 
 // Render the actual sound effects into both channels without depending on
 // a sound card, a microphone or a particular wall-clock scheduling delay.

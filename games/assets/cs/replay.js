@@ -64,6 +64,7 @@ export class RoundReplay {
     this.flightButton.addEventListener('click',()=>this.toggleFlight());
     $('replay-view').addEventListener('click',()=>this.toggleFollow());
     panel.addEventListener('pointerdown',e=>{
+      if(!this.game.sound.muted) this.game.sound.resume();
       if(!this.orbit.enabled || e.target!==panel || e.button!==0 || this.drag) return;
       panel.setPointerCapture(e.pointerId);
       this.drag={id:e.pointerId,x:e.clientX,y:e.clientY,at:e.timeStamp,moved:0};
@@ -202,6 +203,7 @@ export class RoundReplay {
   open(target=null) {
     const g=this.game, tape=this.tape, tr=g.translate;
     if(!['dead','won'].includes(g.state) || g.contextLost || tape.duration<.5 || tape.recording) return;
+    if(!g.sound.muted) g.sound.resume();
     this.state=g.state;
     this.selected=target?.event;
     this.rosterSlot=target?.ally;

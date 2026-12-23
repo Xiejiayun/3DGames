@@ -1,4 +1,5 @@
 import { passingPoint } from './replay-tracer.js';
+import { canPlayEffects } from './acoustics.js';
 
 // Only synthesized game effects are stored, as timestamped cues with
 // source positions. Playback has its own listener, rate limits and output.
@@ -23,6 +24,7 @@ export class ReplayAudio {
     if(!this.channel) return;
     this.channel.master.disconnect();
     this.channel=null;
+    this.outputContext=null;
   }
 
   seek(time) {
@@ -36,6 +38,8 @@ export class ReplayAudio {
   }
 
   listen(view,world) {
+    if(this.channel && this.outputContext!==this.sound.ctx) this.cut();
+    this.outputContext=this.sound.ctx;
     const fx=this.channel??=this.sound.playback();
     fx.world=world;
     const {x,y,z}=view.position;
@@ -45,7 +49,7 @@ export class ReplayAudio {
 
   advance(time,view,following,world=this.sound.world) {
     const {sound,tape}=this, cues=tape.sounds;
-    const silent=!sound.ready || sound.muted || sound.background || sound.ctx.state!=='running';
+    const silent=!canPlayEffects(sound);
     if(silent) this.cut();
     const until=time+1e-7;
     while(this.index<cues.length && cues[this.index].time<=until) {

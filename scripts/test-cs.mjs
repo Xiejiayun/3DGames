@@ -43,7 +43,8 @@ import { PressureFront, pressureFootprint } from '../games/assets/cs/pressure-fr
 import { FlashShadows } from '../games/assets/cs/flash-shadows.js';
 import { PatrolBeam, patrolLamp } from '../games/assets/cs/patrol-beam.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from '../games/assets/cs/grenade-flight.js';
-import { Acoustics, NoiseMeter, SpatialLimiter } from '../games/assets/cs/acoustics.js';
+import { Acoustics, NoiseMeter, SpatialLimiter, canPlayEffects } from '../games/assets/cs/acoustics.js';
+import { FootstepCues } from '../games/assets/cs/footstep-cues.js';
 import { BLAST, actorBlast, blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
 import { clearLights, lightBlast, lightMuzzle } from '../games/assets/cs/combat-lights.js';
 import { recentDamage } from '../games/assets/cs/damage-cues.js';
@@ -1993,6 +1994,60 @@ test('smoke flows around ramps and doorways and gives both observers the same vi
   smoke.dispose();
 });
 
+test('radar step hints follow the availability of live audio without changing their preference',()=>{
+  const ctx={state:'running'}, sound={ctx,ready:true,muted:false,background:false};
+  const g={time:12,sound,player:{alive:true,body:{pos:new Vector3()}}};
+  const steps=new FootstepCues(), origin=new Vector3(3,2,0);
+  steps.mode='muted';
+  const listen=()=>{
+    steps.hear(g,origin,{dist:4,vol:.6});
+    return steps.project(g,188,0).map(c=>c.level);
+  };
+  assert.ok(canPlayEffects(sound));
+  assert.deepEqual(listen(),[]);
+  for(const state of ['suspended','interrupted','closed']) {
+    ctx.state=state;
+    assert.equal(canPlayEffects(sound),false);
+    assert.deepEqual(listen(),[1]);
+    ctx.state='running';
+    assert.deepEqual(steps.project(g,188,0),[]);
+  }
+  for(const blocked of [{muted:true},{background:true},{ready:false},{ctx:null}]) {
+    const silent={...sound,...blocked};
+    assert.equal(canPlayEffects(silent),false);
+    g.sound=silent;
+    assert.deepEqual(listen(),[1]);
+    steps.mode='off';
+    assert.deepEqual(listen(),[]);
+    steps.mode='muted';
+  }
+  g.sound=sound;
+  steps.mode='on';
+  assert.deepEqual(listen(),[1]);
+  assert.ok(canPlayEffects({...sound,ctx:{state:'suspended',startRendering(){}}}));
+});
+
+test('replay skips interrupted sounds and switches to a replacement audio context once',()=>{
+  const log=[],view={position:new Vector3(),rotation:{y:0}};
+  const sound={ready:true,ctx:{state:'running',id:'a'},playback(){
+    const {id}=this.ctx;
+    return {setListener(){},shot(n){log.push([id,n]);},master:{disconnect(){log.push([id,'cut']);}}};
+  }};
+  const sounds=[0,1,2,3,4].map(n=>({kind:'shot',local:true,time:n/10,value:n}));
+  const audio=new ReplayAudio({sound},{sounds});
+  const advance=t=>audio.advance(t,view,false);
+  advance(0);
+  sound.ctx={state:'running',id:'b'};
+  advance(.1);
+  sound.ctx.state='interrupted';
+  advance(.2);
+  advance(.3);
+  sound.ctx.state='running';
+  advance(.32);
+  advance(.4);
+  assert.deepEqual(log,[['a',0],['a','cut'],['b',1],['b','cut'],['b',4]]);
+});
+
 test('simultaneous volleys keep a second bearing without muting the next burst or changing radar gain',()=>{
   for(const [gap,floor] of [[.028,.02],[.03,.005]]) {
     const voices=new SpatialLimiter(gap,floor);
@@ -2009,6 +2064,9 @@ test('simultaneous volleys keep a second bearing without muting the next burst o
     assert.ok(voices.admit(1,left),'near sound after a faint sound');
     assert.ok(!voices.admit(1,right),'two overlapping sounds at most');
     assert.ok(voices.admit(1+gap,right),'extra voice must not postpone the next group');
+    voices.reset();
+    assert.ok(voices.admit(0,left));
+    assert.ok(voices.admit(0,right));
   }
 });
 

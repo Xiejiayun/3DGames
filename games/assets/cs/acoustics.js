@@ -1,6 +1,14 @@
 const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));
 const soleHeight=.12;
 
+// A suspended live context freezes currentTime. Queuing a burst then
+// would play it all at once on resume. Offline mixes schedule ahead.
+export function canPlayEffects(sound) {
+  const ctx=sound.ctx;
+  return !!(sound.ready && !sound.muted && !sound.background &&
+    (ctx?.state==='running' || (ctx?.state==='suspended' && typeof ctx.startRendering==='function')));
+}
+
 // Let a footstep outlive a louder shot without extending the shot itself.
 // Levels have independent hold times, even when they arrive in one tick.
 export class NoiseMeter {
@@ -28,8 +36,10 @@ export class SpatialLimiter {
   constructor(interval,minimum) {
     this.interval=interval;
     this.minimum=minimum;
-    this.next=this.extra=-Infinity;
+    this.reset();
   }
+
+  reset() { this.next=this.extra=-Infinity; }
 
   admit(time,{vol,pan}) {
     if(vol<this.minimum) return false;

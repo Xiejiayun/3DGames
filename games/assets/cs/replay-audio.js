@@ -1,3 +1,5 @@
+import { passingPoint } from './replay-tracer.js';
+
 // Only synthesized game effects are stored, as timestamped cues with
 // source positions. Playback has its own listener, rate limits and output.
 export class ReplayAudio {
@@ -5,6 +7,7 @@ export class ReplayAudio {
     this.sound=game.sound;
     this.tape=tape;
     this.index=0;
+    this.heard=new WeakSet();
     this.channel=null;
     this.sound.capture=(kind,pos,value,amount,local=!pos)=>{
       if(!tape.recording) return;
@@ -25,23 +28,33 @@ export class ReplayAudio {
   seek(time) {
     this.cut();
     const cues=this.tape.sounds;
+    this.heard=new WeakSet();
+    this.previous=time-1e-7;
+    this.originalThrough=-Infinity;
     this.index=0;
     while(this.index<cues.length && cues[this.index].time<time-1e-7) this.index++;
+  }
+
+  listen(view,world) {
+    const fx=this.channel??=this.sound.playback();
+    fx.world=world;
+    const {x,y,z}=view.position;
+    fx.setListener(x,y,z,view.rotation.y);
+    return fx;
   }
 
   advance(time,view,following,world=this.sound.world) {
     const {sound,tape}=this, cues=tape.sounds;
     const silent=!sound.ready || sound.muted || sound.background || sound.ctx.state!=='running';
     if(silent) this.cut();
-    while(this.index<cues.length && cues[this.index].time<=time+1e-7) {
+    const until=time+1e-7;
+    while(this.index<cues.length && cues[this.index].time<=until) {
       const cue=cues[this.index++];
       // Drop obsolete sounds after a stalled frame. A seek moves the
       // cursor directly and never replays the span that was skipped.
       if(silent || time-cue.time>.15) continue;
-      const fx=this.channel??=sound.playback();
-      fx.world=world;
-      const {x,y,z}=view.position;
-      fx.setListener(x,y,z,view.rotation.y);
+      if(following ? cue.kind==='whiz' : cue.kind==='distantStep') continue;
+      const fx=this.listen(view,world);
       const source=cue.local && !following ? null : cue;
       switch(cue.kind) {
         case 'shot': fx.shot(cue.value,source); break;
@@ -49,6 +62,7 @@ export class ReplayAudio {
         case 'whiz': fx.whiz(cue); break;
         case 'tick': fx.nadeTick(cue.value,cue); break;
         case 'drum': fx.drumFire(cue); break;
+        case 'distantStep':
         case 'step': fx.footstep({pos:source,mat:cue.value,k:cue.amount}); break;
         case 'land': fx.land(cue.amount,cue.value,source); break;
         case 'shell': fx.shell(cue.value.heavy,cue,cue.value.mat,cue.amount,cue.value.frequency); break;
@@ -72,6 +86,23 @@ export class ReplayAudio {
         case 'hurt': fx.hurt(source); break;
         case 'armor': fx.armorHit(source); break;
       }
+    }
+    // Only the recorded first-person view uses the original near miss.
+    // For a moving camera, match the trace once as its tip goes by.
+    const from=Math.max(time-.15,this.previous??-Infinity);
+    this.previous=until;
+    // The original mix already accounted for shots fired in first person.
+    // A cut to the other shoulder must not replay the same near miss.
+    if(!following) this.originalThrough=until;
+    if(silent || !following || !tape.events || from>=until) return;
+    for(let i=tape.events.length-1;i>=0;i--) {
+      const e=tape.events[i],age=time-e.time;
+      if(age>.5 || e.time<=this.originalThrough) break;
+      if(e.time>until || e.kind!=='line' || this.heard.has(e)) continue;
+      const p=passingPoint(sound.acoustics,view.position,e,from,until);
+      if(!p) continue;
+      this.heard.add(e);
+      this.listen(view,world).whiz(p);
     }
   }
 }

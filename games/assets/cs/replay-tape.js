@@ -117,8 +117,9 @@ function pose(node,a,b,t,i) {
 // Both timelines sample the same transforms, events and sound cues. Keep
 // slot numbers aligned so recording can reuse everything except pinned poses.
 class ReplayTrack {
-  constructor(span=seconds) {
+  constructor(span=seconds,extra=0) {
     this.span=span;
+    this.extra=extra;
     this.frames=[];
     this.head=this.count=0;
     this.events=[];
@@ -126,7 +127,7 @@ class ReplayTrack {
     this.surfaces={decals:[],scratches:[],scorches:[],prints:[],splashes:[]};
   }
 
-  get capacity() { return Math.ceil(this.span*fps)+3; }
+  get capacity() { return Math.ceil(this.span*fps)+3+this.extra; }
   index(i) { return (this.head-this.count+i+this.capacity)%this.capacity; }
   at(i) { return this.frames[this.index(i)]; }
   get end() { return this.count ? this.at(this.count-1).time : 0; }
@@ -151,18 +152,19 @@ class ReplayTrack {
     // Supply both orientations even at t=0. Three's slerp can take a
     // different normalization path when its two inputs are identical.
     const left=poses.read(a,poses.left),right=a===b ? left : poses.read(b,poses.right);
-    // A dodge or death discards the held item and swaps sleeves in
-    // one step. Do not turn the torso under the previous frozen hand.
+    // Freeze just the rigs that change abruptly. Everyone else keeps
+    // moving while the player falls or returns to the reinforcement pad.
     let i=0;
-    if(b.cuts && targets.length) for(const {start,end} of b.cuts) {
-      for(;i<start;i++) pose(targets[i],left,right,t,i*width);
-      for(;i<end;i++) pose(targets[i],left,right,0,i*width);
+    if(b.cuts) for(const {start,end} of b.cuts) {
+      if(i>=targets.length) break;
+      for(;i<Math.min(start,targets.length);i++) pose(targets[i],left,right,fraction,i*width);
+      for(;i<Math.min(end,targets.length);i++) pose(targets[i],left,right,0,i*width);
     }
-    for(;i<targets.length;i++) pose(targets[i],left,right,t,i*width);
+    for(;i<targets.length;i++) pose(targets[i],left,right,fraction,i*width);
     const held=this.afterBlasts(a,b,time);
-    if(a.hands && b.hands && t>0 && t<1)
-      replayGrips(targets,a.hands,b.hands,t,cover?.coverAt(held.drums));
-    return {a:held,b,t,time,clock};
+    if(a.hands && b.hands && fraction>0 && fraction<1)
+      replayGrips(targets,a.hands,b.hands,fraction,cover?.coverAt(held.drums));
+    return {a:held,b,t,fraction,time,clock};
   }
 
   // A detonation can occur between 20 Hz poses. Retire its source on
@@ -215,6 +217,8 @@ export class ReplayTape extends ReplayTrack {
     this.lastLead=0;
     this.nodes=[];
     this.grips=[];
+    this.squad=[];
+    this.playerRanges=[];
     this.head=this.count=this.next=0;
   }
 
@@ -223,11 +227,14 @@ export class ReplayTape extends ReplayTrack {
     this.recording=true;
     this.practice=g.rangeMode ? g.range.round : null;
     this.span=this.practice ? RANGE.seconds : seconds;
+    // Signal can bring an entire squad back on adjacent simulation ticks.
+    // Keep one additional slot per computer actor across both tracks.
+    const actors=[...g.enemies.list,...g.signal.allies];
+    this.extra=g.signalMode ? actors.length : 0;
     if(this.frames.length>this.capacity) this.frames.length=this.capacity;
     this.radius=g.player.body.radius;
     for(const item of g.loot?.items || []) this.drop(0,item);
     // Pose nodes in the same traversal order as their playback clones.
-    const actors=[...g.enemies.list,...g.signal.allies];
     this.roots=[g.camera,g.weapons.root,...actors.map(e=>e.group)];
     for(const e of g.enemies.list) if(e.glare) this.fades.push(e.glare.material);
     if(g.rescueMode) {
@@ -247,12 +254,15 @@ export class ReplayTape extends ReplayTrack {
     for(const [i,root] of this.roots.entries()) {
       const start=this.nodes.length;
       root.traverse(node=>this.nodes.push(node));
-      const arm=root===this.hero ? g.player.avatar.rig?.throwArm : actors[i-2]?.rig?.throwArm;
+      const actor=actors[i-2],range={start,end:this.nodes.length};
+      if(g.signalMode && actor) this.squad.push({actor,range,alive:actor.alive});
+      if(i<2 || root===this.hero) this.playerRanges.push(range);
+      const arm=root===this.hero ? g.player.avatar.rig?.throwArm : actor?.rig?.throwArm;
       if(arm) {
         const joints={root:start,upper:this.nodes.indexOf(arm.upper,start),lower:this.nodes.indexOf(arm.forearm,start),
           blade:arm.blade ? this.nodes.indexOf(arm.blade,start) : -1,
           a:arm.a,b:arm.b,upperAxis:arm.armAxis.clone(),grip:arm.grip.clone()};
-        this.grips.push({arm,held:false,joints,range:{start,end:this.nodes.length}});
+        this.grips.push({arm,held:false,joints,range});
       }
     }
     this.poses=new PoseStorage(this.nodes);
@@ -348,7 +358,7 @@ export class ReplayTape extends ReplayTrack {
       const best=this.candidate || this.highlight;
       if(best && (kills<best.kills || (kills===best.kills && damage<=best.damage))) continue;
 
-      const clip=new ReplayTrack(this.span);
+      const clip=new ReplayTrack(this.span,this.extra);
       clip.poses=this.poses;
       const from=first.time-lead, until=last+tail;
       for(let i=0;i<this.count;i++) {
@@ -423,7 +433,7 @@ export class ReplayTape extends ReplayTrack {
   record(g,final=false) {
     if(!this.recording) return;
     if(this.practice && !this.practice.started && !final) return;
-    const time=this.practice?.elapsed ?? g.time, shot=this.shotAt===g.time, due=time+1e-7>=this.next;
+    const time=this.practice?.elapsed ?? g.time, shot=this.shotAt===g.time;
     // Capture a patrol drawing a grenade, or abandoning it to dodge,
     // on the actual step. Pin the start, contact and end of a cut too.
     const slash=g.weapons.slashT>=0 ? (g.weapons.slashHit ? 2 : 1) : 0;
@@ -437,13 +447,30 @@ export class ReplayTape extends ReplayTrack {
       if(grip.held && (!forearm.visible || (held && held!==grip.held))) (cuts??=[]).push(grip.range);
       if(held!==grip.held) { grip.held=held;pin=true; }
     }
+    // A returning squad member can be just a few steps from the spawn.
+    // Cut the entire rig, including its arms, even when the root barely moves.
+    for(const slot of this.squad) {
+      if(slot.alive===slot.actor.alive) continue;
+      slot.alive=slot.actor.alive;
+      if(slot.alive) (cuts??=[]).push(slot.range);
+      pin=true;
+    }
+    const prev=this.count ? this.at(this.count-1) : null;
+    const life=g.signalMode ? g.signal.deaths : 0;
+    if(prev && (prev.alive!==g.player.alive || prev.life!==life)) {
+      (cuts??=[]).push(...this.playerRanges);
+      pin=true;
+    }
+    if(cuts?.length>1) cuts.sort((a,b)=>a.start-b.start);
+    // Keep the 20 Hz clock after a burst of pinned frames, but spread the
+    // catch-up over several samples instead of leaving a long gap.
+    const due=time+1e-7>=this.next || (this.extra && prev && time-prev.time+1e-7>=1.5/fps);
     if(!due && !final && !pin) return;
     // Move the nearest 20 Hz sample without replacing earlier shots,
     // the first pose, objective changes or respawn boundaries.
-    const prev=this.count ? this.at(this.count-1) : null;
-    const life=g.signalMode ? g.signal.deaths : 0;
     const replace=prev && (prev.time===time || (!due && pin && this.count>1 &&
       !prev.pinned && prev.alive===g.player.alive && prev.life===life &&
+      (!this.extra || time-this.at(this.count-2).time<=2/fps+1e-7) &&
       time-prev.time<=this.next-time+1e-7));
     if(!replace) this.next=Math.max(this.next+1/fps,time);
     const slot=replace ? (this.head+this.capacity-1)%this.capacity : this.head;
@@ -476,7 +503,7 @@ export class ReplayTape extends ReplayTrack {
     }
     frame.time=time;
     frame.clock=g.clock??time;
-    frame.pinned=pin || !!prev && (prev.alive!==g.player.alive || prev.life!==life);
+    frame.pinned=pin;
     frame.fov=shot ? this.shotFov : g.camera.fov;
     frame.alive=g.player.alive;
     frame.height=g.player.body.height;

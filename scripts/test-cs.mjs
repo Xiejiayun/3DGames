@@ -38,6 +38,7 @@ import { displayedHealth, recover, recoverActor } from '../games/assets/cs/vital
 import { ReplayTape, reviewTargets, nearestShooter } from '../games/assets/cs/replay-tape.js';
 import { replayGrips } from '../games/assets/cs/replay-grip.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
+import { passingPoint, tracerHead } from '../games/assets/cs/replay-tracer.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
 import { ThrowTrack, FlightTrace } from '../games/assets/cs/replay-flight.js';
 import { movePlayer, Recoil, recoverSpread } from '../games/assets/cs/handling.js';
@@ -3624,6 +3625,58 @@ test('replay distinguishes personal sounds, equipment height and world landings'
   assert.deepEqual(events,[['wet',.35,5,3],['reload',2,5,3],['bolt',0,5,4.6],...world]);
 });
 
+test('a replay near miss crosses the camera once and respects muzzle, entry, exit and impact',()=>{
+  const a=new Acoustics(),ear={x:0,y:1.5,z:0};
+  const e={time:2,ax:4,ay:2,az:-10,bx:.5,by:1.5,bz:20,barrel:{x:.5,y:1.5,z:-10}};
+  const pass=(from,to,line=e)=>passingPoint(a,ear,line,from,to);
+  const crossing=2+(10-2.5)/340;
+  assert.equal(pass(2,crossing-.00001),null);
+  assert.deepEqual(pass(crossing-.00001,crossing+.00001),{x:.5,y:1.5,z:0});
+  assert.equal(pass(crossing+.00001,2.1),null);
+  assert.equal(pass(2,2.1,{...e,barrel:null}),null,'first-person barrel');
+  assert.equal(pass(2,2.1,{...e,bz:-1}),null,'behind impact');
+  assert.equal(pass(2,2.1,{...e,barrel:{x:.5,y:1.5,z:-.2}}),null,'own muzzle');
+  const exit={...e,barrel:null,ax:.5,ay:1.5,az:-.2,travel:14};
+  assert.equal(pass(2,2.03,exit),null,'ahead of the exit');
+  assert.ok(pass(2.03,2.05,exit));
+  assert.equal(pass(2.05,2.07,exit),null);
+  assert.equal(tracerHead(30,0,.05),19.5);
+});
+
+test('following cameras rebuild passes, first person keeps the original cue, and scrubbing stays silent',()=>{
+  const heard=[],view={position:new Vector3(0,1.5,0),rotation:{y:0}};
+  const sound={ready:true,ctx:{state:'running'},acoustics:new Acoustics(),
+    playback:()=>({master:{disconnect(){}},setListener(){},whiz(p){heard.push([p.x,p.y,p.z]);}})};
+  const trace={kind:'line',time:1,ax:-10,ay:1.5,az:.7,bx:28,by:1.5,bz:.7};
+  const audio=new ReplayAudio({sound},{events:[trace],sounds:[{kind:'whiz',time:1,x:7,y:1.5,z:.7}]});
+  audio.seek(.9);audio.advance(1,view,false);
+  assert.deepEqual(heard,[[7,1.5,.7]]);
+  audio.cut();audio.advance(1.03,view,true);
+  assert.equal(heard.length,1,'repeated an original cue after switching views');
+  audio.seek(.9);audio.advance(1,view,true);
+  assert.equal(heard.length,1);
+  audio.advance(1.03,view,true);
+  assert.deepEqual(heard[1],[0,1.5,.7]);
+  view.position.x=8;
+  audio.advance(1.06,view,true);
+  assert.equal(heard.length,2,'same shot recrossed after a camera move');
+  audio.seek(1.08);audio.advance(1.16,view,true);
+  assert.equal(heard.length,2,'pass before seek');
+  audio.seek(1.04);audio.advance(1.07,view,true);
+  assert.deepEqual(heard[2],[8,1.5,.7]);
+  audio.seek(.8);audio.advance(1.27,view,true);
+  assert.equal(heard.length,3,'stale pass after stall');
+  audio.seek(.98);sound.muted=true;audio.advance(1.07,view,true);
+  sound.muted=false;audio.advance(1.12,view,true);
+  assert.equal(heard.length,3,'played a muted pass later');
+  trace.time=1+4e-13;
+  view.position.x=-8;
+  audio.seek(1);audio.advance(1,view,true);
+  assert.deepEqual(heard[3],[-8,1.5,.7],'delayed by timestamp rounding');
+  audio.advance(1.02,view,true);
+  assert.equal(heard.length,4);
+});
+
 test('replay cues use the recorded position once per pass and cut delayed sounds on seek',()=>{
   const heard=[], tape=new ReplayTape();
   let cuts=0;
@@ -3680,7 +3733,7 @@ test('replay cues use the recorded position once per pass and cut delayed sounds
   audio.advance(.6,view,false);
   assert.equal(heard.length,3);
   game.sound.background=false;
-  audio.advance(.8,view,true);
+  audio.advance(.8,view,false);
   assert.deepEqual(heard.at(-1),['whiz',20,Math.PI]);
   audio.advance(.9,view,false);
   audio.advance(.9,view,false);
@@ -3811,6 +3864,99 @@ test('practice preserves every trigger on the scoring clock and reuses its poses
   assert.equal(tape.capacity,243);
   assert.ok(tape.frames.length<=243 && !tape.highlight);
   assert.equal(tape.practice,null);
+});
+
+test('nearby reinforcements switch whole rigs on the actual tick without freezing a moving camera',()=>{
+  const tape=new ReplayTape(),camera=new PerspectiveCamera(),hero=new Scene();
+  const member=()=>{
+    const group=new Object3D(),arm=new Object3D();
+    arm.rotation.z=1.2;group.add(arm);
+    return {group,arm,alive:false,kneelK:0,aimPitch:0};
+  };
+  const rival=member(),ally=member();
+  const game={camera,time:0,signalMode:true,manifest:{group:new Scene()},
+    player:{alive:true,health:100,body:{height:1.8},avatar:{update:()=>({root:hero})}},
+    weapons:{root:new Scene(),vmFlash:{intensity:0}},enemies:{list:[rival]},
+    signal:{round:new SignalRound(),allies:[ally],deaths:0,
+      field:{root:new Scene(),shields:[],letters:[],glow:{opacity:1,color:{getHex:()=>0}}}},
+    map:{drums:[]},grenades:{list:[],clouds:[]}};
+  tape.start(game);
+  const clones=tape.nodes.map(node=>node.clone(false));
+  const copy=node=>clones[tape.nodes.indexOf(node)];
+  tape.record(game);
+  game.time=.05;tape.record(game);
+  for(const e of [ally,rival]) {
+    e.alive=true;e.group.position.x=1;e.arm.rotation.z=0;
+  }
+  camera.position.x=1;
+  game.time=.09;tape.record(game);
+  for(const t of [.07,.09,.08999,.09]) {
+    const before=t<.09,frame=tape.sample(t,clones);
+    assert.equal(frame.a.time,before?.05:.09);
+    assert.ok(Math.abs(copy(camera).position.x-(t-.05)/.04)<1e-5);
+    for(const e of [rival,ally]) {
+      assert.equal(copy(e.group).position.x,before?0:1);
+      assert.ok(Math.abs(copy(e.arm).rotation.z-(before?1.2:0))<1e-5);
+    }
+  }
+  // The player's jump back to spawn must not freeze a shoulder camera
+  // following a different character that is still running.
+  game.time=.15;game.player.alive=false;game.signal.deaths++;
+  tape.record(game);
+  game.time=.21;game.player.alive=true;
+  hero.position.x=2;camera.position.x=3;
+  rival.group.position.x=2;ally.group.position.x=0;
+  tape.record(game);
+  const middle=tape.sample(.18,clones);
+  assert.equal(middle.t,0);
+  assert.equal(copy(camera).position.x,1);
+  assert.equal(copy(hero).position.x,0);
+  assert.ok(Math.abs(copy(rival.group).position.x-1.5)<1e-6);
+  assert.ok(Math.abs(copy(ally.group).position.x-.5)<1e-6);
+  tape.sample(.21,clones);
+  assert.equal(copy(hero).position.x,2);
+  assert.equal(copy(camera).position.x,3);
+  tape.clear(true);
+  assert.equal(tape.squad.length,0);
+});
+
+test('clustered return ticks keep twelve seconds of shots and a highlight across the ring boundary',()=>{
+  for(const hz of [25,60,144,240]) {
+    const actors=Array.from({length:5},()=>({group:new Object3D(),alive:true,aimPitch:0,kneelK:0}));
+    const tape=new ReplayTape(),camera=new PerspectiveCamera(),hero=new Scene();
+    const g={camera,time:0,signalMode:true,manifest:{group:new Scene()},
+      player:{alive:true,health:100,body:{height:1.8},avatar:{update:()=>({root:hero})}},
+      weapons:{root:new Scene(),vmFlash:{intensity:0}},enemies:{list:actors.slice(0,3)},
+      signal:{round:new SignalRound(),allies:actors.slice(3),deaths:0,
+        field:{root:new Scene(),shields:[],letters:[],glow:{opacity:1,color:{getHex:()=>0}}}},
+      map:{drums:[]},grenades:{list:[],clouds:[]}};
+    tape.start(g);
+    let next=0,mag=30;
+    const shots=[];
+    for(let step=0;step<=32*hz;step++) {
+      const now=g.time=step/hz;
+      for(let i=0;i<actors.length;i++) {
+        const phase=Math.max(0,(step-i)/hz-.35)%6.1;
+        actors[i].alive=phase<.4 || phase>=3.4;
+      }
+      if(now+1e-7>=next) {
+        shots.push(now);
+        tape.captureShot(now,camera);
+        next+=.08;
+        if(!--mag) {next+=2.33;mag=30;}
+      }
+      if(step===12*hz) tape.event(now,'kill',{value:80});
+      tape.record(g,step===32*hz);
+      if(tape.count>1) assert.ok(tape.end-tape.at(tape.count-2).time<=.100001);
+      if(now>13) assert.ok(tape.duration>=11.99999);
+    }
+    assert.ok(tape.frames.length<=248);
+    assert.ok(tape.highlight && tape.highlight.startTime<12 && tape.highlight.end>12);
+    for(const track of [tape,tape.highlight]) {
+      const times=new Set(Array.from({length:track.count},(_,i)=>track.at(i).time));
+      for(const t of shots) if(t>=track.startTime && t<=track.end) assert.ok(times.has(t),hz+' Hz lost shot at '+t);
+    }
+  }
 });
 
 test('signal replay bookmarks preserve lead changes, held ties and same-slot shots',()=>{

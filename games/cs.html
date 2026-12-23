@@ -1945,7 +1945,12 @@ class SoundManager {
   }
 
   footstep(o) {
-    this.capture?.('step',o.pos,o.mat,o.k);
+    // A later replay sample may already have crossed the audible boundary.
+    // Preserve silence in first person, but allow a closer chase camera.
+    const ear=this.listener;
+    const far=o.pos && Math.hypot(o.pos.x-ear.x,o.pos.y-ear.y,o.pos.z-ear.z)>30;
+    this.capture?.(far?'distantStep':'step',o.pos,o.mat,o.k);
+    if(far) return null;
     const mat = o.mat || 'concrete';
     const k = clamp(o.k, 0.05, 1.2) * (mat === 'metal' ? 1.15 : mat === 'wood' ? 1.35 : 1.6);
     let sp=o.pos ? this.acoustics.step(this.world,this.listener,o.pos,k) : null;
@@ -6338,6 +6343,7 @@ class Player {
     cam.position.set(b.pos.x + cs * bobX, b.pos.y + this.eyeH + this.stepOff - (still ? 0 : this.landDip) + bobY, b.pos.z - sn * bobX);
     cam.rotation.set(clamp(this.pitch + this.recP, -1.55, 1.55) + sx, this.yaw + this.recY + sy, (still ? 0 : this.tilt) + sz);
     cam.updateMatrixWorld(true); this.eye.copy(cam.position);
+    g.sound.setListener(this.eye.x,this.eye.y,this.eye.z,cam.rotation.y);
   }
 
   takeDamage(amount, type, src, by, cause, shooter) {
@@ -8345,13 +8351,12 @@ class EnemyAI {
     }
   }
   footfall(e,drop=0) {
-    const g = this.game, p = e.body.pos, E = g.player.eye;
+    const g = this.game, p = e.body.pos;
     const v=e.speedNow;
     if(g.signalMode) {
       const radius=drop ? landingRadius(drop) : v>4.4 ? CFG.noise.sprint : CFG.noise.walk;
       g.signal.squad.hear(e.team,p,radius,drop?'thud':'step');
     }
-    if(!drop && Math.hypot(p.x-E.x,p.y-E.y,p.z-E.z)>30) return;
     const spatial=drop ? g.landing(e.body)
       : g.sound.footstep({mat:g.map.footMaterial(e.body),k:v>3.3 ? .95 : v>2.3 ? .68 : .55,pos:p});
     if (e.team!=='home') g.ui.steps.hear(g,p,spatial);
@@ -10498,7 +10503,6 @@ class Game {
     } else if (this.endT <= 0) this.elapsed += elapsed;
     const shots = this.stats.shots;
     this.player.update(dt,dragX,dragY);
-    this.sound.setListener(this.camera.position.x,this.camera.position.y,this.camera.position.z,this.camera.rotation.y);
     this.weapons.update(dt); this.grenades.update(dt);
     this.player.avatar.update(this.weapons.released ? 0 : dt);
     this.map.tick(dt);

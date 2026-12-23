@@ -87,6 +87,9 @@ export class SignalMatch {
     g.weapons.resupply();
     g.weapons.resetTransient();
     this.protect();
+    // This runs after the normal pose update. Record the returned body
+    // on the same step as the eyes and weapon.
+    g.player.avatar.update(0);
     g.sound.pickup();
   }
 

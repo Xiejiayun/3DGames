@@ -2,6 +2,7 @@ import * as T from 'three';
 import { SmokeVolumes, smokeBlocks } from './smoke.js';
 import { ReplayCamera } from './replay-camera.js';
 import { FlightTrace } from './replay-flight.js';
+import { tracerHead } from './replay-tracer.js';
 import { SupplyCases } from './supply-cases.js';
 import { flashGain } from './weapon-pose.js';
 import { blastGlow } from './blast-warnings.js';
@@ -234,8 +235,10 @@ export class ReplayWorld {
     for(const slot of this.lights) slot.light.visible=quality!=='low';
     if(this.muzzle) this.muzzle.intensity=0;
     for(let i=this.tape.events.length-1;i>=0;i--) {
-      const e=this.tape.events[i], age=frame.time-e.time;
-      if(age<0) continue;
+      const e=this.tape.events[i];
+      // Use the same frame boundary as the recorded poses and sound cues.
+      if(e.time>frame.time+1e-7) continue;
+      const age=Math.max(0,frame.time-e.time);
       if(age>.5) break;
       if(e.kind==='blast') {
         const gain=blastGlow(this.collision,eye,e,clouds,still);
@@ -278,9 +281,7 @@ export class ReplayWorld {
           glow.material.opacity=opacity;
         }
       }
-      // Keep even a close shot on screen for two 30 Hz playback frames.
-      const travel=e.travel||0;
-      const head=2.5+age*Math.min(340,(len+travel+8.5)/.075)-travel, tail=Math.max(0,head-11);
+      const head=tracerHead(len,e.travel||0,age), tail=Math.max(0,head-11);
       if(head<=0 || tail>len || len<.01) continue;
       const mesh=this.line(n++), tip=Math.min(len,head);
       mesh.visible=true;

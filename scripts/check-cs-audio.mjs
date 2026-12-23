@@ -78,29 +78,50 @@ async function checkReplayMix(page) {
   const report=await page.evaluate(async()=>{
     const g=MIDNIGHT_PORT, live=g.sound;
     const {ReplayAudio}=await import('./assets/cs/replay-audio.js');
-    const mix=async(yaw,local=false,cut=false,pair=null)=>{
-      const rate=live.ctx.sampleRate, ctx=new OfflineAudioContext(2,Math.ceil(rate*.3),rate);
-      const output=Object.assign(Object.create(live),{ctx,master:ctx.destination,world:null});
+    const mix=async(tape,{yaw=0,x=0,follow=false,world=null,cut=false}={})=>{
+      const rate=live.ctx.sampleRate,ctx=new OfflineAudioContext(2,Math.ceil(rate*.3),rate);
+      const output=Object.assign(Object.create(live),{ctx,master:ctx.destination,world});
       const sound=Object.create(live);
       sound.playback=()=>output.playback();
-      const cue={kind:'shot',time:0,x:7,y:1.6,z:0,local,value:pair?'m4':'pistol'};
-      if(pair==='step') Object.assign(cue,{kind:'step',y:0,value:'metal',amount:.82});
-      const sounds=[cue];
-      if(pair) sounds.push({...cue,x:-7});
-      const audio=new ReplayAudio({sound},{sounds});
-      audio.advance(0,{position:{x:0,y:1.6,z:0},rotation:{y:yaw}},false);
+      const audio=new ReplayAudio({sound},tape),view={position:{x,y:1.6,z:0},rotation:{y:yaw}};
+      audio.advance(0,view,follow,world);
+      audio.advance(.04,view,follow,world);
       if(cut) audio.cut();
       const buffer=await ctx.startRendering();
       return [0,1].map(c=>Math.sqrt(buffer.getChannelData(c).reduce((n,x)=>n+x*x,0)/buffer.length));
     };
+    const gun={kind:'shot',time:0,x:7,y:1.6,z:0,local:false,value:'pistol'};
+    const pair=cue=>({sounds:[cue,{...cue,x:-7}]});
+    const pistol={sounds:[gun]};
+    const pass={
+      sounds:[{kind:'whiz',time:0,x:-.8,y:1.6,z:0}],
+      events:[{kind:'line',time:0,ax:.8,ay:1.6,az:-8,bx:.8,by:1.6,bz:12}],
+    };
+    const wall=new g.world.constructor();
+    wall.addBox(.3,0,-1,.5,3,1);
+    const far=new g.replay.tape.constructor();
+    far.recording=true;
+    const recorder=Object.assign(Object.create(live),{listener:{x:0,y:1.6,z:0,yaw:0},ready:false});
+    new ReplayAudio({sound:recorder,time:0},far);
+    const distant=recorder.footstep({pos:{x:47,y:0,z:0},mat:'metal',k:.82});
+    if(distant || far.sounds.length!==1) throw Error('Distant steps must be recorded silently');
     return {
-      right:await mix(0),left:await mix(Math.PI),local:await mix(0,true),cut:await mix(0,false,true),
-      volley:await mix(0,false,false,'shot'),steps:await mix(0,false,false,'step'),
+      right:await mix(pistol),left:await mix(pistol,{yaw:Math.PI}),
+      local:await mix({sounds:[{...gun,local:true}]}),cut:await mix(pistol,{cut:true}),
+      volley:await mix(pair({...gun,value:'m4'})),
+      steps:await mix(pair({...gun,y:0,kind:'step',value:'metal',amount:.82})),
+      original:await mix(pass),follow:await mix(pass,{follow:true}),
+      obstructed:await mix(pass,{follow:true,world:wall}),
+      far:await mix(far,{x:42}),near:await mix(far,{follow:true,x:42}),
     };
   });
   assert.ok(report.right[1]>report.right[0]*3 && report.left[0]>report.left[1]*3,JSON.stringify(report));
   assert.ok(report.local[0]>0 && Math.abs(report.local[0]-report.local[1])<1e-6);
   assert.deepEqual(report.cut,[0,0]);
   for(const mix of [report.volley,report.steps]) assert.ok(Math.min(...mix)>.3*Math.max(...mix),JSON.stringify(report));
+  assert.ok(report.original[0]>3*report.original[1] && report.follow[1]>3*report.follow[0]);
+  assert.deepEqual(report.obstructed,[0,0]);
+  assert.deepEqual(report.far,[0,0]);
+  assert.ok(report.near[1]>3*report.near[0]);
   return report;
 }

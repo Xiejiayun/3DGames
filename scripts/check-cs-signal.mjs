@@ -357,6 +357,13 @@ export async function checkSignal(page) {
           for(let n=1;n<=125;n++) {
             g.step(1/30);
             if(n===89 || n===90) check(p.alive===(n===90),'late reinforcement');
+            if(n===90) {
+              const ear=g.sound.listener,tape=g.replay.tape;
+              const frame=tape.at(tape.count-1);
+              check(p.eye.distanceTo(ear)<1e-5 && Math.abs(ear.yaw-g.camera.rotation.y)<1e-6,'stale listener');
+              check(p.body.pos.distanceTo(p.avatar.rig.root.position)<1e-5,'stale player pose');
+              check(frame.alive && frame.time===g.time,'unrecorded return');
+            }
           }
           check(p.alive && p.shield>0 && !i.fire && p.health===100 && m.deaths===1,'respawn failed');
           check(g.weapons.inv.ar.mag===30,'no magazine on return');

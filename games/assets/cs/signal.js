@@ -173,9 +173,9 @@ export class SignalMatch {
   }
 
   guide() {
-    const g=this.game;
-    this.path=route(g.map,g.player.body.pos,this.destination);
-    this.field.trail.update(g.world,g.player.body.pos,this.path,this.ahead?forwardColor:0xffce65);
+    const g=this.game,from=g.player.guidePosition;
+    this.path=route(g.map,from,this.destination);
+    this.field.trail.update(g.world,from,this.path,this.ahead?forwardColor:0xffce65);
     this.repath=.3;
   }
 
@@ -268,11 +268,11 @@ export class SignalMatch {
   showHud(ui) {
     const g=this.game, p=g.player, r=this.round, tr=g.translate;
     const tag=letter(r.leg), next=this.next, nextTag=letter(r.leg+1);
-    const point=this.destination, via=this.path[0] || point, pos=p.body.pos;
+    const point=this.destination, via=this.path[0] || point, pos=p.guidePosition;
     const gap=point.y-pos.y;
     const height=gap>1.5?'↑ ':gap< -1.5?'↓ ':'';
     const turn=Math.atan2(via.x-pos.x,pos.z-via.z)+p.yaw;
-    const onPoint=atBeacon(pos,point);
+    const onPoint=atBeacon(p.body.pos,point);
     const length=lengthFrom(pos,this.path);
     ui.style('signalColor',ui.$('objective'),'--signal-color',TINT[r.owner]);
     ui.style('signalGuide',ui.$('objective'),'--signal-guide',this.ahead?TINT.planned:TINT[r.owner]);

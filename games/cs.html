@@ -1192,7 +1192,7 @@ import * as THREE from 'three';
 import { deployment, downloadStats } from './assets/cs/model-files.js';
 import { SITES, SUITS, blink, FittingRoom, loadScenes, loadSite, detailSurfaces, districtQuality, buildDistrict, placeStructures, populate, animateLocation } from './assets/cs/scenes.js';
 import { preparePreview } from './assets/cs/map-preview.js';
-import { Rescue, missionFor, lengthFrom } from './assets/cs/rescue.js';
+import { Rescue, missionFor, lengthFrom, routeFloor } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
 import { GamepadInput, PAD_LABELS, PAD_LEGEND, PAD_TEXT } from './assets/cs/gamepad.js';
 import { SignalMatch } from './assets/cs/signal.js';
@@ -1243,7 +1243,7 @@ import { Cases } from './assets/cs/cases.js';
 import { Acoustics, SpatialLimiter } from './assets/cs/acoustics.js';
 import { FootstepCues } from './assets/cs/footstep-cues.js';
 import { TacticalPlot, drawDistrict, isOverpass, drawHeight } from './assets/cs/tactical-map.js';
-import { SUPPLY_COLORS, SUPPLY_KEYS, supplyIcon, canCollect, supplyFloor, supplyRoute, caseAmmo, caseContents } from './assets/cs/supplies.js';
+import { SUPPLY_COLORS, SUPPLY_KEYS, supplyIcon, canCollect, supplyRoute, caseAmmo, caseContents } from './assets/cs/supplies.js';
 import { SupplyCases, supplyAssets, supportPose, checkpointSupplies } from './assets/cs/supply-cases.js';
 import { playerShot } from './assets/cs/cover-shot.js';
 
@@ -6221,9 +6221,19 @@ class Player {
       onGround: true, step: P.step, airStep: P.airStep, snap: P.snap, landed: 0, lift: 0, groundCol: null, hitX: false, hitZ: false,
     };
     this.eye = new THREE.Vector3();
+    this.routeFeet = new THREE.Vector3();
     this.avatar = new PlayerPose(this,poseRig);
     this.recoil = new Recoil();
     this.reset();
+  }
+
+  // Use ground level for directions and distances only. Interaction,
+  // extraction, sight and capture still use the real body position.
+  get guidePosition() {
+    const {pos,radius,onGround}=this.body;
+    if(onGround) return pos;
+    const y=routeFloor(this.game.world,pos,radius);
+    return y===null || y===pos.y ? pos : this.routeFeet.set(pos.x,y,pos.z);
   }
 
   reset(keepGear) {
@@ -8648,7 +8658,7 @@ class LootSystem {
     // The weapon label, notice, radar and route sheet share one search.
     // Refresh on a turn behind cover, on a new drop or after a short walk.
     const {pos,radius}=player.body,c=this.cached,p=this.foot.copy(pos);
-    p.y=supplyFloor(map.world,pos,radius)??pos.y;
+    p.y=routeFloor(map.world,pos,radius)??pos.y;
     const drums=map.drumMesh?.instanceMatrix.version;
     const same=c && c.map===map && c.drums===drums && c.count===this.items.length && c.missing===missing;
     if(same) {
@@ -9713,7 +9723,7 @@ class UIManager {
   updateRescue() {
     const g = this.game, op = g.rescue, phase = op.phase;
     if (!op.focus) return;
-    const goal = op.focus.position, p = g.player.body.pos, alt = goal.y-p.y;
+    const goal = op.focus.position, p = g.player.guidePosition, alt = goal.y-p.y;
     const arrow = alt > 1.6 ? '↑ ' : alt < -1.6 ? '↓ ' : '';
     const range = arrow + Math.ceil(op.metres) + ' m';
     const moving = op.atExit;
@@ -9753,7 +9763,7 @@ class UIManager {
     this.cls('manifestFound', E.manifest, 'found', found);
     this.text('manifestLabel', E.manifestLabel, tr(found ? 'manifest.done' : 'manifest.label'));
     if (target) {
-      const dy = target.y - p.y, height = dy > 1.8 ? '↑ ' : dy < -1.8 ? '↓ ' : '';
+      const dy = target.y - P.guidePosition.y, height = dy > 1.8 ? '↑ ' : dy < -1.8 ? '↓ ' : '';
       const distance = Math.ceil(Math.hypot(target.x - px, dy, target.z - pz));
       this.text('manifestRange', E.manifestRange, found ? '+$' + MANIFEST_REWARD : height + distance + ' m');
     }
@@ -9772,7 +9782,7 @@ class UIManager {
       if(lift) contacts.push({x,y:y+lift,r:10});
     };
     if(g.signalMode) for(const cue of steps) reserve(cue.x,cue.y,17,-20*cue.level);
-    const plot=new TacticalPlot(ctx,(x,z)=>toR(x,z,{}),p,{c,range:c-24,north,contacts,compact:this.compactRadar});
+    const plot=new TacticalPlot(ctx,(x,z)=>toR(x,z,{}),P.guidePosition,{c,range:c-24,north,contacts,compact:this.compactRadar});
     g.loot.plotRoute(plot);
     if (g.mode==='classic') g.search.draw(plot,k);
     g.loot.plot(plot);

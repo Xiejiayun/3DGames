@@ -258,6 +258,9 @@ export class FittingRoom {
 export function placeStructures(map) {
   const {boxes,ramps} = map.plan;
   const world = map.world;
+  // The rails in terminus.py and alpine.py run the length of the
+  // street. They rise 14.8 cm above the deck but are cosmetic.
+  if(map.key==='summit') world.trackRails=[-17,19].flatMap(x=>[x-1.47,x+1.47]);
   for (const [x,z,w,d,h,y,col] of boxes) {
     world.addBox(x-w/2,y,z-d/2,x+w/2,y+h,z+d/2,{
       mat:map.key==='souk'?'concrete':'metal',mapColor:'#'+col,cover:y===0 && h>1

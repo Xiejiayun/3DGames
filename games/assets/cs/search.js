@@ -85,7 +85,7 @@ export class ClassicSearch {
   }
 
   update(dt) {
-    const g=this.game,p=g.player.body.pos;
+    const g=this.game,p=g.player.guidePosition;
     if(!g.player.alive || g.endT>0) { this.trail.mesh.visible=false; return; }
     const count=g.enemies.aliveCount;
     if(this.cacheRoute && g.manifest.found) { this.cacheRoute=false; this.replan=0; }
@@ -109,7 +109,7 @@ export class ClassicSearch {
       return;
     }
     this.replan-=dt;
-    if(this.replan<=0 && g.player.body.onGround) {
+    if(this.replan<=0 && (g.player.body.onGround || dt===0)) {
       const options=this.cacheRoute ? [{centre:g.manifest.target}] : this.areas;
       let best=Infinity,focus=null,path=[];
       for(const {centre,approach=centre} of options) {
@@ -146,11 +146,11 @@ export class ClassicSearch {
     const guide=ui.$('obj-guide'), g=this.game;
     guide.hidden=!this.focus || !g.player.alive || g.endT>0;
     if(guide.hidden) return;
-    const p=g.player.body.pos, target=this.focus, via=this.path[0];
+    const p=g.player.guidePosition, target=this.focus, via=this.path[0];
     const area=!this.cacheRoute && this.areas.find(a=>a.centre===target);
     const end=area ? area.approach : target;
     const remaining=via ? lengthFrom(p,this.path) : p.distanceTo(end);
-    const close=area && remaining<8 && (remaining<.2 || area.visible(p));
+    const close=area && remaining<8 && (remaining<.2 || area.visible(g.player.body.pos));
     const height=end.y-p.y;
     const arrow=height>1.6?'↑ ':height< -1.6?'↓ ':'';
     guide.classList.remove('exit');

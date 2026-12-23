@@ -253,6 +253,14 @@ export async function checkRescue(page) {
         g.step(dt); g.ui.update(dt);
         check(!document.querySelector('#obj-guide').hidden && g.arrival>0,'arrival');
         selectManifest();
+        const metres=op.metres,ground=player.pos.y;
+        player.onGround=false; player.pos.y=ground+1.35;
+        key('Tab',true); key('KeyQ',true); key('KeyQ',false); key('Tab',false);
+        check(!op.atCache && op.path.length && op.trail.mesh.count,'lost mission route in midair');
+        selectManifest();
+        check(Math.abs(op.metres-metres)<.001 && op.trail.mesh.count && player.pos.y===ground+1.35,
+          'jump changed manifest distance or body height');
+        player.pos.y=ground; player.onGround=true;
         key('Tab',true); key('KeyQ',true); key('KeyQ',false); key('Tab',false);
         check(!op.atCache,'return to mission');
         if(!index) {

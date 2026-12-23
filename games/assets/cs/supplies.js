@@ -1,4 +1,4 @@
-import { lengthFrom, route } from './rescue.js';
+import { lengthFrom, route, routeFloor } from './rescue.js';
 
 // Keep the same outline and silhouette on the radar, map and legend.
 // Draw once at startup, independently of the 3D scene's quality setting.
@@ -109,19 +109,12 @@ function approach(map,from,item,radius) {
   }
 }
 
-// Keep a normal jump on the lane beneath it. Ignore a distant lower
-// storey when the player is falling past a balcony.
-export function supplyFloor(world,p,radius) {
-  const y=world.groundAt(p.x,p.z,radius,p.y+.55);
-  return p.y-y<=1.65 ? y : null;
-}
-
 export function supplyRoute(map,items,p,shortfall,radius=.36,previous=null) {
   const near=nearestSupply(items,p,shortfall);
   if(!near) return null;
   // Keep just the bearing when the player has no supported route.
   const fallback={item:near,path:[]};
-  const w=map.world,y=supplyFloor(w,p,radius);
+  const w=map.world,y=routeFloor(w,p,radius);
   if(y===null || !w.bodyFree(p.x,y,p.z,radius,1.8)) return fallback;
   const from={x:p.x,y,z:p.z};
   let best=Infinity, choice=null;

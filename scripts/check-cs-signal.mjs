@@ -464,9 +464,12 @@ export async function checkSignal(page) {
           i.keyDown({code:'Digit1',repeat:true});press('Digit3');press('Digit0');
           i.keyDown({code:'Digit2',altKey:true});
           check(m.scout===leader && g.weapons.current===oldWeapon,'held or invalid order');
+          const ground=p.body.pos.y;
+          p.body.onGround=false; p.body.pos.y=ground+1.35;
           press('KeyQ');g.ui.update(.016);
-          check(m.ahead && m.path.at(-1)===m.next && m.field.preview.visible && !m.follow &&
-            toggle.getAttribute('aria-pressed')==='true' && m.field.sign.position.equals(m.point),'early rotation');
+          check(m.ahead && m.path.at(-1)===m.next && m.field.trail.mesh.count && m.field.preview.visible && !m.follow &&
+            toggle.getAttribute('aria-pressed')==='true' && m.field.sign.position.equals(m.point),'midair early rotation');
+          p.body.pos.y=ground; p.body.onGround=true;
           checkRadar();
           orders[1].firstChild.click();g.ui.update(.016);
           check(m.scout===wing && m.ahead && atBeacon(leader.goal,m.point) && atBeacon(wing.goal,m.next) &&

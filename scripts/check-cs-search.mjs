@@ -28,8 +28,12 @@ export async function checkSearch(page) {
       check(!intel.areas.length && !intel.focus,'early directions');
       key('Tab',true); g.ui.update(.02);
       check(!document.querySelector('#route-sheet').hidden && !document.querySelector('#guide-switch').hidden,'classic map');
+      const ground=p.y;
+      g.player.body.onGround=false; p.y=ground+1.35;
       key('KeyQ',true); key('KeyQ',false); g.ui.update(.02);
-      check(intel.focus===g.manifest.target && intel.path.length && intel.trail.mesh.visible,'manifest route');
+      check(intel.focus===g.manifest.target && intel.path.at(-1)===g.manifest.target &&
+        intel.trail.mesh.visible && intel.trail.mesh.count,'midair manifest route');
+      p.y=ground; g.player.body.onGround=true;
       key('Tab',false); g.ui.update(.02);
       check(g.weapons.current==='ar' && !g.weapons.pending,'map switched weapon');
       p.copy(g.manifest.target); g.manifest.update(); intel.update(.02);

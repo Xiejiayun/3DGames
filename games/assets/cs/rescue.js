@@ -29,6 +29,13 @@ export function lengthFrom(start,path) {
   return length;
 }
 
+// Keep a normal jump on the lane beneath it. Ignore a distant lower
+// storey when the player is falling past a balcony.
+export function routeFloor(world,p,radius) {
+  const y=world.groundAt(p.x,p.z,radius,p.y+.55);
+  return p.y-y<=1.65 ? y : null;
+}
+
 // A whole squad may repath on the same frame. Reuse numeric work space
 // per graph, but return a fresh path that each walker can consume.
 const routeBuffers=new WeakMap();
@@ -169,6 +176,9 @@ function marker(tf, label, color) {
   return g;
 }
 
+// Clear raised treads and the metal skins over flat landings.
+const trailLift=.084;
+
 // One draw for the next stretch of the route. Sample the supporting floor as
 // we go: the station has two different walkable surfaces at the same X/Z.
 export class Trail {
@@ -184,36 +194,126 @@ export class Trail {
     this.mesh = new T.InstancedMesh(geo,paint,9);
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
+    this.normal=new T.Vector3();
+    this.side=new T.Vector3();
+    this.back=new T.Vector3();
+    this.matrix=new T.Matrix4();
   }
 
-  update(world, start, path, color) {
-    const mesh = this.mesh;
+  stamp(world,x,z,feet,dx,dz) {
+    // Feet use the highest surface under a wide collision body. Paint
+    // on the actual plane at the centre, including a cross-slope turn.
+    const base=world.groundAt(x,z,.0001,feet+.08),c=world._gcol;
+    if(!c || feet-base>.32) return false;
+    const y=world.hAt(c,x,z);
+    const rise=c.kind===1 ? c.dir*(c.yHigh-c.yLow) : 0;
+    const sx=rise && c.axis===0 ? rise/(c.maxX-c.minX) : 0;
+    const sz=rise && c.axis!==0 ? rise/(c.maxZ-c.minZ) : 0;
+    const {side,normal,back,matrix,mesh}=this;
+    normal.set(-sx,1,-sz).normalize();
+    back.set(-dx,-dx*sx-dz*sz,-dz).normalize();
+    side.crossVectors(normal,back);
+
+    // Enclose both wings and the point. Keep the whole footprint on
+    // this slab and out of neighbouring rails, steps and columns.
+    const rx=Math.abs(side.x)*.47+Math.abs(back.x)*.38;
+    const rz=Math.abs(side.z)*.47+Math.abs(back.z)*.38;
+    const h=Math.abs(side.y)*.47+Math.abs(back.y)*.38;
+    if(c.ground && world.trackRails) {
+      // Slide the painted footprint off the 14 cm wide rail. In
+      // particular, keep a path running along a rail visible.
+      for(const rail of world.trackRails) {
+        const room=rx+.085;
+        if(Math.abs(x-rail)<room) x=rail+(x<rail?-room:room);
+      }
+    }
+    let scale=Math.min(1,(Math.min(x-c.minX,c.maxX-x)-.012)/rx,(Math.min(z-c.minZ,c.maxZ-z)-.012)/rz);
+    if(scale<.52) return false;
+    const cols=world._query(x-rx-.012,z-rz-.012,x+rx+.012,z+rz+.012);
+    for(const q of cols) {
+      if(q===c || q.minY>=y+h+.10 || q.maxY<=y-h+.001) continue;
+      const ux=(Math.max(q.minX-x,x-q.maxX)-.012)/rx;
+      const uz=(Math.max(q.minZ-z,z-q.maxZ)-.012)/rz;
+      scale=Math.min(scale,Math.max(ux,uz));
+      if(scale<.52) return false;
+    }
+    // At a hairpin the return lane can run straight over an earlier
+    // chevron. Try an offset instead of superimposing opposing arrows.
+    const positions=mesh.instanceMatrix.array;
+    for(let i=12;i<mesh.count*16;i+=16) {
+      if((x-positions[i])**2+(y+trailLift-positions[i+1])**2+(z-positions[i+2])**2<.93**2)
+        return false;
+    }
+    matrix.makeBasis(side.multiplyScalar(scale),normal,back.multiplyScalar(scale));
+    matrix.setPosition(x,y+trailLift,z);
+    mesh.setMatrixAt(mesh.count++,matrix);
+    return true;
+  }
+
+  update(world,start,path,color) {
+    const mesh=this.mesh;
     mesh.material.color.setHex(color);
-    mesh.count = 0;
-    const direction = new T.Vector3(), side = new T.Vector3(), up = new T.Vector3();
-    const matrix = new T.Matrix4();
-    let a = start, y = a.y, until = 1.7;
-    for (const b of path) {
-      const dx=b.x-a.x, dz=b.z-a.z;
-      const len=Math.hypot(dx,dz), steps=Math.ceil(len/.25);
-      for (let j=1; j<=steps && mesh.count<9; j++) {
-        const x=a.x+dx*j/steps, z=a.z+dz*j/steps;
+    mesh.count=0;
+    // Anchor the chevrons to the destination. Replanning the same
+    // straight lane should leave all the remaining marks in place.
+    let a=start,length=0;
+    for(const b of path) {length+=Math.hypot(b.x-a.x,b.z-a.z);a=b;}
+    if(length<1.65) return;
+    const spacing=2.25, nearest=1.35, endGap=.75;
+    let until=length<nearest+endGap ? length*.78 : nearest+(length-nearest-endGap)%spacing;
+    a=start;
+    let y=start.y,delay=0;
+    trace: for(let index=0;index<path.length;index++) {
+      const b=path[index],next=path[index+1];
+      const len=Math.hypot(b.x-a.x,b.z-a.z);
+      if(len<.0001) {a=b;continue;}
+      const dx=(b.x-a.x)/len,dz=(b.z-a.z)/len;
+      for(let d=0;d<len-1e-6;) {
+        const step=Math.min(.25,len-d,until);
+        d+=step;until-=step;
+        const x=a.x+dx*d,z=a.z+dz*d;
         const floor=world.groundAt(x,z,.31,y+.55);
-        if (Math.abs(y-floor)>.55) break;
-        until -= len/steps;
-        if (until <= 0) {
-          direction.set(-dx,(y-floor)*steps,-dz).normalize();
-          side.set(-dz,0,dx).normalize();
-          up.crossVectors(direction,side);
-          matrix.makeBasis(side,up,direction).setPosition(x,floor+.084,z);
-          mesh.setMatrixAt(mesh.count++,matrix);
-          until+=2.25;
-        }
+        if(Math.abs(y-floor)>.55) break trace;
         y=floor;
+        if(until>1e-6) continue;
+        // A mark just before a sharp bend would point into the wall.
+        // Put it on the outgoing leg, keeping later marks anchored.
+        if(next && !delay && len-d<.85) {
+          const u=next.x-b.x,v=next.z-b.z,span=Math.hypot(u,v);
+          if(span>.25 && dx*u+dz*v<span*.8) {
+            until=delay=len-d+.18;
+            continue;
+          }
+        }
+        if(!mesh.count && index>0 &&
+           !world.lineClear(start.x,start.y+1.6,start.z,x,y+trailLift,z)) {
+          // Keep one visible cue as the player approaches a blind turn.
+          for(const t of [1.4,.85,.4,0]) {
+            if(t>=d-.15) continue;
+            const px=a.x+dx*t,pz=a.z+dz*t;
+            const py=world.groundAt(px,pz,.31,a.y+.55);
+            if(world.lineClear(start.x,start.y+1.6,start.z,px,py+trailLift,pz) &&
+               this.stamp(world,px,pz,py,dx,dz)) break;
+          }
+        }
+        if(!this.stamp(world,x,z,y,dx,dz)) {
+          // Prefer a nearby place along the same segment to a sliver
+          // of an arrow at the lip of a landing.
+          for(const offset of [.42,-.42,.78,-.78,-1.06,1.06,1.42]) {
+            if(d+offset<0 || d+offset>len) continue;
+            const px=x+dx*offset,pz=z+dz*offset;
+            if(!mesh.count && Math.hypot(px-start.x,pz-start.z)<1.15) continue;
+            const py=world.groundAt(px,pz,.31,y+.55);
+            if(Math.abs(y-py)<=.55 && this.stamp(world,px,pz,py,dx,dz)) break;
+          }
+        }
+        if(mesh.count===mesh.instanceMatrix.count) break trace;
+        until=spacing-delay;
+        delay=0;
       }
       a=b;
     }
-    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceMatrix.needsUpdate=true;
   }
 }
 
@@ -444,7 +544,7 @@ export class Rescue {
 
   get metres() {
     // A relay directly overhead can still be a long walk via a ramp.
-    const p=this.game.player.body.pos;
+    const p=this.game.player.guidePosition;
     return this.path.length ? lengthFrom(p,this.path) : distance(p,this.focus.position);
   }
 
@@ -480,13 +580,13 @@ export class Rescue {
   // Automatic routes favor the current destination by four metres. A pinned
   // route survives a detour to the manifest, and a gate can always be entered.
   guide() {
-    const g=this.game, p=g.player.body.pos, m=g.manifest;
+    const g=this.game, p=g.player.guidePosition, m=g.manifest;
     if(m.found) this.cacheRoute=false;
     const allowSplit=!this.delivery && this.exits.length>1 && this.linked>this.evacuated;
     const ready=this.linked===this.count;
     for(const gate of this.exits) gate.visible=ready || allowSplit;
     if(!this.preferred?.visible) this.preferred=null;
-    const entered=this.exits.find(gate=>gate.visible && near(p,gate.position,4));
+    const entered=this.exits.find(gate=>gate.visible && near(g.player.body.pos,gate.position,4));
     this.atExit=!!entered;
     let choices=this.locked ? [this.relay] : ready ? this.exits
       : this.targets.filter(t=>t.pin.visible).map(t=>t.pin);
@@ -648,7 +748,7 @@ export class Rescue {
     drawDistrict(ctx,map,pos.y,this.game.grenades.clouds,player.eye.y);
     ctx.restore();
     const project=(x,z)=>({x:(x-map.mapOrigin.x)*s*map.mapScale,y:(z-map.mapOrigin.z)*s*map.mapScale});
-    const plot=new TacticalPlot(ctx,project,pos,null,scale), k=plot.size;
+    const plot=new TacticalPlot(ctx,project,player.guidePosition,null,scale), k=plot.size;
     this.sheetPins=[];
     this.game.loot.plotRoute(plot);
     if (this.game.signalMode) this.game.signal.plot(plot,this.sheetPins);

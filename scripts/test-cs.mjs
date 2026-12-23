@@ -18,7 +18,7 @@ import { Squad } from '../games/assets/cs/squad.js';
 import { crossingCost, runTime, stagingSpot } from '../games/assets/cs/signal-rotation.js';
 import { screenPoint, coversRoute, SmokeSupport } from '../games/assets/cs/signal-cover.js';
 import { HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
-import { Rescue, route } from '../games/assets/cs/rescue.js';
+import { Rescue, route, Trail } from '../games/assets/cs/rescue.js';
 import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
 import { exposedTorso, teammateBlocks } from '../games/assets/cs/perception.js';
 import { placeBars } from '../games/assets/cs/foe-bars.js';
@@ -3872,6 +3872,108 @@ test('walking links catch glancing wall corners and distinguish climbing from st
   const top=new Vector3(-6,.47,0),road=new Vector3(-3,0,0);
   assert.equal(w.walkableLink(road,top,.36),true);
   assert.equal(w.walkableLink(top,road,.36),false);
+});
+
+test('route chevrons follow the whole slope when travelling diagonally or across the grade',()=>{
+  const trail=new Trail(),matrix=new Object3D().matrix,v=new Vector3();
+  const verts=trail.mesh.geometry.attributes.position;
+  for(const axis of [0,2]) for(const dir of [-1,1]) {
+    const world=new PhysicsWorld();
+    world.addBox(-16,-1,-16,16,0,16,{ground:true});
+    const ramp=world.addRamp(-12,-12,12,12,0,0,7.2,axis,dir);
+    const point=(x,z)=>new Vector3(x,world.groundAt(x,z,.36,8),z);
+    for(const [x,z] of [[0,8],[8,0],[7,7],[-7,7],[-7,-7]]) {
+      const a=point(-x,-z),b=point(x,z);
+      trail.update(world,a,[b],0x69e5ff);
+      assert.ok(trail.mesh.count>=6 && trail.mesh.count<=9);
+      for(let i=0;i<trail.mesh.count;i++) {
+        trail.mesh.getMatrixAt(i,matrix);
+        const heading=v.setFromMatrixColumn(matrix,2);
+        assert.ok(Math.abs(heading.x*z-heading.z*x)<1e-5 && heading.x*x+heading.z*z<0);
+        let gap;
+        for(let k=0;k<verts.count;k++) {
+          v.fromBufferAttribute(verts,k).applyMatrix4(matrix);
+          const dy=v.y-world.hAt(ramp,v.x,v.z);
+          assert.ok(dy>.02 && dy<.11 && (gap===undefined || Math.abs(dy-gap)<1e-5));
+          gap=dy;
+        }
+      }
+    }
+  }
+});
+
+test('route chevrons keep their positions as the player advances and clear an ended route',()=>{
+  const world=new PhysicsWorld(),trail=new Trail(),m=new Object3D().matrix;
+  world.addBox(-5,-1,-5,35,0,35,{ground:true});
+  const path=[new Vector3(10,0,0),new Vector3(10,0,12)];
+  const read=x=>{
+    trail.update(world,new Vector3(x,0,0),path,0xffc553);
+    return Array.from({length:trail.mesh.count},(_,i)=>{
+      trail.mesh.getMatrixAt(i,m);
+      return new Vector3().setFromMatrixPosition(m);
+    });
+  };
+  const old=read(0);
+  for(const x of [.45,1.1,1.45,2.1,4.7,7.3,9.8]) {
+    const next=read(x);
+    assert.ok(next.length>=4);
+    for(const p of next.slice(0,-1)) assert.ok(old.some(q=>p.distanceTo(q)<1e-5));
+  }
+  trail.update(world,path[1],[],0x69ffb2);
+  assert.equal(trail.mesh.count,0);
+});
+
+test('route arrows narrow beside a wall and stay on a walkway above the street',()=>{
+  const world=new PhysicsWorld(),trail=new Trail(),m=new Object3D().matrix,p=new Vector3();
+  world.addBox(-15,-1,-15,15,0,15,{ground:true});
+  world.addBox(-.39,3.5,-12,1,4,12);
+  world.addBox(.38,4,-10,1,6,10);
+  const verts=trail.mesh.geometry.attributes.position;
+  trail.update(world,new Vector3(0,4,-9),[new Vector3(0,4,9)],0x69ffb2);
+  assert.ok(trail.mesh.count>=6);
+  for(let i=0;i<trail.mesh.count;i++) {
+    trail.mesh.getMatrixAt(i,m);
+    for(let k=0;k<verts.count;k++) {
+      p.fromBufferAttribute(verts,k).applyMatrix4(m);
+      assert.ok(p.x>-.39 && p.x<.38 && p.y>4 && p.y<4.11);
+    }
+  }
+});
+
+test('a blind corner gets a visible arrow on the outgoing lane without pointing at the wall',()=>{
+  const world=new PhysicsWorld(),trail=new Trail(),m=new Object3D().matrix;
+  world.addBox(-30,-1,-30,30,0,30,{ground:true});
+  world.addBox(-20,0,-10,-.55,3,-.4);
+  const eye=new Vector3(0,1.6,-.84);
+  const b=new Vector3(-16,0,0);
+  assert.ok(!world.lineClear(eye.x,eye.y,eye.z,b.x,.084,b.z));
+  trail.update(world,new Vector3(0,0,-.84),[new Vector3(),b,new Vector3(-16,0,12)],0xffce65);
+  assert.ok(trail.mesh.count>1);
+  trail.mesh.getMatrixAt(0,m);
+  const q=new Vector3().setFromMatrixPosition(m);
+  assert.ok(world.lineClear(eye.x,eye.y,eye.z,q.x,q.y,q.z));
+  assert.ok(m.elements[8]>.5 && Math.abs(m.elements[10])<1e-6);
+});
+
+test('arrows avoid cosmetic rails without closing a walking lane or overlapping on a hairpin',()=>{
+  const world=new PhysicsWorld(),trail=new Trail(),m=new Object3D().matrix;
+  world.addBox(-30,-1,-30,30,0,30,{ground:true});
+  world.trackRails=[0];
+  const a=new Vector3(0,0,-8),b=new Vector3(0,0,4);
+  assert.ok(world.walkableLink(a,b,.36,1.8));
+  trail.update(world,a,[b,new Vector3(.12,0,-8)],0xffce65);
+  const points=[],verts=trail.mesh.geometry.attributes.position;
+  assert.ok(trail.mesh.count>=5 && trail.mesh.count<=9);
+  for(let i=0;i<trail.mesh.count;i++) {
+    trail.mesh.getMatrixAt(i,m);
+    for(let j=0;j<verts.count;j++) {
+      const v=new Vector3().fromBufferAttribute(verts,j).applyMatrix4(m);
+      assert.ok(Math.abs(v.x)>.07 && v.y<.11);
+    }
+    const at=new Vector3().setFromMatrixPosition(m);
+    assert.ok(points.every(p=>p.distanceTo(at)>.92));
+    points.push(at);
+  }
 });
 
 test('leaving a ramp sideways uses the drop at the footprint edge regardless of sample spacing',()=>{

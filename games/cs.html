@@ -132,8 +132,13 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 @keyframes bump{0%{transform:scale(1.28)}100%{transform:scale(1)}}
 #weapon-name{font-size:12px;letter-spacing:.26em;text-transform:uppercase;color:var(--c-dim)}
 #ammo{position:relative;display:flex;align-items:baseline;gap:6px;line-height:1;font-variant-numeric:tabular-nums}
-#ammo.loading::after{content:"";position:absolute;bottom:-2px;width:100%;height:3px;left:0;box-shadow:0 0 3px #000;
-  background:linear-gradient(90deg,var(--c-accent) var(--reload),#161f2acf var(--reload))}
+#ammo.loading::after,#ammo.cycling::after{content:"";position:absolute;bottom:-2px;width:100%;height:3px;left:0;box-shadow:0 0 3px #000;
+  background:linear-gradient(90deg,var(--meter,var(--c-accent)) var(--reload),#161f2acf var(--reload))}
+#ammo.cycling{--meter:var(--c-cool)}
+#ammo.cycling::before{content:"";position:absolute;bottom:-3px;left:var(--tap-at);height:5px;width:2px;background:#fff;z-index:1}
+#weapon-name.cycling{color:#a1e6ff;letter-spacing:.035em;font-weight:700;font-variant-numeric:tabular-nums}
+#weapon-name.queued{color:var(--c-ok)}
+#weapon-name.queued + #ammo{--meter:var(--c-ok)}
 #ammo.loading #ammo-mag{color:var(--c-accent)}
 #ammo-mag{font-size:46px;font-weight:700}
 #ammo-mag.low{color:var(--c-danger)}
@@ -2548,6 +2553,7 @@ const I18N = {
     'hud.earn': 'Hold {s}s · ${cash}', 'msg.earn': 'Hold the point for {s}s more to earn ${cash} for ammo',
     'hud.switch': 'Swap · {name}', 'msg.knife': 'Out of ammo · A knife kill earns ${cash}',
     'hud.reloading': 'Reload · {s}s', 'hud.reloadPaused': 'Reload paused',
+    'hud.nextShot':'Next shot · {s}s', 'hud.queuedShot':'Queued · {s}s',
     'msg.killed': '{name} eliminated  +{cash}',
     'msg.left': '{n} hostiles left', 'msg.lastOne': 'One hostile left',
     'msg.sens': 'Mouse sensitivity {v}×', 'msg.muted': 'Sound off', 'msg.unmuted': 'Sound on',
@@ -2970,6 +2976,7 @@ const I18N = {
     'hud.earn': '守点 {s} 秒 · ${cash}', 'msg.earn': '再守点 {s} 秒可得 ${cash}，用来补充手枪弹药',
     'hud.switch': '切换 · {name}', 'msg.knife': '弹药耗尽 · 用匕首击倒对手可得 ${cash}',
     'hud.reloading': '换弹 · {s} 秒', 'hud.reloadPaused': '换弹暂停',
+    'hud.nextShot':'下一枪 · {s} 秒', 'hud.queuedShot':'即将击发 · {s} 秒',
     'msg.killed': '已击毙 {name}  +{cash}',
     'msg.left': '还剩 {n} 名敌人', 'msg.lastOne': '只剩最后 1 名敌人',
     'msg.sens': '鼠标灵敏度 {v}×', 'msg.muted': '已静音', 'msg.unmuted': '声音已开启',
@@ -6964,6 +6971,36 @@ class WeaponSystem {
     if (g.input.adsToggle || g.input.touch.enabled) g.input.touch.setAim(false);
     if (g.input.pad.aimToggle) g.input.pad.aim=false;
   }
+  advanceReload(dt,d) {
+    const g=this.game,P=g.player;
+    if(!P.alive) { this.reloading=false;this.resetMag();return; }
+    if(this.tossing) return;
+    const previous=this.reloadProgress+1e-7;
+    this.reloadT+=dt;
+    const k=this.reloadProgress+1e-7, [,seat,action]=RELOAD_BEATS;
+    if (previous<seat && k>=seat) P.noise(CFG.noise.reload,'click');
+    if (previous<action && k>=action) { this.kickZ += 0.022; this.boltHold = false; if (!d.lockBack) this.boltK = 1; }
+    // Floating-point addition can stop just short of a complete reload.
+    // Refill on that tick so a full indicator never precedes the ammo.
+    if (this.reloadT+1e-7 >= d.reload) {
+      const st = this.inv[this.current], n = Math.min(d.mag - st.mag, st.reserve);
+      st.mag += n; if(!g.rangeMode) st.reserve -= n; this.reloading = false; this.resetMag();
+    }
+  }
+
+  get tapWindow() { return WEAPONS[this.current].auto ? .18 : .28; }
+
+  // The longest outstanding action determines when a buffered press
+  // becomes usable. Sprint blend decays exponentially once firing stops
+  // the sprint. An idle gun has no time credit for the next tap.
+  get triggerWait() {
+    return Math.max(this.cool,
+      this.pending ? HOLSTER_TIME+DRAW_TIME-this.switchT : 0,
+      this.reloading ? WEAPONS[this.current].reload-this.reloadT : 0,
+      this.throwT>=0 ? THROW.ready-this.throwT : 0,
+      this.sprintBlend>.3 ? Math.log(this.sprintBlend/.3)/11 : 0);
+  }
+
   throwNade(type) {
     const g = this.game;
     if (!g.player.alive || this.throwCool > 0 || this.pendingThrow) return;
@@ -7091,13 +7128,13 @@ class WeaponSystem {
     }
     if (d.auto || d.id === 'pistol') {
       this.boltK = 1; this.boltHold = d.lockBack && st.mag === 0;
-      this.ejectShell(mdl,this.burst%2===1 || st.mag===0);
+      this.ejectShell(mdl,this.burst%2===1 || st.mag===0,this.sinceShot);
     } else this.cycleT = 0;
   }
 
-  ejectShell(mdl,audible) {
+  ejectShell(mdl,audible,elapsed) {
     const g=this.game, origin=this.attachmentWorld(mdl.eject,_v4);
-    this.cases.eject(origin,g.camera.quaternion,g.player.body.vel,this.current,audible);
+    this.cases.eject(origin,g.camera.quaternion,g.player.body.vel,this.current,audible,elapsed);
   }
 
   // The hit falls on the first simulation step reaching 100 ms.
@@ -7219,9 +7256,7 @@ class WeaponSystem {
 
   update(dt) {
     const g = this.game, inp = g.input, P = g.player;
-    // Keep only the fractional frame across a continuous burst. Idle time
-    // must never be banked for the next trigger press.
-    const carry = this.cool > 0 && inp.fire && !inp.firePressed ? Math.min(0, this.cool - dt) : 0;
+    const queued=this.fireBuf, wait=(queued>0 || inp.fire) ? this.triggerWait : 0;
     this.triggerTime+=dt;
     this.released=false;
     this.cool = this.cool - dt > 1e-7 ? this.cool - dt : 0;
@@ -7248,7 +7283,7 @@ class WeaponSystem {
         this.showModel(this.current);
       }
       this.drawK = this.swapped ? clamp((this.switchT-HOLSTER_TIME)/DRAW_TIME,0,1) : 1-clamp(this.switchT/HOLSTER_TIME,0,1);
-      if (this.switchT >= HOLSTER_TIME+DRAW_TIME) { this.pending = null; this.drawK = 1; }
+      if (this.switchT+1e-7 >= HOLSTER_TIME+DRAW_TIME) { this.pending = null; this.drawK = 1; }
     }
     const d = WEAPONS[this.current], busy = !!this.pending || (this.throwT>=0 && this.throwT<THROW.ready);
     const wantAds = inp.ads && d.kind === 'gun' && !busy && !this.reloading && P.alive;
@@ -7257,18 +7292,26 @@ class WeaponSystem {
     this.isScoped = this.scopeK > 0.5;
     this.sprintBlend = damp(this.sprintBlend, P.sprinting ? 1 : 0, 11, dt);
 
+    const loading=this.reloading;
+    if(loading) this.advanceReload(dt,d);
     if (P.alive) {
       if (d.kind === 'gun') {
         const st = this.inv[this.current];
-        // A press and release can both land between rendered frames.
-        if (inp.firePressed && !this.pendingThrow) this.fireBuf = d.auto ? 0.18 : 0.28;
-        const trigger = (d.auto && inp.fire) || this.fireBuf > 0;
-        if (trigger && !busy && !this.reloading && !this.pendingThrow && this.cool <= 0 && this.sprintBlend < 0.3) {
+        const press=inp.firePressed && !this.pendingThrow;
+        if (press) this.fireBuf=this.tapWindow;
+        // Compare expiry with the instant the gun is ready, even when
+        // both fall between the same two frames. Keep only one press.
+        const buffered=queued>0 && queued+1e-7>=wait;
+        const held=d.auto && inp.fire;
+        const canFire=!this.pending && !this.reloading && !this.pendingThrow && this.cool<=0 &&
+          this.sprintBlend<=.3+1e-7 && (this.throwT<0 || this.throwT+dt+1e-7>=THROW.ready);
+        if ((press || buffered || held) && canFire) {
           this.fireBuf = 0;
           if (st.mag > 0) {
-            // A continuous burst can become due between simulation ticks.
-            // Aim at the scheduled instant, then draw the remaining recoil.
-            const at=g.time+(d.auto ? carry : 0);
+            // A fresh tap uses this frame. Only an existing request can
+            // fire at a readiness boundary inside the step.
+            const carry=wait>0 && (buffered || (held && !press)) ? Math.min(0,wait-dt) : 0;
+            const at=g.time+carry;
             if(at<g.time) {
               this.sinceShot+=carry;
               P.recoil.sample(at);
@@ -7280,7 +7323,7 @@ class WeaponSystem {
               P.applyCamera();
             }
             this.emptyShot=!st.mag && !st.reserve;
-            if (d.auto) this.cool += carry;
+            this.cool += carry;
           }
           else if (inp.firePressed) {
             g.sound.dryFire(); this.cool = 0.22;
@@ -7298,26 +7341,18 @@ class WeaponSystem {
     }
     inp.firePressed = false;
 
-    if (this.reloading && !P.alive) { this.reloading=false; this.resetMag(); }
-    if (this.reloading && !this.tossing) {
-      const previous=this.reloadProgress+1e-7;
-      this.reloadT+=dt;
-      const k=this.reloadProgress+1e-7, [,seat,action]=RELOAD_BEATS;
-      if (previous<seat && k>=seat) P.noise(CFG.noise.reload,'click');
-      if (previous<action && k>=action) { this.kickZ += 0.022; this.boltHold = false; if (!d.lockBack) this.boltK = 1; }
-      // Floating-point addition can stop just short of a complete reload.
-      // Refill on that tick so a full indicator never precedes the ammo.
-      if (this.reloadT+1e-7 >= d.reload) {
-        const st = this.inv[this.current], n = Math.min(d.mag - st.mag, st.reserve);
-        st.mag += n; if(!g.rangeMode) st.reserve -= n; this.reloading = false; this.resetMag();
-      }
-    }
+    // An empty magazine can also start a reload during this step.
+    if(!loading && this.reloading) this.advanceReload(dt,d);
 
-    if (!this.boltHold) this.boltK = Math.max(0, this.boltK - dt * (d.auto || d.id === 'pistol' ? 16 : 5));
+    // A fresh shot can occur anywhere in the step. The slide, bolt and
+    // case must not advance through time before the trigger was pulled.
+    const actionStep=Math.min(dt,this.sinceShot);
+    if (!this.boltHold) this.boltK = Math.max(0, this.boltK - actionStep * (d.auto || d.id === 'pistol' ? 16 : 5));
     if (this.cycleT >= 0 && !this.tossing) {
-      const t0 = this.cycleT; this.cycleT += dt;
-      if (t0 < 0.3 && this.cycleT >= 0.3) g.sound.boltAction();
-      if (t0 < 0.5 && this.cycleT >= 0.5) this.ejectShell(this.models[this.current],true);
+      const t0 = this.cycleT+1e-7; this.cycleT += actionStep;
+      if (t0 < .3 && this.cycleT+1e-7 >= .3) g.sound.boltAction();
+      if (t0 < .5 && this.cycleT+1e-7 >= .5)
+        this.ejectShell(this.models[this.current],true,Math.max(0,this.cycleT-.5));
       const c = this.cycleT;
       this.boltK = c < 0.3 ? 0 : c < 0.52 ? smooth((c - 0.3) / 0.22) : c < 0.8 ? 1 - smooth((c - 0.56) / 0.24) : 0;
       if (c >= 0.85) { this.cycleT = -1; this.boltK = 0; }
@@ -10110,6 +10145,11 @@ class UIManager {
     }
     const dry=W.dry(W.current) && !W.pending;
     const loading=P.alive && W.reloading;
+    const sniperReady=P.alive && d.scoped && W.inv[W.current].mag>0 && !loading && !W.pending && W.throwT<0;
+    const shotWait=sniperReady && W.fireBuf>0 ? W.triggerWait : 0;
+    const queued=shotWait>0 && W.fireBuf+1e-7>=shotWait;
+    const cycleLeft=queued ? shotWait : sniperReady ? W.cool : 0;
+    const cycling=cycleLeft>0;
     let title=dry ? this.restockHint() : weaponName(W.current);
     const grenade=d.kind==='nade';
     if(grenade) title=tr(g.throwDrill?'drill.item':'throw.'+W.current)+' · '+tr(W.softThrow?'throw.soft':'throw.long');
@@ -10118,10 +10158,15 @@ class UIManager {
     if (loading) {
       const left=Math.max(1,Math.ceil((d.reload-W.reloadT)*10-1e-6));
       title=W.tossing ? tr('hud.reloadPaused') : tr('hud.reloading',{s:(left/10).toFixed(1)});
+    } else if(cycling) {
+      const left=Math.max(1,Math.ceil(cycleLeft*10-1e-6));
+      title=tr(queued?'hud.queuedShot':'hud.nextShot',{s:(left/10).toFixed(1)});
     }
     this.text('wname',E.weapon,title);
     this.cls('dry', E.weapon, 'dry', dry);
     this.cls('loadingName',E.weapon,'loading',loading);
+    this.cls('cyclingName',E.weapon,'cycling',cycling);
+    this.cls('queuedShot',E.weapon,'queued',queued);
     this.reticle.reload(E.cross,W.reloadCue);
     if (g.input.touch.enabled) {
       g.input.touch.showMovement(P);
@@ -10130,7 +10175,13 @@ class UIManager {
       this.text('touchReload',g.input.touch.reloadButton,tr(action));
     }
     this.cls('loading', E.ammo, 'loading', loading);
+    this.cls('cycling', E.ammo, 'cycling', cycling);
     if (loading) this.style('loadingPct', E.ammo, '--reload', Math.min(99.9,100*W.reloadT/d.reload).toFixed(1)+'%');
+    else if(cycling) {
+      const period=60/d.rpm;
+      this.style('loadingPct',E.ammo,'--reload',clamp(100-100*cycleLeft/period,0,99.9).toFixed(1)+'%');
+      this.style('tapAt',E.ammo,'--tap-at',(100-100*W.tapWindow/period).toFixed(1)+'%');
+    }
     if (d.kind === 'gun') {
       const st = W.inv[W.current];
       this.text('mag', E.mag, String(st.mag)); this.text('res', E.res, g.rangeMode ? '∞' : String(st.reserve));

@@ -278,6 +278,81 @@ export async function checkAttribution(page) {
   });
 }
 
+export async function checkTriggerTiming(page) {
+  return page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,w=g.weapons,i=g.input,p=g.player,ui=g.ui;
+    const {mode}=g,{ready,init}=g.sound,{fallback}=i;
+    const check=(ok,name)=>{if(!ok) throw Error('Trigger timing · '+name);};
+    const tap=()=>{
+      for(const name of ['mousedown','mouseup']) document.dispatchEvent(new MouseEvent(name,{button:0}));
+    };
+    const select=id=>{
+      i.release();w.reset();w.give('sniper');w.current=id;w.resetTransient();
+      p.recoil.reset();p.pitch=-.4;p.applyCamera();
+    };
+    const tick=dt=>{g.time+=dt;w.update(dt);};
+    let taps=0,reloads=0;
+    try {
+      g.sound.ready=false;g.sound.init=()=>{};i.fallback=true;
+      g.setMode('classic');g.beginLevel(1,'new');g.state='playing';p.update(0);
+      for(const hz of [25,28,30,48,75,144]) {
+        select('pistol');
+        const start=g.stats.shots;
+        let count=0,last=-1;
+        for(let j=1;j<=Math.ceil(2.22*hz);j++) {
+          if(count<15 && j/hz>=count*.15-1e-7) { tap();count++; }
+          const fired=g.stats.shots;
+          tick(1/hz);
+          if(g.stats.shots>fired) {
+            const now=g.time-w.sinceShot;
+            check(now-last>=.15-1e-7 && Math.abs(now-p.recoil.at)<1e-6,'cadence at '+hz);
+            if(w.inv.pistol.mag) check(Math.abs(w.boltK-(1-16*w.sinceShot))<1e-5,'slide');
+            last=now;
+          }
+        }
+        check(g.stats.shots-start===15 && !w.inv.pistol.mag && !w.fireBuf,'dropped taps at '+hz);
+        taps+=count;
+      }
+      for(const id of ['ar','pistol','sniper']) for(const lead of [-.005,0,.005]) {
+        select(id);
+        const ammo=w.inv[id],full=ammo.mag,window=w.tapWindow;
+        ammo.mag=2;w.reload();w.reloadT=.1;
+        w.reloadT=.1/w.reloadProgress-window-lead;
+        const readyAt=g.time+window+lead;
+        tap();tick(0);
+        while(g.time<readyAt-1e-7) tick(.033);
+        const accepted=lead<=0;
+        check(ammo.mag===full-Number(accepted) && !w.reloading,'refill and fire '+id);
+        if(accepted) check(Math.abs(p.recoil.at-readyAt)<1e-6,'late input '+id);
+        for(let n=0;n<10;n++) tick(.033);
+        check(ammo.mag===full-Number(accepted),'queued twice '+id);
+        reloads++;
+      }
+      select('sniper');tap();tick(.035);ui.update(0);
+      const {ammo,weapon}=ui.el,cycle=()=>ammo.classList.contains('cycling');
+      check(w.cycleT===0 && cycle() && !w.cases.next,'bolt advanced at trigger');
+      for(let k=0;k<14;k++) tick(.035);
+      check(!w.cases.next,'premature ejection');
+      tick(.02);
+      check(w.cases.next===1 && w.cases.pool[0].age<=.01,'late case');
+      for(let k=0;k<14;k++) tick(.035);
+      tap();tick(0);ui.update(0);
+      check(weapon.classList.contains('queued') && cycle() &&
+        weapon.textContent===g.translate('hud.queuedShot',{s:'0.3'}),'sniper queued');
+      document.dispatchEvent(new KeyboardEvent('keydown',{code:'Tab',cancelable:true}));
+      check(i.down('Tab') && !w.fireBuf,'map cancel');
+      document.dispatchEvent(new KeyboardEvent('keyup',{code:'Tab'}));
+      for(let k=0;k<9;k++) tick(.033);
+      ui.update(0);
+      check(!cycle() && !weapon.classList.contains('queued') && w.inv.sniper.mag===4,'stale queued shot');
+      return {taps,reloads};
+    } finally {
+      i.release();g.state='paused';g.toMenu();g.setMode(mode);
+      g.sound.init=init;g.sound.ready=ready;i.fallback=fallback;
+    }
+  });
+}
+
 export async function checkCombat(page) {
   return page.evaluate(() => {
     const g = MIDNIGHT_PORT, w = g.weapons, i = g.input, p = g.player;

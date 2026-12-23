@@ -2364,6 +2364,22 @@ function caseRange() {
   return {world,events,cases,map,sound,emit};
 }
 
+test('new brass only advances through complete ticks after the shot, older cases still fly',()=>{
+  const {cases,map,sound,emit}=caseRange();
+  const prior=emit(0,1,0);
+  for(const [elapsed,ticks] of [[0,0],[.004,0],[.009,1],[.03,3]]) {
+    const c=cases.eject(new Vector3(0,2,0),new Quaternion(),new Vector3(),'pistol',false,elapsed);
+    c.velocity.set(1,0,0);
+    const before=prior.age;
+    cases.update(1/30,map,sound,false);
+    assert.ok(Math.abs(c.age-ticks/120)<1e-9);
+    assert.ok(Math.abs(c.pos.x-c.age)<1e-9);
+    assert.ok(Math.abs(prior.age-before-1/30)<1e-9);
+    cases.update(1/120,map,sound,false);
+    assert.ok(Math.abs(c.age-(ticks+1)/120)<1e-9);
+  }
+});
+
 test('brass follows the same arc at 20–240 FPS, bounces off a thin sheet and chimes on contact', () => {
   let expected;
   for (const fps of [20,24,30,60,90,144,240]) {

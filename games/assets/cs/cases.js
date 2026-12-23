@@ -38,7 +38,7 @@ export class Cases {
     for (const c of this.pool) { c.age=lifetime; c.rest=null; c.track=null; }
   }
 
-  eject(origin,orientation,velocity,weapon,audible) {
+  eject(origin,orientation,velocity,weapon,audible,elapsed) {
     const c=this.pool[this.next];
     this.next=(this.next+1)%capacity;
     this.ejected=true;
@@ -51,6 +51,7 @@ export class Cases {
     c.spin.copy(orientation);
     c.rate=18+Math.random()*17;
     c.heavy=heavy; c.audible=audible; c.chimes=0; c.last=-1;
+    c.firstStep=elapsed;
     c.age=0; c.rest=null; c.track=null;
     return c;
   }
@@ -120,7 +121,11 @@ export class Cases {
     mesh.count=0;
     for (const c of this.pool) {
       if (c.age>=lifetime) continue;
-      for (let i=0;i<ticks && c.age<lifetime;i++) {
+      // Use only completed ticks since the ejection port opened. Older
+      // cases continue to advance on the shared 120 Hz replay clock.
+      const start=c.firstStep==null ? 0 : Math.max(0,ticks-Math.floor((c.firstStep+1e-8)/step));
+      c.firstStep=null;
+      for (let i=start;i<ticks && c.age<lifetime;i++) {
         c.age+=step;
         const tick=this.tick+i+1;
         this.advance(c,map,sound,tick);

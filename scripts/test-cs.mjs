@@ -2089,6 +2089,54 @@ test('radar step hints follow the availability of live audio without changing th
   assert.ok(canPlayEffects({...sound,ctx:{state:'suspended',startRendering(){}}}));
 });
 
+test('replayed bearings are the last two audible sectors, independent of mute, seek and respawn',()=>{
+  const steps=new FootstepCues(),tape=new ReplayTape();
+  const g={time:2,sound:{ready:true,ctx:{state:'running'}},player:{alive:true,body:{pos:new Vector3()}}};
+  const report=(x,y,z,vol=.6)=>{
+    const cue=steps.hear(g,{x,y,z},{dist:Math.hypot(x,y,z),vol});
+    if(cue) tape.footstep(cue,3);
+    return cue;
+  };
+  tape.recording=true;
+  steps.mode='muted';
+  assert.equal(report(0,0,24),undefined);
+  assert.equal(report(.05,2,0),undefined);
+  assert.equal(report(2,0,0,.13),undefined);
+  g.player.alive=false;
+  assert.equal(report(2,0,0),undefined);
+  g.player.alive=true;
+  report(3,3,0);
+  g.time=2.1;report(0,0,4);
+  g.time=2.2;report(2,-3,0);
+  g.time=2.3;report(0,0,-5);
+  assert.equal(steps.cues.length,0);
+  assert.equal(tape.footsteps.length,4);
+  const project=(t,life=3)=>steps.review(tape.footsteps,t,life,120,Math.PI/2);
+  assert.equal(project(2.3,4).length,0);
+  assert.deepEqual(project(2.3).map(q=>q.level),[-1,0]);
+  assert.deepEqual(project(2.15).map(q=>q.level),[1,0]);
+  assert.deepEqual(project(1.99),[]);
+  assert.equal(project(2)[0].y,194);
+  assert.ok(Math.abs(project(2.9)[0].alpha-.4)<1e-6);
+  assert.deepEqual(project(3),[]);
+  assert.equal(steps.cues.length,0);
+});
+
+test('a clip retains active bearings at the opening but no future step or stale recording',()=>{
+  const t=new ReplayTape();
+  t.recording=true;
+  t.frames=[{time:3},{time:4}];t.head=t.count=2;
+  for(const at of [2.2,2.7,3,3.6,4.1]) t.footstep({at,bearing:4,level:1},0);
+  const clip=t.clip(3,4);
+  assert.deepEqual(clip.footsteps.map(c=>c.at),[2.7,3,3.6]);
+  for(let i=0;i<2000;i++) t.footstep({at:5+i/40,bearing:0,level:0},1);
+  assert.equal(t.footsteps.length,1024);
+  t.clear(true);
+  t.footstep({at:1,bearing:0,level:0},2);
+  assert.equal(t.footsteps.length,0);
+  assert.equal(clip.footsteps[0].at,2.7);
+});
+
 test('replay skips interrupted sounds and switches to a replacement audio context once',()=>{
   const log=[],view={position:new Vector3(),rotation:{y:0}};
   const sound={ready:true,ctx:{state:'running',id:'a'},playback(){

@@ -995,6 +995,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
   <div id="replay-dir" aria-hidden="true" hidden></div>
   <div id="replay-inds" aria-hidden="true"></div>
   <div class="replay-head">
+    <canvas id="replay-steps" width="240" height="240" role="img" hidden></canvas>
     <div>
       <b id="replay-title" data-i18n="review.title">Combat replay</b>
       <div id="replay-score" role="group" hidden>
@@ -2658,6 +2659,7 @@ const I18N = {
     'review.slow': 'Half speed', 'review.seek': 'Replay position',
     'review.rival': 'Opponent', 'review.rivalHint': 'Follow a marked patrol or the shooter of the nearest hit', 'review.self': 'Your view',
     'review.contact': 'Contact', 'review.contactHint': 'First patrol contact',
+    'review.bearings': 'Right|Rear right|Behind|Rear left|Left|Front left|Ahead|Front right',
     'review.heard': '{name} heard a noise', 'review.search': '{name} began searching', 'review.spotted': '{name} spotted you',
     'review.witness': '{name} saw a teammate fall',
     'cue.step': 'Footsteps', 'cue.sprint': 'Running', 'cue.metal': 'Metal footsteps', 'cue.rush': 'Running on metal',
@@ -3097,6 +3099,7 @@ const I18N = {
     'review.slow': '半速播放', 'review.seek': '回放进度',
     'review.rival': '对手视角', 'review.rivalHint': '跟随警觉标记中的巡逻员，或最近一次开枪击中你的对手', 'review.self': '你的视角',
     'review.contact': '初次接触', 'review.contactHint': '第一次引起巡逻员注意',
+    'review.bearings': '右侧|右后方|后方|左后方|左侧|左前方|前方|右前方',
     'review.heard': '{name} 听见动静', 'review.search': '{name} 开始搜索', 'review.spotted': '{name} 看见你',
     'review.witness': '{name} 看见队友倒下',
     'cue.step': '脚步声', 'cue.sprint': '冲刺声', 'cue.metal': '金属脚步声', 'cue.rush': '金属面冲刺',
@@ -8770,7 +8773,10 @@ class EnemyAI {
     }
     const spatial=drop ? g.landing(e.body)
       : g.sound.footstep({mat,k:v>3.3 ? .95 : v>2.3 ? .68 : .55,pos:p,foot:step?.foot});
-    if (e.team!=='home') g.ui.steps.hear(g,p,spatial);
+    if(e.team!=='home') {
+      const cue=g.ui.steps.hear(g,p,spatial);
+      if(cue) g.replay.tape.footstep(cue,g.signalMode ? g.signal.deaths : 0);
+    }
   }
   scanThreats() {
     const g = this.game, T = this.threats; T.length = 0;

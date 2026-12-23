@@ -1,5 +1,6 @@
 import { Quaternion } from 'three';
 import { insertEffect } from './effect-time.js';
+import { STEP_LIFE } from './footstep-cues.js';
 import { replayGrips, replayReloads } from './replay-grip.js';
 import { HitSamples, replayHits } from './replay-hits.js';
 import { watchFeet, recordFeet, replayFeet } from './replay-feet.js';
@@ -133,6 +134,7 @@ class ReplayTrack {
     this.head=this.count=0;
     this.events=[];
     this.sounds=[];
+    this.footsteps=[];
     this.surfaces=surfaceHistory();
   }
 
@@ -225,6 +227,7 @@ export class ReplayTape extends ReplayTrack {
     this.patrol=this.contact=null;
     this.events=[];
     this.sounds=[];
+    this.footsteps=[];
     this.surfaces=surfaceHistory();
     this.roots=[];
     this.fades=[];
@@ -344,6 +347,12 @@ export class ReplayTape extends ReplayTrack {
     if(this.sounds.length>2048) this.sounds.shift();
   }
 
+  footstep(cue,life) {
+    if(!this.recording || this.practice) return;
+    this.footsteps.push({...cue,life});
+    if(this.footsteps.length>1024) this.footsteps.shift();
+  }
+
   surface(time,kind,poly,capacity,lag=0) {
     if(!this.recording) return;
     time=this.cueTime(time);
@@ -384,6 +393,8 @@ export class ReplayTape extends ReplayTrack {
     const inRange=e=>e.time>=clip.startTime && e.time<=clip.end;
     clip.events=this.events.filter(inRange);
     clip.sounds=this.sounds.filter(inRange);
+    // A bearing can still be visible on the first frame of a clip.
+    clip.footsteps=this.footsteps.filter(e=>e.at>clip.startTime-STEP_LIFE && e.at<=clip.end+1e-7);
     for(const kind of Object.keys(clip.surfaces))
       clip.surfaces[kind]=this.surfaces[kind].filter(mark=>mark.time<=clip.end);
     return clip;
@@ -664,5 +675,6 @@ export class ReplayTape extends ReplayTrack {
     }
     while(this.events.length && this.events[0].time<time-this.span-.5) this.events.shift();
     while(this.sounds.length && this.sounds[0].time<time-this.span-.5) this.sounds.shift();
+    while(this.footsteps.length && this.footsteps[0].at<time-this.span-STEP_LIFE) this.footsteps.shift();
   }
 }

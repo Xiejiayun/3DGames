@@ -22,6 +22,7 @@
 #replay-dir{width:0;height:0;--span:clamp(94px,29vmin,220px)}
 .replay-head,.replay-console{position:absolute;left:max(var(--inset),env(safe-area-inset-left));right:max(var(--inset),env(safe-area-inset-right));margin:auto}
 .replay-head{top:max(var(--inset),env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:start;gap:12px}
+#replay-steps{position:absolute;left:0;top:calc(100% + 6px);width:clamp(60px,17vmin,108px);height:auto;pointer-events:none}
 .replay-head>div{padding:8px 14px;border-left:3px solid #6fd6ff;background:linear-gradient(90deg,#071321e6,transparent);text-shadow:0 1px 3px #000}
 #replay-title{display:block;font-size:14px;letter-spacing:.06em}
 #replay-title:has(~ :is(#replay-score,#replay-task):not([hidden])){display:none}
@@ -295,6 +296,12 @@
   #replay{--inset:6px}
   .replay-console{gap:2px}
   #replay-pad,.replay-readout{padding-block:2px}
+}
+@media(max-height:330px){
+  #replay-steps{top:calc(100% + 3px);width:clamp(46px,calc(100vh - 248px),60px)}
+  .replay-head>div{padding-block:2px;font-size:12px;line-height:1.2}
+  #replay-task:not([hidden]),#replay-site{line-height:1.12}
+  #replay-pad{line-height:1.2;padding-block:1px}
 }
 @media(max-width:419px) and (max-height:448px),
   (max-width:560px) and (min-height:421px) and (max-height:448px){

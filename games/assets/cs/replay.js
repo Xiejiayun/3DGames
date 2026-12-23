@@ -23,6 +23,7 @@ export class RoundReplay {
     this.panel=$('replay');
     this.scrub=$('replay-scrub');
     this.lens=$('replay-lens');
+    this.stepDial=$('replay-steps');
     this.score=$('replay-score');
     this.incoming=new DamageCues($('replay-dir'));
     this.blasts=new BlastIndicators($('replay-inds'));
@@ -328,6 +329,7 @@ export class RoundReplay {
     const g=this.game;
     this.world.close();
     this.incoming.reset();
+    this.stepDial.hidden=true;
     this.blasts.clear();
     showHit(g.ui.reticle.feedback,null);
     this.world=null;
@@ -546,6 +548,9 @@ export class RoundReplay {
 
   update(now,quality) {
     const g=this.game;
+    // A paused replay also responds to mute and device changes.
+    const stepsOn=g.ui.steps.enabled(g);
+    if(stepsOn!==this.stepsOn) { this.stepsOn=stepsOn; g.dirty=true; }
     if(!g.dirty && !this.playing) return;
     const dt=g.frameDelta(now,quality==='high' ? 60 : 30);
     if(dt<0 && !g.dirty) return;
@@ -638,6 +643,10 @@ export class RoundReplay {
     note.dataset.notice=recent?.kind==='notice' ? event : '';
     note.dataset.objective=String(flag);
     note.dataset.incoming=String(g.rangeMode ? event==='miss' : event==='hurt');
+    const steps=g.ui.steps;
+    const active=this.stepsOn && !this.orbit.enabled && !follow && a.alive && (hp??a.hp)>0;
+    steps.drawReview(this.stepDial,active ? steps.review(this.track.footsteps,time,a.life,
+      this.stepDial.width/2,this.world.view.rotation.y) : [],tr);
     const range=recent?.range!=null && recent.kind!=='notice' ? ' · '+recent.range+' m' : '';
     let text='';
     if(g.rangeMode) {

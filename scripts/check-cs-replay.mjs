@@ -903,7 +903,7 @@ export async function checkMissionReplay(page) {
 export async function checkFirstContactReplay(page) {
   const result=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT,p=g.player,r=g.replay,t=r.tape,ai=g.enemies,i=g.input;
-    const saved={down:i.down,update:ai.update,mode:g.mode};
+    const saved={down:i.down,update:ai.update,mode:g.mode,steps:g.ui.steps.mode};
     const $=id=>document.getElementById(id);
     const press=code=>document.dispatchEvent(new KeyboardEvent('keydown',{code}));
     const tick=n=>{for(let j=0;j<n;j++)g.advancePlay(1/60);};
@@ -931,7 +931,11 @@ export async function checkFirstContactReplay(page) {
         else e.body.pos.set(40,0,40);
         e.animate(.01);
       }
-      tick(135);move=true;tick(47);move=false;tick(20);
+      tick(135);
+      g.ui.steps.mode='off';
+      const audible=g.time;
+      ai.footfall(near);
+      move=true;tick(47);move=false;tick(20);
       check(!near.alerted && !near.sees && near.state==='investigate','heard without seeing');
       far.yaw=Math.PI;far.senseT=0;far.sense(.01);far.animate(0);tick(240);
       const clip=t.contact;
@@ -947,6 +951,16 @@ export async function checkFirstContactReplay(page) {
       r.open();r.play(false);
       $('replay-contact').click();draw();
       check(r.track===clip && $('replay-contact').getAttribute('aria-pressed')==='true','contact button');
+      const dial=$('replay-steps'),step=audible-clip.startTime;
+      r.seek(step);draw();
+      check(dial.hidden,'steps disabled');
+      g.ui.steps.mode='on';draw();
+      check(!dial.hidden && dial.getAttribute('aria-label').includes(g.translate('review.bearings').split('|')[6]),
+        'original first-person bearing');
+      r.view(true);draw();check(dial.hidden,'no audible marker in chase view');
+      r.view(false);r.seek(step+.7);draw();check(dial.hidden,'expired step');
+      r.seek(step+.2);draw();check(!dial.hidden,'rewound step');
+      r.seek(0);draw();check(dial.hidden,'before step');
       for(const [n,e] of events.entries()) {
         r.jump(1);draw();
         if(!n){press('KeyR');draw();}
@@ -965,7 +979,7 @@ export async function checkFirstContactReplay(page) {
       check(!t.contact && !t.patrol && !t.count,'release');
       return checks;
     } finally {
-      i.down=saved.down;ai.update=saved.update;
+      i.down=saved.down;ai.update=saved.update;g.ui.steps.mode=saved.steps;
       if(g.state==='replay')r.close();
       if(g.state==='playing')g.pause();
       if(g.state!=='menu')g.toMenu();

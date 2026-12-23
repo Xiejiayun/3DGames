@@ -340,7 +340,7 @@ export class ReplayWorld {
 
   render(offset,quality,orbit) {
     const g=this.game, r=g.renderer, camera=this.camera;
-    const frame=this.tape.sample(offset,this.targets), {a,b,t,time}=frame;
+    const frame=this.tape.sample(offset,this.targets,this.chase), {a,b,t,time}=frame;
     this.collision=this.chase.coverAt(a.drums);
     if(this.plates) this.plates.seek(a.plateMarks,T.MathUtils.lerp(a.plateTime,b.plateTime,t));
     camera.aspect=g.camera.aspect;

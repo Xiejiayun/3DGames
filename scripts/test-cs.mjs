@@ -33,6 +33,7 @@ import { clearLights, lightBlast, lightMuzzle } from '../games/assets/cs/combat-
 import { recentDamage } from '../games/assets/cs/damage-cues.js';
 import { displayedHealth, recover, recoverActor } from '../games/assets/cs/vitals.js';
 import { ReplayTape, reviewTargets, nearestShooter } from '../games/assets/cs/replay-tape.js';
+import { replayGrips } from '../games/assets/cs/replay-grip.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
 import { movePlayer, Recoil, recoverSpread } from '../games/assets/cs/handling.js';
@@ -3153,6 +3154,34 @@ test('follow replay respects walls, ramps, overhead cover and the recorded heigh
   assert.deepEqual({...world.contact},lastContact);
 });
 
+test('the recorded grip rounds a rail without changing arm lengths or moving either key',()=>{
+  const world=new PhysicsWorld(),root=new Object3D(),arms=new Object3D();
+  const upper=new Object3D(),lower=new Object3D();
+  root.add(arms);arms.add(upper,lower);arms.position.y=1.4;
+  const joints={root:0,upper:1,lower:2,a:.28,b:.35,
+    grip:new Vector3(0,-.35,0),upperAxis:new Vector3(0,-1,0)};
+  const left={joints,point:new Vector3(.1,1.1,-.25)},right={joints,point:new Vector3(.1,1.7,-.5)};
+  const rail=world.addBox(-3,.8,-.44,3,1.45,-.4);
+  const seek=()=>{
+    upper.position.set(.1,0,0);lower.position.set(.25,-.18,-.12);
+    upper.quaternion.identity();lower.quaternion.identity();
+    replayGrips([root,upper,lower],[left],[right],.5,world);
+    assert.ok(Math.abs(upper.position.distanceTo(lower.position)-joints.a)<1e-6);
+    const grip=lower.localToWorld(joints.grip.clone());
+    assert.ok(Math.abs(grip.distanceTo(lower.getWorldPosition(new Vector3()))-joints.b)<1e-6);
+    assert.ok(!world.sphereContact(grip.x,grip.y,grip.z,.085));
+    return grip;
+  };
+  const blocked=seek();
+  assert.ok(blocked.z>-.3);
+  rail.maxY=.84;
+  assert.ok(seek().distanceTo(new Vector3(.1,1.4,-.375))<1e-6);
+  rail.maxY=1.45;
+  assert.ok(seek().distanceTo(blocked)<1e-6);
+  assert.deepEqual(left.point.toArray(),[.1,1.1,-.25]);
+  assert.deepEqual(right.point.toArray(),[.1,1.7,-.5]);
+});
+
 test('replay distinguishes personal sounds, equipment height and world landings',()=>{
   const tape=new ReplayTape(),events=[];
   const channel={master:{disconnect(){}},setListener(){},
@@ -3161,6 +3190,8 @@ test('replay distinguishes personal sounds, equipment height and world landings'
     boltAction(pos){ events.push(['bolt',0,pos?.x,pos?.y]); },
     bodyFall(pos){ events.push(['fall',0,pos.x,pos.y]); },
     shell(heavy,pos,mat,gain,frequency){events.push([mat,heavy,pos.x,gain,frequency]);},
+    pin(pos){events.push(['pin',pos.x,pos.y,pos.z]);},
+    throwFoe(pos){events.push(['throw',pos.x,pos.y,pos.z]);},
     hitmarker(kill,head){ events.push(['marker',kill,head]); },
   };
   const game={time:1,player:{eye:new Vector3(5,4.6,0),body:{pos:new Vector3(5,3,0)}},
@@ -3172,9 +3203,14 @@ test('replay distinguishes personal sounds, equipment height and world landings'
   play('land',{x:9,y:2,z:-1},'metal',.7);play('fall',{x:10,y:2,z:-1});
   play('marker',null,false,true);
   play('shell',{x:8,y:1,z:2},{heavy:false,mat:'wet',frequency:4310},.4);
+  const grip=new Vector3(3,1.2,2);
+  play('pin',grip);
+  play('throw',grip.set(4,1.6,1));
+  grip.set(0,0,0);
   game.player.eye.x=game.player.body.pos.x=-4;
   tape.recording=false;
-  const world=[['metal',.7,9,2],['fall',0,10,2],['marker',false,true],['wet',false,8,.4,4310]];
+  const world=[['metal',.7,9,2],['fall',0,10,2],['marker',false,true],['wet',false,8,.4,4310],
+    ['pin',3,1.2,2],['throw',4,1.6,1]];
   audio.seek(1);audio.advance(1,view,false);
   assert.deepEqual(events.splice(0),[['wet',.35,undefined,undefined],['reload',2,undefined,undefined],['bolt',0,undefined,undefined],...world]);
   audio.seek(1);audio.advance(1,view,true);

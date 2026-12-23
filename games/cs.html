@@ -1171,6 +1171,7 @@ import { CampaignProgress, stageFits } from './assets/cs/progress.js';
 import { CombatReport } from './assets/cs/combat-report.js';
 import { ThrowGuide } from './assets/cs/throw-guide.js';
 import { THROW, attachDigits, bindDigits, clearReach, poseThrow, resetThrow } from './assets/cs/throw-pose.js';
+import { PatrolThrow, PATROL_THROW } from './assets/cs/patrol-throw.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from './assets/cs/grenade-flight.js';
 import { poseReload, resetReload } from './assets/cs/reload-pose.js';
 import { Gait, stepLength } from './assets/cs/gait.js';
@@ -2067,8 +2068,9 @@ class SoundManager {
   }
 
   throwFoe(pos) {
+    this.capture?.('throw',pos);
     if (!this.ready) return;
-    const sp = this._sp(pos, 10, 1.35);
+    const sp = this._sp(pos, 10);
     if (sp.vol < 0.04) return;
     const t = this.ctx.currentTime, bus = this._bus(sp, 0.1);
     this._nz(bus, { t, dur: 0.18, type: 'bandpass', f0: 700, f1: 2600, q: 2, peak: 0.36, attack: 0.05 });
@@ -4276,7 +4278,9 @@ function poseRig(R, p, world) {
   // Lift the arms against the forward lean. Flinch and recoil remain
   // additive, and the wall hold can still turn the weapon out of the way.
   const swing=sn*st*lerp(.02+.06*run,.014,steady);
-  const armsX=lerp(-.62,0,p.aim)+pitch*.55+p.kick*.05+swing+toss*.7;
+  // Lower a patrol's rifle in the supporting hand during a throw.
+  const lift=R.throwArm && !R.gear ? -.52 : .7;
+  const armsX=lerp(-.62,0,p.aim)+pitch*.55+p.kick*.05+swing+toss*lift;
   R.arms.rotation.set(armsX+brace*p.aim+lean*R.cover.lean*steady+.12*tilt,0,lerp(.1,0,p.aim)+.22*tilt);
   R.arms.position.z = p.kick * 0.025;
   R.support.pose(reload);
@@ -7301,6 +7305,8 @@ class Enemy {
     const R = (this.rig = g.chars.rig(SUITS[faction][this.idx % 2], gunId));
     const grp = (this.group = R.root);
     if (this.role === 'heavy') grp.scale.set(1.08, 1.04, 1.08);
+    if(!g.signalMode && !this.guard)
+      R.throwArm=new PatrolThrow(R,g.chars.cast,SUITS[faction][this.idx%2],g.kit);
     this.glare = new THREE.Sprite(new THREE.SpriteMaterial({
       map: A.glowTex, color: this.role === 'sniper' ? 0xff4a3a : 0xd6ecff,
       transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
@@ -7518,6 +7524,7 @@ class Enemy {
   }
 
   tryThrow(wantSmoke = false) {
+    if(!this.rig.throwArm) return;
     const A = this.ai, b = this.body, L = this.last;
     if (wantSmoke) {
       if (this.smokes <= 0 || A.nadeCool > 0 || this.tryT > 0 || this.job || this.throwT > 0 || this.reloadT > 0 || !b.onGround || this.threat) return;
@@ -7525,7 +7532,7 @@ class Enemy {
       if (d < 7 || d > 28) return;
       this.tryT = 1.4;
       this.throwType = 'smoke';
-      this.job = A.throwJob(b.pos.x, b.pos.y + 1.6, b.pos.z, (b.pos.x + L.x) * 0.5, Math.min(b.pos.y, L.y) + 0.25, (b.pos.z + L.z) * 0.5);
+      this.job=this.rig.throwArm.plan(this,(b.pos.x+L.x)*.5,Math.min(b.pos.y,L.y)+.25,(b.pos.z+L.z)*.5);
       return;
     }
     if (this.frags <= 0 || A.nadeCool > 0 || this.tryT > 0 || this.job || this.throwT > 0 || this.reloadT > 0 || this.flinch > 0.3) return;
@@ -7535,7 +7542,7 @@ class Enemy {
     if (d < 9 || d > 30) return;
     for (const o of A.list) if (o !== this && o.alive && Math.hypot(o.body.pos.x - L.x, o.body.pos.z - L.z) < 8) return;
     this.throwType = 'frag';
-    this.job = A.throwJob(b.pos.x, b.pos.y + 1.6, b.pos.z, L.x, L.y + 0.25, L.z);
+    this.job=this.rig.throwArm.plan(this,L.x,L.y+.25,L.z);
   }
 
   startThrow(v) {
@@ -7543,21 +7550,22 @@ class Enemy {
     if (!v || A.nadeCool > 0 || this.state === 'evade' || this.threat || this.reloadT > 0 || !b.onGround) return;
     if (this.throwType === 'frag' && this.frags <= 0) return;
     if (this.throwType === 'smoke' && this.smokes <= 0) return;
-    if (Math.hypot(b.pos.x - j.ox, b.pos.z - j.oz) > 1.2) return;
-    this.throwV = v; this.throwT = 0.6;
-    if (this.throwType === 'smoke') {
-      this.game.grenades.prepareSmoke();
-      this.smokes--;
-    } else this.frags--;
+    if (Math.hypot(b.pos.x - j.fromX, b.pos.z - j.fromZ) > 1.2) return;
+    this.throwV = v; this.throwT = PATROL_THROW.duration;
+    if(this.throwType==='smoke') this.game.grenades.prepareSmoke();
     this.burst = 0; A.nadeCool = rand(9, 14);
     if (this.throwType === 'frag') A.say(this, 'c.frag', true);
   }
 
   releaseFrag() {
-    const g = this.game, b = this.body, v = this.throwV; this.throwV = null;
+    const g = this.game, v = this.throwV; this.throwV = null;
     if (!v || !this.alive) return;
-    g.grenades.spawn(this.throwType || 'frag', b.pos.x, b.pos.y + 1.6, b.pos.z, v.x * rand(0.97, 1.03), v.y * rand(0.98, 1.02), v.z * rand(0.97, 1.03), this);
-    g.sound.throwFoe(b.pos);
+    // A dodge or a death before release leaves nothing in flight.
+    if(this.throwType==='smoke') this.smokes--;
+    else this.frags--;
+    const start=this.rig.throwArm.launch(this);
+    g.grenades.spawn(this.throwType || 'frag', start.x, start.y, start.z, v.x * rand(0.97, 1.03), v.y * rand(0.98, 1.02), v.z * rand(0.97, 1.03), this);
+    g.sound.throwFoe(start);
   }
 
   pickEscape(th) {
@@ -7590,6 +7598,7 @@ class Enemy {
   startEvade() {
     const th = this.threat; this.pickEscape(th);
     this.state = 'evade'; this.evadeT = 0; this.plan = null; this.burst = 0; this.throwT = 0; this.throwV = null; this.job = null; this.hearT = 0; this.replanT = 0.35;
+    this.rig.throwArm?.reset(this.rig);
     this.ai.warn(this, th);
   }
 
@@ -7622,7 +7631,7 @@ class Enemy {
     const target = this.sees ? P.body.pos : this.last;
     const toX = target.x - b.pos.x, toZ = target.z - b.pos.z, distP = Math.max(0.01, Math.hypot(toX, toZ));
     if (this.state === 'evade') { this.evade(dt); return; }
-    if (this.throwT > 0) { this.faceYaw = yawTo(this.last.x - b.pos.x, this.last.z - b.pos.z); this.reloadTick(dt); return; }
+    if (this.throwT > 0) { this.faceYaw = yawTo(this.last.x - b.pos.x, this.last.z - b.pos.z); return; }
     if (this.guard) { this.thinkGuard(dt, toX, toZ); return; }
 
     switch (this.state) {
@@ -7948,8 +7957,9 @@ class Enemy {
 
   die(info) {
     this.alive = false; this.state = 'dead'; this.deadT = 0;
-    this.pose.reload=0;
+    this.pose.reload=this.pose.toss=0;
     this.sees = false; this.threat = null; this.throwT = 0; this.throwV = null; this.job = null; this.hpShow = 0;
+    this.rig.throwArm?.reset(this.rig);
     this.glare.visible = false; this.beam.visible = false; this.blob.visible = false;
     if (this.glint) this.glint.visible=false;
     this.body.vel.x += (info.dx || 0) * 2.5; this.body.vel.z += (info.dz || 0) * 2.5;
@@ -7985,7 +7995,7 @@ class Enemy {
       else { this.threatT -= dt; if (this.threatT <= 0) this.startEvade(); }
     }
     if (this.job && this.ai.solveStep(this.job)) this.startThrow(this.job.best);
-    if (this.throwT > 0) { const t0 = this.throwT; this.throwT -= dt; if (t0 > 0.22 && this.throwT <= 0.22) this.releaseFrag(); }
+    if (this.throwT > 0) { const t0 = this.throwT; this.throwT -= dt; if (t0 > PATROL_THROW.recovery && this.throwT <= PATROL_THROW.recovery) this.releaseFrag(); }
     this.think(dt);
 
     const want = Math.hypot(this.moveX, this.moveZ);
@@ -8047,11 +8057,13 @@ class Enemy {
     p.aim = this.aimK; p.pitch = this.aimPitch; p.kneel = this.kneelK; p.kick = this.kick; p.flinch = this.flinch; p.look = this.look;
     p.idle = g.reduceMotion.matches ? 0 : g.time + this.idx*.83;
     p.reload = this.reloadT>0 ? 1-this.reloadT/FIELD_RELOAD : 0;
-    p.toss = this.throwT > 0 ? Math.sin(clamp(1 - this.throwT / 0.6, 0, 1) * Math.PI) : 0;
+    p.toss = this.throwT > 0 ? Math.sin(clamp(1 - this.throwT / PATROL_THROW.duration, 0, 1) * Math.PI) : 0;
     this.group.position.set(b.pos.x, b.pos.y, b.pos.z); this.group.rotation.y = this.yaw;
     p.speed=v;
     this.rig.gait.advance(dt,v,this.walk);
     CharacterKit.pose(this.rig, p, g.world);
+    const draw=this.rig.throwArm?.pose(this);
+    if(draw) g.sound.pin(draw.getWorldPosition(_v4));
     const dx = P.eye.x - b.pos.x, dz = P.eye.z - b.pos.z, d = Math.max(0.01, Math.hypot(dx, dz));
     const facing = clamp((dx * -Math.sin(this.yaw) + dz * -Math.cos(this.yaw)) / d, 0, 1) * (0.35 + 0.65 * this.aimK);
     const gl = this.role === 'sniper' ? 0.26 + Math.pow(facing, 4) * 0.45 : 0.18 + Math.pow(facing, 6) * 0.3;

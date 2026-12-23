@@ -186,3 +186,94 @@ export async function checkThrows(page) {
   assert.ok(result.throws===40 && result.maxProjection<1e-6 && result.maxAgeError<1e-7,JSON.stringify(result));
   return result;
 }
+
+// A patrol may cancel before release or die after the projectile has
+// left. Record both cases and seek across the handoff in either direction.
+export async function checkPatrolThrows(page) {
+  const result=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,ai=g.enemies,player=g.player,replay=g.replay,tape=replay.tape;
+    const saved={mode:g.mode,init:g.sound.init,ready:g.sound.ready};
+    let thrown=0,aborted=0,samples=0;
+    const check=(ok,message)=>{if(!ok) throw Error(message);};
+    try {
+      g.sound.init=()=>{};g.sound.ready=false;
+      g.setMode('classic');
+      for(const [role,type,cancel] of [['rifle','frag',false],['rusher','smoke',true],['heavy','smoke',false]]) {
+        g.beginLevel(8,'new');g.state='playing';
+        const level=g.map,original=level.world;
+        try {
+          const world=g.world=level.world=new original.constructor();
+          const floor=world.addBox(-70,-1,-70,70,0,70,{ground:true});
+          world.addBox(.35,0,-4,.38,3,4);
+          for(const other of ai.list) other.body.pos.set(38,0,38);
+          player.body.pos.set(0,0,5);player.applyCamera();
+          const e=ai.list.find(bot=>bot.role===role && !bot.guard);
+          const {rig,body}=e,arm=rig.throwArm,item=arm.items[type];
+          body.pos.set(0,0,0);body.vel.set(0,0,0);body.groundCol=floor;
+          e.state='combat';e.hasLast=true;e.last.set(0,0,-19);
+          e.yaw=e.faceYaw=e.tryT=e.sweep=ai.nadeCool=0;e.frags=e.smokes=1;
+          e.sense=()=>{};
+          const think=e.think;
+          e.think=function(dt){if(this.throwT>0) think.call(this,dt);};
+          const stock=()=>type==='frag'?e.frags:e.smokes;
+          const dt=1/60,steps=n=>{
+            for(let j=0;j<n;j++) {
+              g.time+=dt;g.clock+=dt;
+              e.update(dt);g.grenades.update(dt);tape.record(g);
+            }
+          };
+          steps(12);e.tryThrow(type==='smoke');steps(14);
+          const held=g.time;
+          check(item.visible && arm.forearm.visible && !arm.ready.visible && rig.gun.visible &&
+            rig.damageParts.includes(arm.forearm) && !rig.damageParts.includes(arm.ready),'Missing patrol gesture');
+          check(stock()===1 && !g.grenades.list.length,'Early patrol debit');
+          if(cancel) {
+            e.threat={px:2,py:.5,pz:-1};
+            e.startEvade();aborted++;
+          } else thrown++;
+          steps(15);
+          const flight=g.grenades.list[0];
+          check(!item.visible && Boolean(flight)!==cancel && stock()===Number(cancel),'Patrol inventory mismatch');
+          if(flight) e.die({self:true,weapon:'P',zone:'body'});
+          steps(26);
+          check(rig.damageParts===arm.rest && arm.ready.visible && !arm.upper.visible,'Patrol sleeve not restored');
+          g.finish();replay.open();replay.play(false);
+          const scene=replay.world,copy=node=>scene.targets[tape.nodes.indexOf(node)];
+          const pin=tape.sounds.filter(s=>s.kind==='pin'),release=tape.sounds.filter(s=>s.kind==='throw');
+          check(pin.length===1 && !pin[0].local && release.length===Number(!cancel),'Patrol audio count');
+          const seek=time=>{
+            const frame=tape.sample(time-tape.startTime,scene.targets,scene.chase);
+            scene.collision=scene.chase.coverAt(frame.a.drums);
+            scene.showHazards(frame);
+            return scene.items[type].find(m=>m.visible);
+          };
+          const end=cancel?held+dt:release[0].time;
+          check(Boolean(seek(end))!==cancel && !copy(item).visible,'Patrol release boundary');
+          for(let time=end-.0001;time>=pin[0].time;time-=.005) {
+            check(!seek(time) && copy(item).visible,'Incorrect patrol handoff');
+            const hand=copy(arm.forearm).localToWorld(arm.grip.clone());
+            check(copy(item).getWorldPosition(hand.clone()).distanceTo(hand)<1e-5 &&
+              !world.sphereContact(hand.x,hand.y,hand.z,.084,{}),'Patrol grip crossed cover');
+            samples++;
+          }
+          seek(pin[0].time);
+          const grip=copy(item).getWorldPosition(arm.grip.clone());
+          check(grip.distanceTo(pin[0])<1e-5,'Pin sound and draw disagree');
+          if(flight) {
+            check(!release[0].local && grip.copy(flight.flight.keys[0]).distanceTo(release[0])<1e-5,'Throw audio position');
+            seek(end-.00001);
+            check(copy(item).getWorldPosition(arm.grip.clone()).distanceTo(grip)<.002,'Projectile detached');
+          }
+        } finally {
+          if(g.state==='replay') replay.close();
+          g.world=level.world=original;g.state='paused';g.toMenu();
+        }
+      }
+    } finally {
+      g.sound.init=saved.init;g.sound.ready=saved.ready;g.setMode(saved.mode);
+    }
+    return {thrown,aborted,samples};
+  });
+  assert.ok(result.thrown===2 && result.aborted===1 && result.samples>100,JSON.stringify(result));
+  return result;
+}

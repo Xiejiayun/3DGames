@@ -1,4 +1,5 @@
 import { Quaternion } from 'three';
+import { replayGrips } from './replay-grip.js';
 import { displayedHealth } from './vitals.js';
 import { RANGE } from './range-rules.js';
 import { BEACONS, SIGNAL } from './signal-rules.js';
@@ -132,7 +133,7 @@ class ReplayTrack {
   get startTime() { return this.count ? Math.max(this.at(0).time,this.end-this.span) : 0; }
   get duration() { return this.end-this.startTime; }
 
-  sample(secondsIn,targets) {
+  sample(secondsIn,targets,cover=null) {
     const time=Math.max(this.startTime,Math.min(this.startTime+secondsIn,this.end));
     let lo=0,hi=this.count;
     while(lo+1<hi) {
@@ -150,8 +151,18 @@ class ReplayTrack {
     // Supply both orientations even at t=0. Three's slerp can take a
     // different normalization path when its two inputs are identical.
     const left=poses.read(a,poses.left),right=a===b ? left : poses.read(b,poses.right);
-    for(let i=0;i<targets.length;i++) pose(targets[i],left,right,t,i*width);
-    return {a:this.afterBlasts(a,b,time),b,t,time,clock};
+    // A dodge or death discards the held item and swaps sleeves in
+    // one step. Do not turn the torso under the previous frozen hand.
+    let i=0;
+    if(b.cuts && targets.length) for(const {start,end} of b.cuts) {
+      for(;i<start;i++) pose(targets[i],left,right,t,i*width);
+      for(;i<end;i++) pose(targets[i],left,right,0,i*width);
+    }
+    for(;i<targets.length;i++) pose(targets[i],left,right,t,i*width);
+    const held=this.afterBlasts(a,b,time);
+    if(a.hands && b.hands && t>0 && t<1)
+      replayGrips(targets,a.hands,b.hands,t,cover?.coverAt(held.drums));
+    return {a:held,b,t,time,clock};
   }
 
   // A detonation can occur between 20 Hz poses. Retire its source on
@@ -202,6 +213,7 @@ export class ReplayTape extends ReplayTrack {
     this.mission=null;
     this.lastLead=0;
     this.nodes=[];
+    this.grips=[];
     this.head=this.count=this.next=0;
   }
 
@@ -230,7 +242,16 @@ export class ReplayTape extends ReplayTrack {
     if(g.manifest.group.visible) this.roots.push(g.manifest.group);
     this.hero=g.player.avatar.update(0).root;
     this.roots.push(this.hero);
-    for(const root of this.roots) root.traverse(node=>this.nodes.push(node));
+    for(const [i,root] of this.roots.entries()) {
+      const start=this.nodes.length;
+      root.traverse(node=>this.nodes.push(node));
+      const arm=root===this.hero ? g.player.avatar.rig?.throwArm : g.enemies.list[i-2]?.rig?.throwArm;
+      if(arm) {
+        const joints={root:start,upper:this.nodes.indexOf(arm.upper,start),lower:this.nodes.indexOf(arm.forearm,start),
+          a:arm.a,b:arm.b,upperAxis:arm.armAxis.clone(),grip:arm.grip.clone()};
+        this.grips.push({arm,held:false,joints,range:{start,end:this.nodes.length}});
+      }
+    }
     this.poses=new PoseStorage(this.nodes);
   }
 
@@ -400,9 +421,16 @@ export class ReplayTape extends ReplayTrack {
     if(!this.recording) return;
     if(this.practice && !this.practice.started && !final) return;
     const time=this.practice?.elapsed ?? g.time, shot=this.shotAt===g.time, due=time+1e-7>=this.next;
-    // A bolt can eject well after the trigger. Pin ejections and the
-    // handoff to a projectile without reusing the pre-recoil camera.
-    const pin=shot || !!g.weapons.cases?.ejected || g.grenades.list.some(gr=>!gr.flight.saved);
+    // Capture a patrol drawing a grenade, or abandoning it to dodge,
+    // on the actual step. Only shots carry a pre-recoil camera sample.
+    let pin=shot || !!g.weapons.cases?.ejected || g.grenades.list.some(gr=>!gr.flight.saved);
+    let cuts=null;
+    for(const grip of this.grips) {
+      const {items,forearm}=grip.arm;
+      const held=forearm.visible && (items.frag.visible || items.smoke.visible);
+      if(grip.held && !forearm.visible) (cuts??=[]).push(grip.range);
+      if(held!==grip.held) { grip.held=held;pin=true; }
+    }
     if(!due && !final && !pin) return;
     // Move the nearest 20 Hz sample without replacing earlier shots,
     // the first pose, objective changes or respawn boundaries.
@@ -422,6 +450,13 @@ export class ReplayTape extends ReplayTrack {
     if(slot===this.head) {
       this.head=(this.head+1)%this.capacity;
       this.count=Math.min(this.count+1,this.capacity);
+    }
+    frame.cuts=cuts || (prev?.time===time ? prev.cuts : null);
+    frame.hands=null;
+    for(const {arm,joints} of this.grips) {
+      if(!arm.forearm.visible) continue;
+      const point=arm.forearm.localToWorld(joints.grip.clone());
+      (frame.hands??=[]).push({joints,point});
     }
     this.poses.record(frame,this.nodes,shot ? this.lens : null);
     // The actor root supplies heading and position. Capture the aim pitch

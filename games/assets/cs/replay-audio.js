@@ -58,6 +58,7 @@ export class ReplayAudio {
         case 'smoke': fx.smokeHiss(cue); break;
         case 'bounce': fx.bounce(cue,cue.value,cue.amount); break;
         case 'pin': fx.pin(source); break;
+        case 'throw': fx.throwFoe(cue); break;
         case 'knife': fx.knife(source); break;
         case 'stab': fx.knifeHit(cue.value,source); break;
         case 'bolt': fx.boltAction(source); break;

@@ -1,6 +1,7 @@
 import { Quaternion } from 'three';
 import { replayGrips, replayReloads } from './replay-grip.js';
 import { HitSamples, replayHits } from './replay-hits.js';
+import { watchFeet, recordFeet, replayFeet } from './replay-feet.js';
 import { recordAllies } from './replay-team.js';
 import { displayedHealth } from './vitals.js';
 import { RANGE } from './range-rules.js';
@@ -168,6 +169,7 @@ class ReplayTrack {
     }
     for(;i<targets.length;i++) pose(targets[i],left,right,fraction,i*width);
     if(b.hits && fraction>0 && fraction<1) replayHits(targets,time,a,b,left,right,width);
+    if(a.feet && b.feet && fraction>0 && fraction<1) replayFeet(targets,a,b);
     const held=this.afterBlasts(a,b,time);
     if(a.reloads && b.reloads && fraction>0 && fraction<1)
       replayReloads(targets,a.reloads,b.reloads,fraction,cover?.coverAt(held.drums));
@@ -229,6 +231,7 @@ export class ReplayTape extends ReplayTrack {
     this.grips=[];
     this.supports=[];
     this.hitSamples=new HitSamples();
+    this.feet=[];
     this.squad=[];
     this.playerRanges=[];
     this.head=this.count=this.next=0;
@@ -273,6 +276,7 @@ export class ReplayTape extends ReplayTrack {
       if(i<2 || root===this.hero) this.playerRanges.push(range);
       const rig=root===this.hero ? g.player.avatar.rig : actor?.rig;
       if(rig) this.hitSamples.watch(root===this.hero ? g.player : actor,rig,this.nodes,start);
+      if(rig) watchFeet(this.feet,root===this.hero ? g.player : actor,rig,this.nodes,start);
       if(rig?.support) this.supports.push({arm:rig.support,body:rig.gait.body,root:start});
       const arm=rig?.throwArm;
       if(arm) {
@@ -281,6 +285,10 @@ export class ReplayTape extends ReplayTrack {
           a:arm.a,b:arm.b,upperAxis:arm.armAxis.clone(),grip:arm.grip.clone()};
         this.grips.push({arm,held:false,joints,range});
       }
+    }
+    if(g.rescueMode) for(const who of g.rescue.people) {
+      const start=this.nodes.indexOf(who.actor?.root);
+      if(start>=0) watchFeet(this.feet,who,who.actor,this.nodes,start);
     }
     this.poses=new PoseStorage(this.nodes);
   }
@@ -507,6 +515,7 @@ export class ReplayTape extends ReplayTrack {
     }
     frame.cuts=cuts || (prev?.time===time ? prev.cuts : null);
     frame.hits=this.hitSamples.take(replace && prev.hits);
+    recordFeet(this.feet,frame);
     frame.hands=null;
     frame.reloads=null;
     for(const slot of this.supports) {

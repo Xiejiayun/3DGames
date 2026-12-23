@@ -5,6 +5,16 @@ const shoulder=new T.Vector3(), tip=new T.Vector3();
 const face=new T.Vector3(), down=new T.Vector3(), corner=new T.Vector3();
 const xAxis=new T.Vector3(1,0,0);
 
+// A deck level with the high end of the ramp is a continuation of
+// the walkable surface. It must not trigger a wall tuck before arrival.
+function continuesRamp(ramp,c,p) {
+  if(ramp?.kind!==1 || Math.abs((c.kind===1?c.yLow:c.maxY)-ramp.yHigh)>.01) return false;
+  const x=ramp.axis===0,side=x?p.z:p.x;
+  if(side<(x?c.minZ:c.minX) || side>(x?c.maxZ:c.maxX)) return false;
+  const end=ramp.dir>0 ? (x?ramp.maxX:ramp.maxZ) : (x?ramp.minX:ramp.minZ);
+  return end>=(x?c.minX:c.minZ)-.11 && end<=(x?c.maxX:c.maxZ)+.11;
+}
+
 function extension(axis,min,max,grip) {
   corner.set(axis.x<0?min.x:max.x,axis.y<0?min.y:max.y,axis.z<0?min.z:max.z);
   return Math.max(corner.dot(axis)+.012,grip.dot(axis)+.103);
@@ -80,6 +90,7 @@ export class CoverPose {
     this.lean=1;
     this.ceiling=Infinity;
     this.floor=null;
+    this.ramp=this.link=null;
     if(!world) return;
     const p=b.pos, size=root.scale.x;
     this.origin=root.position;
@@ -91,9 +102,25 @@ export class CoverPose {
     const radius=1.65;
     const cols=world._query(p.x-radius,p.z-radius,p.x+radius,p.z+radius);
     for(const c of cols) {
+      // The physical cylinder can report the deck while the trailing
+      // boot is still on the incline. Only collect nearby, level joins,
+      // using the same broad phase as the pose's cover probes.
+      if(c.kind===1 && b.onGround) {
+        const along=c.axis===0?p.x:p.z, side=c.axis===0?p.z:p.x;
+        const first=c.axis===0?c.minX:c.minZ, last=c.axis===0?c.maxX:c.maxZ;
+        const lo=c.axis===0?c.minZ:c.minX, hi=c.axis===0?c.maxZ:c.maxX;
+        const sameLevel=b.groundCol?.kind===1 || Math.min(Math.abs(c.yLow-p.y),Math.abs(c.yHigh-p.y))<.01;
+        if(sameLevel && side>=lo && side<=hi && Math.min(Math.abs(along-first),Math.abs(along-last))<.9 &&
+            Math.abs(world.hAt(c,p.x,p.z)-p.y)<.42) {
+          if(!this.ramp) this.ramp=c;
+          else if(this.ramp.axis===c.axis && this.ramp.dir===c.dir &&
+                  Math.min(Math.abs(this.ramp.yHigh-c.yLow),Math.abs(this.ramp.yLow-c.yHigh))<.01) this.link=c;
+        }
+      }
       if(!this.floor && b.onGround && c.ground && Math.abs(c.maxY-p.y)<.01 &&
           p.x>=c.minX && p.x<=c.maxX && p.z>=c.minZ && p.z<=c.maxZ) this.floor=c;
       if(c.ground || c===b.groundCol || c.maxY<p.y+.08 || c.minY>p.y+2.7) continue;
+      if(continuesRamp(this.floor,c,p)) continue;
       const x=clamp(p.x,c.minX,c.maxX)-p.x, z=clamp(p.z,c.minZ,c.maxZ)-p.z;
       const distance=Math.hypot(x,z);
       if(c.minY>=p.y+b.height-.01 && distance<overhead) this.ceiling=Math.min(this.ceiling,c.minY);

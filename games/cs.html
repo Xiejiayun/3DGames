@@ -5393,6 +5393,9 @@ class MapBuilder {
     this.ramp(-38.3, 15.05, -31.3, 17.49, 0, 0, 2.6, 0, 1);
     this.cont(-25.2, 16.27, 0, 40, 0, 'green');
     this.ramp(-25.2, 15.05, -19.1, 17.49, 2.6, 2.6, 5.2, 0, 1);
+    // Bridge the 10 cm gap between the two container stacks. A boot
+    // or a bouncing canister can be narrower than the body collider.
+    this.solid(-19.1,5.12,15.05,.1,.08,2.44,this.M.tread,{nav:false});
     this.stack(-12.9, 16.27, 2, 40, 0, ['grey', 'blue']);
     this.ramp(-19.0, 15.05, -12.9, 17.49, 5.2, 5.2, 7.8, 0, 1);
     this.cont(-9.85, 16.27, 2, 20, 0, 'red');

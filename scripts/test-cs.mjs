@@ -26,6 +26,8 @@ import { placeBars } from '../games/assets/cs/foe-bars.js';
 import { clipMuzzle, flashGain, SupportArm } from '../games/assets/cs/weapon-pose.js';
 import { CylinderGeometry, InstancedMesh, MeshBasicMaterial, Object3D, PerspectiveCamera, PointLight, Quaternion, Scene, Vector3 } from 'three';
 import { Gait, stepLength } from '../games/assets/cs/gait.js';
+import { CoverPose } from '../games/assets/cs/cover-pose.js';
+import { watchFeet, recordFeet, replayFeet } from '../games/assets/cs/replay-feet.js';
 import { HitPose, hitTwist } from '../games/assets/cs/hit-pose.js';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Footprints } from '../games/assets/cs/footprints.js';
@@ -4269,6 +4271,98 @@ test('a helmet leads the shoulders, a leg hit bends the knees and a near miss on
   assert.ok(Math.hypot(pose.x,pose.z)<.156 && pose.dip<=.07 && Math.abs(pose.twist)<=.125);
   impact.reset();
   assert.equal(impact.sample(3.14),null);
+});
+
+function slopeLegs() {
+  const pair=()=>[new Object3D(),new Object3D()];
+  const root=new Object3D(),hips=new Object3D(),gait=new Gait(root,hips,pair(),pair(),pair());
+  root.add(hips);
+  for(const [i,l] of gait.legs.entries()) {
+    hips.add(l.upper);l.upper.add(l.lower);l.lower.add(l.boot);
+    l.upper.position.x=i?.095:-.095;
+    l.lower.position.y=-.44;l.boot.position.y=-.33;
+  }
+  gait.body={onGround:true,pos:root.position,radius:.36,height:1.8};
+  return {root,hips,gait,cover:new CoverPose()};
+}
+
+test('both boots straddle a ramp join in either direction without treating the deck as a wall',()=>{
+  const v=new Vector3();
+  for(const axis of [0,2]) for(const sign of [-1,1]) {
+    const w=new PhysicsWorld(),rig=slopeLegs(),{root,gait,cover}=rig;
+    const rect=(a,b)=>axis===0?[a,-2,b,2]:[-2,a,2,b];
+    const [x,z,X,Z]=rect(-3,3);
+    w.addBox(-12,-1,-12,12,0,12,{ground:true});
+    w.addRamp(x,z,X,Z,-.1,0,2.4,axis,sign);
+    const [u,t,U,T]=rect(sign>0?3:-8,sign>0?8:-3);
+    w.addBox(u,2.15,t,U,2.4,T);
+    for(const low of [true,false]) for(const yaw of [0,.8,Math.PI/2,Math.PI,-Math.PI/2]) {
+      gait.lowStance=low;
+      root.rotation.y=yaw;
+      for(const edge of [-3,3]) {
+        let last;
+        for(let j=-20;j<=20;j++) {
+          root.position.set(0,0,0).setComponent(axis,sign*(edge+j*.04));
+          root.position.y=w.groundAt(root.position.x,root.position.z,.36,3);
+          gait.body.groundCol=w._gcol;
+          cover.measure(w,rig,yaw);
+          assert.equal(cover.tuck,0);
+          gait.pose(0,0,1,cover);
+          const next=gait.legs.map(l=>{
+            let clearance=Infinity;
+            for(const side of [-.07,.07]) for(const depth of [-.18,-.04,.09]) {
+              l.boot.localToWorld(v.set(side,-.149,depth));
+              clearance=Math.min(clearance,v.y-w.groundAt(v.x,v.z,.00001,3));
+            }
+            assert.ok(clearance>-.006 && clearance<.042,'sole clearance '+clearance);
+            return l.boot.getWorldPosition(v).y;
+          });
+          if(last) for(let i=0;i<2;i++) assert.ok(Math.abs(last[i]-next[i])<.04,'ankle jumped');
+          last=next;
+        }
+      }
+    }
+  }
+});
+
+test('nearby ramps do not lift a body under a walkway or cancel a wall tuck',()=>{
+  const w=new PhysicsWorld(),rig=slopeLegs(),{root,gait,cover}=rig;
+  gait.body.groundCol=w.addBox(-6,-1,-6,6,0,6,{ground:true});
+  w.addRamp(-.1,-1,5,1,2.1,2.3,4,0,1);
+  w.addBox(-1,0,-.5,1,1.7,-.46);
+  cover.measure(w,rig,0);
+  assert.ok(cover.tuck>.9 && !cover.ramp);
+  gait.pose(0,0,0,cover);
+  assert.equal(gait.surface,0);
+  assert.equal(rig.hips.position.y,.92);
+  assert.equal(root.position.y,0);
+});
+
+test('a replay lifts only grounded soles and keeps the hip, boot pitch and recorded height',()=>{
+  const rig=slopeLegs(),{gait,root,hips}=rig;
+  const box=gait.body.groundCol={kind:0,maxY:0};
+  gait.pose(0,0);
+  const slots=[],nodes=[],actor={alive:true},a={},b={};
+  root.traverse(m=>nodes.push(m));
+  watchFeet(slots,actor,rig,nodes,0);
+  recordFeet(slots,a);recordFeet(slots,b);
+  box.maxY=-2;
+  root.position.y=-.055;
+  const leg=gait.legs[0],hip=hips.position.clone();
+  const rotation=leg.boot.getWorldQuaternion(new Quaternion());
+  const contact=()=>leg.boot.localToWorld(new Vector3(0,-.15,0)).y;
+  replayFeet(nodes,a,b);
+  assert.ok(Math.abs(contact())<1e-6);
+  assert.ok(rotation.angleTo(leg.boot.getWorldQuaternion(new Quaternion()))<1e-6);
+  assert.deepEqual(hips.position,hip);
+  gait.pose(0,0);
+  replayFeet(nodes,a,{...b,cuts:[{start:0,end:nodes.length}]});
+  assert.ok(contact()<-.05);
+  gait.body.onGround=false;recordFeet(slots,b);
+  replayFeet(nodes,a,b);
+  assert.ok(contact()<-.05);
+  gait.body.onGround=true;actor.alive=false;recordFeet(slots,b);
+  assert.equal(b.feet[0],null);
 });
 
 test('an uphill crouch keeps both boots planted while the knee pad clears the slope',()=>{

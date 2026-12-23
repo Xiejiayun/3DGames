@@ -14,6 +14,103 @@ function blendLimit(a,b,width) {
   return Math.min(a,b)-gap*gap/(4*width);
 }
 
+// Coordinates along the uphill axis, in world metres, with zero beneath
+// the moving body. A short flat landing can join two successive inclines.
+function begin(c,origin) {
+  const min=c.axis===0?c.minX:c.minZ, max=c.axis===0?c.maxX:c.maxZ;
+  return ((c.dir>0?min:max)-origin)*c.dir;
+}
+const span=c=>c.axis===0?c.maxX-c.minX:c.maxZ-c.minZ;
+
+// Keep segment lengths identical for live steps and replay corrections.
+export function bendLeg(upper,lower,forward,down) {
+  const distance=clamp(Math.hypot(forward,down),thigh-shin+.001,reach);
+  const angle=Math.atan2(forward,down)+Math.acos(clamp(
+    (thigh*thigh+distance*distance-shin*shin)/(2*thigh*distance),-1,1));
+  const bend=-Math.acos(clamp((distance*distance-thigh*thigh-shin*shin)/(2*thigh*shin),-1,1));
+  upper.rotation.set(angle,0,0);
+  lower.rotation.set(bend,0,0);
+  return angle+bend;
+}
+
+class RampJoin {
+  read(a,b,root,body) {
+    const origin=a.axis===0 ? body.pos.x : body.pos.z;
+    this.start=begin(a,origin);
+    this.length=span(a);
+    this.base=a.yLow;
+    this.grade=(a.yHigh-a.yLow)/this.length;
+    this.link=!!b;
+    if(this.link) {
+      this.next=begin(b,origin);
+      this.length2=span(b);
+      this.grade2=(b.yHigh-b.yLow)/this.length2;
+    }
+    this.height=this.at(0);
+    this.vertical=root.scale.y;
+    this.scale=a.dir*(a.axis===0 ? root.scale.x : root.scale.z);
+    this.slope=(this.at(.18)-this.at(-.18))/.36;
+    // A kneeling patrol has one knee behind the pelvis. The heel can
+    // already be on the rising surface while the hips are over the flat.
+    this.rise=Math.max(this.at(.43)-this.height,this.height-this.at(-.43))/.43;
+    return this.scale*this.slope/this.vertical;
+  }
+
+  at(u) {
+    let h=this.base+this.grade*clamp(u-this.start,0,this.length);
+    if(this.link) h+=this.grade2*clamp(u-this.next,0,this.length2);
+    return h;
+  }
+
+  // Project the sole onto the ramp axis, including its lateral width.
+  // At the base both ends bridge the bend. At a crest the middle of
+  // the sole must also clear the break between the two planes.
+  fit(leg,shift,side,ahead) {
+    const u=shift+side*leg.upper.position.x+ahead*leg.forward;
+    leg.foot=u;
+    this.ahead=ahead;
+    this.hipFloor=this.height+this.slope*shift;
+    const toe=leg.toe;
+    let pitch=leg.pitch,roll=leg.roll,level;
+    for(let i=0;i<2;i++) {
+      const sp=Math.sin(pitch),cp=Math.cos(pitch),sr=Math.sin(roll),cr=Math.cos(roll);
+      const sole=u+ankle*(side*sr+ahead*cr*sp);
+      const fore=ahead*cp,half=.078*Math.abs(side*cr-ahead*sr*sp);
+      const lo=sole+Math.min(-.096*fore,.183*fore)-half;
+      const hi=sole+Math.max(-.096*fore,.183*fore)+half;
+      const floor=this.at(lo),grade=(this.at(hi)-floor)/Math.max(.0001,hi-lo);
+      const tilt=Math.atan(grade*ahead/this.vertical);
+      pitch=tilt+toe;
+      roll=Math.atan(grade*side*Math.cos(tilt)/this.vertical);
+      let h=floor+(u-lo)*grade;
+      const crest=this.start+this.length;
+      if(crest>lo && crest<hi) h=Math.max(h,this.at(crest)+(u-crest)*grade);
+      const offset=(ankle*Math.cos(toe)-.18*Math.sin(toe))/Math.cos(tilt)/Math.cos(roll);
+      level=(h-this.hipFloor)/this.vertical+offset+leg.lift;
+    }
+    leg.pitch=pitch;
+    leg.roll=roll;
+    leg.y=level;
+    return level+Math.sqrt(Math.max(0,reach*reach-leg.forward*leg.forward));
+  }
+
+  // Near a bend the ankle and the kneepad may be on different planes.
+  // Start at full forward reach and refine the shin's required elevation
+  // as the knee moves back towards the ankle.
+  knee(leg) {
+    const radius=.134,half=radius*Math.abs(this.scale);
+    let cosine=0;
+    for(let i=0;i<4;i++) {
+      const u=leg.foot+.30*this.ahead*Math.sqrt(1-cosine*cosine);
+      const h=this.at(u);
+      const rise=Math.max(this.at(u+half)-h,h-this.at(u-half))/this.vertical;
+      const support=(h-this.hipFloor)/this.vertical+Math.hypot(radius,rise);
+      cosine=clamp((support-leg.y)/.30,-1,1);
+    }
+    return -Math.acos(cosine);
+  }
+}
+
 class Leg {
   constructor(upper,lower,boot) {
     this.upper=upper;
@@ -39,6 +136,8 @@ class Leg {
     const forward=this.forward=T.MathUtils.lerp(step*pace,folded,kneel);
     const toe=T.MathUtils.lerp(-.5*arc*(1-progress)*pace,left || low ? 0 : -.78*(1-tuck),kneel);
     const lift=low && kneel ? .025*arc*pace : (.105+.145*run)*arc**1.55*pace*(1-kneel);
+    this.toe=toe;
+    this.lift=lift;
     // The sole rolls off its front edge when the ankle is raised.
     const pitch=Math.atan(grade);
     this.pitch=pitch+toe;
@@ -64,11 +163,11 @@ class Leg {
   // Minimum rearward pelvic shift for the front of the knee pad to
   // clear the incline. Hold the boot fixed and solve where a thigh of
   // fixed length meets the limiting shin angle along the ramp.
-  setback(hip,grade,across,slope) {
+  setback(hip,grade,across,slope,join) {
     const span=Math.sqrt(1+grade*grade);
     const rise=this.y-grade*this.forward-across*this.upper.position.x;
     const pad=.134*Math.sqrt(1+slope*slope);
-    const beta=Math.atan(grade)-Math.acos(clamp((pad-rise)/(.30*span),-1,1));
+    const beta=join ? join.knee(this) : Math.atan(grade)-Math.acos(clamp((pad-rise)/(.30*span),-1,1));
     const x=this.forward-shin*Math.sin(beta),y=this.y+shin*Math.cos(beta)-hip;
     const room=thigh*thigh-x*x-y*y;
     if(room<=0) return 0;
@@ -77,14 +176,8 @@ class Leg {
   }
 
   solve(hip) {
-    const down=hip-this.y;
-    const distance=clamp(Math.hypot(this.forward,down),thigh-shin+.001,reach);
-    const angle=Math.atan2(this.forward,down)+Math.acos(clamp(
-      (thigh*thigh+distance*distance-shin*shin)/(2*thigh*distance),-1,1));
-    const bend=-Math.acos(clamp((distance*distance-thigh*thigh-shin*shin)/(2*thigh*shin),-1,1));
-    this.upper.rotation.set(angle,0,0);
-    this.lower.rotation.x=bend;
-    this.boot.rotation.set(this.pitch-angle-bend,0,this.roll);
+    const angle=bendLeg(this.upper,this.lower,this.forward,hip-this.y);
+    this.boot.rotation.set(this.pitch-angle,0,this.roll);
   }
 }
 
@@ -93,11 +186,13 @@ export class Gait {
     this.root=root;
     this.hips=hips;
     this.legs=upper.map((joint,i)=>new Leg(joint,lower[i],boots[i]));
+    this.join=new RampJoin();
     this.reset();
   }
 
   reset() {
     this.airTime=this.fold=this.compress=this.impact=0;
+    this.surface=this.nextRamp=null;
     this.sink=0;
     this.recovery=1;
     this.takeoff=0;
@@ -149,8 +244,17 @@ export class Gait {
     const {root,hips,body,shadow}=this;
     if(this.airTime) { phase=this.launchPhase; speed=this.travel; }
     const floor=body?.onGround && body.groundCol;
+    this.surface=floor ? cover?.ramp || (floor.kind===1 ? floor : floor.maxY) : null;
+    this.nextRamp=cover?.link || null;
+    if(this.nextRamp && this.nextRamp.yLow<this.surface?.yLow)
+      [this.surface,this.nextRamp]=[this.nextRamp,this.surface];
     let offset=0, dx=0, dz=0;
-    if(floor?.kind===1) {
+    const join=floor && cover?.ramp && this.join;
+    if(join) {
+      const slope=join.read(this.surface,this.nextRamp,root,body);
+      if(cover.ramp.axis===0) dx=slope; else dz=slope;
+      offset=(join.height-body.pos.y)/root.scale.y;
+    } else if(floor?.kind===1) {
       const span=floor.axis===0 ? floor.maxX-floor.minX : floor.maxZ-floor.minZ;
       const gradient=floor.dir*(floor.yHigh-floor.yLow)/span;
       if(floor.axis===0) dx=gradient; else dz=gradient;
@@ -170,19 +274,27 @@ export class Gait {
     // Bend the knees under a hit without moving the feet or adding a
     // second full compression on top of a hard landing.
     const relax=(.04*this.fold+Math.min(.15,this.compress+(floor?dip:0)))*(1-kneel);
-    const left=this.legs[0].place(phase,speed,kneel,true,grade,across,this.lowStance,tuck,room,this);
-    const right=this.legs[1].place(phase,speed,kneel,false,grade,across,this.lowStance,tuck,room,this);
-    const standing=.92-(this.lowStance ? .62 : .36-.18*slope)*kneel;
+    let left=this.legs[0].place(phase,speed,kneel,true,grade,across,this.lowStance,tuck,room,this);
+    let right=this.legs[1].place(phase,speed,kneel,false,grade,across,this.lowStance,tuck,room,this);
+    hips.position.x=cover?.shiftX??0;
+    hips.position.z=Math.max(.115*(cover?.back??0)*kneel,cover?.shiftZ??0)+(this.lowStance ? .115*kneel : 0);
+    if(join) {
+      const x=cover.ramp.axis===0, s=Math.sin(root.rotation.y),c=Math.cos(root.rotation.y);
+      const shift=join.scale*((x?c:-s)*hips.position.x+(x?s:c)*hips.position.z);
+      const side=join.scale*(x?cs:-sn),ahead=-join.scale*(x?sn:cs);
+      left=join.fit(this.legs[0],shift,side,ahead);
+      right=join.fit(this.legs[1],shift,side,ahead);
+    }
+    const incline=join ? Math.max(slope,join.rise*Math.abs(join.scale)/join.vertical) : slope;
+    const standing=.92-(this.lowStance ? .62 : .36-.18*incline)*kneel;
     const moving=Math.min(1,speed/1.3)*(1-kneel)*(.25+.75*room)*(1-this.fold);
     const hip=(moving>0 ? blendLimit(standing-.027*moving,
       blendLimit(left,right,.1*moving)-.008*moving,.1*moving) : Math.min(standing,left,right))-relax;
     // Cover and crouching shift the pelvis in root space. On a ramp the
     // ground underneath that offset can be several centimetres higher.
-    hips.position.x=cover?.shiftX??0;
-    hips.position.z=Math.max(.115*(cover?.back??0)*kneel,cover?.shiftZ??0)+(this.lowStance ? .115*kneel : 0);
-    if(this.lowStance && floor && kneel>0) {
-      const slide=Math.max(this.legs[0].setback(hip,grade,across,slope),
-        this.legs[1].setback(hip,grade,across,slope));
+    if((this.lowStance || join) && floor && kneel>0) {
+      const slide=Math.max(this.legs[0].setback(hip,grade,across,slope,join),
+        this.legs[1].setback(hip,grade,across,slope,join));
       if(slide) {
         hips.position.x+=Math.sin(hips.rotation.y)*slide;
         hips.position.z+=Math.cos(hips.rotation.y)*slide;

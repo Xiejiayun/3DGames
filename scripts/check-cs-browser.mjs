@@ -14,7 +14,7 @@ import { checkStreaming } from './check-cs-streaming.mjs';
 import { checkBoot } from './check-cs-boot.mjs';
 import { checkSignal, checkSignalHazards, checkSignalCover, checkSignalLane } from './check-cs-signal.mjs';
 import { checkProgress } from './check-cs-progress.mjs';
-import { checkGait, checkFlight } from './check-cs-gait.mjs';
+import { checkGait, checkRampSteps, checkFlight } from './check-cs-gait.mjs';
 import { checkFalls } from './check-cs-fall.mjs';
 import { checkCoverPose } from './check-cs-cover.mjs';
 import { checkSearch } from './check-cs-search.mjs';
@@ -96,6 +96,7 @@ try {
   report.sights = await checkSights(page);
   report.rescue = await checkRescue(page);
   report.gait = await checkGait(page);
+  report.rampSteps = await checkRampSteps(page);
   report.airborne = await checkFlight(page);
   report.falls = await checkFalls(page);
   report.landingAudio = await checkLandingAudio(page);

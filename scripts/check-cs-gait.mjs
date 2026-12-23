@@ -63,6 +63,89 @@ export async function checkGait(page) {
   return report;
 }
 
+// Walk both sides of each join on the shipped meshes, including the
+// narrow tread between the two ramps on the wharf.
+export async function checkRampSteps(page) {
+  const result=await page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT,T=await import('three');
+    const {mode}=g,site=g.map.key,{fallback}=g.input;
+    const out={edges:0,steps:0,lowest:1,highest:0,bounces:0};
+    const v=new T.Vector3();
+    try {
+      g.input.fallback=true;
+      g.setMode('classic');
+      for(const key of ['pier','souk','summit']) {
+        await g.setSite(key);g.start();g.step(.01);
+        const w=g.world,guest=g.rescue.people[0];
+        const rigs=[g.player.avatar.rig,g.enemies.list[0].rig,guest.actor];
+        if(key==='pier') {
+          for(const x of [-19.11,-19.075,-19.05,-19.025,-18.99]) {
+            const top=w.groundAt(x,16.27,.0001,5.4);
+            if(Math.abs(top-5.2)>.01) throw Error('Open ramp joint at '+x);
+            let first;
+            g.grenades.simulate(x,5.8,16.27,0,-1,0,.5,(q,bounce)=>{
+              if(bounce && first==null) first=q.y;
+            });
+            if(Math.abs(first-top-g.grenades.R)<.01) out.bounces++;
+          }
+        }
+        for(const c of w.cols.filter(c=>c.kind===1)) for(const end of [0,1]) {
+          const x=(c.dir>0)===!!end?c.maxX:c.minX,z=(c.minZ+c.maxZ)/2,top=end?c.yHigh:c.yLow;
+          const floor=w.cols.filter(o=>o.minX<x+1.8 && o.maxX>x-1.8 && o.minZ<z && o.maxZ>z &&
+            Math.abs(w.hAt(o,x,z)-top)<.02);
+          for(const rig of rigs) {
+            const {root,gait}=rig,body=gait.body,cover=rig.cover||guest.cover;
+            const meshes=gait.legs.flatMap(l=>[l.boot,l.lower].map(o=>o.isMesh?o:o.children[0]));
+            gait.reset();gait.hips.rotation.set(0,0,0);
+            for(const facing of [-1,1]) for(const [kneel,phase,speed] of [[0,0,0],[.85,3.4,2],[1,0,0]]) {
+              root.rotation.set(0,-facing*c.dir*Math.PI/2,0);
+              let last;
+              for(let j=-16;j<=16;j++) {
+                const px=x+j*.045;
+                const h=w.groundAt(px,z,body.radius,top+.53);
+                body.pos.set(px,h,z);body.groundCol=w._gcol;body.onGround=true;
+                root.position.copy(body.pos);
+                cover.measure(w,rig,root.rotation.y);
+                gait.pose(phase,speed,kneel,cover,.04);
+                root.updateMatrixWorld(true);
+                const ankles=[];
+                for(const [i,mesh] of meshes.entries()) {
+                  const pos=mesh.geometry.attributes.position;
+                  let low=Infinity;
+                  for(let k=0;k<pos.count;k+=5) {
+                    v.fromBufferAttribute(pos,k).applyMatrix4(mesh.matrixWorld);
+                    for(const s of floor) if(s.minX-1e-5<=v.x && v.x<=s.maxX+1e-5)
+                      low=Math.min(low,v.y-w.hAt(s,v.x,v.z));
+                  }
+                  out.lowest=Math.min(out.lowest,low);
+                  if(!(i%2)) {
+                    if(!speed) out.highest=Math.max(out.highest,low);
+                    const y=mesh.matrixWorld.elements[13];
+                    if(last && Math.abs(y-last[i/2])>.055) throw Error('Ankle jump at '+[key,px,mesh.name,y,last[i/2]]);
+                    ankles.push(y);
+                  }
+                }
+                last=ankles;out.steps++;
+              }
+            }
+          }
+          out.edges++;
+        }
+        g.pause();g.toMenu();
+      }
+    } finally {
+      if(g.state==='playing') g.pause();
+      if(g.state!=='menu') g.toMenu();
+      g.setMode(mode);await g.setSite(site);g.input.fallback=fallback;
+    }
+    return out;
+  });
+  assert.equal(result.edges,28);
+  assert.equal(result.bounces,5);
+  assert.ok(result.lowest>-.005 && result.highest<.039,JSON.stringify(result));
+  return result;
+}
+
 // Exercise the articulated legs on real models. Hold position relative to
 // the test wall so a moving stride can be checked throughout the whole arc.
 export async function checkFlight(page) {

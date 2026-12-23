@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { SmokeVolumes, smokeBlocks } from './smoke.js';
 import { ReplayCamera } from './replay-camera.js';
+import { Headroom, projectView } from './camera-settings.js';
 import { FlightTrace } from './replay-flight.js';
 import { sizeLanding } from './throw-field.js';
 import { tracerHead } from './replay-tracer.js';
@@ -137,6 +138,7 @@ export class ReplayWorld {
       this.rings={pin:clone(field.pin),edge:clone(field.edge),marks:field.marks.map(clone)};
     }
     this.body={pos:this.hero.position,radius:tape.radius};
+    this.headroom=new Headroom();
     for(const light of game.vmScene.children) if(light.isLight) {
       const clone=light.clone();
       view.add(clone);
@@ -396,7 +398,16 @@ export class ReplayWorld {
     if(this.plates) this.plates.seek(a.plateMarks,T.MathUtils.lerp(a.plateTime,b.plateTime,t));
     camera.aspect=g.camera.aspect;
     camera.fov=T.MathUtils.lerp(a.fov,b.fov,t);
-    camera.updateProjectionMatrix();
+    // Two clear poses can interpolate through a thin canopy as the
+    // player ducks. Keep the recorded sight line at the exact shot frame.
+    const height=Math.min(a.height,b.height),room=this.headroom;
+    if(a.lowRoof || b.lowRoof) {
+      origin.copy(camera.position).y=this.hero.position.y;
+      room.measure(this.collision,origin,this.body.radius,height);
+      if(t>0 && t<1 && a.alive && room.tight)
+        camera.position.y=Math.min(camera.position.y,origin.y+room.limit+.008);
+    } else room.reset();
+    projectView(camera,room.tight);
     const foe=orbit?.enabled && orbit.shooter>=0 ? this.actors[orbit.shooter] : null;
     const nearHero=foe?.userData.replayAlly && !foe.visible;
     if(nearHero) foe.visible=true;

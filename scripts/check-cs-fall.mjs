@@ -128,3 +128,66 @@ export async function checkFalls(page) {
   assert.equal(report.reset,report.stances);
   return report;
 }
+
+// A fatal hit can interrupt a step, a landing and a burst on the same
+// tick. Exercise both motion preferences through a full reinforcement.
+export async function checkFallingView(page) {
+  const result=await page.evaluate(async()=>{
+    const T=await import('three'),g=MIDNIGHT_PORT,p=g.player,b=p.body,w=g.weapons,c=g.camera;
+    const prev={mode:g.mode,motion:g.reduceMotion.mode,aspect:c.aspect,fov:g.viewSettings.fov,
+      onDeath:g.onPlayerDeath,sound:g.sound.ready};
+    const point=new T.Vector3(),out={falls:0,planes:0,revives:0};
+    const check=(ok,label)=>{if(!ok) throw Error('falling view: '+label);};
+    g.setMode('signal');g.beginLevel(1,'new');g.state='playing';
+    const world=g.world;
+    try {
+      g.onPlayerDeath=()=>{};
+      g.sound.ready=false;
+      g.viewSettings.fov=100;
+      const terrain=new world.constructor();
+      terrain.addBox(-8,-1,-8,8,0,8,{ground:true});
+      for(const aspect of [9/16,4]) for(const hz of [25,60,144])
+        for(const motion of ['system','reduced']) {
+          g.world=terrain;g.reduceMotion.mode=motion;
+          p.reset(false);w.resetTransient();
+          c.aspect=aspect;c.fov=55;
+          b.pos.set(0,0,0);terrain.moveBody(b,0);
+          p.moving=p.sprinting=true;p.speed=8;p.bobAmp=w.sprintBlend=1;
+          p.stepOff=-.43;p.landDip=.17;
+          p.addRecoil(2,.6,g.time-.04);
+          w.updateFov();p.applyCamera();
+          p.takeDamage(150,'bullet',point.set(2,1,1),'guard','ar');
+          check(!p.alive && !p.sprinting && !p.moving,'kept sprinting');
+          for(let j=1;j<=2*hz;j++) {
+            g.time+=1/hz;p.update(1/hz);w.update(1/hz);
+            for(const x of [-1,1]) for(const y of [-1,1]) {
+              point.set(x,y,-1).unproject(c);
+              check(point.y>0,'floor crossed at '+[aspect,motion,hz,j]);
+              out.planes++;
+            }
+            if(j>=hz) {
+              const rest=Math.max(p.shake,p.landDip,p.bobAmp,Math.abs(p.stepOff),w.sprintBlend,
+                Math.abs(p.recP),Math.abs(p.recY));
+              check(rest<.001,'movement after impact '+rest);
+            }
+          }
+          check(Math.abs(c.fov-100)<.011,'sprint FOV');
+          check(Math.abs(c.position.y-(g.reduceMotion.matches?1.64:.32))<.002,'eye height');
+          out.falls++;
+          g.world=world;g.signal.revive();
+          check(p.alive && !p.headroom.tight && !p.deathT && p.eye.distanceTo(c.position)<.001 &&
+            Math.abs(c.position.y-b.pos.y-1.64)<.001,'respawn');
+          out.revives++;
+        }
+    } finally {
+      g.world=world;g.onPlayerDeath=prev.onDeath;g.sound.ready=prev.sound;
+      g.reduceMotion.mode=prev.motion;g.viewSettings.fov=prev.fov;c.aspect=prev.aspect;
+      g.pause();g.toMenu();g.setMode(prev.mode);g.resize();
+    }
+    return out;
+  });
+  assert.equal(result.falls,12);
+  assert.equal(result.revives,result.falls);
+  assert.equal(result.planes,4*2*4*(25+60+144));
+  return result;
+}

@@ -20,6 +20,19 @@ function extension(axis,min,max,grip) {
   return Math.max(corner.dot(axis)+.012,grip.dot(axis)+.103);
 }
 
+// A raised rifle can reach a beam before the player ducks under it.
+// Project the full barrel sweep on the horizontal plane, including the
+// offset from the shoulder. Allow the sights to rise past the beam's end.
+function beamHeight(box,length,sx,cz,offset) {
+  const x=shoulder.x+cz*offset,z=shoulder.z-sx*offset;
+  const endX=x-sx*length,endZ=z-cz*length;
+  const span=.5*(Math.abs(cz)*(box.maxX-box.minX)+Math.abs(sx)*(box.maxZ-box.minZ));
+  const across=((box.minX+box.maxX)*.5-x)*cz-((box.minZ+box.maxZ)*.5-z)*sx;
+  const gap=Math.max(box.minX-Math.max(x,endX),Math.min(x,endX)-box.maxX,
+    box.minZ-Math.max(z,endZ),Math.min(z,endZ)-box.maxZ,Math.abs(across)-span);
+  return box.minY+length*smoothstep(gap,.13,.32);
+}
+
 // Lowest shoulder angle that clears the surface supporting the feet.
 // On a ledge the lip can limit the barrel before the muzzle does.
 function floorPitch(floor,length,sx,cz,offset) {
@@ -75,14 +88,16 @@ function liftBarrel(floor,gun,arms,spine,end) {
 export class CoverPose {
   constructor() {
     this.faces=[];
+    this.beams=[];
   }
 
   measure(world,rig,yaw) {
-    this.measureAt(world,rig.root,rig.gait.body,yaw,rig.held==='knife');
+    this.measureAt(world,rig.root,rig.gait.body,yaw,rig.held==='knife',rig.gait.lowStance);
   }
 
-  measureAt(world,root,b,yaw,blade=false) {
+  measureAt(world,root,b,yaw,blade=false,player=false) {
     this.count=0;
+    this.beams.length=0;
     this.step=1;
     this.tuck=0;
     this.back=0;
@@ -98,6 +113,7 @@ export class CoverPose {
     // available to the wrist until the visible shoulders have settled.
     const reach=blade ? 1.9 : b.height+.1;
     const overhead=blade ? b.radius : .45;
+    const duck=player && !blade && b.height<1.25;
     if(b.onGround) this.floor=b.groundCol;
     const radius=1.65;
     const cols=world._query(p.x-radius,p.z-radius,p.x+radius,p.z+radius);
@@ -123,7 +139,16 @@ export class CoverPose {
       if(continuesRamp(this.floor,c,p)) continue;
       const x=clamp(p.x,c.minX,c.maxX)-p.x, z=clamp(p.z,c.minZ,c.maxZ)-p.z;
       const distance=Math.hypot(x,z);
-      if(c.minY>=p.y+b.height-.01 && distance<overhead) this.ceiling=Math.min(this.ceiling,c.minY);
+      if(c.minY>=p.y+b.height-.01) {
+        if(duck) {
+          // At a wall the muzzle can swivel to either shoulder. Clear
+          // the space around the elbows as well as the forward sweep.
+          if(distance<.66) this.ceiling=Math.min(this.ceiling,c.minY+1.35*smoothstep(distance,.44,.66));
+          if(distance>.44 && distance<radius) this.beams.push(c);
+          continue;
+        }
+        if(distance<overhead) this.ceiling=Math.min(this.ceiling,c.minY);
+      }
       if(distance>radius || distance<.001) continue;
       const min=c.minY-p.y, max=world.hAt(c,p.x+x,p.z+z)-p.y;
       if(max<.08) continue;
@@ -190,7 +215,7 @@ export class CoverPose {
     const {arms,spine,support,root}=rig, gun=support.gun;
     const pitch=arms.rotation.x+spine.rotation.x;
     const low=this.floor && support.magazine && pitch<-.1;
-    if(!gun.visible || (!this.count && !low && !Number.isFinite(this.ceiling))) {
+    if(!gun.visible || (!this.count && !low && !this.beams.length && !Number.isFinite(this.ceiling))) {
       this.carry=0;
       return;
     }
@@ -201,6 +226,12 @@ export class CoverPose {
     shoulder.setFromMatrixPosition(arms.matrixWorld);
     const e=spine.matrixWorld.elements;
     const yaw=Math.atan2(e[8],e[10]), sx=Math.sin(yaw), cz=Math.cos(yaw);
+    if(this.beams.length) {
+      const angle=yaw+arms.rotation.y;
+      const dx=Math.sin(angle),dz=Math.cos(angle);
+      for(const c of this.beams)
+        this.ceiling=Math.min(this.ceiling,beamHeight(c,length,dx,dz,gun.position.x*root.scale.x));
+    }
     let required=low ? floorPitch(this.floor,length,sx,cz,gun.position.x*root.scale.x) : -Infinity;
     let side=0;
     for(let i=0;i<this.count;i++) {

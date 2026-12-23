@@ -27,6 +27,7 @@ import { clipMuzzle, flashGain, SupportArm } from '../games/assets/cs/weapon-pos
 import { CylinderGeometry, InstancedMesh, MeshBasicMaterial, Object3D, PerspectiveCamera, PointLight, Quaternion, Scene, Vector3 } from 'three';
 import { Gait, FootContact, landingCompression, stepLength } from '../games/assets/cs/gait.js';
 import { CoverPose } from '../games/assets/cs/cover-pose.js';
+import { Headroom, projectView } from '../games/assets/cs/camera-settings.js';
 import { watchFeet, recordFeet, replayFeet } from '../games/assets/cs/replay-feet.js';
 import { HitPose, hitTwist } from '../games/assets/cs/hit-pose.js';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
@@ -2200,6 +2201,93 @@ test('equal fuses keep their order through Float32 playback and the three-warnin
   const live=directions(items,eye);
   assert.equal(live.length,3);
   assert.deepEqual(directions(items.map(round),round(eye)),live);
+});
+
+test('head clearance lowers the body before the eye and releases both at the lip',()=>{
+  const world=new PhysicsWorld(), feet=new Vector3(0,2,0), room=new Headroom();
+  world.addBox(-3,1,-3,3,2,3,{ground:true});
+  world.addBox(-1,3.2,-2,1,3.7,0);
+  world.addBox(-1,2.2,0,1,2.9,.1); // the face of a rail, not a roof
+  const measure=(z,height=1.15)=>{
+    feet.z=z;
+    room.measure(world,feet,.36,height);
+  };
+  measure(.65);
+  assert.equal(room.kneel,0);
+  assert.equal(room.tight,false);
+  measure(.495);
+  assert.ok(room.kneel>.49 && room.kneel<.51);
+  assert.equal(room.tight,false);
+  measure(.361);
+  assert.equal(room.kneel,1);
+  assert.equal(room.tight,false);
+  let last=Infinity;
+  for(let step=36;step>=0;step--) {
+    measure(step/100);
+    assert.ok(room.limit<=last);
+    last=room.limit;
+  }
+  assert.ok(Math.abs(room.limit-1)<1e-9);
+  measure(.361,1.8);
+  assert.equal(room.kneel,0);
+  assert.equal(room.tight,false);
+  measure(-.5);
+  room.reset();
+  assert.equal(room.limit,Infinity);
+  assert.equal(room.kneel,0);
+});
+
+test('a rolled near plane stays inside the body across zoom, portrait and ultrawide views',()=>{
+  const cam=new PerspectiveCamera(84,16/9,.07,1500);
+  const point=new Vector3();
+  for(const aspect of [9/16,16/9,32/9,4]) for(const fov of [18,54,84,100,104])
+    for(const low of [true,false]) {
+      cam.fov=fov;cam.aspect=aspect;
+      cam.rotation.set(.71,1.33,.95);
+      cam.updateMatrixWorld();
+      projectView(cam,low);
+      assert.equal(cam.fov,fov);
+      assert.equal(cam.far,1500);
+      assert.ok(cam.near>0 && cam.near<=.07);
+      for(const u of [-1,1]) for(const v of [-1,1]) {
+        point.set(u,v,-1).unproject(cam);
+        assert.ok(point.length()<=(low?.14:.28)+1e-9);
+      }
+      point.set(0,1,-1).applyMatrix4(cam.projectionMatrixInverse);
+      assert.ok(Math.abs(-point.z-cam.near)<1e-9);
+      assert.ok(Math.abs(point.y/cam.near-Math.tan(fov*Math.PI/360))<1e-9);
+    }
+  cam.fov=84;cam.aspect=16/9;
+  projectView(cam);
+  assert.equal(cam.near,.07);
+});
+
+test('entering and leaving a beam holds just the body, without shortening the twelve second tape',()=>{
+  const tape=new ReplayTape(),hero=new Scene(),camera=new PerspectiveCamera(),hand=new Scene();
+  const player={alive:true,body:{height:1.8,radius:.36},avatar:{update:()=>({root:hero})},
+    headroom:new Headroom(),health:100,yaw:0};
+  const g={camera,weapons:{root:hand,scopeK:0},player,signal:{allies:[]},enemies:{list:[]},
+    manifest:{group:new Scene()},map:{drums:[]},grenades:{clouds:[],list:[]},time:0};
+  tape.start(g);
+  const targets=tape.nodes.map(()=>new Scene());
+  function stand(time,up,near=true) {
+    g.time=time;
+    camera.position.y=hand.position.y=1+time;
+    hero.position.y=up?1:0;
+    player.body.height=up?1.8:1.15;
+    player.headroom.kneel=Number(!up && near);
+    tape.record(g);
+  }
+  stand(0,true); stand(.05,false); stand(.1,true); stand(.15,false,false);
+  for(const [at,value] of [[.025,1],[.05,0],[.075,0],[.1,1],[.125,.5],[.025,1]]) {
+    tape.sample(at,targets);
+    for(const node of [camera,hand]) assert.ok(Math.abs(targets[tape.nodes.indexOf(node)].position.y-(1+at))<1e-5);
+    assert.ok(Math.abs(targets[tape.nodes.indexOf(hero)].position.y-value)<1e-5);
+  }
+  for(let i=37;i<=240*16;i++) stand(i/240,i%2===0);
+  assert.equal(tape.count,tape.capacity);
+  assert.equal(tape.duration,12);
+  assert.ok(tape.end>15.94);
 });
 
 test('seeking over simultaneous explosions removes only their sources at the hit time',()=>{

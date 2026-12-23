@@ -1234,7 +1234,7 @@ import { HitPose, hitTwist } from './assets/cs/hit-pose.js';
 import { CoverPose } from './assets/cs/cover-pose.js';
 import { PlayerPose } from './assets/cs/player-pose.js';
 import { movePlayer, Recoil, recoverSpread } from './assets/cs/handling.js';
-import { CameraSettings } from './assets/cs/camera-settings.js';
+import { CameraSettings, Headroom, projectView } from './assets/cs/camera-settings.js';
 import { Reticle, showHit } from './assets/cs/reticle.js';
 import { BLAST, BlastIndicators, blastExposure, actorBlast, blastFlash } from './assets/cs/blast-warnings.js';
 import { clearLights, lightMuzzle, MUZZLE_TIME, PLAYER_FLASH_TIME, playerFlash, transmission } from './assets/cs/combat-lights.js';
@@ -6307,6 +6307,7 @@ class Player {
     this.routeFeet = new THREE.Vector3();
     this.hitPose = new HitPose();
     this.avatar = new PlayerPose(this,poseRig);
+    this.headroom=new Headroom();
     this.recoil = new Recoil();
     this.reset();
   }
@@ -6329,6 +6330,8 @@ class Player {
     this.shield = 0;
     if (!keepGear) { this.armor = 0; this.cash = P.startCash; }
     this.crouching = false; this.sprinting = false; this.moving = false;
+    if(this.headroom.tight) projectView(this.game.camera);
+    this.headroom.reset();
     this.eyeH = P.eyeStand; this.stepOff = 0; this.tilt = 0;
     this.landStart=this.landPeak=this.landDip=0; this.landedAt=-Infinity;
     this.recoil.reset();
@@ -6357,7 +6360,7 @@ class Player {
   get recP() { return this.recoil.pitch; }
   get crouchBlend() {
     const P=CFG.player;
-    return clamp((P.eyeStand-this.eyeH)/(P.eyeStand-P.eyeCrouch),0,1);
+    return Math.max(this.crouching ? this.headroom.kneel : 0,clamp((P.eyeStand-this.eyeH)/(P.eyeStand-P.eyeCrouch),0,1));
   }
   get recY() { return this.recoil.yaw; }
   addRecoil(v, h, time) { this.recoil.kick(time, v * DEG, h * DEG); }
@@ -6381,11 +6384,28 @@ class Player {
     return this.loud > 22 ? 3 : this.loud > 9.5 ? 2 : this.loud > 0.5 ? 1 : 0;
   }
 
+  // The falling camera keeps moving after control stops. Settle the
+  // last step, sprint, recoil and impact instead of freezing the offsets
+  // at the height and speed of the fatal hit.
+  settleView(dt) {
+    const b=this.body, time=this.game.time;
+    if(b.lift) this.stepOff=clamp(this.stepOff-b.lift,-.7,.7);
+    this.stepOff=damp(this.stepOff,0,13,dt);
+    this.landDip=this.alive ? landingCompression(time-this.landedAt,this.landStart,this.landPeak)
+      : damp(this.landDip,0,12,dt);
+    const target=this.alive && b.onGround ? clamp(this.speed/CFG.player.sprint,0,1) : 0;
+    this.bobAmp=damp(this.bobAmp,target,9,dt);
+    this.recoil.sample(time);
+    if(this.alive) this.bob=this.avatar.viewPhase(dt);
+    this.shake=Math.max(0,this.shake-dt*1.9);
+  }
+
   update(dt, dragX, dragY) {
     const g = this.game, inp = g.input, b = this.body, P = CFG.player, W = g.weapons;
     if (!this.alive) {
       this.deathT += dt;
       slideBody(g.world,b,this.deathT,dt);
+      this.settleView(dt);
       const still=g.reduceMotion.matches;
       this.eyeH = damp(this.eyeH, still ? this.eyeH : .32, 5, dt);
       this.tilt = damp(this.tilt, still ? 0 : g.signalMode ? .36 : .95, 4, dt);
@@ -6439,8 +6459,6 @@ class Player {
     const fromX=b.pos.x, fromZ=b.pos.z;
     movePlayer(g.world,b,wx*speed,wz*speed,acc,dt,this.shield>0 ? null : g.enemies.list);
     if(g.rangeMode) g.range.round.constrain(b);
-    if (b.lift !== 0) this.stepOff = clamp(this.stepOff - b.lift, -0.7, 0.7);
-    this.stepOff = damp(this.stepOff, 0, 13, dt);
     if (b.landed > 3) {
       const F = CFG.fall, drop = (b.landed * b.landed) / (2 * CFG.gravity);
       this.landedAt=g.time; this.landStart=this.landDip; this.landPeak=Math.min(.24,b.landed*.011);
@@ -6454,7 +6472,6 @@ class Player {
       }
       this.noise(landingRadius(drop), 'thud');
     }
-    this.landDip=landingCompression(g.time-this.landedAt,this.landStart,this.landPeak);
     this.tiltKick = damp(this.tiltKick, 0, 5, dt);
 
     const Y = g.map.bounds;
@@ -6463,8 +6480,6 @@ class Player {
     }
 
     this.speed = Math.hypot(b.vel.x, b.vel.z);
-    const targetAmp = b.onGround ? clamp(this.speed / P.sprint, 0, 1) : 0;
-    this.bobAmp = damp(this.bobAmp, targetAmp, 9, dt);
     if (b.onGround && this.speed > 0.6) {
       const travel=Math.hypot(b.pos.x-fromX,b.pos.z-fromZ);
       // AI hearing uses distance travelled, independent of stance changes
@@ -6479,9 +6494,7 @@ class Player {
 
     this.eyeH = damp(this.eyeH, this.crouching ? P.eyeCrouch : P.eyeStand, 12, dt);
     this.tilt = damp(this.tilt, this.tiltKick * 0.35, 10, dt);
-    this.recoil.sample(g.time);
-    this.bob=this.avatar.viewPhase(dt);
-    this.shake = Math.max(0, this.shake - dt * 1.9);
+    this.settleView(dt);
     this.sinceHit += dt;
     this.health=recover(this.health,P.maxHp,this.sinceHit,dt,Difficulty.def.regen,P.regenRate);
     this.regen=this.sinceHit+1e-7>=Difficulty.def.regen && this.health<P.maxHp;
@@ -6495,6 +6508,14 @@ class Player {
 
   applyCamera() {
     const g = this.game, cam = g.camera, b = this.body, t = g.clock, still = g.reduceMotion.matches;
+    const room=this.headroom, wasTight=room.tight;
+    if(this.crouching || this.stepOff>.01) room.measure(g.world,b.pos,b.radius,b.height);
+    else room.reset();
+    if(room.tight) {
+      this.eyeH=Math.min(this.eyeH,room.limit);
+      this.stepOff=Math.min(this.stepOff,room.limit-this.eyeH);
+    }
+    if(wasTight!==room.tight) projectView(cam,room.tight);
     const sh = still ? 0 : this.shake * this.shake;
     const sx = (Math.sin(t * 71.3) + Math.sin(t * 43.7 + 1.3)) * 0.5 * sh * 0.025;
     const sy = (Math.sin(t * 63.1 + 2.1) + Math.sin(t * 39.9)) * 0.5 * sh * 0.025;
@@ -6540,6 +6561,7 @@ class Player {
       name:by || cause || tr(type==='fall'?'feed.fall':'feed.frag')});
     if (this.health <= 0) {
       this.health = 0; this.alive = false;
+      this.sprinting = this.moving = false;
       this.avatar.fall = new FallPose(this.yaw+this.recY, src ? this.body.pos.x-src.x : 0, src ? this.body.pos.z-src.z : 0);
       g.onPlayerDeath(by || '', type, cause || '');
     }
@@ -7271,7 +7293,7 @@ class WeaponSystem {
     const g=this.game, base=g.viewSettings.fov, a=smooth(this.ads);
     const sprint=g.reduceMotion.matches ? 0 : this.sprintBlend*4*(1-a);
     const fov=lerp(base,WEAPONS[this.current].adsFov||base,a)+sprint;
-    if (Math.abs(g.camera.fov - fov) > 0.01) { g.camera.fov = fov; g.camera.updateProjectionMatrix(); }
+    if (Math.abs(g.camera.fov - fov) > 0.01) { g.camera.fov = fov; projectView(g.camera,g.player.headroom.tight); }
   }
 
   pose(dt, d) {
@@ -10648,7 +10670,7 @@ class Game {
     }
     this.ui.clearTransient(); this.input.release();
     this.replay.tape.start(this);
-    this.camera.fov = this.viewSettings.fov; this.camera.updateProjectionMatrix();
+    this.camera.fov = this.viewSettings.fov; projectView(this.camera,this.player.headroom.tight);
     this.bannerDue = !this.rangeMode; this.ui.refreshMission();
     if (mode==='restart' && this.rescueMode) this.progress.save();
   }
@@ -10923,7 +10945,7 @@ class Game {
     const t = this.reduceMotion.matches ? 0 : this.clock;
     if (this.camera.fov !== 54) {
       this.camera.fov = 54;
-      this.camera.updateProjectionMatrix();
+      projectView(this.camera);
     }
     const [x,y,z,tx,ty,tz] = this.map.plan.camera;
     this.camera.position.set(x + Math.sin(.11*t)*1.5, y + Math.sin(.23*t)*.4, z + Math.sin(.19*t)*.75);
@@ -11097,7 +11119,7 @@ class Game {
     this.ui.compactRadar=w<1024 || h<650;
     if (this.input.touch.contacts.size) this.input.release();
     this.resetPerformance();
-    this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h, false); this.camera.aspect = w / h; projectView(this.camera,this.player?.headroom.tight);
     this.vmCamera.aspect = w / h; this.vmCamera.fov = viewmodelFov(w / h); this.vmCamera.updateProjectionMatrix(); this.ui.drawScope(); this.dirty = true;
   }
 }

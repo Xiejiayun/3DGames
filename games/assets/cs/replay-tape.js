@@ -274,6 +274,7 @@ export class ReplayTape extends ReplayTrack {
       const actor=actors[i-2],range={start,end:this.nodes.length};
       if(g.signalMode && actor) this.squad.push({actor,range,alive:actor.alive});
       if(i<2 || root===this.hero) this.playerRanges.push(range);
+      if(root===this.hero) this.heroRange=range;
       const rig=root===this.hero ? g.player.avatar.rig : actor?.rig;
       if(rig) this.hitSamples.watch(root===this.hero ? g.player : actor,rig,this.nodes,start);
       if(rig) watchFeet(this.feet,root===this.hero ? g.player : actor,rig,this.nodes,start);
@@ -485,9 +486,16 @@ export class ReplayTape extends ReplayTrack {
     }
     const prev=this.count ? this.at(this.count-1) : null;
     const life=g.signalMode ? g.signal.deaths : 0;
+    const lowRoof=g.player.headroom?.kneel>0 || !!g.player.headroom?.tight;
     if(prev && (prev.alive!==g.player.alive || prev.life!==life)) {
       (cuts??=[]).push(...this.playerRanges);
       pin=true;
+    } else if(prev && g.player.alive && prev.height!==g.player.body.height && (lowRoof || prev.lowRoof)) {
+      // Crossing a beam switches between holding the gun below it and
+      // tucking it to the chest. Keep that transition out of the roof,
+      // without skipping the eye or spending the tape on repeated toggles.
+      (cuts??=[]).push(this.heroRange);
+      if(time>=this.next-1/fps) pin=true;
     }
     if(cuts?.length>1) cuts.sort((a,b)=>a.start-b.start);
     // Keep the 20 Hz clock after a burst of pinned frames, but spread the
@@ -549,6 +557,7 @@ export class ReplayTape extends ReplayTrack {
     frame.fov=shot ? this.shotFov : g.camera.fov;
     frame.alive=g.player.alive;
     frame.height=g.player.body.height;
+    frame.lowRoof=lowRoof;
     frame.yaw=g.player.yaw;
     frame.life=life;
     frame.hp=displayedHealth(g.player.health);

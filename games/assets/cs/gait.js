@@ -83,6 +83,7 @@ export class Gait {
 
   reset() {
     this.airTime=this.fold=this.compress=this.impact=0;
+    this.sink=0;
     this.recovery=1;
     this.takeoff=0;
     for(const leg of this.legs) leg.forward=0;
@@ -168,6 +169,7 @@ export class Gait {
       correction=(dx*c-dz*s)*hips.position.x+(dx*s+dz*c)*hips.position.z;
     }
     hips.position.y=hip+offset+correction;
+    this.sink=standing-hips.position.y;
     this.legs[0].solve(hip);
     this.legs[1].solve(hip);
     if(shadow) {

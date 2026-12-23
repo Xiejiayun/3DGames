@@ -58,12 +58,20 @@ export async function checkRoundReplay(page) {
     const held=clone(smoke.group).visible && smoke.item.every(n=>clone(n).visible) &&
       clone(p.avatar.rig.gear.smoke.gun).visible && !world.items.smoke.some(n=>n.visible) &&
       clone(finger.node).quaternion.angleTo(finger.closed)<.001;
+    if(toss.length<20) throw Error('short throw recording');
+    const arm=p.avatar.rig.throwArm, item=clone(p.avatar.rig.gear.smoke.gun);
+    for(const at of [throwAt+.1,toss[0].time-.001,throwAt+.075]) {
+      world.showHazards(tape.sample(at-tape.startTime,world.targets));
+      const grip=clone(arm.forearm).localToWorld(arm.grip.clone());
+      if(!item.visible || !clone(arm.forearm).visible || clone(arm.ready).visible ||
+          item.getWorldPosition(grip.clone()).distanceTo(grip)>1e-5 || world.items.smoke.some(m=>m.visible))
+        throw Error('Replay hand lost the canister at '+at);
+    }
     seek(throwAt+.225);
     const released=clone(smoke.group).visible && smoke.item.every(n=>!clone(n).visible) &&
       !clone(p.avatar.rig.gear.smoke.gun).visible && world.items.smoke.filter(n=>n.visible).length===1 &&
       clone(finger.node).quaternion.angleTo(finger.open)<.001;
     if(!held || !released) throw Error('Replay grenade handoff '+JSON.stringify({held,released}));
-    if(toss.length<20) throw Error('short throw recording');
     for(const {time,p,q} of toss.reverse()) {
       world.showHazards(tape.sample(time-tape.startTime,world.targets));
       const shell=world.items.smoke.find(o=>o.visible);

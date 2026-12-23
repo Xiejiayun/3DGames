@@ -9,6 +9,7 @@ import { PlatePaint } from '../games/assets/cs/plate-paint.js';
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
 import { SMOKE, SmokeVolumes, smokeDepth, smokeDensity, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { ThrowGuide } from '../games/assets/cs/throw-guide.js';
+import { clearReach, THROW } from '../games/assets/cs/throw-pose.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { CombatReport, reviewContacts } from '../games/assets/cs/combat-report.js';
 import { Squad } from '../games/assets/cs/squad.js';
@@ -2109,6 +2110,29 @@ test('grenade ticks stay on the fuse clock, even on uneven frames with motion re
       assert.equal(hot,i>=7);
       assert.ok(time>=expected-1e-8 && time<=expected+Math.max(...dt)+1e-8);
     }
+  }
+});
+
+test('the release stops on the near side of a rail and preserves the last combat probe',()=>{
+  const eye=new Vector3(0,1.64,0),probe={};
+  for(const drop of [THROW.drop,THROW.soft.drop]) {
+    const world=new PhysicsWorld(), y=eye.y-drop, x=THROW.side;
+    const reach=()=>clearReach(world,probe,eye,x,y,0,0,0,-1,THROW.reach);
+    world.addBox(-5,-1,-5,5,0,5,{ground:true});
+    world.addBox(-1,0,-.43,1,2,-.42,{noRay:true});
+    assert.equal(reach(),THROW.reach);
+    const z=.37;
+    world.addBox(x-.04,y-.04,-z-.005,x+.04,y+.04,-z);
+    // The centre ray from the eye misses this narrow post, as does
+    // the original launch sphere on the far side of it.
+    assert.ok(world.lineClear(...eye.toArray(),x,y,-THROW.reach));
+    assert.ok(!world.sphereContact(x,y,-THROW.reach,THROW.clearance));
+    world.raycast(0,1,0,0,-1,0,2);
+    world.sphereContact(0,.02,0,.1);
+    const hit={...world.hit},contact={...world.contact};
+    assert.ok(Math.abs(reach()-(z-THROW.clearance))<.001);
+    assert.deepEqual({...world.hit},hit);
+    assert.deepEqual({...world.contact},contact);
   }
 });
 

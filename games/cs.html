@@ -1170,7 +1170,7 @@ import { rangeSpawn } from './assets/cs/range-rules.js';
 import { CampaignProgress, stageFits } from './assets/cs/progress.js';
 import { CombatReport } from './assets/cs/combat-report.js';
 import { ThrowGuide } from './assets/cs/throw-guide.js';
-import { THROW, attachDigits, bindDigits, poseThrow, resetThrow } from './assets/cs/throw-pose.js';
+import { THROW, attachDigits, bindDigits, clearReach, poseThrow, resetThrow } from './assets/cs/throw-pose.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from './assets/cs/grenade-flight.js';
 import { poseReload, resetReload } from './assets/cs/reload-pose.js';
 import { Gait, stepLength } from './assets/cs/gait.js';
@@ -4562,10 +4562,10 @@ class PhysicsWorld {
     return best;
   }
 
-  lineClear(ax, ay, az, bx, by, bz, skipCol) {
+  lineClear(ax, ay, az, bx, by, bz, skipCol, result = this.hit) {
     const dx = bx - ax, dy = by - ay, dz = bz - az, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (d < 0.05) return true;
-    return this.raycast(ax, ay, az, dx / d, dy / d, dz / d, d - 0.04, skipCol) < 0;
+    return this.raycast(ax, ay, az, dx / d, dy / d, dz / d, d - 0.04, skipCol, result) < 0;
   }
 
   sphereContact(px, py, pz, r, result = this.contact) {
@@ -6370,6 +6370,9 @@ class WeaponSystem {
     this.models = {};
     this.root = new THREE.Group();
     this.launchState = {};
+    this.throwDirection = new THREE.Vector3();
+    this.throwRight = new THREE.Vector3();
+    this.throwProbe = {};
     this.armory = new Map();
     this.hands = new Map();
     this.flashMap = game.tex.muzzle();
@@ -6413,6 +6416,7 @@ class WeaponSystem {
     this.pending = null; this.switchT = 0; this.swapped = false; this.drawK = 1;
     this.cool = 0; this.throwCool = 0; this.peakBloom = 0; this.burst = 0; this.sinceShot = 9;
     this.softThrow = this.tossSoft = false;
+    this.released=false;
     this.triggerTime = 0; this.nextFire = {}; this.emptyShot = false;
     this.reloading = false; this.reloadT = 0; this.reloadStage = 0;
     this.ads = 0; this.isScoped = false; this.scopeK = 0;
@@ -6795,24 +6799,42 @@ class WeaponSystem {
   }
 
   throwPath(soft=this.softThrow) {
+    // The gait can advance between spawning the projectile and posing
+    // the world arm. Keep both views on the committed launch this step.
+    if(this.released) return this.launchState;
     const g=this.game, cam=g.camera, v=g.player.body.vel, path=this.launchState;
-    const F = cam.getWorldDirection(_v1), R = _v2.setFromMatrixColumn(cam.matrixWorld, 0);
-    const {reach,side}=THROW, {drop,speed,lift}=soft?THROW.soft:THROW;
-    let ox=cam.position.x+F.x*reach+R.x*side, oy=cam.position.y+F.y*reach-drop, oz=cam.position.z+F.z*reach+R.z*side;
-    if (!g.world.lineClear(cam.position.x, cam.position.y, cam.position.z, ox, oy, oz) ||
-        g.world.sphereContact(ox,oy,oz,g.grenades.R)) { ox = cam.position.x; oy = cam.position.y - drop; oz = cam.position.z; }
-    path.x=ox; path.y=oy; path.z=oz;
+    const F = cam.getWorldDirection(this.throwDirection), R = this.throwRight.setFromMatrixColumn(cam.matrixWorld, 0);
+    const {drop,speed,lift}=soft?THROW.soft:THROW, eye=cam.position;
+    // The camera eases over steps. The shoulders follow the feet on
+    // the slope, and dip with each running stride and landing.
+    const height=g.player.body.pos.y+g.player.eyeH-(g.player.avatar.rig?.gait.sink??0);
+    const y=clamp(eye.y,height-.09,height)-drop, probe=this.throwProbe;
+    const side=clearReach(g.world,probe,eye,eye.x,y,eye.z,R.x,0,R.z,THROW.side);
+    const x=eye.x+R.x*side, z=eye.z+R.z*side;
+    // Looking down should drop the grenade in front of the belt and
+    // knees. Limit the arm angle only, leaving the aim velocity intact.
+    const dy=Math.max(-.8+.18*g.player.crouchBlend,F.y);
+    const level=Math.sqrt(1-dy*dy);
+    const dx=dy>F.y ? -level*Math.sin(cam.rotation.y) : F.x;
+    const dz=dy>F.y ? -level*Math.cos(cam.rotation.y) : F.z;
+    const reach=clearReach(g.world,probe,eye,x,y,z,dx,dy,dz,THROW.reach);
+    path.x=x+dx*reach; path.y=y+dy*reach; path.z=z+dz*reach;
+    path.reach=reach;
     path.vx=F.x*speed+v.x*.6; path.vy=F.y*speed+lift; path.vz=F.z*speed+v.z*.6;
     return path;
   }
 
-  releaseNade() {
+  releaseNade(dt) {
     const g = this.game, type = this.pendingThrow.type; this.pendingThrow = null;
     if (!g.player.alive) return;
+    // Settle this stride before computing the launch height. The normal
+    // end-of-step pose will reuse it when it hides the canister.
+    g.player.avatar.update(dt,g.player.crouchBlend);
     // Commit inventory and projectile together. A swap during the wind-up
     // takes effect once the projectile has actually left the hand.
     if (type === 'frag') this.frags--; else this.smokes--;
     const path=this.throwPath(this.tossSoft);
+    this.released=true;
     const projectile=g.grenades.spawn(type,path.x,path.y,path.z,path.vx,path.vy,path.vz);
     // Grenades update later in this step. Only the part after the
     // release counts towards the trajectory, spin and fuse.
@@ -6829,6 +6851,7 @@ class WeaponSystem {
     // must never be banked for the next trigger press.
     const carry = this.cool > 0 && inp.fire && !inp.firePressed ? Math.min(0, this.cool - dt) : 0;
     this.triggerTime+=dt;
+    this.released=false;
     this.cool = this.cool - dt > 1e-7 ? this.cool - dt : 0;
     this.throwCool = Math.max(0, this.throwCool - dt);
     this.fireBuf = Math.max(0, this.fireBuf - dt); this.sinceShot += dt;
@@ -6929,7 +6952,7 @@ class WeaponSystem {
     if (this.slashT >= 0) { this.slashT += dt; if (!this.slashHit && this.slashT >= 0.1) { this.slashHit = true; this.knifeStrike(); } if (this.slashT >= 0.36) this.slashT = -1; }
     if (this.throwT>=0) {
       this.throwT+=dt;
-      if (this.pendingThrow && this.throwT+1e-9>=this.pendingThrow.at) this.releaseNade();
+      if (this.pendingThrow && this.throwT+1e-9>=this.pendingThrow.at) this.releaseNade(dt);
       if (this.throwT>=THROW.ready) this.throwT=-1;
     }
     if (this.flashT > 0) {
@@ -10307,7 +10330,7 @@ class Game {
     this.player.update(dt,dragX,dragY);
     this.sound.setListener(this.camera.position.x,this.camera.position.y,this.camera.position.z,this.camera.rotation.y);
     this.weapons.update(dt); this.grenades.update(dt);
-    this.player.avatar.update(dt);
+    this.player.avatar.update(this.weapons.released ? 0 : dt);
     this.map.tick(dt);
     if (this.arrival > 0) {
       this.arrival = Math.min(this.arrival - dt, this.player.moving ? 1.25 : Infinity);

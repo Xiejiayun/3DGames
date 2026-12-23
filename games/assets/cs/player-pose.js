@@ -3,6 +3,7 @@ import { stepLength } from './gait.js';
 import { FallPose } from './fall.js';
 import { clipMuzzle } from './weapon-pose.js';
 import { THROW } from './throw-pose.js';
+import { ThrowArm } from './throw-arm.js';
 
 const {clamp,damp,smoothstep}=T.MathUtils;
 
@@ -22,8 +23,9 @@ function equipment(rig,kit,rifle) {
       rest=new T.Vector3(.014,-.11,-.255);
     } else if(!mag) {
       const knife=id==='knife';
-      gun.position.set(.075,-.09,knife?-.285:-.23);
-      gun.scale.setScalar(knife?1.08:1.3);
+      if(knife) gun.position.set(.075,-.09,-.285);
+      else gun.position.set(.16,-.08,-.31);
+      gun.scale.setScalar(knife?1.08:THROW.scale);
       if(knife) gun.rotation.x=.45;
       rest=new T.Vector3(-.19,-.27,-.35);
     }
@@ -72,6 +74,7 @@ export class PlayerPose {
       const rifle=g.faction==='ct'?'m4':'ak';
       rig=g.chars.rig(g.actorName,rifle);
       equipment(rig,g.kit,rifle);
+      rig.throwArm=new ThrowArm(rig,g.chars.cast,g.actorName);
       rig.gait.body=b;
       rig.gait.lowStance=true;
       this.rigs.set(g.actorName,rig);
@@ -97,7 +100,10 @@ export class PlayerPose {
     m.kneel=kneel;
     m.kick=clamp(w.kickZ*22,0,1);
     m.flinch=clamp(1-8*p.sinceHit,0,1);
-    m.toss=w.tossing ? (w.tossSoft ? .26 : 1)*Math.sin(Math.PI*w.throwT/THROW.returnAt) : 0;
+    const previousSink=rig.gait.sink;
+    let launch=w.tossing ? w.throwPath(w.tossSoft) : null;
+    // Shorten the wind-up with the available space in front of the chest.
+    m.toss=launch ? (w.tossSoft ? .26 : 1)*launch.reach/THROW.reach*Math.sin(Math.PI*w.throwT/THROW.returnAt) : 0;
     m.reload=p.alive ? w.reloadProgress : 0;
     m.idle=g.reduceMotion.matches ? 0 : g.time;
     m.speed=speed;
@@ -122,7 +128,12 @@ export class PlayerPose {
       rig.spine.rotation.x-=.32*m.kneel;
       rig.arms.rotation.x+=.32*m.kneel;
     }
-    rig.cover.hold(rig);
+    if(rig.held==='frag' || rig.held==='smoke') {
+      // Keep the ready hand ahead of the vest even while looking down.
+      rig.arms.rotation.x=Math.max(-.09+.22*m.kneel,rig.arms.rotation.x);
+    } else rig.cover.hold(rig);
+    if(launch && previousSink!==rig.gait.sink) launch=w.throwPath(w.tossSoft);
+    rig.throwArm.pose(rig,g,launch);
     if(!p.alive) {
       this.fall??=new FallPose(yaw);
       this.fall.apply(rig,g.world,p.deathT);

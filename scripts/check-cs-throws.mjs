@@ -46,7 +46,14 @@ export async function checkThrows(page) {
               const projectile=g.grenades.list[0], rig=p.avatar.update(1/hz);
               const held=m.group.visible && m.item.every(node=>node.visible);
               check(held===rig.gear[type].gun.visible,'Mixed perspectives');
-              if(held) seen=true;
+              if(held) {
+                seen=true;
+                const arm=rig.throwArm;
+                check(arm.upper.visible && arm.forearm.visible && !arm.ready.visible &&
+                  rig.damageParts.includes(arm.forearm) && !rig.damageParts.includes(arm.ready),'Throwing sleeve');
+                const grip=arm.forearm.localToWorld(arm.grip.clone());
+                check(rig.gear[type].gun.getWorldPosition(point).distanceTo(grip)<1e-6,'Loose grip');
+              }
               check(!held || !projectile,'Duplicate hand and world projectile');
               if(projectile) maxAgeError=Math.max(maxAgeError,Math.abs(projectile.age-(t-THROW.release)));
               if(t>=.15 && t<.25) check(!w.scopeK && !!projectile,'Scope blocked release');
@@ -54,6 +61,8 @@ export async function checkThrows(page) {
             }
             check(seen && w.count(type)===0 && g.grenades.list.length===1 && w.ads===1,'Quick throw recovery');
             check(!w.throwType && m.digits.every(d=>d.node.quaternion.angleTo(d.closed)<1e-6),'Stale grip');
+            const {throwArm,damageParts}=p.avatar.rig;
+            check(!throwArm.forearm.visible && throwArm.ready.visible && damageParts===throwArm.rest,'Stale throw pose');
             throws++;
           }
         }
@@ -121,6 +130,48 @@ export async function checkThrows(page) {
       select('smoke');toggle();
       p.pitch=-.45;p.applyCamera();guide.update(g);
       check(!guide.danger,'smoke should not warn of damage');
+
+      for(const type of ['frag','smoke']) for(const soft of [false,true]) {
+        ground(); g.world.addBox(-4,0,-.39,4,3,-.38);
+        select(type); w.softThrow=soft; guide.update(g);
+        const landing=guide.end.clone(),origin=point.copy(w.throwPath()).clone();
+        check(origin.z<-.2 && origin.z>-.3 && Math.abs(origin.x-THROW.side)<1e-6,'Close release');
+        w.throwNade(type);
+        w.update(THROW.release-1e-5);
+        const rig=p.avatar.update(0),arm=rig.throwArm, model=w.models[type];
+        const grip=arm.forearm.localToWorld(arm.grip.clone());
+        check(grip.distanceTo(origin)<1e-5 && !g.world.sphereContact(grip.x,grip.y,grip.z,grenades.R),'Wall grip');
+        const screen=model.group.localToWorld(model.center.clone()).project(g.vmCamera);
+        const target=point.copy(origin).project(g.camera);
+        check(Math.hypot(screen.x-target.x,screen.y-target.y)<1e-5,'Wall projection');
+        w.update(.001);
+        const projectile=grenades.list[0];
+        check(origin.distanceTo(projectile)<1e-6,'Release missed the palm');
+        grenades.advance(projectile,3);
+        check(landing.distanceTo(projectile)<.001,'Wall preview');
+      }
+      // Cross a stride boundary on the release frame, while the camera
+      // is still easing off a step. Use the first physics key as origin.
+      ground();select('frag');i.ads=false;
+      p.speed=6;p.body.vel.z=-6;p.pitch=1.54;p.stepOff=.24;p.applyCamera();
+      w.throwNade('frag');
+      for(let tick=0;tick<5;tick++) {
+        w.update(1/30);
+        p.avatar.update(w.released?0:1/30);
+      }
+      const arm=p.avatar.rig.throwArm;
+      const launch=grenades.list[0].flight.keys[0],grip=arm.forearm.localToWorld(arm.grip.clone());
+      check(grip.distanceTo(launch)<1e-5 && !arm.ready.visible,'Running release');
+      const model=w.models.frag,screen=model.group.localToWorld(model.center.clone()).project(g.vmCamera);
+      const target=point.copy(launch).project(g.camera);
+      check(Math.hypot(screen.x-target.x,screen.y-target.y)<1e-5,'Running projection');
+
+      select('frag');
+      w.throwNade('frag'); w.update(.07); p.avatar.update(.07);
+      p.alive=false; w.update(.08);
+      const fallen=p.avatar.update(.08);
+      check(!fallen.throwArm.forearm.visible && fallen.damageParts===fallen.throwArm.rest &&
+        !grenades.list.length && w.count('frag')===1,'Interrupted release');
     } finally {
       i.release();g.world=saved.world;
       g.state='paused';g.toMenu();

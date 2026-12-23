@@ -213,6 +213,33 @@ export async function checkTouch(page) {
     await tap('#shop-close');
     await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');
     assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.input.fire),false);
+    // The smallest portrait and landscape windows used to place the
+    // interaction label under a thumb control or below the screen.
+    const shots=await page.evaluate(()=>{
+      const g=MIDNIGHT_PORT;
+      for(const e of g.enemies.list) e.alive=false;
+      g.player.body.pos.copy(g.rescue.people[0].pos);
+      g.player.body.vel.set(0,0,0);
+      return g.stats.shots;
+    });
+    await page.locator('#interaction').waitFor({state:'visible'});
+    for(const [width,height] of [[320,341],[384,300]]) {
+      await page.setViewportSize({width,height});
+      assert.ok(await page.evaluate(()=>{
+        const prompt=document.getElementById('interaction'),r=prompt.getBoundingClientRect();
+        const label=document.getElementById('action-short');
+        return label.offsetWidth && label.scrollWidth<=label.clientWidth+1 &&
+          r.width>=44 && r.height>=44 && r.bottom<=innerHeight &&
+          prompt.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+      }),'compact rescue control at '+width+'x'+height);
+    }
+    await send('touchStart',await center('#interaction'));
+    await page.waitForFunction(()=>MIDNIGHT_PORT.rescue.linked===1);
+    await send('touchEnd');
+    await page.waitForFunction(()=>!MIDNIGHT_PORT.input.touch.contacts.size);
+    assert.ok(await page.evaluate(n=>!MIDNIGHT_PORT.input.down('KeyE') &&
+      MIDNIGHT_PORT.stats.shots===n && MIDNIGHT_PORT.rescue.people[0].follow,shots));
+    await page.setViewportSize({width:390,height:844});
     await tap('[data-pad="pause"]');
     await page.locator('#pause').waitFor({state:'visible'});
     await tap('#btn-menu');
@@ -389,7 +416,7 @@ export async function checkTouch(page) {
     await tap('#replay-back');
     await tap('#btn-end-menu');
     await tap('[data-drill="shoot"]');
-    return {walk,quiet:true,multitouch:true,map:true,destinations:true,orders:true,throwGuide:true,dragAim:true,roster:true,mirrored:true,rotation:true,throwDrill:true};
+    return {walk,quiet:true,multitouch:true,map:true,destinations:true,escort:true,orders:true,throwGuide:true,dragAim:true,roster:true,mirrored:true,rotation:true,throwDrill:true};
   } finally {
     await enable(false);
     await cdp.detach();

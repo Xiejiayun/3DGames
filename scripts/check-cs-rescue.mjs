@@ -156,11 +156,29 @@ export async function checkRescue(page) {
     const previous = g.input.fallback;
     g.input.fallback = true;
     let dt = 1/60;
+    const arrivals=[];
+    let splitTrip=-1;
     const tick = (x=0,z=0) => {
       g.elapsed += dt; g.time += dt;
       player.vel.x=x; player.vel.z=z;
       g.world.moveBody(player,dt);
       g.manifest.update(); op.update(dt);
+      if(splitTrip===arrivals.length && op.phase==='wait') {
+        const who=op.people[splitTrip],frame=op.snapshot(),ui=g.ui;
+        const name=op.escortName(who);
+        ui.updateRescue();
+        ui.renderHelp(0,g.enemies.list.length);
+        const list=ui.$('help-mission').querySelector('.itinerary');
+        check(frame.n===0 && frame.total===1 && frame.evacuated===splitTrip,'wrong batch on tape');
+        check(ui.$('obj-task').textContent.includes('0/1') && ui.$('action-label').textContent.includes('0/1') &&
+          ui.$('help-mission').querySelector('.mi.big').textContent.includes('0/1'),'different gate counts');
+        check(ui.$('guide-name').textContent===name && list.querySelector('.following')?.textContent.includes(name),
+          'route sheet missing guest');
+        check(!splitTrip || list.textContent.includes(g.translate('rescue.secure')),'missing safe guest');
+        check(who.gate===op.exit && who.path.at(-1).distanceTo(op.exit.position)<1e-7 &&
+          ui.$('obj-count').textContent===op.distanceLabel(op.escortDistance(who)),'stale exit');
+        arrivals.push(ui.$('obj-count').textContent);
+      }
       for (const who of op.people) {
         if (who.active) check(g.world.bodyFree(who.pos.x,who.pos.y,who.pos.z,who.body.radius,who.body.height), 'escort crossed wall');
       }
@@ -350,7 +368,9 @@ export async function checkRescue(page) {
       choose(i+3,op.exits[i]);
       check(op.phase==='escort','split evacuation directions');
       if(i) g.elapsed=op.par+5;
+      splitTrip=i;
       walk(op.exits[i].position); stay(18);
+      splitTrip=-1;
       if(!i) {
         check(op.evacuated===1 && g.state==='playing' && !op.people[0].actor.root.visible,'separate evacuation');
         checkStage();
@@ -403,7 +423,8 @@ export async function checkRescue(page) {
     check(maxGap<11 && longestWait<1.6,'escort fell behind '+maxGap+' / '+longestWait);
     check(playerGap>=.65 && pairGap>=.58 && Number.isFinite(pairGap),'escort spacing '+playerGap+' / '+pairGap);
     check(walks===264,'missed turn tests');
-    return {sites,suits,results,split:true,guided,maxGap,longestWait,playerGap,pairGap,walks};
+    check(arrivals.length===2,'missed split arrival');
+    return {sites,suits,results,split:true,arrivals,guided,maxGap,longestWait,playerGap,pairGap,walks};
   });
   assert.deepEqual(report.results.map(v=>v.completed),[1,2,2,1,2,2]);
   return report;

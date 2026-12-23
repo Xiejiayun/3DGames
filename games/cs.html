@@ -689,7 +689,9 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
   <div id="range-direction" hidden></div>
   <button type="button" id="squad-order" data-pad="order"></button>
   <div id="signal-call" hidden></div>
-  <div id="interaction" class="hidden" data-pad="use"><span id="action-label"></span><i></i></div>
+  <div id="interaction" class="hidden" data-pad="use" aria-labelledby="action-label">
+    <span id="action-label"></span><span id="action-short" aria-hidden="true"></span><i></i>
+  </div>
   <div id="topright">
     <div id="enemy-count"><span class="lbl" data-i18n="hud.hostiles">Hostiles</span><span id="enemies-left">8</span></div>
     <div id="killfeed"></div>
@@ -2398,6 +2400,8 @@ const I18N = {
     'rescue.take': 'Hold {bindE} to collect the case',
     'rescue.safe': 'Safe in the courtyard · {n}/{total}',
     'rescue.safeCount': '{n} safe', 'rescue.group': '{n} following',
+    'rescue.following':'Following · {range}', 'rescue.secure':'Evacuated',
+    'rescue.toGate':'{range} to the ring', 'rescue.inGate':'Inside ring',
     'rescue.stored': '{n} secured',
     'rescue.above': 'Upper level', 'rescue.below': 'Lower level',
     'guide.here': 'Current location',
@@ -2512,6 +2516,8 @@ const I18N = {
     'touch.call': 'Hold here to escort',
     'touch.link': 'Hold here to restore the relay',
     'touch.take': 'Hold here to collect the case',
+    'compact.call':'Hold to escort', 'compact.link':'Hold to link', 'compact.take':'Hold to take',
+    'compact.waiting':'Wait {n}/{total}', 'compact.stay':'Stay in ring',
     'touch.classic': 'Clear all <b>{n}</b> hostiles. Gear carries over. Tap <b>Shop</b> for supplies.',
     'lvl.1': 'Night Raid', 'lvl.2': 'Reinforcements', 'lvl.3': 'Lockdown', 'lvl.4': 'Iron Yard', 'lvl.5': 'Last Stand', 'lvl.x': 'Endless',
     'btn.deploy': 'Deploy', 'btn.resume': 'Resume', 'btn.retry': 'Restart mission', 'btn.menu': 'Main menu',
@@ -2827,6 +2833,8 @@ const I18N = {
     'rescue.take': '按住 {bindE} 取走档案箱',
     'rescue.safe': '已安全抵达庭院 · {n}/{total} 人',
     'rescue.safeCount': '已撤离 {n} 人', 'rescue.group': '{n} 人跟随',
+    'rescue.following':'跟随中 · {range}', 'rescue.secure':'已撤离',
+    'rescue.toGate':'距进圈 {range}', 'rescue.inGate':'已进圈',
     'rescue.stored': '已携带 {n} 箱',
     'rescue.above': '上层', 'rescue.below': '下层',
     'guide.here': '当前位置',
@@ -2941,6 +2949,8 @@ const I18N = {
     'touch.call': '长按这里接应人质',
     'touch.link': '长按这里恢复中继',
     'touch.take': '长按这里取走档案箱',
+    'compact.call':'长按接应', 'compact.link':'长按中继', 'compact.take':'长按取件',
+    'compact.waiting':'等待 {n}/{total}', 'compact.stay':'留在圈内',
     'touch.classic': '消灭全部 <b>{n}</b> 名对手。资金和装备随你进入下一关，点击<b>补给</b>获取物资。',
     'lvl.1': '夜袭码头', 'lvl.2': '增援抵达', 'lvl.3': '全面封锁', 'lvl.4': '钢铁堆场', 'lvl.5': '最终决战', 'lvl.x': '无尽挑战',
     'btn.deploy': '开始行动', 'btn.resume': '继续游戏', 'btn.retry': '重新开始本关', 'btn.menu': '返回主菜单',
@@ -9794,11 +9804,21 @@ class UIManager {
       const op = g.rescue, route = g.mission;
       const step = (text,done) => '<li' + (done ? ' class="done"' : '') + '>' + text + '</li>';
       const name = ([x,z,y=0]) => g.zone({x,z,y});
+      const target=(pos,i)=>{
+        const who=op.people[i];
+        if(!op.delivery && who.safe) return step(op.escortName(who)+' · '+tr('rescue.secure'),true);
+        if(!op.delivery && who.follow) {
+          const d=op.escortDistance(who),range=op.distanceLabel(d);
+          const status=tr(!op.atExit?'rescue.following':d?'rescue.toGate':'rescue.inGate',{range});
+          return '<li class="following">'+op.escortName(who)+' · '+status+'</li>';
+        }
+        return step((i+1) + ' · ' + (op.locked ? '…' : name(pos)),op.taken.has(i));
+      };
       const steps = (route.relay ? step(tr('rescue.relay'),!op.locked) : '') +
-        route.targets.map((pos,i) => step((i+1) + ' · ' + (op.locked ? '…' : name(pos)),op.taken.has(i))).join('') +
+        route.targets.map(target).join('') +
         step(route.exits.map(name).join(' / '),false);
       this.$('help-mission').innerHTML =
-        row(label, g.levelTitle + ' · ' + tr('rescue.' + op.phase, {n:op.atExit ? op.inside : op.linked, total:op.count}), true) +
+        row(label, g.levelTitle + ' · ' + tr('rescue.' + op.phase, op.objectiveCounts()), true) +
         row(tr('guide.here'), g.zone(g.player.body.pos) + '  →  ' + g.zone(op.focus.position)) +
         '<ol class="itinerary">' + steps + '</ol>' +
         row(tr('help.objective'), this.storyText('help')) +
@@ -10030,7 +10050,8 @@ class UIManager {
     const arrow = alt > 1.6 ? '↑ ' : alt < -1.6 ? '↓ ' : '';
     const range = arrow + Math.ceil(op.metres) + ' m';
     const moving = op.atExit;
-    const text = tr('rescue.' + phase, { n:moving ? op.inside : op.linked, total:moving ? op.linked : op.count });
+    const counts=op.objectiveCounts(),waiting=phase==='wait' ? op.waitingFor() : null;
+    const text = tr('rescue.' + phase, counts);
     const guide = this.$('obj-guide');
     guide.hidden = false;
     this.cls('goGreen', guide, 'exit', op.exits.includes(op.focus));
@@ -10040,11 +10061,11 @@ class UIManager {
     this.style('bearing', this.$('guide-turn'), 'transform', 'rotate(' + bearing.toFixed(2) + 'rad)');
     this.$('guide-turn').hidden = (op.close && op.focus===op.interaction) || moving;
     const height = arrow ? ' · ' + tr(alt > 0 ? 'rescue.above' : 'rescue.below') : '';
-    this.text('target', this.$('guide-name'), g.zone(goal) + height);
+    this.text('target', this.$('guide-name'), waiting ? waiting.name : g.zone(goal) + height);
     const party = op.delivery ? 'stored' : op.evacuated ? 'safeCount' : 'group';
     this.text('party', this.$('guide-party'), op.linked ? tr('rescue.' + party, {n:op.evacuated || op.linked}) : '');
     this.text('task', this.$('obj-task'), text);
-    this.text('objc', this.el.objCount, phase === 'wait' ? op.remainingEscortDistance + ' m'
+    this.text('objc', this.el.objCount, waiting ? waiting.range
       : moving ? Math.floor(op.extraction*100) + '%' : range);
     const relay = Number(!!g.map.plan.relay);
     const done = relay - Number(op.locked) + op.linked + op.actionProgress;
@@ -10055,7 +10076,8 @@ class UIManager {
     this.cls('evac', prompt, 'ready', moving);
     this.style('hold', prompt, '--hold', String(op.actionProgress));
     const message = moving ? (phase === 'wait' ? 'waiting' : 'stay') : op.locked ? 'link' : op.delivery ? 'take' : 'call';
-    this.text('action', this.$('action-label'), tr((g.input.touch.enabled && !moving ? 'touch.' : 'rescue.') + message, {n:op.inside, total:op.linked}));
+    this.text('action', this.$('action-label'), tr((g.input.touch.enabled && !moving ? 'touch.' : 'rescue.') + message, counts));
+    if(g.input.touch.enabled) this.text('compactAction',this.$('action-short'),tr('compact.'+message,counts));
   }
 
   drawRadar() {

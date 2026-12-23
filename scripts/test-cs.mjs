@@ -20,7 +20,7 @@ import { Squad } from '../games/assets/cs/squad.js';
 import { crossingCost, runTime, stagingSpot } from '../games/assets/cs/signal-rotation.js';
 import { screenPoint, coversRoute, SmokeSupport } from '../games/assets/cs/signal-cover.js';
 import { HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
-import { Rescue, route, Trail } from '../games/assets/cs/rescue.js';
+import { Rescue, gateDistance, route, Trail } from '../games/assets/cs/rescue.js';
 import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
 import { exposedTorso, teammateBlocks } from '../games/assets/cs/perception.js';
 import { placeBars } from '../games/assets/cs/foe-bars.js';
@@ -1407,6 +1407,41 @@ test('a teammate entering the line of fire interrupts a burst before consuming a
   squad.tick(guard,1/30);
   assert.equal(guard.mag,29);
   assert.equal(guard.burst,1);
+});
+
+test('evacuation distance follows bends, stops at the ring, and respects its floor',()=>{
+  const gate=new Vector3(3,2,-1);
+  const p=(x,z,y=0)=>gate.clone().add(new Vector3(x,y,z));
+  const distance=(a,...path)=>gateDistance(a,path,gate);
+  const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' versus '+b);
+  near(distance(p(4.03,0),gate),.03);
+  near(distance(p(0,5),p(0,-5)),1);
+  near(distance(p(6,8),p(0,8),gate),10);
+  near(distance(p(-9,4),p(9,4)),9);
+  near(distance(p(-9,3),p(9,3)),9-Math.sqrt(7));
+  near(distance(p(0,0,5),p(0,0,-2)),4.15);
+  near(distance(p(-6,0,2),p(6,0,-2)),Math.hypot(12,4)*(2-.85)/4);
+  near(distance(p(0,0,.84)),0);
+  assert.equal(distance(p(-6,0,2),p(6,0,2)),Infinity);
+  assert.equal(distance(p(0,5),p(0,4.01)),Infinity);
+  assert.equal(distance(p(0,4.2)),Infinity);
+});
+
+test('the last escort is the one with the longest walk to the gate, not the furthest pin',()=>{
+  const gate=new Vector3(),pilot={index:0,follow:true,pos:new Vector3(6,0,0),path:[gate]};
+  const medic={index:1,follow:true,pos:new Vector3(0,0,5),path:[new Vector3(0,0,8),gate]};
+  const op=Object.assign(Object.create(Rescue.prototype),{
+    game:{translate:s=>s.split('.')[1]},people:[pilot,medic],exit:{position:gate},atExit:true,
+  });
+  assert.deepEqual(op.waitingFor(),{name:'2 · medic',range:'7 m'});
+  medic.pos.copy(gate);pilot.pos.x=4.01;
+  assert.deepEqual(op.waitingFor(),{name:'1 · pilot',range:'<1 m'});
+  pilot.pos.x=4;
+  assert.equal(op.waitingFor(),null);
+  medic.pos.y=3;medic.path.length=0;
+  assert.deepEqual(op.waitingFor(),{name:'2 · medic',range:'—'});
+  medic.follow=false;
+  assert.equal(op.waitingFor(),null);
 });
 
 test('escorts leave room when paths merge, without slowing a player or another floor',()=>{
@@ -5736,6 +5771,9 @@ test('mission bookmarks start at the restored checkpoint and include a split and
   assert.equal(tape.at(1).mission.percent,65);
   assert.equal(tape.at(1).mission.total,1);
   assert.equal(tape.at(4).mission.phase,'wait');
+  assert.deepEqual([tape.at(4).mission.n,tape.at(4).mission.total],[0,1]);
+  assert.deepEqual([tape.at(5).mission.n,tape.at(5).mission.total],[1,1]);
+  assert.deepEqual([tape.at(5).mission.linked,tape.at(5).mission.evacuated],[2,1]);
   assert.equal(tape.at(5).mission.percent,98);
   assert.equal(tape.at(6).mission.percent,100);
   // A shot five milliseconds after a relay must not replace its pose.

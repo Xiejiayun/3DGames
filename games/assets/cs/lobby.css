@@ -415,6 +415,8 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 .itinerary li::before{content:"○";margin-right:5px}
 .itinerary li.done{color:#83eab2}
 .itinerary li.done::before{content:"✓"}
+.itinerary li.following{color:#98fff1;font-weight:700}
+.itinerary li.following::before{content:"●"}
 .itinerary li.active{color:#fff0bb;font-weight:700}
 .itinerary li.active::before{content:"●"}
 .itinerary li.planned{color:#dcc7ff;font-weight:700}
@@ -432,6 +434,7 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 #interaction i{position:absolute;bottom:-3px;left:0;width:100%;height:3px;transform-origin:0;transform:scaleX(var(--hold,0));background:#ffd46a}
 #interaction.ready,#interaction.ready i{color:#acffd0;border-color:#75ffac}
 #interaction.ready i{background:#75ffac}
+#action-short{display:none}
 #hud.escorting #objective{border-top-color:#ffc45c}
 #obj-task{min-width:0}
 #obj-count{white-space:nowrap}
@@ -1018,6 +1021,17 @@ html:not(.touch-mode) .touch-setting{display:none}
 }
 @media(max-height:360px) and (orientation:landscape) {
   .touch-mode #interaction{top:max(61%,206px)}
+}
+/* The stick occupies less width than the three action buttons. Centre
+   the prompt in the gap between them, mirrored with the fire hand. */
+@media(max-width:480px) and (max-height:480px) {
+  .touch-mode #interaction{
+    left:calc(50% - 19px);top:58%;width:max(44px,100% - 282px);max-width:156px;
+    padding:4px 2px;font-size:12px;line-height:1.15;text-wrap:balance
+  }
+  .touch-mode.left-fire #interaction{left:calc(50% + 19px)}
+  .touch-mode #action-label{display:none}
+  .touch-mode #action-short{display:block}
 }
 /* Let a held weapon picker borrow the mission panel's footprint on
    shallow phones. Keep both thumbs' controls stationary during the drag. */

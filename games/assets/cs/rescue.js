@@ -9,7 +9,8 @@ import { TacticalPlot, drawDistrict } from './tactical-map.js';
 // here: a straight line can cross the gap between a terrace and a bridge.
 const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 const point = ([x,z,y=0]) => new T.Vector3(x,y,z);
-const near = (a,b,r) => Math.abs(a.y-b.y)<.85 && Math.hypot(a.x-b.x,a.z-b.z)<=r;
+const gateRadius=4,floorBand=.85;
+const near = (a,b,r) => Math.abs(a.y-b.y)<floorBand && Math.hypot(a.x-b.x,a.z-b.z)<=r;
 
 // Blender exports waypoint triples as X,Z,height and starts as X,Z,heading.
 export function missionFor(map, faction) {
@@ -27,6 +28,42 @@ export function lengthFrom(start,path) {
   let length=0;
   for(const v of path) { length+=distance(start,v); start=v; }
   return length;
+}
+
+// Intersect each walk segment with both the gate's circle and its floor
+// band. A path can enter and leave the circle before the next waypoint.
+function entryAt(a,b,gate) {
+  const x=a.x-gate.x,y=a.y-gate.y,z=a.z-gate.z;
+  const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
+  const h=dx*dx+dz*dz,k=x*x+z*z-gateRadius*gateRadius;
+  let lo=0,hi=1;
+  if(h>1e-12) {
+    const dot=x*dx+z*dz,disc=dot*dot-h*k;
+    if(disc<0) return Infinity;
+    const root=Math.sqrt(disc);
+    lo=Math.max(0,(-dot-root)/h);
+    hi=Math.min(1,(-dot+root)/h);
+  } else if(k>0) return Infinity;
+  if(Math.abs(dy)>1e-9) {
+    const mid=-y/dy,reach=floorBand/Math.abs(dy);
+    if(hi<=mid-reach || lo>=mid+reach) return Infinity;
+    lo=Math.max(lo,mid-reach);
+  } else if(Math.abs(y)>=floorBand) return Infinity;
+  return lo<=hi ? lo : Infinity;
+}
+
+export function gateDistance(start,path,gate) {
+  if(near(start,gate,gateRadius)) return 0;
+  let total=0;
+  for(const end of path) {
+    const f=entryAt(start,end,gate),span=distance(start,end);
+    // Zero is reserved for a guest already inside. A foot exactly at
+    // the (open) height limit still has to take one step into the band.
+    if(Number.isFinite(f)) return Math.max(1e-7,total+f*span);
+    total+=span;
+    start=end;
+  }
+  return Infinity;
 }
 
 // Keep a normal jump on the lane beneath it. Ignore a distant lower
@@ -336,6 +373,7 @@ class Guest {
 
   reset(at) {
     this.follow=false; this.safe=false; this.path=[]; this.travel=0; this.replan=0;
+    this.gate=null;
     this.active=!!at;
     this.actor.root.visible=this.pin.visible=this.active;
     if(!at) return;
@@ -351,11 +389,15 @@ class Guest {
     let stride=0,speedNow=0;
     if (this.follow) {
       this.replan-=dt;
-      if(this.replan<=0 && g.player.body.onGround) {
+      const gate=g.rescue.atExit ? g.rescue.exit : null;
+      // On entry the goal switches from the player to the gate. Do not
+      // spend another planning interval walking to the old destination.
+      if((this.replan<=0 || this.gate!==gate) && (gate || g.player.body.onGround)) {
         this.replan=.21;
-        const goal=g.rescue.atExit ? g.rescue.exit.position : player;
+        const goal=gate ? gate.position : player;
         const path=route(g.map,here,goal.clone(),this.body.radius);
-        if(path.length) this.path=path;
+        if(path.length || gate!==this.gate) this.path=path;
+        this.gate=gate;
       }
       while(this.path.length && distance(this.path[0],here)<.23) this.path.shift();
       const target=this.path[0], b=this.body;
@@ -506,14 +548,37 @@ export class Rescue {
   get linked() { return this.taken.size; }
   get evacuated() { return this.people.reduce((n,p)=>n+Number(p.safe),0); }
 
-  get remainingEscortDistance() {
-    let longest=0;
+  // Victory and campaign rewards include earlier trips. At the gate the
+  // HUD, route sheet and replay instead count only the current group.
+  objectiveCounts(out={}) {
+    const safe=this.atExit ? this.evacuated : 0;
+    out.n=this.atExit ? Math.max(0,this.inside-safe) : this.linked;
+    out.total=this.atExit ? this.linked-safe : this.count;
+    return out;
+  }
+
+  escortName(who) {
+    return (who.index+1)+' · '+this.game.translate(who.index?'rescue.medic':'rescue.pilot');
+  }
+
+  escortDistance(who) {
+    if(this.atExit) return gateDistance(who.pos,who.path,this.exit.position);
+    return who.path.length ? lengthFrom(who.pos,who.path) : distance(who.pos,this.game.player.body.pos);
+  }
+
+  distanceLabel(metres) {
+    if(!Number.isFinite(metres)) return '—';
+    return (metres>0 && metres<1 ? '<1' : Math.ceil(metres-1e-7))+' m';
+  }
+
+  waitingFor() {
+    let last=null,metres=0;
     for(const who of this.people) {
-      if(!who.follow || near(who.pos,this.exit.position,4)) continue;
-      const d=who.path.length ? lengthFrom(who.pos,who.path) : distance(who.pos,this.exit.position);
-      longest=Math.max(longest,d);
+      if(!who.follow) continue;
+      const d=this.escortDistance(who);
+      if(d>metres) { last=who;metres=d; }
     }
-    return Math.ceil(longest);
+    return last ? {name:this.escortName(last),range:this.distanceLabel(metres)} : null;
   }
   get atCache() { return this.focus===this.game.manifest.group; }
   get phase() {
@@ -529,12 +594,10 @@ export class Rescue {
 
   get actionProgress() { return Math.min(1,this.atExit ? this.extraction : this.hold/.68); }
 
-  // The exit count uses only the current party on a split evacuation.
   // Save primitive values so a later pickup cannot change an earlier clip.
   snapshot(out={}) {
     out.phase=this.phase;
-    out.n=this.atExit ? this.inside : this.linked;
-    out.total=this.atExit ? this.linked : this.count;
+    this.objectiveCounts(out);
     out.percent=Math.floor(100*this.actionProgress);
     out.linked=this.linked;
     out.evacuated=this.evacuated;
@@ -587,7 +650,7 @@ export class Rescue {
     const ready=this.linked===this.count;
     for(const gate of this.exits) gate.visible=ready || allowSplit;
     if(!this.preferred?.visible) this.preferred=null;
-    const entered=this.exits.find(gate=>gate.visible && near(g.player.body.pos,gate.position,4));
+    const entered=this.exits.find(gate=>gate.visible && near(g.player.body.pos,gate.position,gateRadius));
     this.atExit=!!entered;
     let choices=this.locked ? [this.relay] : ready ? this.exits
       : this.targets.filter(t=>t.pin.visible).map(t=>t.pin);
@@ -645,7 +708,7 @@ export class Rescue {
     if(!this.group.visible || !g.player.alive || g.endT>0) return;
     const player=b.pos;
     this.nextGuide-=dt;
-    const inGate=this.exits.some(o=>o.visible && near(player,o.position,4));
+    const inGate=this.exits.some(o=>o.visible && near(player,o.position,gateRadius));
     if(inGate!==this.atExit || (this.atCache && g.manifest.found) ||
        (this.nextGuide<=0 && b.onGround)) this.guide();
     while(this.path.length>1 && distance(player,this.path[0])<1.3 &&
@@ -677,7 +740,7 @@ export class Rescue {
       who.move(g,dt,rank);
       if(who.follow) {
         rank++;
-        if(this.atExit && near(who.pos,this.exit.position,4)) this.inside++;
+        if(this.atExit && near(who.pos,this.exit.position,gateRadius)) this.inside++;
       }
     }
     this.trail.mesh.visible=(!this.close || this.focus!==this.interaction) && !this.atExit;
@@ -721,6 +784,10 @@ export class Rescue {
   // Use the same transform for the minimap and the route sheet on Tab.
   plot(plot) {
     if(!this.group.visible) return;
+    if(!plot.clip) for(const who of this.people) {
+      if(who.follow && this.escortDistance(who)>(this.atExit?0:4))
+        plot.route(who.path,'#98fff1',who.pos,true);
+    }
     plot.route(this.path,this.atCache?'#69e5ff':this.exits.includes(this.focus)?'#8dffbe':'#ffdd8c');
     if(this.locked) plot.pin(this.relay.position,this.relay.userData.label,'#ffcd63',16);
     else {
@@ -734,7 +801,8 @@ export class Rescue {
         const at=plot.pin(gate.position,number?String(i+3):'✓','#7affb4',16,gate===this.focus);
         if(!plot.clip) this.sheetPins.push({id:i+3,...at});
       }
-      for(const w of this.people) if(w.follow) plot.pin(w.pos,'','#98fff1',8);
+      for(const w of this.people) if(w.follow)
+        plot.pin(w.pos,plot.clip?'':String(w.index+1),'#98fff1',plot.clip?8:13);
     }
   }
 

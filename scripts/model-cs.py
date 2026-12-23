@@ -32,6 +32,9 @@ bpy.ops.object.select_all(action='DESELECT')
 for name,at in {
     "cast_Archive": (0,0,-1.1),
     "pier_Launch": (-94,-2.82,82),
+    "pier_FuelDrum": (-6.3,0,-17.6),
+    "pier_StoreDrum": (-6,0,-16.9),
+    "pier_SpentDrum": (-5.6,0,-17.95),
     "souk_Aerostat": (36,26,-31),
     "summit_SkylineExpress": (-10,22.54,-73),
 }.items():

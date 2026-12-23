@@ -77,6 +77,8 @@ async function loadRoot(key) {
     const {scene}=await loader.parseAsync(bytes,new URL('.',import.meta.url).href);
     const root=scene.getObjectByName(key+'Root');
     if(!root) throw Error(key+' · missing scene root');
+    if(key==='pier' && !['Fuel','Spent','Store'].every(part=>root.getObjectByName('pier_'+part+'Drum')?.isMesh))
+      throw Error(key+' · missing drum models');
     return root;
   };
   const pack=await modelBytes(key);

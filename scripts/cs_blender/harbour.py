@@ -2,6 +2,7 @@
 from math import sin, cos, pi
 from geometry import Site, metal, glass, light, rng
 from horizons import port_districts
+from drums import drums
 
 ink, navy, zinc, white, orange = '142431','203b51','8da4b1','e5ebe4','eba544'
 
@@ -169,4 +170,5 @@ def port():
         m.box(x,6.2,-74.23,7.6,1.95,.55,navy)
         m.text('P7    /    %02d'%((x+78)//12+1),x,6.25,-73.92,1.14,'cdecef',light)
     port_districts(site)
+    drums(site)
     return site

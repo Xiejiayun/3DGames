@@ -27,7 +27,7 @@ import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
 import { exposedTorso, teammateBlocks } from '../games/assets/cs/perception.js';
 import { placeBars } from '../games/assets/cs/foe-bars.js';
 import { clipMuzzle, flashGain, SupportArm } from '../games/assets/cs/weapon-pose.js';
-import { CylinderGeometry, InstancedMesh, MeshBasicMaterial, Object3D, PerspectiveCamera, PointLight, Quaternion, Scene, Vector3 } from 'three';
+import { CylinderGeometry, Frustum, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, PointLight, Quaternion, Scene, Vector3 } from 'three';
 import { Gait, FootContact, landingCompression, stepLength } from '../games/assets/cs/gait.js';
 import { CoverPose } from '../games/assets/cs/cover-pose.js';
 import { Headroom, projectView } from '../games/assets/cs/camera-settings.js';
@@ -50,6 +50,8 @@ import { PatrolBeam, patrolLamp } from '../games/assets/cs/patrol-beam.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from '../games/assets/cs/grenade-flight.js';
 import { Acoustics, NoiseMeter, SpatialLimiter, canPlayEffects } from '../games/assets/cs/acoustics.js';
 import { shotReflections } from '../games/assets/cs/shot-reflections.js';
+import { HarbourDrums } from '../games/assets/cs/harbour-drums.js';
+import { overlapsDrum, drumSpan, drumContact, clearDrumGap, crossedDrumGap, slideDrums } from '../games/assets/cs/drum-collision.js';
 import { FootstepCues } from '../games/assets/cs/footstep-cues.js';
 import { BLAST, actorBlast, blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
 import { clearLights, lightBlast, lightMuzzle } from '../games/assets/cs/combat-lights.js';
@@ -87,7 +89,7 @@ const { PhysicsWorld, NavGraph } = vm.runInNewContext(`
   const lerp = (a, b, t) => a + (b - a) * t;
   ${physics}
   ({ PhysicsWorld, NavGraph });
-`);
+`,{overlapsDrum,drumSpan,drumContact,clearDrumGap,crossedDrumGap,slideDrums});
 
 test('range waits for a shot, counts only the lit plate and closes before a late shot',()=>{
   const r=new RangeRound('pier','normal');
@@ -4487,6 +4489,37 @@ test('predicting a quiet landing or a timeout never emits a cloud or shortens th
   assert.equal(grenades.clouds.length+contacts.length,0);
 });
 
+test('a fast grenade cannot skip a narrow gap between drums in either direction',()=>{
+  for(const reverse of [false,true]) for(const speed of [9,17,25]) {
+    const sign=reverse ? -1 : 1;
+    for(const [gap,down] of [[.169,false],[.171,false],[.169,true]]) {
+      const path={x:down?-.03:0,y:.64,z:-sign*.21,vx:0,vy:0,vz:sign*speed};
+      const {grenades,world,gr}=throwFixture(path,'frag');
+      for(const side of [-1,1]) {
+        const x=side*(.3+.5*gap);
+        world.addBox(x-.3,0,-.3,x+.3,down && side<0 ? .42 : .9,.3,{round:true});
+      }
+      const preview=grenades.simulate(path.x,path.y,path.z,0,0,path.vz,.1);
+      grenades.advance(gr,.1);
+      assert.equal(sign*gr.z>0,gap>.17 || down);
+      assert.ok(Math.hypot(gr.x-preview.x,gr.y-preview.y,gr.z-preview.z)<1e-7);
+    }
+  }
+});
+
+test('a sphere pinched between two cylinders clears both faces in one correction',()=>{
+  const w=new PhysicsWorld(),r=.085;
+  for(const side of [-1,1]) {
+    const x=side*.15,z=side*.35;
+    w.addBox(x-.3,0,z-.3,x+.3,.9,z+.3,{round:true});
+  }
+  const p=new Vector3(.014,.4,-.006),hit={};
+  assert.ok(w.sphereContact(p.x,p.y,p.z,r,hit));
+  p.addScaledVector(new Vector3(hit.nx,hit.ny,hit.nz),hit.depth);
+  for(const side of [-1,1]) assert.ok(Math.hypot(p.x-side*.15,p.z-side*.35)>=.3+r-1e-7);
+  assert.ok(p.x>0 && p.z<0);
+});
+
 test('a resting grenade falls again when its supporting drum collapses',()=>{
   for(const type of ['frag','smoke']) {
     const {world,grenades,gr}=throwFixture({x:0,y:1.01,z:0,vx:0,vy:0,vz:0},type);
@@ -4559,6 +4592,40 @@ test('angular impulses on the contact tick give the same throw at every render r
       else assert.ok(longAxis.y>.62);
     }
   }
+});
+
+test('a tilted canister clears a curved flank and the gap beside a second drum',()=>{
+  const world=new PhysicsWorld(),mesh=new Object3D(),body=mesh.payload=new Object3D();
+  const geometry=body.geometry=new CylinderGeometry(.0312,.0312,.119,16);
+  mesh.add(body);mesh.scale.setScalar(1.3);
+  const centres=[[0,0]];
+  world.addBox(-.3,0,-.3,.3,.9,.3,{round:true});
+  const flight=new GrenadeFlight({type:'smoke',mesh,x:0,y:0,z:0,vx:0,vy:0,vz:0,sx:4,sz:8});
+  const v=new Vector3(),a=geometry.attributes.position;
+  const verify=(x,y,z,time,side)=>{
+    mesh.position.set(x,y,z);
+    flight.orient(mesh,time,world);
+    mesh.updateMatrixWorld(true);
+    let gap=Infinity;
+    for(let j=0;j<a.count;j++) {
+      v.fromBufferAttribute(a,j).applyMatrix4(body.matrixWorld);
+      for(const [cx,cz] of centres) {
+        const r=Math.hypot(v.x-cx,v.z-cz)-.3;
+        assert.ok(r>=0 || v.y>=.9);
+        gap=Math.min(gap,r);
+      }
+    }
+    if(side) assert.ok(gap<.009);
+    assert.ok(mesh.position.distanceTo({x,y,z})===0);
+  };
+  for(let i=0;i<32;i++) {
+    const theta=i*Math.PI/16;
+    verify(.385*Math.cos(theta),.5,.385*Math.sin(theta),i/60,true);
+  }
+  centres.push([.78,0]);
+  world.addBox(.48,0,-.3,1.08,.9,.3,{round:true});
+  for(let i=0;i<120;i++) verify(.39,.41,.15*Math.sin(i/30),i/120,false);
+  geometry.dispose();
 });
 
 test('a rolling canister clears a narrow slot without moving the predicted centre',()=>{
@@ -5727,15 +5794,134 @@ test('adaptive pixel ratio respects the frame cap and recovers after sustained h
   }
 });
 
+test('round cover clips both ends of a ray, including the lid and open corners after a blast',()=>{
+  const w=new PhysicsWorld(),drum=w.addBox(-.3,0,-.3,.3,.9,.3,{round:true});
+  const h={},close=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,String(a)+' vs '+b);
+  const side=()=>w.raycast(-1,.76,.18,1,0,0,2,null,h,(c,entry,exit)=>{
+    assert.equal(c,drum);close(entry,.76);close(exit,1.24);return true;
+  });
+  close(side(),.76);close(h.nx,-.8);close(h.nz,.6);close(h.ny,0);
+  close(w.raycast(.1,2,.12,0,-1,0,3,null,h),1.1);
+  assert.equal(h.ny,1);
+  assert.equal(w.raycast(.25,2,.25,0,-1,0,3),-1);
+  assert.equal(w.raycast(-1,.5,0,1,0,0,3,drum),-1);
+  const diag=Math.SQRT1_2;
+  assert.equal(w.raycast(-1,.51,1.5,diag,0,-diag,3),-1);
+  close(w.raycast(-1,.51,1,diag,0,-diag,3),Math.SQRT2-.3);
+  assert.equal(w.skySurface(.25,.25),0);
+  assert.equal(rainStop(w,.23,.23),0);
+  assert.equal(rainStop(w,0,0),.9);
+  const replay=w.copyForReplay();
+  drum.maxY=.42;
+  assert.equal(side(),-1);
+  close(replay.raycast(-1,.76,.18,1,0,0,2),.76);
+  close(w.raycast(.1,2,.12,0,-1,0,3),1.58);
+  assert.equal(rainStop(w,0,0),.42);
+});
+
+test('a grazing grenade clears a drum corner and receives a sloped normal at the rolled rim',()=>{
+  const w=new PhysicsWorld(),drum=w.addBox(-.3,0,-.3,.3,.9,.3,{round:true});
+  const h={},probe=(x,y,z,depth,nx,ny,nz)=>{
+    assert.ok(w.sphereContact(x,y,z,.08,h));
+    assert.equal(h.col,drum);
+    assert.ok(Math.abs(h.depth-depth)<1e-7);
+    assert.ok(Math.hypot(h.nx-nx,h.ny-ny,h.nz-nz)<1e-7);
+  };
+  assert.equal(w.sphereContact(.29,.48,.29,.08),false);
+  probe(.33,.94,0,.03,.6,.8,0);
+  probe(0,.7,-.35,.03,0,0,-1);
+  probe(0,.89,0,.09,0,1,0);
+  probe(.26,.5,0,.12,1,0,0);
+  const wall=w.addBox(.34,0,-1,.44,1,1);
+  assert.ok(w.sphereContact(.33,.94,0,.08,h));
+  assert.equal(h.col,wall);
+  assert.equal(h.nx,-1);
+});
+
+test('diagonal strides clear open corners and carry tangential speed around round cover',()=>{
+  const w=new PhysicsWorld();
+  w.addBox(-4,-1,-4,4,0,4,{ground:true});
+  const stride=(x,z,vx,vz)=>({pos:new Vector3(x,0,z),vel:new Vector3(vx,0,vz),
+    radius:.36,height:1.8,onGround:true,step:.55,airStep:.34,snap:.42});
+  const wall=w.addBox(0,0,0,1,1,1,{nav:false});
+  const free=stride(-.44,-.33,1.2,-1.1);
+  w.moveBody(free,.1);
+  assert.ok(!free.hitX && !free.hitZ && free.pos.distanceTo(new Vector3(-.32,0,-.44))<1e-7);
+  const blocked=stride(-.44,-.18,1.2,-.3);
+  w.moveBody(blocked,.1);
+  assert.ok(blocked.hitX && blocked.pos.x<-.36);
+  wall.maxY=0;
+  const drum=w.addBox(-.3,0,-.3,.3,.9,.3,{round:true});
+  const straight=stride(0,.81,0,-4.5),side=stride(.3,.74,0,-4.5);
+  w.moveBody(straight,.08);w.moveBody(side,.08);
+  assert.ok(straight.hitZ && Math.abs(straight.vel.z)<1e-7 && Math.abs(straight.pos.z-.66)<.0002);
+  assert.ok(side.hitX && side.hitZ && side.vel.x>1 && side.vel.z<-.5 && side.vel.length()<4.5);
+  assert.ok(Math.hypot(side.pos.x,side.pos.z)>=.66);
+  assert.ok(w.bodyFree(.5,0,.5,.36,1.8));
+  assert.equal(w.groundAt(.5,.5,.36,1),0);
+  assert.equal(w.walkableLink(new Vector3(.14,0,.8),new Vector3(.8,0,.14),.36),true);
+  assert.equal(w.walkableLink(new Vector3(.11,0,.8),new Vector3(.8,0,.11),.36),false);
+  drum.maxY=.42;
+  const climb=stride(0,.74,0,-3);
+  w.moveBody(climb,.1);
+  assert.ok(climb.onGround && climb.pos.y===.42 && !climb.hitZ);
+});
+
+test('turning the camera compacts barrel colours without dropping off-screen shadows',()=>{
+  const scene=new Scene(),root=new Object3D(),material=new MeshBasicMaterial();
+  for(const name of ['Fuel','Spent','Store']) {
+    const geometry=new CylinderGeometry(.299,.299,name==='Spent' ? .4199 : .8999,16);
+    geometry.translate(0,name==='Spent' ? .20995 : .44995,0);
+    const model=new Mesh(geometry,material);
+    model.name='pier_'+name+'Drum';
+    root.add(model);
+  }
+  const barrels=[-1,1,-1,1].map((side,i)=>({i,hot:i<2,x:i<2 ? 0 : 1,z:4*side,c:i/4}));
+  const art=new HarbourDrums(scene,root,barrels);
+  const light=new Frustum(),view=new Frustum(),camera=new PerspectiveCamera(65,1,.05,30);
+  art.sun={getFrustum:()=>light};
+  const look=yaw=>{
+    camera.rotation.y=yaw;camera.updateMatrixWorld();
+    view.setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    return art.views.map(m=>m.intersectsFrustum(view) ? m.count : 0);
+  };
+  art.paint(0);
+  const version=art.cover.instanceMatrix.version;
+  assert.deepEqual(look(0),[1,0,1]);
+  const store=art.views[2],first=store.instanceColor.array.slice(0,3);
+  const upload=store.instanceMatrix.version;
+  look(.001);
+  assert.equal(store.instanceMatrix.version,upload);
+  assert.deepEqual(look(Math.PI),[1,0,1]);
+  assert.notDeepEqual(store.instanceColor.array.slice(0,3),first);
+  assert.deepEqual(look(Math.PI*.5),[0,0,0]);
+  assert.equal(art.cover.instanceMatrix.version,version);
+  assert.equal(art.fuel.count,2);
+  assert.ok(art.fuel.intersectsFrustum(light) && !art.fuel.intersectsFrustum(view));
+  art.paint(1);
+  assert.deepEqual(look(0),[0,1,1]);
+  assert.deepEqual(store.instanceColor.array.slice(0,3),first);
+  art.paint(0);
+  assert.deepEqual(look(0),[1,0,1]);
+  for(const mesh of [...art.meshes,...art.views,art.cover]) mesh.dispose();
+  for(const mesh of [...art.meshes,art.cover]) mesh.geometry.dispose();
+  material.dispose();
+});
+
 test('barrel changes invalidate static shadows on destruction and reset', () => {
   const start = html.indexOf('  paintDrums(');
   const end = html.indexOf('  hitDrum(', start);
   const method = html.slice(start, end);
-  // Exercise the real method with an empty instance list and renderer adapter.
-  const paint = vm.runInNewContext('({' + method + '})', { THREE: { Object3D: class {}, Color: class {} } }).paintDrums;
+  const paint = vm.runInNewContext('({' + method + '})').paintDrums;
   const shadowMap = { needsUpdate: false };
-  paint.call({ drumMesh: { instanceMatrix: {} }, bandMesh: { instanceMatrix: {} }, barrels: [], drums: [], game: { renderer: { shadowMap } } });
-  assert.equal(shadowMap.needsUpdate, true);
+  const masks=[];
+  const map={drumArt:{paint:mask=>masks.push(mask)},game:{renderer:{shadowMap}}};
+  for(const mask of [1,0,undefined]) {
+    shadowMap.needsUpdate=false;
+    paint.call(map,mask);
+    assert.equal(shadowMap.needsUpdate,true);
+  }
+  assert.deepEqual(masks,[1,0,undefined]);
 });
 
 test('remapping swaps occupied actions and rejects incomplete or reserved bindings', () => {

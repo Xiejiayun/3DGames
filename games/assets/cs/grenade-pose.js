@@ -1,17 +1,19 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
+import { drumContact } from './drum-collision.js';
 
 const inverse=new Quaternion(), local=new Vector3(), offset=new Vector3();
 const body=new Quaternion(), axis=new Vector3(), across=new Vector3();
 const planes=[];
+const contact={};
 const reach=.2, margin=.0002;
 
 // Signed distance from the pivot to the lowest vertex along this normal.
 // Include the lever, lip and pull ring as well as the round body.
-function extent(attribute,scale,normal) {
+function extent(attribute,scale,normal,start=0,end=attribute.array.length) {
   const dir=local.copy(normal).applyQuaternion(body);
   const {x,y,z}=dir, a=attribute.array;
   let min=Infinity;
-  for(let i=0;i<a.length;i+=3) min=Math.min(min,a[i]*x+a[i+1]*y+a[i+2]*z);
+  for(let i=start;i<end;i+=3) min=Math.min(min,a[i]*x+a[i+1]*y+a[i+2]*z);
   return -min*scale;
 }
 
@@ -19,6 +21,12 @@ function extent(attribute,scale,normal) {
 // top and bottom edges. A vertical distance at the rim misses the slope.
 function plane(world,c,p,n) {
   const {x,y,z}=p, clamp=MathUtils.clamp;
+  if(c.round) {
+    const depth=drumContact(c,x,y,z,reach,contact,0);
+    if(!depth) return reach;
+    n.set(contact.nx,contact.ny,contact.nz);
+    return reach-depth;
+  }
   let u=clamp(x,c.minX,c.maxX),v=clamp(z,c.minZ,c.maxZ);
   let h=world.hAt(c,u,v);
   if(c.kind===1 && y>h) {
@@ -35,6 +43,21 @@ function plane(world,c,p,n) {
   return d;
 }
 
+// Upper bounds on axial and radial spans from the canister's bottom
+// rim to the lever and pull ring. A single enclosing box would tip it
+// too far, amplifying small spins while the long axis faces a drum.
+const spans=[[.143,.069],[.148,.062],[.1505,.057]];
+function slotAngle(room,scale) {
+  let angle=Math.PI*.5;
+  for(const [height,width] of spans) {
+    const fill=Math.max(width,room/scale)/Math.hypot(height,width);
+    // Extend asin along a tangent before its slope becomes vertical.
+    const edge=.91;
+    const limit=Math.asin(Math.min(fill,edge))+Math.max(0,fill-edge)/Math.sqrt(1-edge*edge);
+    angle=Math.min(angle,limit-Math.atan2(width,height));
+  }
+  return angle;
+}
 // A long smoke canister can fit between two rails only at an angle.
 // Limit the projection of its long axis using the full height and
 // diameter including the pin. Never flatten or shrink the geometry.
@@ -42,9 +65,19 @@ function clearSlot(payload,scale,count) {
   const length=.15*scale,width=.074*scale,diagonal=Math.hypot(length,width);
   for(let i=1;i<count;i++) for(let j=0;j<i;j++) {
     const a=planes[i],b=planes[j],room=a.distance+b.distance-2*margin;
-    if(room>=diagonal || a.dot(b)>-.9999) continue;
-    const angle=Math.asin(Math.max(width,room)/diagonal)-Math.atan2(width,length);
-    axis.copy(a).applyQuaternion(body);
+    const curved=a.surface.round && b.surface.round;
+    let angle;
+    if(curved) {
+      if(room>.28 || a.dot(b)>-.35) continue;
+      angle=slotAngle(room,scale);
+      if(angle>=Math.PI*.5) continue;
+      axis.subVectors(a,b).normalize();
+    } else {
+      if(room>=diagonal || a.dot(b)>-.9999) continue;
+      angle=Math.asin(Math.max(width,room)/diagonal)-Math.atan2(width,length);
+      axis.copy(a);
+    }
+    axis.applyQuaternion(body);
     if(Math.abs(axis.y)<=Math.sin(angle)) continue;
     across.set(axis.x,0,axis.z);
     if(across.lengthSq()<1e-10) across.set(1,0,0);
@@ -86,6 +119,74 @@ function seatAtLip(world,c,p,g,scale) {
     if((u<0)!==(v<0)) gap=Math.min(gap,MathUtils.lerp(clips[start+1],clips[end+1],u/(u-v)));
   }
   if(Number.isFinite(gap)) offset.y+=margin-gap;
+}
+
+// A tangent at the collision sphere is conservative. The tip of a long
+// canister can hang over the rim while its body stays clear of the metal.
+// Find a separating plane nearer the payload and close the extra gap.
+// Translating up to that plane keeps every vertex outside the cylinder.
+const bearing=new Vector3();
+function seatOnDrum(p,n,geometry,scale,radius,count) {
+  const c=n.surface;
+  const x=p.x-(c.minX+c.maxX)*.5,z=p.z-(c.minZ+c.maxZ)*.5;
+  const r=(c.maxX-c.minX)*.5;
+  if(n.y<0 || (n.y===1 && x*x+z*z<(r-.14)**2)) return;
+  const weight=1-MathUtils.smoothstep(n.distance-radius,0,.095);
+  if(weight<=0) return;
+  const {position}=geometry.attributes,side=Math.atan2(z,x),pitch=Math.asin(MathUtils.clamp(n.y,0,1));
+  const rim=p.y>c.maxY-.13;
+  const clearance=Math.max(0,offset.dot(n)-n.gap);
+  let nearest=Infinity,best,azimuth,slope,lo=0,hi;
+  const probe=(a,b)=>{
+    const flat=Math.cos(b);
+    axis.set(flat*Math.cos(a),Math.sin(b),flat*Math.sin(a));
+    const gap=(x+offset.x)*axis.x+(z+offset.z)*axis.z+
+      (p.y+offset.y-c.maxY)*axis.y-r*flat-extent(position,scale,axis,lo,hi)-margin;
+    if(gap<=best+1e-9) return;
+    best=gap;azimuth=a;slope=b;
+  };
+  // At the lip, a ring or lever can project past the edge while the
+  // centre still floats. Keep the separate authored parts in the test
+  // even though the renderer draws them together.
+  const parts=rim && count===1 && geometry.userData?.contacts;
+  for(let i=0;i<(parts ? parts.length : 1);i++) {
+    hi=parts ? lo+parts[i] : position.array.length;
+    azimuth=side;slope=pitch;best=clearance;
+    if(parts) probe(side,pitch);
+    if(rim) { probe(side,0); probe(side,Math.PI*.5); }
+    for(let step=.23;step>.005 && best<nearest;step*=.5) {
+      const a=azimuth,b=slope;
+      if(b<Math.PI*.5) { probe(a-step,b);probe(a+step,b); }
+      if(rim) {
+        // A long flat against a round lip sometimes needs a change in
+        // both angles before it clears either end of the canister.
+        const low=Math.max(0,b-step*2),high=Math.min(Math.PI*.5,b+step*2);
+        if(b>0) probe(azimuth,low);
+        if(b<Math.PI*.5) probe(azimuth,high);
+        if(parts && best<nearest && a===azimuth && b===slope) {
+          if(b>0) { probe(a-step,low);probe(a+step,low); }
+          if(high<Math.PI*.5) { probe(a-step,high);probe(a+step,high); }
+        }
+      }
+    }
+    if(best<=clearance+1e-6) return;
+    if(best<nearest) {
+      nearest=best;
+      bearing.set(Math.cos(slope)*Math.cos(azimuth),Math.sin(slope),Math.cos(slope)*Math.sin(azimuth));
+    }
+    lo=hi;
+  }
+  let shift=(nearest-clearance)*weight;
+  if(shift<=1e-6) return;
+  for(let i=0;i<count;i++) {
+    const other=planes[i],toward=other.dot(bearing);
+    if(n!==other && toward>1e-7) shift=Math.min(shift,(other.dot(offset)-other.gap)/toward);
+  }
+  if(shift>0) {
+    n.copy(bearing);
+    n.gap=offset.dot(bearing)-nearest;
+    offset.addScaledVector(bearing,-shift);
+  }
 }
 
 // The collision sphere is shared with the throw guide, scoring and AI.
@@ -141,7 +242,9 @@ export function fitGrenade(mesh,world,radius,smoke,depart,elapsed) {
     }
     if(!changed) break;
   }
-  if(count===1 && support && support.distance<=radius+.0001 && !support.surface.ground)
+  if(count===1 && support && support.distance<=radius+.0001 && !support.surface.ground && !support.surface.round)
     seatAtLip(world,support.surface,p,payload.geometry,mesh.scale.x);
+  for(let i=0;i<count;i++) if(planes[i].surface.round)
+    seatOnDrum(p,planes[i],payload.geometry,mesh.scale.x,radius,count);
   payload.position.copy(offset).applyQuaternion(inverse).divideScalar(mesh.scale.x);
 }

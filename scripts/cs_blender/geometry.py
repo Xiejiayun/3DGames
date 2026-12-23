@@ -59,6 +59,7 @@ def tint(value, factor):
 class Mesh:
     def __init__(self, name, default=stone):
         self.name, self.default = name, default
+        self.smooth = default in (cloth, complexion, optics)
         self.v, self.f, self.colors, self.indices, self.slots = [], [], [], [], []
         self.frame = (0, 0, 0, 0)
 
@@ -163,8 +164,8 @@ class Mesh:
         bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
         bm.to_mesh(me)
         bm.free()
-        if self.default in (cloth, complexion, optics):
-            # Keep pressed edges and seams sharp, interpolate garment and skin normals.
+        if self.smooth:
+            # Blend curved surfaces but preserve any sharp steps and seams.
             for face in me.polygons:
                 face.use_smooth = True
             me.set_sharp_from_angle(angle=math.radians(49))

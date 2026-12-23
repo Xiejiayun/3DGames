@@ -471,7 +471,7 @@ export class ReplayWorld {
     if(this.following) this.adjustOptics(a.clouds);
     this.effects(frame,quality);
     this.smoke.update(a.clouds||[],quality,g.reduceMotion.matches);
-    g.flashShadows.update(r,this.collision,g.map.drumMesh,this.combatLights);
+    g.flashShadows.update(r,this.collision,g.map.drumArt?.cover,this.combatLights);
     r.clear();
     try {
       const zoomed=!this.following && (a.zooming || b.zooming);

@@ -1288,6 +1288,8 @@ import { Detonations } from './assets/cs/detonations.js';
 import { Cases } from './assets/cs/cases.js';
 import { Acoustics, canPlayEffects, NoiseMeter, SpatialLimiter } from './assets/cs/acoustics.js';
 import { reflectShot } from './assets/cs/shot-reflections.js';
+import { overlapsDrum, drumSpan, drumContact, clearDrumGap, crossedDrumGap, slideDrums } from './assets/cs/drum-collision.js';
+import { HarbourDrums } from './assets/cs/harbour-drums.js';
 import { FootstepCues } from './assets/cs/footstep-cues.js';
 import { TacticalPlot, drawDistrict, isOverpass, drawHeight } from './assets/cs/tactical-map.js';
 import { SUPPLY_COLORS, SUPPLY_KEYS, supplyIcon, canCollect, supplyRoute, caseAmmo, caseContents } from './assets/cs/supplies.js';
@@ -4388,6 +4390,10 @@ class ModelKit {
       if (d.mag) this.cache['mag:' + id] = GK.merge(d.mag, 10);
       if (d.bolt) for (const p of d.bolt) all.push(p);
       this.cache[key] = GK.merge(all, 10);
+      if(id==='smoke' || id==='frag') {
+        // GK.merge expands each part to consecutive triangle coordinates.
+        this.cache[key].userData.contacts=all.map(({g})=>3*(g.index?.count ?? g.attributes.position.count));
+      }
     }
     return this.cache[key];
   }
@@ -4638,6 +4644,7 @@ class PhysicsWorld {
     this._gcol = null;
     this._q = [];
     this._walkFloors = [];
+    this._chord = {};
     this._ix0=this._ix1=this._iz0=this._iz1=NaN;
   }
 
@@ -4655,6 +4662,7 @@ class PhysicsWorld {
 
   _index(c) {
     this._ix0=NaN;
+    if(c.round) this.hasDrums=true;
     const cs = this.cell, ix0 = Math.floor(c.minX / cs), ix1 = Math.floor(c.maxX / cs), iz0 = Math.floor(c.minZ / cs), iz1 = Math.floor(c.maxZ / cs);
     if ((ix1 - ix0 + 1) * (iz1 - iz0 + 1) > 40) { this.huge.push(c); return; }
     for (let ix = ix0; ix <= ix1; ix++) {
@@ -4694,6 +4702,7 @@ class PhysicsWorld {
       kind: 0, minX, minY, minZ, maxX, maxY, maxZ, _tk: 0,
       mat: o.mat || 'metal', noRay: !!o.noRay, ground: !!o.ground, cover: !!o.cover,
       mapColor: o.mapColor || null, nav: o.nav !== false,
+      round: !!o.round,
     };
     this.cols.push(c);
     this._index(c);
@@ -4730,6 +4739,7 @@ class PhysicsWorld {
     for(let i=0;i<cols.length;i++) {
       const c=cols[i];
       if(c.noRay || c.maxY<=height || x<c.minX || z<c.minZ || x>c.maxX || z>c.maxZ) continue;
+      if(c.round && !overlapsDrum(c,x,z)) continue;
       height=Math.max(height,this.hAt(c,x,z));
     }
     return height;
@@ -4741,6 +4751,7 @@ class PhysicsWorld {
       const c = cols[i];
       if (!(x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ)) continue;
       if (c.minY >= y + h - 1e-3) continue;
+      if (c.round && !overlapsDrum(c,x,z,r)) continue;
       if (this.topAt(c, x, z, r) <= y + 1e-3) continue;
       return false;
     }
@@ -4753,6 +4764,7 @@ class PhysicsWorld {
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
       if (!(x + r > c.minX && x - r < c.maxX && z + r > c.minZ && z - r < c.maxZ)) continue;
+      if (c.round && !overlapsDrum(c,x,z,r)) continue;
       const top = this.topAt(c, x, z, r);
       if (top <= maxTop && top > best) { best = top; bc = c; }
     }
@@ -4770,8 +4782,16 @@ class PhysicsWorld {
 
   _sub(b, dt) {
     const p = b.pos, v = b.vel, was = b.onGround;
-    if (v.x !== 0) this._axis(b, 0, v.x * dt);
-    if (v.z !== 0) this._axis(b, 2, v.z * dt);
+    const dx=v.x*dt,dz=v.z*dt;
+    // A clear diagonal can pass a corner even if its X-only midpoint
+    // touches it. Treat steps and low ceilings as contacts here so the
+    // existing floor and headroom solver still gets those moves.
+    if(dx && dz && this.corridorClear(p.x,p.z,p.x+dx,p.z+dz,b.radius,p.y,b.height,'move')) {
+      p.x+=dx; p.z+=dz;
+    } else if((dx || dz) && !(this.hasDrums && slideDrums(this,b,dt,this._chord))) {
+      if (dx) this._axis(b, 0, dx);
+      if (dz) this._axis(b, 2, dz);
+    }
     const prevY = p.y, vy = v.y;
     v.y = Math.max(-60, vy - this.gravity * dt);
     p.y += (vy + v.y) * dt * 0.5;
@@ -4812,13 +4832,18 @@ class PhysicsWorld {
       if (c.ground) continue;
       if (!(p.x + r > c.minX && p.x - r < c.maxX && p.z + r > c.minZ && p.z - r < c.maxZ)) continue;
       if (c.minY >= p.y + b.height - 1e-3) continue;
+      if (c.round && !overlapsDrum(c,p.x,p.z,r)) continue;
       const top = this.topAt(c, p.x, p.z, r);
       if (top <= p.y + 1e-3) continue;
       // At a seam the footprint can span two slopes and the ledge between
       // them. Test headroom once, above the highest reachable surface.
       if (top - p.y <= allow) { floor = Math.max(floor, top); continue; }
-      const edge = delta > 0 ? (axis === 0 ? c.minX : c.minZ) - r - E
-                             : (axis === 0 ? c.maxX : c.maxZ) + r + E;
+      let edge;
+      if(c.round) {
+        const chord=this._chord;
+        drumSpan(c,p.x,p.z,axis===0?1:0,axis===0?0:1,r,chord);
+        edge=(axis===0?p.x:p.z)+(delta>0?chord.entry-E:chord.exit+E);
+      } else edge=delta>0 ? (axis===0?c.minX:c.minZ)-r-E : (axis===0?c.maxX:c.maxZ)+r+E;
       if (wall === null || (edge - wall) * delta < 0) wall = edge;
     }
     if (wall !== null) {
@@ -4839,6 +4864,7 @@ class PhysicsWorld {
       const c = cols[i];
       if (c.ground) continue;
       if (!(p.x + r > c.minX && p.x - r < c.maxX && p.z + r > c.minZ && p.z - r < c.maxZ)) continue;
+      if (c.round && !overlapsDrum(c,p.x,p.z,r)) continue;
       if (c.minY >= head0 - 1e-3 && c.minY < p.y + b.height) { p.y = c.minY - b.height - 1e-3; b.vel.y = 0; }
     }
   }
@@ -4877,7 +4903,19 @@ class PhysicsWorld {
         if (t0 > t1) continue;
       }
       let snx = 0, sny = 0, snz = 0;
-      if (c.kind === 1) {
+      if (c.round) {
+        const chord=this._chord;
+        if(!drumSpan(c,ox,oz,dx,dz,0,chord)) continue;
+        t1=Math.min(t1,chord.exit);
+        // Keep a hit on the lid when it lies inside the side interval.
+        if(chord.entry>t0 || (ax===0 || ax===2)) {
+          t0=Math.max(t0,chord.entry);
+          const radius=(c.maxX-c.minX)*.5;
+          ax=3;snx=(ox+dx*t0-(c.minX+c.maxX)*.5)/radius;
+          snz=(oz+dz*t0-(c.minZ+c.maxZ)*.5)/radius;
+        }
+        if(t0>t1) continue;
+      } else if (c.kind === 1) {
         const len = c.axis === 0 ? c.maxX - c.minX : c.maxZ - c.minZ, k = (c.yHigh - c.yLow) / len;
         const along = c.axis === 0 ? (c.dir > 0 ? ox - c.minX : c.maxX - ox) : (c.dir > 0 ? oz - c.minZ : c.maxZ - oz);
         const f0 = oy - c.yLow - k * along;
@@ -4910,12 +4948,21 @@ class PhysicsWorld {
     return this.raycast(ax, ay, az, dx / d, dy / d, dz / d, d - 0.04, skipCol, result) < 0;
   }
 
+  crossedDrums(x,y,z,p,r) {
+    const cols=this._query(Math.min(x,p.x)-r,Math.min(z,p.z)-r,Math.max(x,p.x)+r,Math.max(z,p.z)+r);
+    return crossedDrumGap(cols,x,y,z,p,r,this.contact);
+  }
+
   sphereContact(px, py, pz, r, result = this.contact, candidates) {
     const cols = candidates || this._query(px - r, pz - r, px + r, pz + r), C = result;
     let deepest = 0;
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
       if (c.noRay) continue;
+      if(c.round) {
+        deepest=drumContact(c,px,py,pz,r,C,deepest);
+        continue;
+      }
       const qx = clamp(px, c.minX, c.maxX), qz = clamp(pz, c.minZ, c.maxZ);
       let qy = clamp(py, c.minY, c.maxY);
       if (c.kind === 1) { const hs = this.hAt(c, qx, qz); if (qy > hs) qy = hs; }
@@ -4934,6 +4981,7 @@ class PhysicsWorld {
       }
       if (depth > deepest) { deepest = depth; C.nx = nx; C.ny = ny; C.nz = nz; C.depth = depth; C.col = c; }
     }
+    if(deepest>0 && C.col.round && C.ny===0) clearDrumGap(cols,px,py,pz,r,C);
     return deepest > 0;
   }
 
@@ -4978,8 +5026,10 @@ class PhysicsWorld {
     let supported=test!=='floor';
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
-      if (test==='floor') {
-        if (c.kind===0 && c.maxY===y && c.minX<=left && c.maxX>=right && c.minZ<=near && c.maxZ>=far)
+      if(test==='move') {
+        if(c.ground || c.maxY<=y+.001 || c.minY>=y+height-.001) continue;
+      } else if (test==='floor') {
+        if (c.kind===0 && !c.round && c.maxY===y && c.minX<=left && c.maxX>=right && c.minZ<=near && c.maxZ>=far)
           supported=true;
         if (c.maxY<=y || c.minY>=y+height) continue;
       } else {
@@ -5001,6 +5051,12 @@ class PhysicsWorld {
         if (ta > tb) { const q = ta; ta = tb; tb = q; }
         if (ta > t0) t0 = ta; if (tb < t1) t1 = tb;
         if (t0 >= t1) continue;
+      }
+      if(c.round) {
+        const chord=this._chord;
+        if(!drumSpan(c,x0,z0,dx,dz,r,chord)) continue;
+        t0=Math.max(t0,chord.entry); t1=Math.min(t1,chord.exit);
+        if(t0>=t1) continue;
       }
       if(steps) {
         // A diagonal can graze a column between two probes on a climb.
@@ -5319,7 +5375,6 @@ class MapBuilder {
     M.rubber = std({ color: 0x0b0c0e, roughness: 0.92 });
     M.vehicle = std({ color: 0xc9951c, roughness: 0.48, metalness: 0.32 });
     M.truck = std({ color: 0x2f4b6a, roughness: 0.44, metalness: 0.38 });
-    M.barrel = std({ color: 0xffffff, roughness: 0.46, metalness: 0.5 });
     M.paint = std({ color: 0xcaa326, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     M.paintWhite = std({ color: 0xc9ced2, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     M.rampMark = std({ color: 0xffc351, emissive: 0x633508, roughness: 0.62 });
@@ -5503,8 +5558,7 @@ class MapBuilder {
     this.world.addBox(x - h, baseY, z - h, x + h, baseY + size, z + h, { mat: 'wood', cover: baseY === 0 && size > 1, mapColor: baseY === 0 ? '#b08d5a' : null });
   }
   barrel(x, z, hot) {
-    const col = this.world.addBox(x - 0.3, 0, z - 0.3, x + 0.3, 0.9, z + 0.3, { mat: 'metal' });
-    col.round = true;
+    const col = this.world.addBox(x - 0.3, 0, z - 0.3, x + 0.3, 0.9, z + 0.3, { mat: 'metal', round:true });
     col.barrelIndex=this.barrels.length;
     const d = { i: this.barrels.length, x, y: 0.45, z, c: this.rng(), hot: !!hot, col, hp: 60, fuse: 0, fxT: 0, done: false, dead: false, foe: null, drum: true, landed: true, px: x, py: 0.45, pz: z };
     if (hot) { col.drum = d; this.drums.push(d); }
@@ -5728,9 +5782,7 @@ class MapBuilder {
       im.castShadow = im.receiveShadow = true; im.frustumCulled = false; this.scene.add(im);
     }
     if (this.barrels.length) {
-      this.drumMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.29, 0.29, 0.9, 14), this.M.barrel, this.barrels.length);
-      this.bandMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.297, 0.297, 0.1, 14), this.M.barrel, Math.max(1, this.drums.length) * 2);
-      for (const im of [this.drumMesh, this.bandMesh]) { im.castShadow = im.receiveShadow = true; im.frustumCulled = false; this.scene.add(im); }
+      this.drumArt=new HarbourDrums(this.scene,this.model,this.barrels);
       this.paintDrums();
     }
     if (this.barriers.length) {
@@ -5742,24 +5794,8 @@ class MapBuilder {
 
   paintDrums(replayMask) {
     this.rain?.invalidate();
-    if (!this.drumMesh) return;
-    const done = b => replayMask == null ? b.done : !!(replayMask & (1 << b.i));
-    const d = new THREE.Object3D(), col = new THREE.Color(), pal = [0x2f5f9a, 0x3a4047, 0x9a6a1e], im = this.drumMesh, bm = this.bandMesh;
-    for (const b of this.barrels) {
-      if (done(b)) { d.position.set(b.x, 0.2, b.z); d.rotation.set(0.12, b.c * 6, 0.1); d.scale.set(1.12, 0.46, 1.12); }
-      else { d.position.set(b.x, 0.45, b.z); d.rotation.set(0, b.c * 6, 0); d.scale.set(1, 1, 1); }
-      d.updateMatrix(); im.setMatrixAt(b.i, d.matrix);
-      im.setColorAt(b.i, col.setHex(done(b) ? 0x121212 : b.hot ? 0xb3231c : pal[Math.floor(b.c * pal.length)]));
-    }
-    this.drums.forEach((b, k) => {
-      for (let j = 0; j < 2; j++) {
-        d.position.set(b.x, 0.3 + j * 0.34, b.z); d.rotation.set(0, 0, 0); d.scale.setScalar(done(b) ? 0.001 : 1); d.updateMatrix();
-        bm.setMatrixAt(k * 2 + j, d.matrix); bm.setColorAt(k * 2 + j, col.setHex(0xe6dcc0));
-      }
-    });
-    im.instanceMatrix.needsUpdate = true; bm.instanceMatrix.needsUpdate = true;
-    if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    if (bm.instanceColor) bm.instanceColor.needsUpdate = true;
+    if (!this.drumArt) return;
+    this.drumArt.paint(replayMask);
     this.game.renderer.shadowMap.needsUpdate = true;
   }
 
@@ -5859,6 +5895,7 @@ class MapBuilder {
     this.hemi = new THREE.HemisphereLight(0x96c5ff, 0x44404a, 2.08); s.add(this.hemi);
     const key = new THREE.DirectionalLight(0xffd6a6, 1.85);
     key.position.set(-67, 85, -74); key.target.position.set(0,0,-16);
+    if(this.drumArt) this.drumArt.sun=key.shadow;
     s.add(key.target); key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     key.shadow.camera.left = -106; key.shadow.camera.right = 106; key.shadow.camera.top = 90; key.shadow.camera.bottom = -78;
@@ -7652,6 +7689,7 @@ class GrenadeSystem {
   step(gr, dt, sample, lag=0) {
     const g = this.game, W = g.world, R = this.R;
     if (gr.rest) return;
+    const x=gr.x,y=gr.y,z=gr.z;
     gr.x += gr.vx * dt; gr.y += (gr.vy-10*dt)*dt; gr.z += gr.vz * dt; gr.vy -= 20 * dt;
     const water=CFG.waterY+R;
     if(gr.y<water) {
@@ -7666,7 +7704,8 @@ class GrenadeSystem {
       return;
     }
     for (let it = 0; it < 3; it++) {
-      if (!W.sphereContact(gr.x, gr.y, gr.z, R)) break;
+      const crossed=it===0 && W.hasDrums && W.crossedDrums(x,y,z,gr,R);
+      if (!crossed && !W.sphereContact(gr.x, gr.y, gr.z, R)) break;
       if(gr.flight) gr.flight.touched=true;
       const c = W.contact; gr.x += c.nx * c.depth; gr.y += c.ny * c.depth; gr.z += c.nz * c.depth;
       const vn = gr.vx * c.nx + gr.vy * c.ny + gr.vz * c.nz; if (vn >= 0) continue;
@@ -9048,7 +9087,7 @@ class LootSystem {
     // Refresh on a turn behind cover, on a new drop or after a short walk.
     const {pos,radius}=player.body,c=this.cached,p=this.foot.copy(pos);
     p.y=routeFloor(map.world,pos,radius)??pos.y;
-    const drums=map.drumMesh?.instanceMatrix.version;
+    const drums=map.drumArt?.cover.instanceMatrix.version;
     const same=c && c.map===map && c.drums===drums && c.count===this.items.length && c.missing===missing;
     if(same) {
       if(p.equals(c.checked)) return c.guide;
@@ -11322,7 +11361,7 @@ class Game {
     this.ui.cls('throwWater',this.ui.el.cross,'throw-water',this.grenades.guide.water);
     this.loot.models.faceCamera(this,this.loot.items);
     for (const actor of this.enemies.list) actor.lightCone();
-    this.flashShadows.update(r,this.world,this.map.drumMesh);
+    this.flashShadows.update(r,this.world,this.map.drumArt?.cover);
     r.clear();
     try {
       const quality = Quality.resolve();

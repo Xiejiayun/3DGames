@@ -524,10 +524,62 @@ async function checkDrumChain(page) {
   const rows=await page.evaluate(async()=>{
     const g=MIDNIGHT_PORT,p=g.player,r=g.replay,t=r.tape,mode=g.mode,site=g.map.key;
     const rows=[];
+    const thrown=async()=>{
+      const {fitGrenade}=await import('./assets/cs/grenade-pose.js');
+      const {THROW}=await import('./assets/cs/throw-pose.js');
+      const world=new g.world.constructor();
+      world.addBox(-.3,0,-.3,.3,.9,.3,{round:true});
+      for(const kind of ['frag','smoke']) {
+        const mesh=g.kit.flightMesh(kind),body=mesh.payload;
+        mesh.scale.setScalar(THROW.scale);
+        const a=body.geometry.attributes.position,parts=body.geometry.userData.contacts;
+        if(parts.reduce((x,y)=>x+y,0)!==a.array.length) throw Error('Incomplete throwable parts');
+        for(let i=0;i<24;i++) {
+          const t=i*Math.PI/12;
+          mesh.position.set(.385*Math.cos(t),.45,.385*Math.sin(t));
+          mesh.rotation.set(i*.3,i*.4,.21*i);
+          fitGrenade(mesh,world,.085,kind==='smoke');
+          mesh.updateMatrixWorld(true);
+          const point=mesh.position.clone();
+          let gap=Infinity;
+          for(let j=0;j<a.count;j++) {
+            point.fromBufferAttribute(a,j).applyMatrix4(body.matrixWorld);
+            gap=Math.min(gap,Math.hypot(point.x,point.z)-.3);
+          }
+          if(gap<0 || gap>.009) throw Error(kind+' contact gap '+gap);
+        }
+      }
+    };
+    const models=mask=>{
+      const {barrels,drumArt:art}=g.map,seen=new Set(),matrix=art.matrix.clone();
+      const close=(a,b)=>Math.abs(a-b)<1e-5;
+      for(const mesh of art.meshes) {
+        if(mesh.visible!==(mesh.count>0)) throw Error('Unexpected barrel batch visibility');
+        mesh.geometry.computeBoundingBox();
+        const bounds=mesh.geometry.boundingBox;
+        if(!close(bounds.min.y,0)) throw Error('Barrel below ground');
+        for(let i=0;i<mesh.count;i++) {
+          mesh.getMatrixAt(i,matrix);
+          const e=matrix.elements;
+          const b=barrels.find(item=>close(item.x,e[12]) && close(item.z,e[14]));
+          if(!b || seen.has(b.i) || !close(e[13],0)) throw Error('Misplaced or duplicate barrel');
+          seen.add(b.i);
+          const down=b.hot && !!(mask & (1<<b.i)),height=down ? .42 : .9;
+          const shape=down ? art.spent : b.hot ? art.fuel : art.store;
+          if(mesh!==shape || !close(bounds.max.y,height)) throw Error('Wrong barrel model');
+          art.cover.getMatrixAt(b.i,matrix);
+          if(!close(e[5],height) || !close(e[13],height*.5) || !close(e[12],b.x) || !close(e[14],b.z))
+            throw Error('Wrong barrel shadow');
+        }
+      }
+      if(seen.size!==barrels.length) throw Error('Missing barrel');
+    };
     try {
       g.setMode('classic');await g.setSite('pier');
+      await thrown();
       for(const source of [0,1]){
         g.beginLevel(1,'new');g.state='playing';g.ui.hide('start');g.ui.show('hud');
+        models(0);
         const d=g.map.drums[source],other=g.map.drums[1-source];
         p.body.pos.set(-12,0,-22.5);p.shield=10;p.applyCamera();p.avatar.update(0);
         let first,second,armed;
@@ -537,17 +589,19 @@ async function checkDrumChain(page) {
           if(i) {g.map.tick(.025);g.fx.update(.025);}
           if(d.done && !first){first=g.time;armed=other.fuse;}
           if(other.done && !second)second=g.time;
+          if(first===g.time || second===g.time) models(second ? 3 : 1<<source);
           t.record(g);
         }
         g.finish();r.open();r.play(false);
         const read=time=>{
           r.seek(time-t.startTime);r.update(performance.now(),'low');
+          models(r.world.drums);
           return [r.world.drums,r.world.burning[0]?.fuse??0,
             !!document.querySelector('#replay-inds .ni.on.drum.hot')];
         };
         const live=read(first),clear=read(second),rewind=read(first);
         rows.push({first,second,armed,live,clear,rewind});
-        r.close();g.toMenu();
+        r.close();models(3);g.toMenu();
       }
       return rows;
     } finally {

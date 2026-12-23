@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { drumSpan } from './drum-collision.js';
 
 // Each particle has an independent fall phase. Choose a new landing point
 // for each cycle without advancing the patrol generator or the replay tape.
@@ -11,6 +12,7 @@ function unit(seed) {
 const count=850, reach=26, fall=25, period=reach/fall;
 const poolSize=72, duration=.26, tail=1.15;
 const dx=3.4/fall,dz=1.9/fall;
+const chord={};
 const wrap=(value,center)=>value-2*reach*Math.round((value-center)/(2*reach));
 
 // Trace the entire sloping fall back from its ground intercept. Match
@@ -25,7 +27,11 @@ export function rainStop(world,x,z) {
     const low=Math.max(0,(c.minX-gap-x)/dx,(c.minZ-gap-z)/dz);
     let high=Math.min(c.maxY,(c.maxX+gap-x)/dx,(c.maxZ+gap-z)/dz);
     if(low>high || high<=stop) continue;
-    if(c.kind===1) {
+    if(c.round) {
+      if(!drumSpan(c,x,z,dx,dz,gap,chord)) continue;
+      high=Math.min(high,chord.exit);
+      if(high<Math.max(low,chord.entry)) continue;
+    } else if(c.kind===1) {
       const a=world.hAt(c,x+low*dx,z+low*dz)-low;
       const b=world.hAt(c,x+high*dx,z+high*dz)-high;
       if(b<0) {

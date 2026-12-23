@@ -1,5 +1,73 @@
 import assert from 'node:assert/strict';
 
+export async function checkSignalLane(page) {
+  const rows=await page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT,m=g.signal,s=m.squad,p=g.player;
+    const {occupiesBeacon}=await import('./assets/cs/signal-rules.js');
+    const {mode,faction}=g,site=g.map.key,{init,ready}=g.sound;
+    const data=[],dt=1/60;
+    g.sound.init=()=>{};g.sound.ready=false;
+    try {
+      g.setMode('signal');
+      for(const map of g.maps) {
+        await g.setSite(map.key);
+        for(const side of ['ct','t']) {
+          g.setFaction(side);
+          g.beginLevel(1,'new');g.state='playing';
+          if(g.map!==map || g.faction!==side) throw Error('Wrong formation');
+          const w=g.world;
+          for(const foe of s.away) foe.alive=false;
+          for(let leg=0;leg<3;leg++) for(const e of m.allies) {
+            m.round.leg=leg;s.changePoint();
+            for(const actor of m.allies) {
+              s.respawn(actor);
+              actor.body.pos.copy(actor.goal);
+              actor.shield=0;
+            }
+            const other=m.allies.find(actor=>actor!==e);
+            const start=e.goal.clone(),from=p.body.pos,eye=g.camera.position;
+            const target=start.clone();target.y+=1.24;
+            const aim=target.clone();
+            const blocked=()=>g.enemies.raycast(eye.x,eye.y,eye.z,aim.x,aim.y,aim.z,6,[e]);
+            for(let k=0;k<16;k++) {
+              const angle=k*Math.PI/8+.018;
+              from.set(start.x+3.1*Math.cos(angle),0,start.z+3.1*Math.sin(angle));
+              from.y=w.groundAt(from.x,from.z,p.body.radius,start.y+.41);
+              if(Math.abs(from.y-start.y)>.75 || other.body.pos.distanceTo(from)<1.5 ||
+                  !w.bodyFree(from.x,from.y,from.z,p.body.radius,p.body.height)) continue;
+              eye.copy(from);eye.y+=1.64;
+              if(!w.lineClear(eye.x,eye.y,eye.z,target.x,target.y,target.z)) continue;
+              p.eye.copy(eye);p.body.onGround=true;p.speed=0;
+              g.camera.lookAt(target);g.camera.getWorldDirection(aim);
+              e.faceYaw=e.yaw=Math.atan2(-aim.x,-aim.z);
+              e.animate(0);
+              if(!blocked()) continue;
+              g.weapons.ads=1;
+              let clear=0;
+              for(let j=1;j<=60;j++) {
+                g.time+=dt;s.tick(e,dt);
+                if(!occupiesBeacon(e,m.point)) throw Error('Defender left beacon');
+                if(!clear && !blocked()) clear=j;
+              }
+              if(!clear || blocked() || clear<9 || clear>30) throw Error('Blocked sights at '+map.key);
+              data.push([map.key,side,leg,e.slot,clear]);
+              break;
+            }
+          }
+          g.state='paused';g.toMenu();
+        }
+      }
+      return data;
+    } finally {
+      if(g.state==='playing') {g.state='paused';g.toMenu();}
+      g.setMode(mode);g.setFaction(faction);await g.setSite(site);
+      g.sound.init=init;g.sound.ready=ready;
+    }
+  });
+  assert.equal(rows.length,36);
+  return rows;
+}
+
 export async function checkSignalHazards(page) {
   const rows=await page.evaluate(async()=>{
     const g=MIDNIGHT_PORT,m=g.signal,p=g.player,w=g.weapons,dt=1/30;

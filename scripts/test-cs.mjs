@@ -1350,6 +1350,103 @@ test('ordered teammates cover opposite sides, keep their lane on a turn and queu
   }
 });
 
+test('settled defenders give a sustained player sightline room inside the beacon',()=>{
+  for(const hz of [25,30,60,144]) for(const action of ['aim','fire','turn','left','narrow','wall','smoke',
+      'over','far','move','knife','reload','idle','shield','throw','dead','danger','own shot']) {
+    const {game:g,match:m,squad:s,guard:e,mate:hero,rival}=signalRange();
+    const p=e.body.pos;
+    g.player=hero;
+    hero.body.pos.z=action==='far'?7:3;
+    hero.alive=action!=='dead';
+    hero.speed=action==='move'?5:0;
+    g.camera=new PerspectiveCamera();
+    g.camera.position.copy(hero.body.pos);g.camera.position.y=1.64;
+    g.camera.lookAt(0,action==='over'?2.2:1.24,0);
+    g.weapons={ads:action==='idle'||action==='fire'?0:1,current:action==='knife'?'knife':'ar',
+      sinceShot:9,reloading:action==='reload'};
+    m.allies=[e];
+    Object.assign(e,{group:{},shiftAt:0,crossT:0,repathT:5,stuckT:0,path:[],faction:'ct',
+      shield:action==='shield'?.3:0,throwT:action==='throw'?.3:0});
+    Object.assign(e.body,{vel:new Vector3(),step:.55,airStep:.2,snap:.45});
+    if(action==='wall')g.world.addBox(-3,0,1,3,3,1.02);
+    if(action==='left'||action==='narrow')g.world.addBox(.65,0,-1,2,3,1);
+    if(action==='narrow')g.world.addBox(-2,0,-1,-.65,3,1);
+    if(action==='smoke')g.grenades.blocks=()=>true;
+    if(action==='danger')e.dodge={goal:p.clone(),duck:true};
+    if(action==='own shot') {
+      // An ally with its own clear shot through a slot stays in the slot.
+      e.target=rival;e.sees=true;e.sightShift=0;
+      for(const x of [-3,.18])g.world.addBox(x,0,-2.6,x+2.82,3,-2.5);
+    }
+    const expect=['aim','fire','left'].includes(action);
+    let moved=0;
+    for(let j=1;j<=hz;j++) {
+      const dt=1/hz;
+      g.time+=dt;
+      if(action==='fire')g.weapons.sinceShot=j/hz;
+      if(action==='turn')g.camera.lookAt(j%Math.ceil(.125*hz)===0?2:0,1.24,0);
+      s.move(e,dt);
+      if(!moved && p.length()>.01) moved=j/hz;
+      assert.ok(atBeacon(p,m.point) && g.world.bodyFree(p.x,p.y,p.z,e.body.radius,e.body.height));
+    }
+    if(expect) {
+      assert.ok(moved>=.16 && moved<=.25 && Math.abs(p.x)>.6,action+' at '+hz);
+      if(action==='left')assert.ok(p.x<0);
+    } else {
+      assert.equal(moved,0,action+' at '+hz);
+      assert.equal(e.shiftAt,0,'did not use the shooting cooldown');
+    }
+  }
+});
+
+test('a close player at the rim never pushes a yielding teammate off the beacon',()=>{
+  for(const hz of [25,60,144]) for(const gap of [.75,1.12,1.42,1.85]) {
+    const {game:g,match:m,squad:s,guard:e,mate:hero}=signalRange();
+    const p=e.body.pos;
+    p.set(0,0,SIGNAL.radius-.0005);e.goal.copy(p);
+    Object.assign(e,{group:{},shiftAt:0,crossT:0,repathT:2,stuckT:0,path:[],faction:'ct'});
+    Object.assign(e.body,{vel:new Vector3(),step:.55,airStep:.2,snap:.45});
+    m.allies=[e];g.player=hero;
+    hero.body.radius=.36;hero.yaw=Math.PI;
+    hero.body.pos.set(0,0,p.z-gap);
+    g.camera=new PerspectiveCamera();
+    g.camera.position.set(0,1.64,hero.body.pos.z);
+    g.camera.lookAt(0,1.24,p.z);
+    g.weapons={ads:1,current:'ar'};
+    for(let i=1;i<=hz;i++) {
+      g.time+=1/hz;
+      s.move(e,1/hz);
+      assert.ok(atBeacon(p,m.point) && e.body.onGround);
+      assert.ok(p.distanceTo(hero.body.pos)>=e.body.radius+hero.body.radius);
+      if(e.yielding) assert.equal(e.faceYaw,hero.yaw);
+    }
+    assert.ok(Math.abs(p.x)>.6);
+  }
+});
+
+test('the last approach stays live until the defender actually enters the ring',()=>{
+  for(const hz of [25,60,144]) for(const queued of [true,false]) for(const scout of [true,false])
+    for(const gap of [.0005,.018,.175,.31,.54]) {
+      const {game:g,match:m,squad:s,guard:e,mate:hero}=signalRange();
+      g.player=hero;hero.body.pos.set(0,0,-7);
+      const station=m.point.clone();
+      if(scout) {m.scout=e;m.next=station;m.point=new Vector3(0,0,9);}
+      const p=e.body.pos;
+      e.goal.set(0,0,SIGNAL.radius-gap*.4);
+      p.set(0,0,e.goal.z+gap);
+      Object.assign(e,{group:{},shiftAt:0,crossT:0,repathT:2,stuckT:0,path:queued?[e.goal.clone()]:[],faction:'ct'});
+      Object.assign(e.body,{vel:new Vector3(),step:.55,airStep:.2,snap:.45});
+      m.allies=[e];
+      assert.ok(!atBeacon(p,station));
+      for(let j=0;j<Math.ceil(.18*hz);j++) {
+        g.time+=1/hz;
+        s.move(e,1/hz);
+      }
+      assert.ok(atBeacon(p,station),'stopped outside at '+gap+' m');
+      assert.ok(e.body.onGround && p.distanceTo(e.goal)<gap);
+    }
+});
+
 test('a stationary player at a junction cannot pin an advancing signal ally', () => {
   for (const narrow of [false,true]) {
     const {game,match,squad,guard,mate}=signalRange();

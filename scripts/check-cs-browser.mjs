@@ -12,7 +12,7 @@ import { checkCrossfire, checkHitTiming, checkRecoveryTimer, checkReloadCue, che
 import { checkTouch } from './check-cs-touch.mjs';
 import { checkStreaming } from './check-cs-streaming.mjs';
 import { checkBoot } from './check-cs-boot.mjs';
-import { checkSignal, checkSignalHazards, checkSignalCover } from './check-cs-signal.mjs';
+import { checkSignal, checkSignalHazards, checkSignalCover, checkSignalLane } from './check-cs-signal.mjs';
 import { checkProgress } from './check-cs-progress.mjs';
 import { checkGait, checkFlight } from './check-cs-gait.mjs';
 import { checkFalls } from './check-cs-fall.mjs';
@@ -122,6 +122,7 @@ try {
   report.supplyModels = await checkSupplyModels(page);
   report.signalHazards = await checkSignalHazards(page);
   report.signalCover = await checkSignalCover(page);
+  report.signalLane = await checkSignalLane(page);
   report.signal = await checkSignal(page);
   report.range = await checkRange(page);
   report.touch = await checkTouch(page);

@@ -20,6 +20,8 @@ const bands=[0,.18,-.25];
 const targetHeight=(actor,shift=0)=>actor.crouching ? .86+Math.min(.12,shift) : 1.24-(actor.kneelK||0)*.34+shift;
 // Lateral distance and distance behind the leader in metres.
 const offsets=[[1.72,1.1],[1.65,.15],[1.19,1.38],[.85,1.56],[1.6,-.67],[.95,-1.4],[0,1.8]];
+// A diagonal step can keep both guns clear at the edge of the ring.
+const sidesteps=[[1.12,0],[.83,0],[.83,.35],[.83,-.35],[1.23,.35],[1.23,-.35],[.7,0],[1.58,-.65]];
 const skill = {
   easy:   {reaction:.49, spread:.035, damage:16},
   normal: {reaction:.38, spread:.030, damage:18},
@@ -84,6 +86,7 @@ export class Squad {
     this.game=match.game;
     this.ray=new T.Ray();
     this.impact=new T.Vector3();
+    this.sight=new T.Vector3();
     this.actors=[];
     this.smoke=new SmokeSupport(match);
   }
@@ -130,6 +133,7 @@ export class Squad {
     e.repathT=0;
     e.path=[];
     e.pass=e.wing=null;
+    e.yielding=false;e.crossT=0;
     e.stuckT=0;
   }
 
@@ -173,6 +177,7 @@ export class Squad {
       mag:e.magMax,reloadT:0,shotT:0,speedNow:0,rushing:false,path:[],repathT:0,stuckT:0,
       screen:null,throwT:0,throwV:null,
       listenUntil:0,listenYaw:s.yaw,listenStrength:0,shiftAt:0,passAt:0,pass:null,wing:null,
+      yielding:false,crossT:0,
       dodge:null,
     });
     b.pos.set(s.x,s.y,s.z); b.vel.set(0,0,0); b.onGround=true; b.groundCol=null;
@@ -230,6 +235,45 @@ export class Squad {
           !g.world.walkableLink(p,spot,e.body.radius,e.body.height)) continue;
       e.goal=spot; e.path=[spot]; e.repathT=1;
       break;
+    }
+  }
+
+  // A settled defender can give the player a clear sightline without
+  // leaving the ring. A quick sweep across a friendly should do nothing.
+  yieldAim(e,dt) {
+    const g=this.game,hero=g.player,w=g.weapons,b=e.body,p=b.pos;
+    const previous=e.crossT;
+    e.crossT=0;
+    if(!hero.alive || !hero.body.onGround || hero.speed>3 || !b.onGround ||
+        e.shiftAt>g.time || e.shield>0 || e.throwT>0 || !w || w.pending || w.reloading ||
+        w.tossing || (w.current!=='pistol' && w.current!=='ar' && w.current!=='sniper') ||
+        !(w.ads>.55 || w.sinceShot<.23)) return;
+    const from=g.camera.position,dir=g.camera.getWorldDirection(this.sight);
+    const len=Math.hypot(dir.x,dir.z);
+    if(len<.25) return;
+    const fx=dir.x/len,fz=dir.z/len,dx=p.x-from.x,dz=p.z-from.z;
+    const ahead=fx*dx+fz*dz,offset=fx*dz-fz*dx;
+    if(ahead<.72 || ahead>6 || Math.abs(offset)>b.radius+.02) return;
+    const y=from.y+dir.y*ahead/len;
+    if(y<p.y+.03 || y>p.y+1.8-e.kneelK*.35 ||
+        !clearView(g,from.x,from.y,from.z,from.x+fx*ahead,y,from.z+fz*ahead)) return;
+    if(previous+dt<.16-1e-7) { e.crossT=previous+dt;return; }
+
+    const preference=Math.abs(offset)>.08 ? Math.sign(offset) : e.slot===1?1:-1;
+    const spot=p.clone();
+    for(const [width,forward] of sidesteps) for(let i=0;i<2;i++) {
+      const side=width*(i?-preference:preference)-offset;
+      spot.x=p.x-fz*side+fx*forward;spot.z=p.z+fx*side+fz*forward;
+      spot.y=g.world.groundAt(spot.x,spot.z,b.radius,p.y+b.step);
+      if(!atBeacon(spot,this.match.point) || Math.abs(spot.y-p.y)>b.step ||
+          hero.body.pos.distanceTo(spot)<1.55 ||
+          this.match.allies.some(other=>other!==e && other.alive &&
+            (other.body.pos.distanceTo(spot)<1 || other.goal.distanceTo(spot)<.95)) ||
+          !g.world.walkableLink(p,spot,b.radius,b.height)) continue;
+      if(e.sees && (!clearShot(g,e,e.target,spot,e.sightShift) || this.blocked(e,e.target,spot))) continue;
+      e.goal=spot;
+      e.path=[spot];e.repathT=.9;e.yielding=true;e.shiftAt=g.time+.75;
+      return;
     }
   }
 
@@ -370,6 +414,7 @@ export class Squad {
     const advance=m.scout===e;
     const follow=e.team==='home' && m.follow && !advance && hero.alive;
     const range=follow?p.distanceTo(hero.body.pos):0;
+    if(e.yielding && (follow || dodge || advance || e.shiftAt<=g.time)) e.yielding=false;
     e.repathT-=dt;
     if (!dodge && e.repathT<=0 && b.onGround && (!follow || hero.body.onGround)) {
       const close=follow && range<7;
@@ -386,29 +431,44 @@ export class Squad {
         e.path=follow ? route(g.map,p,hero.body.pos.clone(),b.radius) : this.approach(e);
       }
     }
+    const station=advance ? m.next : m.point;
+    const onPoint=atBeacon(p,station);
+    const entering=!onPoint && !follow && !dodge && atBeacon(e.goal,station);
     while(e.path.length) {
+      // A spot close to the rim can be less than one waypoint tolerance
+      // away while the actor is still outside the scoring circle.
+      if(entering && e.path.length===1) break;
       const close=e.path.length===1 ? advance : e.wing;
-      if(p.distanceTo(e.path[0])>=(close ? .095 : .32)) break;
+      if(p.distanceTo(e.path[0])>=(e.yielding ? .01 : close ? .095 : .32)) break;
       e.path.shift();
     }
-    const onPoint=atBeacon(p,advance ? m.next : m.point);
-    const near=dodge ? p.distanceTo(dodge.goal)<.09
+    // The final waypoint may have been consumed before a teammate
+    // nudged this defender outside. Recover a short supported step now.
+    if(entering && !e.path.length && b.onGround && p.distanceTo(e.goal)<.55 &&
+        g.world.walkableLink(p,e.goal,b.radius,b.height)) e.path.push(e.goal);
+    let near=dodge ? p.distanceTo(dodge.goal)<.09
       : follow ? (e.wing ? p.distanceTo(e.wing)<.38 : range<2.2 && clearShot(g,e,hero))
-      : onPoint && (p.distanceTo(e.goal)<(advance ? .14 : .53) ||
+      : onPoint && (p.distanceTo(e.goal)<(e.yielding ? .01 : advance ? .14 : .53) ||
         (e.team==='home' && hero.alive && hero.body.pos.distanceTo(e.goal)<1.2 && p.distanceTo(e.goal)<1.7));
-    if(e.team==='home' && !follow && !near && e.path.length) this.passPlayer(e);
+    if(e.team==='home' && near && !advance && !follow && !dodge && !e.yielding) {
+      this.yieldAim(e,dt);
+      // Start the step now. One frame of repulsion alone can push a
+      // defender standing on the rim out of the scoring circle.
+      if(e.yielding) near=false;
+    } else e.crossT=0;
+    if(e.team==='home' && !follow && !near && !e.yielding && e.path.length) this.passPlayer(e);
     const wp=dodge ? dodge.goal : e.path[0];
     let vx=0, vz=0;
     if (wp && !near) {
       const dx=wp.x-p.x, dz=wp.z-p.z, gap=Math.hypot(dx,dz);
-      let pace=e.sees ? 3.65 : JOG;
+      let pace=e.sees || e.yielding ? 3.65 : JOG;
       if(dodge) pace=RETREAT_SPEED;
       else if(advance && !onPoint && !e.sees) pace=SCOUT_PACE;
       else if(!follow && !onPoint) pace=approachPace(e,m,pace,dx,dz,gap);
       else if(follow && range>8) pace=8;
       else if(follow && !e.sees) pace=Math.max(pace,Math.min(9,(hero.speed||0)+.55));
       const speed=Math.min(pace,gap/Math.max(.001,dt));
-      if (gap>.025) { vx=dx*speed/gap; vz=dz*speed/gap; }
+      if (gap>(e.yielding || entering ? 1e-6 : .025)) { vx=dx*speed/gap; vz=dz*speed/gap; }
     }
     // Let the player pass, including on the narrow alpine bridge.
     const team=e.team==='home'?this.home:this.away;
@@ -416,7 +476,10 @@ export class Squad {
     for (const other of team) {
       if (other===e || !other.alive) continue;
       const q=other.body.pos, dx=p.x-q.x, dz=p.z-q.z, d=Math.hypot(dx,dz);
-      const limit=other===hero ? (e.wing ? 1.02 : 1.55) : .94;
+      // While the player holds aim, preserve bodily clearance without
+      // trying to open a full walking gap before the sidestep starts.
+      const limit=other!==hero ? .94 : e.crossT ? b.radius+hero.body.radius+.025
+        : e.wing || e.yielding ? 1.02 : 1.55;
       if (d<limit && Math.abs(p.y-q.y)<1.2 && d>.001) {
         // Break a perfectly symmetric meeting by stepping to each
         // actor's own right, leaving formation and blast exits alone.
@@ -469,6 +532,7 @@ export class Squad {
     } else e.stuckT=0;
     if (!e.sees) {
       if (e.listenUntil>g.time && !(advance && e.rushing)) e.faceYaw=e.listenYaw;
+      else if (e.yielding) e.faceYaw=hero.yaw;
       else if (e.speedNow>.4) e.faceYaw=angle(vx,vz);
       else if (follow) e.faceYaw=hero.yaw;
       else {
@@ -476,7 +540,8 @@ export class Squad {
         e.faceYaw=angle(spawn.x-p.x,spawn.z-p.z)+Math.sin(g.time+e.idx)*.52;
       }
     }
-    e.kneel=dodge ? near && dodge.duck : !!(onPoint && near && (advance || (e.slot===2 && e.sees)));
+    e.kneel=dodge ? near && dodge.duck : !!(onPoint &&
+      ((advance && near) || (e.slot===2 && e.sees && (near || e.yielding))));
     e.group.visible=e.team==='away' || p.distanceTo(hero.body.pos)>.68;
   }
 
@@ -547,6 +612,7 @@ export class Squad {
       e.senseT=.105+Math.random()*.056;
     }
     if(e.throwT>0 && this.smoke.wind(e,dt)) {
+      e.crossT=0;
       e.yaw=turnTowards(e.yaw,e.faceYaw,dt*6.5);
       e.animate(dt);
       return;

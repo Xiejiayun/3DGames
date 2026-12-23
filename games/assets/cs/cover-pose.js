@@ -36,6 +36,30 @@ function floorPitch(floor,length,sx,cz,offset) {
   return Math.min(muzzle,lip);
 }
 
+// Shoulder roll turns some of a pitch change into lateral movement.
+// After the wall hold has turned the arms, solve the remaining angle
+// about their actual hinge using the projected arc of the muzzle.
+const hinge=new T.Vector3(),lever=new T.Vector3(),slopeNormal=new T.Vector3();
+function liftBarrel(floor,gun,arms,spine,end) {
+  gun.localToWorld(tip.set(0,0,end));
+  const over=Math.max(floor.minX-tip.x,tip.x-floor.maxX,floor.minZ-tip.z,tip.z-floor.maxZ);
+  if(over>=.05) return;
+  const along=floor.axis===0;
+  const low=along?floor.minX:floor.minZ, high=along?floor.maxX:floor.maxZ;
+  const grade=floor.dir*(floor.yHigh-floor.yLow)/(high-low);
+  const y=(floor.dir>0?floor.yLow:floor.yHigh)+grade*((along?tip.x:tip.z)-low);
+  const needed=y+.034-tip.y;
+  if(needed<=0) return;
+  slopeNormal.set(along?-grade:0,1,along?0:-grade);
+  lever.subVectors(tip,shoulder);
+  hinge.copy(xAxis).applyAxisAngle(T.Object3D.DEFAULT_UP,arms.rotation.y).transformDirection(spine.matrixWorld);
+  const a=lever.dot(slopeNormal)-hinge.dot(lever)*hinge.dot(slopeNormal);
+  const b=corner.crossVectors(hinge,lever).dot(slopeNormal);
+  if(b<=0) return;
+  const angle=Math.asin(clamp((a+needed)/Math.hypot(a,b),-1,1))-Math.atan2(a,b);
+  arms.rotation.x+=angle*(1-smoothstep(over,.033,.05));
+}
+
 // Measure nearby faces once per pose. Read from the same spatial grid as
 // movement, without disturbing the last shot's hit or the supporting floor.
 export class CoverPose {
@@ -202,5 +226,6 @@ export class CoverPose {
     }
     this.carry=0;
     arms.rotation.x+=Math.min(limit,target)-pitch;
+    if(low && this.floor.kind===1) liftBarrel(this.floor,gun,arms,spine,end);
   }
 }

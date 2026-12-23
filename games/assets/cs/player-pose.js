@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { stepLength } from './gait.js';
 import { FallPose } from './fall.js';
+import { hitTwist } from './hit-pose.js';
 import { clipMuzzle } from './weapon-pose.js';
 import { THROW } from './throw-pose.js';
 import { ThrowArm } from './throw-arm.js';
@@ -34,7 +35,7 @@ function equipment(rig,kit,rifle) {
   rig.held='ar';
 }
 
-function hold(rig,w) {
+function hold(rig,w,alive) {
   const id=w.showingThrow ? w.throwType : w.current;
   const {gun,mag,parts,rest}=rig.gear[id];
   if(id!==rig.held) {
@@ -42,8 +43,11 @@ function hold(rig,w) {
     rig.support.equip(gun,mag,parts,rest);
     rig.held=id;
   }
-  gun.visible=id!=='smoke' && id!=='frag' || !!w.pendingThrow ||
-    !w.showingThrow && w.count(id)>0;
+  // The knife and canisters are children of the separate right forearm.
+  // Retire their own visibility with that arm on a fall, including on tape.
+  const grenade=id==='smoke' || id==='frag';
+  gun.visible=grenade ? alive && (!!w.pendingThrow || !w.showingThrow && w.count(id)>0)
+    : id!=='knife' || alive;
 }
 
 // A first-person weapon is rendered separately from the world. Give the
@@ -54,6 +58,7 @@ export class PlayerPose {
     this.player=player;
     this.pose=pose;
     this.ray=new T.Raycaster();
+    this.contact={};
     this.hits=[];
     this.rigs=new Map();
     this.motion={};
@@ -79,7 +84,7 @@ export class PlayerPose {
       this.rigs.set(g.actorName,rig);
     }
     this.rig=rig;
-    hold(rig,w);
+    hold(rig,w,p.alive);
     const speed=p.alive && b.onGround ? p.speed : 0;
     const yaw=p.yaw+p.recY;
     const ahead=-Math.sin(yaw)*b.vel.x-Math.cos(yaw)*b.vel.z;
@@ -98,7 +103,7 @@ export class PlayerPose {
     m.pitch=clamp(p.pitch+p.recP,-.9,.9);
     m.kneel=kneel;
     m.kick=clamp(w.kickZ*22,0,1);
-    m.flinch=clamp(1-8*p.sinceHit,0,1);
+    m.impact=p.alive ? p.hitPose.sample(g.time,g.reduceMotion.matches) : null;
     const previousSink=rig.gait.sink;
     let launch=w.tossing ? w.throwPath(w.tossSoft) : null;
     // Shorten the wind-up with the available space in front of the chest.
@@ -181,6 +186,10 @@ export class PlayerPose {
       if(hit.distance<limit && v.y>=q.y && v.y<=q.y+b.height &&
           Math.abs(v.x-q.x)<=b.radius && Math.abs(v.z-q.z)<=b.radius) {
         distance=hit.distance;
+        const contact=this.contact;
+        contact.zone=hit.object.userData.zone;
+        contact.dx=dx; contact.dz=dz;
+        contact.twist=hitTwist(q,v,dx,dz);
         break;
       }
     }

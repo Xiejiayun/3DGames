@@ -48,6 +48,84 @@ export async function checkPlayerPose(page) {
   return result;
 }
 
+// The regular replay cadence is 20 Hz. Strike three actors between
+// adjacent samples, then visit the impacts in both time directions.
+export async function checkReactions(page) {
+  const result=await page.evaluate(async()=>{
+    const T=await import('three'),g=MIDNIGHT_PORT,p=g.player,tape=g.replay.tape;
+    const {mode,world,sound}=g, {ready}=sound;
+    const check=(ok,msg)=>{if(!ok) throw Error('reaction: '+msg);};
+    g.setMode('signal');g.beginLevel(1,'new');g.state='playing';
+    try {
+      sound.ready=false;
+      const terrain=g.world=new world.constructor();
+      const floor=terrain.addBox(-10,-1,-10,10,0,10,{ground:true});
+      const ally=g.signal.allies[0],foe=g.enemies.list[0];
+      const actors=[p,ally,foe],rigs=[p.avatar.rig,ally.rig,foe.rig];
+      const frames=[2,3,5], rate=120;
+      for(const [i,e] of actors.entries()) {
+        const b=e.body;
+        b.pos.set(i*3,0,0);b.onGround=true;b.groundCol=floor;b.vel.set(0,0,0);
+        e.yaw=0;e.shield=0;
+        if(e!==p) e.faceYaw=e.aimPitch=e.aimK=e.look=e.kneelK=0;
+      }
+      p.pitch=0;p.armor=0;
+      const pose=()=>{
+        p.avatar.update(0);ally.animate(0);foe.animate(0);
+      };
+      pose();
+      // The posed vest and head are damageable. Shielded actors never
+      // get a reaction, including a shot on the same step as a respawn.
+      for(const x of [-.08,.08]) {
+        const hit=g.enemies.raycast(6+x,1.2,-4,0,0,1,8,[foe]);
+        check(hit?.zone==='body' && Math.abs(hit.twist+x)<1e-5,'off-centre vest');
+        check(p.traceShot(x,1.2,-4,0,0,1,8)>0 && p.avatar.contact.zone==='body' &&
+          Math.abs(p.avatar.contact.twist+x)<1e-5,'player vest');
+      }
+      check(p.traceShot(0,1.64,-4,0,0,1,8)>0 && p.avatar.contact.zone==='head','player head');
+      tape.start(g);
+      const ids=rigs.map(r=>tape.nodes.indexOf(r.spine));
+      const targets=tape.nodes.map(()=>new T.Object3D());
+      const source=new T.Vector3(0,1.64,-4);
+      const original=rigs.map(r=>r.spine.rotation.x),seen=[];
+      for(let n=0;n<=60;n++) {
+        g.time=n/rate;
+        if(n===frames[0]) p.takeDamage(24,'bullet',source,foe.name,'TEST',foe,p.avatar.contact);
+        if(n===frames[1]) ally.damage(24,{by:foe.name,dx:0,dz:-1,zone:'body'});
+        if(n===frames[2]) foe.damage(24,{by:ally.name,dx:0,dz:1,zone:'legs'});
+        pose();tape.record(g);
+        seen.push(rigs.map((r,i)=>r.spine.rotation.x-original[i]));
+      }
+      const seek=(i,n)=>{
+        tape.sample(n/rate,targets);
+        return targets[ids[i]].rotation.x-original[i];
+      };
+      let checks=0;
+      for(const [i,frame] of frames.entries()) {
+        const sign=i===1?-1:1;
+        for(const n of [frame+8,frame-.1,frame,frame+8,frame+50]) {
+          const value=seek(i,n);
+          if(n===frame+8) check(sign*value>.009 && Math.abs(value-seen[n][i])<.002,'peak '+i);
+          else check(Math.abs(value)<.001,'early or stale reaction '+i);
+          checks++;
+        }
+      }
+      for(const e of [ally,foe]) {
+        g.signal.squad.respawn(e);e.damage(12,{dx:1,dz:0});
+        check(!e.hitPose.sample(g.time),'stale squad reaction');
+      }
+      g.signal.revive();p.takeDamage(32,'bullet',source,foe.name);
+      check(!p.hitPose.sample(g.time),'stale player reaction');
+      return {checks,frames:tape.count};
+    } finally {
+      g.world=world;sound.ready=ready;g.state='paused';g.toMenu();g.setMode(mode);
+    }
+  });
+  assert.equal(result.checks,15);
+  assert.equal(result.frames,11);
+  return result;
+}
+
 // Use complete game steps so the sound cues follow the corrected stance.
 // At 25 Hz the third step crosses the nominal 100 ms strike instant.
 export async function checkBladeReplay(page) {

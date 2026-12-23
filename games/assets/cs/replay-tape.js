@@ -1,5 +1,6 @@
 import { Quaternion } from 'three';
 import { replayGrips, replayReloads } from './replay-grip.js';
+import { HitSamples, replayHits } from './replay-hits.js';
 import { recordAllies } from './replay-team.js';
 import { displayedHealth } from './vitals.js';
 import { RANGE } from './range-rules.js';
@@ -166,6 +167,7 @@ class ReplayTrack {
       for(;i<Math.min(end,targets.length);i++) pose(targets[i],left,right,0,i*width);
     }
     for(;i<targets.length;i++) pose(targets[i],left,right,fraction,i*width);
+    if(b.hits && fraction>0 && fraction<1) replayHits(targets,time,a,b,left,right,width);
     const held=this.afterBlasts(a,b,time);
     if(a.reloads && b.reloads && fraction>0 && fraction<1)
       replayReloads(targets,a.reloads,b.reloads,fraction,cover?.coverAt(held.drums));
@@ -226,6 +228,7 @@ export class ReplayTape extends ReplayTrack {
     this.nodes=[];
     this.grips=[];
     this.supports=[];
+    this.hitSamples=new HitSamples();
     this.squad=[];
     this.playerRanges=[];
     this.head=this.count=this.next=0;
@@ -267,6 +270,7 @@ export class ReplayTape extends ReplayTrack {
       if(g.signalMode && actor) this.squad.push({actor,range,alive:actor.alive});
       if(i<2 || root===this.hero) this.playerRanges.push(range);
       const rig=root===this.hero ? g.player.avatar.rig : actor?.rig;
+      if(rig) this.hitSamples.watch(root===this.hero ? g.player : actor,rig,this.nodes,start);
       if(rig?.support) this.supports.push({arm:rig.support,body:rig.gait.body,root:start});
       const arm=rig?.throwArm;
       if(arm) {
@@ -479,6 +483,7 @@ export class ReplayTape extends ReplayTrack {
     // Keep the 20 Hz clock after a burst of pinned frames, but spread the
     // catch-up over several samples instead of leaving a long gap.
     const due=time+1e-7>=this.next || (this.extra && prev && time-prev.time+1e-7>=1.5/fps);
+    this.hitSamples.record(time);
     if(!due && !final && !pin) return;
     // Move the nearest 20 Hz sample without replacing earlier shots,
     // the first pose, objective changes or respawn boundaries.
@@ -499,6 +504,7 @@ export class ReplayTape extends ReplayTrack {
       this.count=Math.min(this.count+1,this.capacity);
     }
     frame.cuts=cuts || (prev?.time===time ? prev.cuts : null);
+    frame.hits=this.hitSamples.take(replace && prev.hits);
     frame.hands=null;
     frame.reloads=null;
     for(const slot of this.supports) {

@@ -98,9 +98,15 @@ export async function checkFalls(page) {
         player.yaw=player.pitch=player.recY=0;
         if(id!=='knife') w.give(id);
         w.current=id;
+        player.alive=true;
+        player.avatar.fall=null;
+        const ready=player.avatar.update(0);
+        const inHand=['knife','frag','smoke'].includes(id);
+        check(ready.gear[id].gun.visible && ready.throwArm.forearm.visible===inHand,'missing before fall '+id);
         player.alive=false; player.deathT=.7;
         player.avatar.fall=new FallPose(0,0,sign);
         const rig=player.avatar.update(0), held=rig.gear[id];
+        check(held.gun.visible===!inHand && !rig.throwArm.forearm.visible,'stale hand item '+id);
         rig.root.updateMatrixWorld(true);
         for(const m of [...rig.damageParts,held.gun,held.mag]) {
           if(m?.visible) check(low(m,.4)>-.008,'player '+id+' '+m.name);

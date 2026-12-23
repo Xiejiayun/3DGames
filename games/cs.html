@@ -1209,6 +1209,7 @@ import { GrenadeFlight, grenadeBlink, THROW_STEP } from './assets/cs/grenade-fli
 import { RELOAD_BEATS, poseReload, resetReload } from './assets/cs/reload-pose.js';
 import { Gait, stepLength } from './assets/cs/gait.js';
 import { FallPose, slideBody } from './assets/cs/fall.js';
+import { HitPose, hitTwist } from './assets/cs/hit-pose.js';
 import { CoverPose } from './assets/cs/cover-pose.js';
 import { PlayerPose } from './assets/cs/player-pose.js';
 import { movePlayer, Recoil, recoverSpread } from './assets/cs/handling.js';
@@ -4367,7 +4368,8 @@ function poseRig(R, p, world) {
   const stand = 1 - k, run = p.run || 0, toss = p.toss || 0, hip = (p.hip || 0) * stand;
   R.hips.rotation.y = sn * 0.07 * st * stand + hip;
   R.cover.measure(world,R,R.root.rotation.y+R.hips.rotation.y);
-  R.gait.pose(p.walk,p.speed,k,R.cover);
+  const impact=p.impact, room=impact ? R.cover.lean*(1-.7*toss) : 0;
+  R.gait.pose(p.walk,p.speed,k,R.cover,room ? impact.dip*room : 0);
   const pitch = p.pitch;
   const breath = Math.sin((p.idle || 0)*1.85) * (1-st);
   R.spine.position.y = RIG.spineY + .004 * breath;
@@ -4379,7 +4381,7 @@ function poseRig(R, p, world) {
   // through each step without steering the barrel into a sideways stride.
   const twist=-sn*.09*st*stand-hip*.85;
   const lean=p.lean*(.16+.12*run)-.1*k;
-  R.spine.rotation.set(pitch*.45-lean-p.flinch*.14+p.kick*.03-toss*.2,
+  R.spine.rotation.set(pitch*.45-lean+p.kick*.03-toss*.2,
     lerp(twist,-R.hips.rotation.y,steady*.9)+toss*.55,0);
   R.head.rotation.set(pitch * 0.3 + p.lean * 0.1 - 0.06 * p.aim, (p.look || 0) - toss * 0.4, 0);
   const brace=R.gait.lean*stand*R.cover.lean;
@@ -4393,6 +4395,7 @@ function poseRig(R, p, world) {
   const armsX=lerp(-.62,0,p.aim)+pitch*.55+p.kick*.05+swing+toss*lift;
   R.arms.rotation.set(armsX+brace*p.aim+lean*R.cover.lean*steady+.12*tilt,0,lerp(.1,0,p.aim)+.22*tilt);
   R.arms.position.z = p.kick * 0.025;
+  if(room) impact.apply(R,room);
   if(!R.gear) {
     R.cover.hold(R);
     R.support.pose(reload,0,1,R.cover);
@@ -6222,6 +6225,7 @@ class Player {
     };
     this.eye = new THREE.Vector3();
     this.routeFeet = new THREE.Vector3();
+    this.hitPose = new HitPose();
     this.avatar = new PlayerPose(this,poseRig);
     this.recoil = new Recoil();
     this.reset();
@@ -6238,6 +6242,7 @@ class Player {
 
   reset(keepGear) {
     this.avatar.reset();
+    this.hitPose.reset();
     const s = this.game.spawn, P = CFG.player, b = this.body;
     b.pos.set(s.x, s.y, s.z); b.vel.set(0, 0, 0); b.height = P.standH; b.onGround = true; b.groundCol = null;
     this.yaw = s.yaw; this.pitch = 0; this.health = P.maxHp; this.alive = true;
@@ -6411,7 +6416,7 @@ class Player {
     g.sound.setListener(this.eye.x,this.eye.y,this.eye.z,cam.rotation.y);
   }
 
-  takeDamage(amount, type, src, by, cause, shooter) {
+  takeDamage(amount, type, src, by, cause, shooter, contact) {
     const g = this.game, P = CFG.player;
     if (!this.alive || this.shield>0 || g.state !== 'playing' || amount <= 0) return;
     let dmg = amount, plated = false;
@@ -6426,6 +6431,10 @@ class Player {
     this.shake = Math.max(this.shake, type === 'bullet' ? 0.3 : 0.5);
     if (plated) g.sound.armorHit(); else g.sound.hurt();
     const dx=src ? src.x-this.body.pos.x : 0,dz=src ? src.z-this.body.pos.z : 0;
+    if(this.health>0 && type!=='fall') {
+      this.hitPose.strike(g.time,lost,contact?.dx??-dx,contact?.dz??-dz,
+        type==='explosion'?'blast':contact?.zone,contact?.twist);
+    }
     const range=Math.hypot(dx,dz),dy=src ? src.y-this.eye.y : 0;
     const bearing=range>.1 ? Math.atan2(dx,-dz) : null;
     const level=Math.abs(dy)>1.8 ? Math.sign(dy) : 0;
@@ -6859,7 +6868,7 @@ class WeaponSystem {
       const mult = eh.zone === 'head' ? d.head : eh.zone === 'legs' ? d.leg : 1;
       const px = ox + dx * eh.t, py = oy + dy * eh.t, pz = oz + dz * eh.t;
       g.fx.blood(px, py, pz, dx, dy, dz); g.stats.hits++;
-      const killed = eh.enemy.damage(d.dmg * mult * fk * penMult, { zone: eh.zone, weapon: d.short, dx, dz, through: !!exit });
+      const killed = eh.enemy.damage(d.dmg * mult * fk * penMult, { zone: eh.zone, weapon: d.short, dx, dz, twist:eh.twist, through: !!exit });
       if (eh.zone === 'head') g.stats.headshots++;
       g.ui.hitmarker(killed, eh.zone === 'head',!!exit); g.sound.hitmarker(killed, eh.zone === 'head');
     }
@@ -6891,7 +6900,10 @@ class WeaponSystem {
     if (!eh) {
       for (const e of g.enemies.list) {
         if (!e.alive) continue; const p = e.body.pos;
-        if (distPointSeg(p.x, p.y + 1.4, p.z, ox, oy, oz, ox + dx * endT, oy + dy * endT, oz + dz * endT) < 1.1) e.flinch = Math.min(1, e.flinch + 0.3);
+        if (distPointSeg(p.x, p.y + 1.4, p.z, ox, oy, oz, ox + dx * endT, oy + dy * endT, oz + dz * endT) < 1.1) {
+          e.flinch = Math.min(1, e.flinch + 0.3);
+          e.hitPose.pass(g.time);
+        }
       }
     }
     if (d.auto || d.id === 'pistol') {
@@ -7489,7 +7501,8 @@ class Enemy {
     this.muzzle=new THREE.Vector3();
     this.scanPhase = Math.random() * 6; this.hipYaw = 0; this.look = 0;
     this.kneel = false; this.kneelK = 0; this.aimK = 0; this.fall = null;
-    this.pose = { walk: 0, stride: 0, run: 0, hip: 0, aim: 0, pitch: 0, kneel: 0, kick: 0, flinch: 0, lean: 0, look: 0, toss: 0 };
+    this.hitPose = new HitPose();
+    this.pose = { walk: 0, stride: 0, run: 0, hip: 0, aim: 0, pitch: 0, kneel: 0, kick: 0, impact: null, lean: 0, look: 0, toss: 0 };
     this.build();
   }
 
@@ -8104,7 +8117,7 @@ class Enemy {
       end = tP;
       const fall = clamp(1 - (tP - 25) / 95, 0.6, 1);
       const dmg = this.lv.dmg * (this.role === 'sniper' ? 1.85 : 1) * rand(0.85, 1.15) * fall;
-      P.takeDamage(dmg, 'bullet', {x:ox,y:oy,z:oz}, this.name, this.role==='sniper' ? WEAPONS.sniper.short : RIFLES[this.ai.rifle].short, this);
+      P.takeDamage(dmg, 'bullet', {x:ox,y:oy,z:oz}, this.name, this.role==='sniper' ? WEAPONS.sniper.short : RIFLES[this.ai.rifle].short, this, P.avatar.contact);
     } else {
       if (ally==null && tW >= 0 && tW < 150) { g.fx.impact(ox + dx * tW, oy + dy * tW, oz + dz * tW, wnx, wny, wnz, wcol); if (wcol && wcol.drum) g.map.hitDrum(wcol.drum, 30, this); }
       if(ally==null && tW<0) end=g.fx.waterShot(ox,oy,oz,dx,dy,dz,limit)??end;
@@ -8131,6 +8144,8 @@ class Enemy {
     }
     if (g.signalMode) g.signal.hit(this,info,lost);
     this.hp -= amount; this.sinceHit = 0; this.regen=false; this.flinch = Math.min(1, this.flinch + 0.55);
+    if(this.hp>0 && !info.self)
+      this.hitPose.strike(g.time,lost,info.dx,info.dz,info.blast?'blast':info.zone,info.twist);
     if (mine) this.hpShow = 3.2;
     if (g.signalMode) {
       if (this.hp<=0) this.die(info);
@@ -8160,6 +8175,7 @@ class Enemy {
   die(info) {
     this.alive = false; this.state = 'dead'; this.deadT = 0;
     this.pose.reload=this.pose.toss=0;
+    this.pose.impact=null;
     this.sees = false; this.threat = null; this.throwT = 0; this.throwV = null; this.screen=null; this.job = null; this.hpShow = 0;
     this.rig.throwArm?.reset(this.rig);
     this.glare.visible = false; this.beam.visible = false; this.blob.visible = false;
@@ -8256,7 +8272,8 @@ class Enemy {
     const calm = this.aimK < 0.5 && v < 0.3 && this.hearT <= 0;
     this.look = damp(this.look, calm ? Math.sin(this.scanPhase * 0.9 + this.idx) * 0.45 : clamp(angDiff(this.faceYaw, this.yaw), -0.9, 0.9), 9, dt);
     p.walk = this.walk; p.stride = clamp(v / 3.2, 0, 1); p.run = clamp((v - 3.4) / 2.4, 0, 1); p.lean = clamp((v - 2.4) / 2.6, 0, 1); p.hip = this.hipYaw;
-    p.aim = this.aimK; p.pitch = this.aimPitch; p.kneel = this.kneelK; p.kick = this.kick; p.flinch = this.flinch; p.look = this.look;
+    p.aim = this.aimK; p.pitch = this.aimPitch; p.kneel = this.kneelK; p.kick = this.kick; p.look = this.look;
+    p.impact=this.hitPose.sample(g.time,g.reduceMotion.matches);
     p.idle = g.reduceMotion.matches ? 0 : g.time + this.idx*.83;
     p.reload = this.reloadT>0 ? 1-this.reloadT/FIELD_RELOAD : 0;
     p.toss = this.throwT > 0 ? Math.sin(clamp(1 - this.throwT / PATROL_THROW.duration, 0, 1) * Math.PI) : 0;
@@ -8357,6 +8374,7 @@ class EnemyAI {
       const hit = ray.intersectObjects(e.rig.damageParts,false,hits)[0];
       if (hit && hit.distance < bt) {
         bt = hit.distance; best = e; zone = hit.object.userData.zone;
+        this._hit.twist=hitTwist(p,hit.point,dx,dz);
       }
     }
     hits.length = 0;

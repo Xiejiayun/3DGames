@@ -182,6 +182,7 @@ export class Squad {
     });
     b.pos.set(s.x,s.y,s.z); b.vel.set(0,0,0); b.onGround=true; b.groundCol=null;
     e.rig.gait.reset();
+    e.hitPose.reset();
     e.rig.throwArm?.reset(e.rig);
     e.landedAt=-1;
     e.group.rotation.set(0,s.yaw,0);
@@ -581,8 +582,8 @@ export class Squad {
     }
     if (victim) {
       const damage=e.rating.damage*(.85+.3*Math.random());
-      if (victim===hero) hero.takeDamage(damage,'bullet',origin,e.name,e.faction==='ct'?'M4A1':'AK-47',e);
-      else victim.damage(damage,{by:e.name,weapon:e.faction==='ct'?'M4A1':'AK-47',dx,dz,zone:hit.zone});
+      if (victim===hero) hero.takeDamage(damage,'bullet',origin,e.name,e.faction==='ct'?'M4A1':'AK-47',e,hero.avatar.contact);
+      else victim.damage(damage,{by:e.name,weapon:e.faction==='ct'?'M4A1':'AK-47',dx,dz,zone:hit.zone,twist:hit.twist});
     }
     if (e.team==='away' && victim!==hero && hero.alive) g.sound.flyby(x,y,z,dx,dy,dz,dist);
     const color=e.team==='home'?0x8edfff:0xff9864;

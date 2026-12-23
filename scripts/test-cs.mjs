@@ -25,6 +25,7 @@ import { placeBars } from '../games/assets/cs/foe-bars.js';
 import { clipMuzzle, flashGain, SupportArm } from '../games/assets/cs/weapon-pose.js';
 import { CylinderGeometry, InstancedMesh, MeshBasicMaterial, Object3D, PerspectiveCamera, PointLight, Quaternion, Scene, Vector3 } from 'three';
 import { Gait, stepLength } from '../games/assets/cs/gait.js';
+import { HitPose, hitTwist } from '../games/assets/cs/hit-pose.js';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Footprints } from '../games/assets/cs/footprints.js';
 import { CaseReplay, Cases } from '../games/assets/cs/cases.js';
@@ -4071,6 +4072,87 @@ test('step clearance does not allow walking through a taller wall', () => {
   assert.ok(body.pos.x <= -0.26 && body.pos.x >= -.261 && body.pos.y===.3);
 });
 
+test('hit reactions preserve the world direction through a turn and brace against a close face',()=>{
+  const actor=new HitPose(),hit=new Vector3(.2,1.2,0);
+  const twist=hitTwist(new Vector3(),hit,0,1);
+  assert.equal(twist,-.2);
+  assert.equal(hitTwist(new Vector3(),hit.negate(),0,1),.2);
+  actor.strike(1,32,0,1,'body',twist);
+  assert.equal(actor.sample(1).z,0);
+  const rig={root:new Object3D(),hips:new Object3D(),spine:new Object3D(),
+    head:new Object3D(),arms:new Object3D(),cover:{count:0,faces:[{d:.41}]}};
+  rig.root.add(rig.hips); rig.hips.add(rig.spine);
+  const original=actor.sample(1.067).z;
+  for(const yaw of [0,.6,Math.PI/2,-Math.PI/2,Math.PI]) {
+    rig.root.rotation.y=yaw;
+    rig.hips.rotation.y=.47;
+    for(const joint of [rig.spine,rig.head,rig.arms]) joint.rotation.set(0,0,0,'YXZ');
+    actor.sample(1.067).apply(rig,1);
+    const point=rig.spine.localToWorld(new Vector3(0,.5,0));
+    assert.ok(point.z>.04 && Math.abs(point.x)<.006);
+    assert.ok(rig.spine.rotation.y<0 && rig.arms.rotation.y>0);
+    assert.equal(actor.sample(1.067).z,original);
+  }
+  rig.cover.count=1;
+  for(const joint of [rig.spine,rig.head,rig.arms]) joint.rotation.set(0,0,0,'YXZ');
+  actor.sample(1.067).apply(rig,1);
+  assert.ok(rig.spine.quaternion.angleTo(new Quaternion())<1e-6);
+  assert.ok(rig.head.quaternion.angleTo(new Quaternion())>.02);
+  assert.equal(actor.sample(1.4),null);
+});
+
+test('a helmet leads the shoulders, a leg hit bends the knees and a near miss only ducks',()=>{
+  const impact=new HitPose();
+  impact.strike(0,32,1,0,'head');
+  const neck=impact.sample(.046).neckX;
+  assert.ok(neck>.13 && impact.dip===0);
+  assert.ok(impact.sample(.046,true).neckX<neck*.4);
+  assert.equal(impact.sample(.4),null);
+  impact.strike(.5,32,1,0,'legs');
+  assert.ok(impact.sample(.591).dip>.05 && impact.x<.045);
+  impact.strike(.5,32,-1,0,'legs');
+  assert.ok(impact.sample(.591).dip<=.07 && Math.abs(impact.x)<1e-8);
+  impact.reset();
+  impact.pass(2);
+  assert.ok(impact.sample(2.046).duck>.04);
+  assert.equal(impact.dip+Math.abs(impact.x)+Math.abs(impact.z),0);
+  assert.equal(impact.sample(2.26),null);
+  for(let i=0;i<20;i++) impact.strike(3+i/200,70,.7,.7,'blast',.2);
+  const pose=impact.sample(3.13);
+  assert.ok(Math.hypot(pose.x,pose.z)<.156 && pose.dip<=.07 && Math.abs(pose.twist)<=.125);
+  impact.reset();
+  assert.equal(impact.sample(3.14),null);
+});
+
+test('an uphill crouch keeps both boots planted while the knee pad clears the slope',()=>{
+  const ground=new PhysicsWorld();
+  const floor=ground.addRamp(-5,-5,5,5,-3,-2,2,2,-1);
+  const root=new Object3D(),hips=new Object3D(),pair=()=>[new Object3D(),new Object3D()];
+  const gait=new Gait(root,hips,pair(),pair(),pair());
+  root.add(hips);root.position.y=.4*.36;
+  gait.lowStance=true;
+  gait.body={onGround:true,groundCol:floor,pos:root.position};
+  for(const [index,leg] of gait.legs.entries()) {
+    hips.add(leg.upper);leg.upper.add(leg.lower);leg.lower.add(leg.boot);
+    leg.upper.position.x=index ? .095 : -.095;
+    leg.lower.position.y=-.44;leg.boot.position.y=-.33;
+  }
+  const v=new Vector3();
+  for(const kneel of [.4,.52,.62,.74,.86,1]) for(let i=0;i<24;i++) {
+    const phase=i*Math.PI/12;
+    gait.pose(phase,1.9,kneel,null,0);
+    const ankles=gait.legs.map(leg=>leg.boot.getWorldPosition(new Vector3()));
+    for(const dip of [.035,.07]) {
+      gait.pose(phase,1.9,kneel,null,dip);
+      for(const [index,leg] of gait.legs.entries()) {
+        assert.ok(leg.boot.getWorldPosition(v).distanceTo(ankles[index])<1e-6);
+        leg.lower.localToWorld(v.set(0,0,-.124));
+        assert.ok(v.y+.4*v.z>0);
+      }
+    }
+  }
+});
+
 test('transferring support avoids locked knees without changing the planted foot path',()=>{
   const pair=()=>[new Object3D(),new Object3D()];
   const gait=new Gait(new Object3D(),new Object3D(),pair(),pair(),pair());
@@ -5211,6 +5293,47 @@ function poseBytes(tape) {
   const work=Object.values(tape.poses).reduce((n,v)=>n+(v.byteLength||0),0);
   return tape.frames.reduce((n,f)=>n+f.data.byteLength+(f.indices?.byteLength||0),work);
 }
+
+test('between-frame reactions start at contact, survive a pinned shot and stay out of the next life',()=>{
+  const hero=new Scene(), rig={root:hero,hips:new Object3D(),spine:new Object3D(),head:new Object3D(),
+    arms:new Object3D(),gait:{legs:[0,1].map(()=>({upper:new Object3D(),lower:new Object3D(),boot:new Object3D()}))}};
+  hero.add(rig.hips,rig.spine,rig.head,rig.arms);
+  for(const leg of rig.gait.legs) hero.add(leg.upper,leg.lower,leg.boot);
+  const tape=new ReplayTape(),player={alive:true,health:100,body:{height:1.8,radius:.36},
+    avatar:{rig,update:()=>rig},hitPose:new HitPose()};
+  const g={camera:new PerspectiveCamera(),weapons:{root:new Scene(),scopeK:0},
+    player,signal:{allies:[]},enemies:{list:[]},manifest:{group:new Scene()},map:{drums:[]},
+    grenades:{clouds:[],list:[]}};
+  tape.start(g);
+  const nodes=tape.nodes.map(o=>o.clone(false)),copy=nodes[tape.nodes.indexOf(rig.spine)];
+  function record(t,roll) {
+    g.time=t;
+    rig.spine.rotation.z=roll;rig.hips.position.y=-.3*roll;
+    tape.record(g);
+  }
+  record(0,0);
+  player.hitPose.strike(.012,25,1,0);
+  record(.012,0);record(.032,-.05);record(.05,-.08);
+  const original=tape.at(1).hits;
+  tape.captureShot(.061,g.camera);record(.061,-.1);
+  assert.equal(tape.count,2);
+  assert.equal(original.size,1);
+  const hips=nodes[tape.nodes.indexOf(rig.hips)];
+  for(const [t,roll] of [[.032,-.05],[.012,0],[.061,-.1],[.005,0],[.022,-.025],[.05,-.08]]) {
+    tape.sample(t,nodes);
+    assert.ok(Math.abs(copy.rotation.z-roll)<1e-6);
+    assert.ok(Math.abs(hips.position.y+.3*roll)<1e-6);
+  }
+  record(.086,-.08);
+  player.alive=false;record(.10,.7);
+  tape.sample(.09,nodes);
+  assert.ok(Math.abs(copy.rotation.z+.1)<1e-6);
+  player.alive=true;player.hitPose.reset();record(.12,0);
+  tape.sample(.12,nodes);
+  assert.ok(Math.abs(copy.rotation.z)<1e-6);
+  tape.clear(true);
+  assert.equal(tape.hitSamples.slots.length,0);
+});
 
 test('replay seeks restore unchanged joints, dense motion and exact Float32 orientations',()=>{
   const tape=new ReplayTape(),camera=new Scene(),rig=new Scene(),hero=new Scene();

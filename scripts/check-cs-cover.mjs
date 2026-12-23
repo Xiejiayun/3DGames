@@ -4,7 +4,7 @@ export async function checkCoverPose(page) {
   const result=await page.evaluate(async()=>{
     const g=MIDNIGHT_PORT, T=await import('three'), p=g.player, w=g.weapons;
     const prev={mode:g.mode,faction:g.faction};
-    const out={ground:0,aimed:0,error:0,poses:0,held:0,clear:0,frames:0,worst:0,step:0};
+    const out={ground:0,impacts:0,aimed:0,error:0,poses:0,held:0,clear:0,frames:0,worst:0,step:0};
     const check=(ok,label)=>{if(!ok) throw Error('cover: '+label);};
     const v=new T.Vector3(), sight=new T.Vector3(), q=new T.Quaternion();
     g.setMode('classic'); g.setFaction('ct'); g.beginLevel(4,'new'); g.state='paused';
@@ -101,6 +101,32 @@ export async function checkCoverPose(page) {
         check(aim.angleTo(pose(0,0).arms.quaternion)<.001,'stowed beside open lane');
         out.clear++;
         if(local) {
+          // Keep the knee pads and muzzle above the actual ramp during
+          // a cross-slope hit, including a crouch mid-stride.
+          for(const dir of [-1,1]) {
+            const terrain=g.world=new source.constructor();
+            const floor=terrain.addRamp(-4,-5,4,5,-4,-2,2,2,dir);
+            b.pos.set(0,terrain.topAt(floor,0,0,b.radius),0);
+            b.onGround=true; b.groundCol=floor;
+            for(const id of ['ar','sniper']) for(const yaw of [0,1.51,-1.54,Math.PI])
+              for(const k of [.52,.86,1]) for(const side of [-1,1]) {
+                w.current=id;
+                p.hitPose.reset();
+                p.hitPose.strike(g.time-.15,27,0,side,'body',-.18);
+                p.hitPose.strike(g.time-.079,48,0,side,k===1?'blast':'legs',-.23);
+                const r=pose(yaw,k,-.56,1.9,0,Math.PI+.07);
+                r.root.updateMatrixWorld(true);
+                for(const m of [r.support.gun,...r.gait.legs.map(l=>l.lower.children[0])]) {
+                  const a=m.geometry.attributes.position;
+                  for(let j=0;j<a.count;j++) {
+                    v.fromBufferAttribute(a,j).applyMatrix4(m.matrixWorld);
+                    check(v.y>=terrain.hAt(floor,v.x,v.z)-.001,'reaction below slope '+[id,yaw,k,dir,side,m.name]);
+                  }
+                }
+                out.impacts++;
+              }
+          }
+          p.hitPose.reset();
           // Check vertices, including the folded bipod, not just the muzzle.
           for(const [grade,edge] of [[0,3],[.43,3],[0,.39],[.31,.76]]) {
             const terrain=g.world=new source.constructor();
@@ -136,6 +162,7 @@ export async function checkCoverPose(page) {
   assert.equal(result.clear,4);
   assert.equal(result.aimed,360);
   assert.equal(result.ground,120);
+  assert.equal(result.impacts,96);
   assert.ok(result.error<2*Math.PI/180,JSON.stringify(result));
   assert.ok(result.held>30 && result.worst<.01 && result.step<.3,JSON.stringify(result));
   return result;

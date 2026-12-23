@@ -61,6 +61,21 @@ class Leg {
     return this.y+Math.sqrt(Math.max(0,reach*reach-this.forward*this.forward));
   }
 
+  // Minimum rearward pelvic shift for the front of the knee pad to
+  // clear the incline. Hold the boot fixed and solve where a thigh of
+  // fixed length meets the limiting shin angle along the ramp.
+  setback(hip,grade,across,slope) {
+    const span=Math.sqrt(1+grade*grade);
+    const rise=this.y-grade*this.forward-across*this.upper.position.x;
+    const pad=.134*Math.sqrt(1+slope*slope);
+    const beta=Math.atan(grade)-Math.acos(clamp((pad-rise)/(.30*span),-1,1));
+    const x=this.forward-shin*Math.sin(beta),y=this.y+shin*Math.cos(beta)-hip;
+    const room=thigh*thigh-x*x-y*y;
+    if(room<=0) return 0;
+    const dot=x+grade*y;
+    return (Math.sqrt(dot*dot+span*span*room)-dot)/(span*span);
+  }
+
   solve(hip) {
     const down=hip-this.y;
     const distance=clamp(Math.hypot(this.forward,down),thigh-shin+.001,reach);
@@ -130,7 +145,7 @@ export class Gait {
 
   get lean() { return .065*this.fold+.58*this.compress; }
 
-  pose(phase,speed=0,kneel=0,cover) {
+  pose(phase,speed=0,kneel=0,cover,dip=0) {
     const {root,hips,body,shadow}=this;
     if(this.airTime) { phase=this.launchPhase; speed=this.travel; }
     const floor=body?.onGround && body.groundCol;
@@ -152,7 +167,9 @@ export class Gait {
     // bring both feet under the hips so one heel cannot leave the room.
     const slope=Math.hypot(dx,dz);
     const tuck=cover?.tuck??0,room=cover?.step??1;
-    const relax=(.04*this.fold+this.compress)*(1-kneel);
+    // Bend the knees under a hit without moving the feet or adding a
+    // second full compression on top of a hard landing.
+    const relax=(.04*this.fold+Math.min(.15,this.compress+(floor?dip:0)))*(1-kneel);
     const left=this.legs[0].place(phase,speed,kneel,true,grade,across,this.lowStance,tuck,room,this);
     const right=this.legs[1].place(phase,speed,kneel,false,grade,across,this.lowStance,tuck,room,this);
     const standing=.92-(this.lowStance ? .62 : .36-.18*slope)*kneel;
@@ -163,6 +180,18 @@ export class Gait {
     // ground underneath that offset can be several centimetres higher.
     hips.position.x=cover?.shiftX??0;
     hips.position.z=Math.max(.115*(cover?.back??0)*kneel,cover?.shiftZ??0)+(this.lowStance ? .115*kneel : 0);
+    if(this.lowStance && floor && kneel>0) {
+      const slide=Math.max(this.legs[0].setback(hip,grade,across,slope),
+        this.legs[1].setback(hip,grade,across,slope));
+      if(slide) {
+        hips.position.x+=Math.sin(hips.rotation.y)*slide;
+        hips.position.z+=Math.cos(hips.rotation.y)*slide;
+        for(const leg of this.legs) {
+          leg.forward+=slide;
+          leg.y+=grade*slide;
+        }
+      }
+    }
     let correction=0;
     if(dx || dz) {
       const s=Math.sin(root.rotation.y),c=Math.cos(root.rotation.y);

@@ -170,7 +170,7 @@ export async function checkThrows(page) {
       w.throwNade('frag'); w.update(.07); p.avatar.update(.07);
       p.alive=false; w.update(.08);
       const fallen=p.avatar.update(.08);
-      check(!fallen.throwArm.forearm.visible && fallen.damageParts===fallen.throwArm.rest &&
+      check(!fallen.throwArm.forearm.visible && !fallen.gear.frag.gun.visible && fallen.damageParts===fallen.throwArm.rest &&
         !grenades.list.length && w.count('frag')===1,'Interrupted release');
     } finally {
       i.release();g.world=saved.world;

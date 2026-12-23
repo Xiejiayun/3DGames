@@ -27,7 +27,7 @@ import { checkFullscreen, checkFreeLook } from './check-cs-screen.mjs';
 import { checkMotion, checkTurnSway, checkContact, checkIdleRendering } from './check-cs-motion.mjs';
 import { checkKeys } from './check-cs-keys.mjs';
 import { checkGamepad } from './check-cs-pad.mjs';
-import { checkPlayerPose, checkBladeReplay } from './check-cs-player.mjs';
+import { checkPlayerPose, checkBladeReplay, checkReactions } from './check-cs-player.mjs';
 import { checkAim, checkSights, checkCameraSettings, checkReticle } from './check-cs-aim.mjs';
 import { checkSmoke } from './check-cs-smoke.mjs';
 import { checkHandling, checkPatrolBeam, checkPatrolReplay } from './check-cs-handling.mjs';
@@ -85,6 +85,7 @@ try {
   report.keys = await checkKeys(page);
   report.freeLook = await checkFreeLook(page);
   report.playerPose = await checkPlayerPose(page);
+  report.reactions = await checkReactions(page);
   report.blade = await checkBladeReplay(page);
   report.smoke = await checkSmoke(page);
   report.handling = await checkHandling(page);

@@ -115,9 +115,11 @@ function aroundCorner(map,end,nearby,radius,walk,reverse) {
 
 // A nonnegative symmetric cost in metres can steer an actor away from
 // a busy area without changing the shared walk graph or other routes.
-export function route(map, start, target, radius=.36, penalty=null) {
+export function route(map, start, target, radius=.36, penalty=null, maxWalk=Infinity) {
   const {world,nav} = map, nodes=nav.nodes, n=nodes.length;
   const walk = (a,b) => world.walkableLink(a,b,radius,1.8);
+  const bounded=maxWalk<Infinity;
+  if(bounded && distance(start,target)>maxWalk) return [];
   if(distance(start,target)<.2) return [target];
   const direct=walk(start,target);
   const extra=direct && penalty ? penalty(start,target) : 0;
@@ -130,7 +132,11 @@ export function route(map, start, target, radius=.36, penalty=null) {
     for(const p of nodes) {
       if(Math.abs(p.x-end.x)>28 || Math.abs(p.z-end.z)>28) continue;
       const d=distance(p,end);
-      if(d<=28) {lengths[p.id]=d; nearby.push(p.id);}
+      // For a short combat move the two straight legs through a node
+      // already give a lower bound on the cost of every route using it.
+      if(d<=28 && (!bounded || d+distance(p,reverse?start:target)<=maxWalk)) {
+        lengths[p.id]=d; nearby.push(p.id);
+      }
     }
     nearby.sort(byDistance);
     let found=0;
@@ -142,6 +148,9 @@ export function route(map, start, target, radius=.36, penalty=null) {
       if(++found===4 || d<.15) break;
     }
     if(found) return true;
+    // A time-limited retreat can choose another proposal. Mission and
+    // supply routes also search for a bend outside the graph.
+    if(bounded) return false;
     const bend=aroundCorner(map,end,nearby,radius,walk,reverse);
     if(!bend) return false;
     out[bend.id]=penalty ? bend.cost+penalty(end,bend.via)+penalty(bend.via,nodes[bend.id]) : bend.cost;
@@ -188,7 +197,8 @@ export function route(map, start, target, radius=.36, penalty=null) {
     path.pop();
   }
   if(first) path.push(first);
-  return path.reverse();
+  path.reverse();
+  return bounded && lengthFrom(start,path)>maxWalk ? [] : path;
 }
 
 function marker(tf, label, color) {

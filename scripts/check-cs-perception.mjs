@@ -74,7 +74,98 @@ export async function checkPerception(page) {
     }
   });
   for (const [key,passed] of Object.entries(result)) assert.ok(passed,key);
-  return {...result,cover:await checkCover(page),blasts:await checkBlastPerception(page),lanes:await checkFiringLanes(page)};
+  return {...result,cover:await checkCover(page),blasts:await checkBlastPerception(page),
+    lanes:await checkFiringLanes(page),walks:await checkPatrolWalks(page)};
+}
+
+// Exercise the game's own acceleration and cornering on the sections
+// where a route used to turn back at the foot of a ramp.
+async function checkPatrolWalks(page) {
+  const rows=await page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT,mode=g.mode,random=Math.random;
+    const {route,lengthFrom}=await import('./assets/cs/rescue.js');
+    const plans={
+      pier:{walks:[[56,59],[59,56],[7,79]],cover:[74,79]},
+      souk:{walks:[[5,108],[187,5],[16,155]],cover:[28,33]},
+      summit:{walks:[[16,120],[29,66],[61,32]],cover:[22,45]},
+    };
+    const rows=[];
+    await Promise.all(g.maps.map((_,i)=>g.loadMap(i)));
+    g.setMode('rescue');
+    try {
+      for(let level=1;level<=3;level++) {
+        g.beginLevel(level,'new');g.state='paused';
+        const map=g.map,w=g.world,nodes=map.nav.nodes;
+        const {walks,cover}=plans[map.key];
+        const [e,...others]=g.enemies.list,b=e.body,p=b.pos,think=e.think;
+        g.player.alive=false;
+        for(const other of others) other.alive=false;
+        const reset=start=>{
+          p.copy(start);
+          p.y=w.groundAt(p.x,p.z,b.radius,p.y+.55);
+          b.vel.set(0,0,0);
+          Object.assign(b,{onGround:true,groundCol:null,landed:0,lift:0,hitX:false,hitZ:false});
+          Object.assign(e,{path:null,pathI:0,sideT:0,stuckT:0,speedNow:0,plan:null,repathT:0});
+        };
+        const check=(ok,reason)=>{if(!ok)throw Error(map.key+' · '+reason+' at '+p.toArray());};
+        // Only steering is under test in this group. No animated targets
+        // or random combat objectives should change the requested route.
+        e.animate=()=>{};
+        for(const hz of [25,60]) {
+          const dt=1/hz;
+          let farthest=0;
+          for(const [a,z] of walks) {
+            const goal=nodes[z],speed=3.7;
+            reset(nodes[a]);
+            const line=route(map,p,goal,b.radius);
+            check(line.length,'missing route');
+            const length=lengthFrom(p,line);
+            let arrived=false,travel=0,still=0;
+            e.think=()=>{
+              e.moveX=e.moveZ=0;
+              arrived=e.follow(goal.x,goal.z,speed,dt,goal.y);
+            };
+            for(let tick=0;tick<hz*(length/speed*1.4+4)&&!arrived;tick++) {
+              const prev=p.clone();
+              e.update(dt);
+              travel+=p.distanceTo(prev);
+              still=e.speedNow<.12?still+dt:0;
+              check(still<.55 && b.onGround && w.bodyFree(p.x,p.y,p.z,b.radius,b.height),'unsupported or stalled');
+            }
+            farthest=Math.max(farthest,travel);
+            check(arrived && p.distanceTo(goal)<.55 && travel<length*1.3+1,'failed descent or turn');
+          }
+          e.think=think;
+          reset(nodes[cover[0]]);
+          const target=nodes[cover[1]];
+          e.prefRange=16;e.sees=false;e.hasLast=true;e.last.copy(target);
+          let seed=91471+cover[0]*831+cover[1]*287;
+          Math.random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+          check(e.pickCover(false) && e.coverPt.y>1,'no cover on the upper route');
+          Math.random=random;
+          e.state='cover';e.waitT=10;
+          for(let tick=0;tick<5.5*hz;tick++) {
+            e.update(dt);
+            if(e.speedNow<.05 && p.distanceTo(e.coverPt)<.18) break;
+          }
+          check(p.distanceTo(e.coverPt)<.18 && b.onGround && e.kneel,'missed cover');
+          for(const h of [1.05,1.45,1.5]) {
+            check(!w.lineClear(p.x,p.y+h,p.z,target.x,target.y+1.5,target.z),'exposed after stopping');
+          }
+          rows.push({map:map.key,hz,walks:walks.length,farthest,cover:p.y});
+        }
+        g.toMenu();
+      }
+    } finally {
+      Math.random=random;
+      if(g.state==='paused') g.toMenu();
+      g.setMode(mode);
+    }
+    return rows;
+  });
+  assert.equal(rows.length,6);
+  assert.equal(new Set(rows.map(r=>r.map)).size,3);
+  return rows;
 }
 
 // Freeze the random spread, then send a round along the same line

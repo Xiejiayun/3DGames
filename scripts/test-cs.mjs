@@ -23,6 +23,8 @@ import { crossingCost, runTime, stagingSpot } from '../games/assets/cs/signal-ro
 import { screenPoint, coversRoute, SmokeSupport } from '../games/assets/cs/signal-cover.js';
 import { HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
 import { Rescue, gateDistance, route, Trail } from '../games/assets/cs/rescue.js';
+import { patrolPath, patrolStep, patrolSweep, setPatrolPath } from '../games/assets/cs/patrol-route.js';
+import { patrolCoverPoints, findPatrolCover } from '../games/assets/cs/patrol-cover.js';
 import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
 import { exposedTorso, teammateBlocks } from '../games/assets/cs/perception.js';
 import { placeBars } from '../games/assets/cs/foe-bars.js';
@@ -4850,8 +4852,130 @@ test('navigation follows supported ramps in both directions', () => {
   const graph = new NavGraph(world, [[-1, 0], [8, 0, 2.6], [13, 0, 2.6]]);
   assert.ok(graph.nodes[0].links.some(l => l.to === 1));
   assert.ok(graph.nodes[1].links.some(l => l.to === 0));
-  const path = graph.path(-1, 0, 13, 0, 0, 2.6);
+  const path = patrolPath({world,nav:graph},{x:-1,y:0,z:0},{x:13,y:2.6,z:0},.34);
   assert.ok(path.some(p => p.y > 2.5));
+});
+
+test('patrol pursuit keeps a supported ramp and retargets a different floor at identical coordinates',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-18,-1,-10,22,0,10,{ground:true});
+  world.addBox(-15,3.5,-4,0,4,4);
+  world.addRamp(0,-2,12,2,0,0,4,0,-1);
+  const nav=new NavGraph(world,[[-8,0],[-8,6],[13,6],[13,0],[6,0,2],[0,0,4],[-8,0,4]]);
+  const map={world,nav},pos=new Vector3(-8,0,0);
+  const actor={game:{map},body:{pos,vel:new Vector3(),onGround:true,radius:.34,height:1.74}};
+  assert.equal(patrolStep(actor,-8,0,0,.04),null);
+  assert.ok(patrolStep(actor,-8,4,0,.04));
+  const choice=actor.path;
+  assert.equal(choice.at(-1).y,4);
+  let climbed=false;
+  for(let i=0;i<10;i++) {
+    actor.repathT=0;
+    const step=patrolStep(actor,-8,4,0,.04);
+    if(!step) break;
+    assert.strictEqual(actor.path,choice);
+    assert.ok(world.walkableLink(pos,step,.34));
+    if(step.y>0) climbed=true;
+    pos.copy(step);
+  }
+  assert.ok(climbed && pos.distanceTo({x:-8,y:4,z:0})<.01);
+  const descent=patrolStep(actor,-8,0,0,.04);
+  assert.ok(descent && actor.path!==choice && actor.path.at(-1).y===0);
+  assert.ok(world.walkableLink(pos,descent,.34));
+  const heard=patrolPath(map,pos,{x:-12,y:5.1,z:0},.34);
+  assert.equal(heard.at(-1).y,4);
+});
+
+test('a patrol leaves braking room before cutting a corner and reopens the route after displacement',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-6,-1,-6,12,0,18,{ground:true});
+  world.addBox(-2,0,4,0,3,6);
+  const map={world,nav:new NavGraph(world,[])};
+  const body={pos:new Vector3(.56,0,0),vel:new Vector3(-4,0,0),onGround:true,radius:.34,height:1.74};
+  const bend={x:2,y:0,z:2},goal={x:.56,y:0,z:10};
+  const e={game:{map},body};
+  setPatrolPath(e,goal.x,0,10,[bend,goal]);
+  const walk=()=>patrolStep(e,goal.x,0,10,.04);
+  assert.ok(world.walkableLink(body.pos,goal,.4));
+  assert.strictEqual(walk(),bend);
+  body.vel.set(0,0,0);
+  e.pullT=0;
+  assert.strictEqual(walk(),goal);
+  body.pos.copy(goal);
+  assert.equal(walk(),null);
+  body.pos.z-=3;
+  e.repathT=0;
+  assert.deepEqual(walk(),goal);
+});
+
+test('patrol searches keep the last known floor and decline a sweep beyond the time budget',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-24,-1,-8,24,0,8,{ground:true});
+  world.addBox(-22,3,-4,21,3.4,4);
+  const map={world,nav:new NavGraph(world,[[0,0],[0,0,3.4],[13,0],[13,0,3.4]])};
+  const e={game:{map},last:new Vector3(0,3.4,0),body:{pos:new Vector3(0,3.4,0),radius:.34}};
+  assert.ok(!patrolSweep(e,1));
+  assert.ok(patrolSweep(e,3.7));
+  assert.deepEqual(e.last.toArray(),[13,3.4,0]);
+  assert.ok(e.path.every(n=>n.y===3.4));
+});
+
+test('patrol cover checks the remembered angle, both shoulders, walking floor and teammate reservations',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-12,-1,-25,15,0,15,{ground:true});
+  world.addBox(-10,3,-24,14,3.4,13);
+  world.addBox(-2,3.4,-4.5,2,6,-3.5);
+  const map={world,nav:new NavGraph(world,[[0,0],[0,0,3.4],[4,0,3.4]])};
+  const pts=patrolCoverPoints(world,{minX:-12,maxX:15,minZ:-25,maxZ:15},map.nav.nodes);
+  assert.ok(pts.some(v=>v.x===0&&v.y===3.4&&v.z===-2.65));
+  assert.equal(new Set(pts.map(c=>JSON.stringify(c))).size,pts.length);
+  const upper={x:0,y:3.4,z:0},low={x:0,y:0,z:0};
+  const hero={body:{pos:new Vector3(0,3.4,12)},eye:new Vector3(0,4.9,12)};
+  const mate={alive:true,body:{pos:new Vector3()},state:'patrol'};
+  const e={game:{map,world,player:hero},body:{pos:new Vector3(4,3.4,0),radius:.34},
+    sees:false,last:new Vector3(0,3.4,-15),prefRange:12,ai:{coverPoints:[low,upper],list:[mate]}};
+  const find=()=>findPatrolCover(e,false,5.6);
+  const choice=find();
+  assert.strictEqual(choice.point,upper);
+  assert.deepEqual(choice.path,[upper]);
+  mate.state='cover';mate.coverPt=upper;
+  assert.equal(find(),null);
+  mate.alive=false;
+  e.sees=true;
+  assert.equal(find(),null);
+  e.sees=false;
+  world.addBox(5.94,3.4,-4,6.06,6,-3);
+  e.ai.coverPoints=[{x:6,y:3.4,z:0}];
+  e.last.x=6;
+  assert.ok(!world.lineClear(6,4.9,0,6,4.9,-15));
+  assert.equal(find(),null);
+});
+
+test('adjacent rails with a slit between samples do not count as continuous patrol cover',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-8,-1,-16,8,0,8,{ground:true});
+  world.addBox(-.23,0,-3.1,-.031,2,-3);
+  world.addBox(-.013,0,-3.1,.24,2,-3);
+  const map={world,nav:new NavGraph(world,[])},point={x:0,y:0,z:0};
+  const e={game:{map,world},body:{pos:new Vector3(3,0,0),radius:.34},sees:false,
+    last:new Vector3(0,0,-12),prefRange:12,ai:{list:[],coverPoints:[point]}};
+  for(const x of [-.22,0,.22]) assert.ok(!world.lineClear(x,1.45,0,0,1.5,-12));
+  assert.ok(world.lineClear(-.029,1.45,0,0,1.5,-12));
+  assert.equal(findPatrolCover(e,false,5.6),null);
+});
+
+test('a wall hiding a long detour cannot promise quick cover on its far side',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-18,-1,-25,18,0,25,{ground:true});
+  world.addBox(-.5,0,-18,.5,3,18);
+  const map={world,nav:new NavGraph(world,[[-2,-19],[2,-19],[-2,19],[2,19]])};
+  const point={x:2,y:0,z:0},body={pos:new Vector3(-2,0,0),radius:.34};
+  const e={body,game:{map,world},last:new Vector3(-12,0,0),sees:false,
+    prefRange:13,ai:{list:[],coverPoints:[point]}};
+  assert.ok(route(map,body.pos,point,body.radius).length>1);
+  assert.deepEqual(route(map,body.pos,point,body.radius,null,30),[]);
+  assert.ok(route(map,body.pos,point,body.radius,null,50).length>1);
+  for(const far of [true,false]) assert.equal(findPatrolCover(e,far,5.6),null);
 });
 
 test('navigation rejects unsupported gaps, walls, and low headroom', () => {

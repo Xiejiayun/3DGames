@@ -1275,6 +1275,8 @@ import { SMOKE, SmokeVolumes, smokeBlocks } from './assets/cs/smoke.js';
 import { inView, clearView, exposedTorso, teammateBlocks } from './assets/cs/perception.js';
 import { placeBars } from './assets/cs/foe-bars.js';
 import { spaceTeam } from './assets/cs/spacing.js';
+import { patrolStep, setPatrolPath, patrolSweep } from './assets/cs/patrol-route.js';
+import { patrolCoverPoints, findPatrolCover, COVER_STOP, coverSeconds } from './assets/cs/patrol-cover.js';
 import { displayedHealth, recover, recoverActor } from './assets/cs/vitals.js';
 import { SupportArm, clipMuzzle, flashGain, alignSight, makeReticle } from './assets/cs/weapon-pose.js';
 import { PierRain } from './assets/cs/weather.js';
@@ -5123,55 +5125,6 @@ class NavGraph {
       }
     }
   }
-
-  nearest(x, z, needClear = true, y = 0) {
-    let best = -1, bd = 1e9, anyBest = -1, anyD = 1e9;
-    for (const n of this.nodes) {
-      const d = Math.hypot(n.x - x, n.z - z) + Math.abs(n.y - y) * 2.2;
-      if (d < anyD) { anyD = d; anyBest = n.id; }
-      if (d < bd && (!needClear || (Math.abs(n.y - y) < 2.7 && this.world.corridorClear(x, z, n.x, n.z, 0.45, Math.min(n.y, y))))) { bd = d; best = n.id; }
-    }
-    return best >= 0 ? best : anyBest;
-  }
-
-  path(fx, fz, tx, tz, fy = 0, ty = 0) {
-    const N = this.nodes, n = N.length, W = this.world, R = 0.42;
-    if (Math.abs(fy - ty) < 0.8 && W.corridorClear(fx, fz, tx, tz, 0.45, fy)) return [{ x: tx, z: tz, y: ty }];
-    const g = new Array(n).fill(1e9), from = new Array(n).fill(-1), done = new Array(n).fill(false), exit = new Array(n).fill(1e9);
-    let anyIn = false, anyOut = false;
-    for (let i = 0; i < n; i++) {
-      const di = Math.hypot(N[i].x - fx, N[i].z - fz), de = Math.hypot(N[i].x - tx, N[i].z - tz);
-      if (di < 34 && Math.abs(N[i].y - fy) < 1.6 && W.corridorClear(fx, fz, N[i].x, N[i].z, R, Math.min(fy, N[i].y))) { g[i] = di; anyIn = true; }
-      if (de < 34 && Math.abs(N[i].y - ty) < 1.6 && W.corridorClear(N[i].x, N[i].z, tx, tz, R, Math.min(ty, N[i].y))) { exit[i] = de; anyOut = true; }
-    }
-    if (!anyIn) {
-      for (let i = 0; i < n; i++) {
-        const di = Math.hypot(N[i].x - fx, N[i].z - fz);
-        if (di < 34 && Math.abs(N[i].y - fy) < 2.7 && W.corridorClear(fx, fz, N[i].x, N[i].z, 0.28, Math.min(fy, N[i].y))) { g[i] = di; anyIn = true; }
-      }
-    }
-    if (!anyIn) { const s = this.nearest(fx, fz, false, fy); g[s] = Math.hypot(N[s].x - fx, N[s].z - fz); }
-    const stub = anyOut ? -1 : this.nearest(tx, tz, false, ty);
-    if (stub >= 0) exit[stub] = 0;
-    let best = -1, bestCost = 1e9;
-    for (;;) {
-      let cur = -1, cg = 1e9;
-      for (let i = 0; i < n; i++) if (!done[i] && g[i] < cg) { cg = g[i]; cur = i; }
-      if (cur < 0 || cg >= bestCost) break;
-      done[cur] = true;
-      if (cg + exit[cur] < bestCost) { bestCost = cg + exit[cur]; best = cur; }
-      for (const l of N[cur].links) {
-        const ng = cg + l.d;
-        if (ng < g[l.to]) { g[l.to] = ng; from[l.to] = cur; }
-      }
-    }
-    const out = [];
-    if (best < 0) return [{ x: tx, z: tz, y: ty }];
-    for (let id = best; id !== -1; id = from[id]) out.push({ x: N[id].x, z: N[id].z, y: N[id].y });
-    out.reverse();
-    if (stub < 0) out.push({ x: tx, z: tz, y: ty });
-    return out;
-  }
 }
 
 /* ──────────────────────────────── MapBuilder ──────────────────────────────── */
@@ -5260,7 +5213,6 @@ class MapBuilder {
     this.spawn = { x, y: 0, z, yaw };
     this.patrols = [];
     this.guardPosts = GUARD_POSTS;
-    this.coverPoints = [];
   }
 
   // Leave input and painting a turn between expensive groups of textures.
@@ -5958,20 +5910,7 @@ class MapBuilder {
     const points = this.key === 'pier' ? [...NAV_POINTS, ...this.plan.pins.filter(p =>
       !NAV_POINTS.some(q => Math.hypot(p[0]-q[0],p[1]-q[1],(p[2]||0)-(q[2]||0)) < .15))] : this.plan.pins;
     this.nav = new NavGraph(W, points);
-    const add = (x, z) => {
-      if (x < Y.minX + 1 || x > Y.maxX - 1 || z < Y.minZ + 1 || z > Y.maxZ - 1.6) return;
-      if (!W.bodyFree(x, 0.02, z, 0.42, 1.7)) return;
-      this.coverPoints.push({ x, z });
-    };
-    const off = 0.85;
-    for (const c of W.cols) {
-      if (!c.cover) continue;
-      const mx = (c.minX + c.maxX) / 2, mz = (c.minZ + c.maxZ) / 2, lx = c.maxX - c.minX, lz = c.maxZ - c.minZ;
-      const fx = lx > 6 ? [0.2, 0.5, 0.8] : [0.5], fz = lz > 6 ? [0.2, 0.5, 0.8] : [0.5];
-      for (const f of fx) { add(c.minX + lx * f, c.minZ - off); add(c.minX + lx * f, c.maxZ + off); }
-      for (const f of fz) { add(c.minX - off, c.minZ + lz * f); add(c.maxX + off, c.minZ + lz * f); }
-      if (lx <= 6 && lz <= 6) { add(mx, c.minZ - off); add(mx, c.maxZ + off); add(c.minX - off, mz); add(c.maxX + off, mz); }
-    }
+    this.coverPoints=patrolCoverPoints(W,Y,this.nav.nodes);
   }
 
   minimap() {
@@ -7890,7 +7829,7 @@ class Enemy {
     this.mag = this.magMax; this.reloadT = 0; this.reloadStage = 0;
     this.frags = cfg.frags || 0; this.smokes = this.role === 'rusher' ? 1 : 0;
     this.throwT = 0; this.throwV = null; this.throwType = 'frag'; this.tryT = 0; this.job = null;
-    this.path = null; this.pathI = 0; this.repathT = 0; this.pathTx = 0; this.pathTz = 0; this.pullT = 0;
+    this.path = null; this.pathI = 0; this.repathT = 0; this.pathTx = 0; this.pathTy = 0; this.pathTz = 0; this.pullT = 0;
     this.plan = null; this.planT = 0; this.side = Math.random() < 0.5 ? -1 : 1;
     this.shiftAt = 0;
     this.prefRange = this.role === 'rusher' ? rand(6, 12) : this.role === 'sniper' ? rand(26, 44) : rand(13, 28);
@@ -8016,25 +7955,12 @@ class Enemy {
   enterCombat() { this.state = 'combat'; this.path = null; this.plan = null; this.planT = 0; this.sweep = 0; }
   toSearch() { this.state = 'search'; this.searchT = 0; this.lookT = 0; this.sweep = 0; this.path = null; }
 
-  follow(tx, tz, speed, dt, ty = 0) {
-    const b = this.body, nav = this.ai.nav;
-    this.repathT -= dt;
-    if (!this.path || this.repathT <= 0 || Math.hypot(this.pathTx - tx, this.pathTz - tz) > 2.5) {
-      this.path = nav.path(b.pos.x, b.pos.z, tx, tz, b.pos.y, ty);
-      this.pathI = 0; this.pathTx = tx; this.pathTz = tz; this.repathT = 1.6 + Math.random(); this.pullT = 0;
-    }
-    let wp = this.path[this.pathI];
-    while (wp && Math.hypot(wp.x - b.pos.x, wp.z - b.pos.z) < 0.75) { this.pathI++; wp = this.path[this.pathI]; }
+  follow(tx, tz, speed, dt, ty = 0, stop = .4) {
+    const b=this.body, wp=patrolStep(this,tx,ty,tz,dt,stop);
     if (!wp) return true;
-    this.pullT -= dt;
-    if (this.pullT <= 0) {
-      this.pullT = 0.2;
-      const nx = this.path[this.pathI + 1];
-      if (nx && b.pos.y < 0.5 && Math.abs((nx.y || 0) - b.pos.y) < 0.6 && this.game.world.corridorClear(b.pos.x, b.pos.z, nx.x, nx.z, 0.45)) { this.pathI++; wp = nx; }
-    }
-    const dx = wp.x - b.pos.x, dz = wp.z - b.pos.z, d = Math.max(1e-3, Math.hypot(dx, dz));
-    const sp = (this.pathI === this.path.length - 1 ? Math.min(speed, 1.2 + d * 3) : speed) * this.speedMult;
-    this.moveX = (dx / d) * sp; this.moveZ = (dz / d) * sp; this.faceYaw = yawTo(dx, dz);
+    const dx=wp.x-b.pos.x,dz=wp.z-b.pos.z,d=Math.max(1e-3,Math.hypot(dx,dz));
+    const sp=Math.min(speed*this.speedMult,1.2+d*3);
+    this.moveX=dx/d*sp; this.moveZ=dz/d*sp; this.faceYaw=yawTo(dx,dz);
     return false;
   }
 
@@ -8044,23 +7970,11 @@ class Enemy {
   }
 
   pickCover(far) {
-    const g = this.game, b = this.body, target = this.sees ? g.player.body.pos : this.last;
-    const eyeY = this.sees ? g.player.eye.y : target.y + 1.5;
-    const dNow = Math.hypot(target.x - b.pos.x, target.z - b.pos.z);
-    let best = null, bs = 1e9;
-    for (const c of this.ai.coverPoints) {
-      const d = Math.hypot(c.x - b.pos.x, c.z - b.pos.z);
-      if (d > (far ? 24 : 17) || d < 1) continue;
-      const dp = Math.hypot(c.x - target.x, c.z - target.z);
-      if (dp < (far ? 11 : 7)) continue;
-      if (far && dp < dNow - 1) continue;
-      const score = d + (far ? Math.max(0, 22 - dp) * 0.4 : Math.abs(dp - this.prefRange) * 0.25) + Math.random() * 2;
-      if (score >= bs) continue;
-      if (g.world.lineClear(c.x, 1.5, c.z, target.x, eyeY, target.z)) continue;
-      best = c; bs = score;
-    }
-    if (!best) return false;
-    this.coverPt = best; this.coverT = 0; this.waitT = rand(1.2, 2.6); this.path = null;
+    const choice=findPatrolCover(this,far,CFG.ai.speed.run*this.speedMult);
+    if(!choice) return false;
+    const c=choice.point;
+    this.coverPt=c;this.coverT=0;this.waitT=rand(1.2,2.6);
+    setPatrolPath(this,c.x,c.y,c.z,choice.path);
     return true;
   }
 
@@ -8213,7 +8127,7 @@ class Enemy {
         const s = Math.min(dg, 14) + (shield ? 6 : 0) + (direct ? 4 : 0) - d * 0.6 - Math.max(0, toG) * 5 + Math.random();
         if (s > bs) { bs = s; best = { x, z }; }
       };
-      for (const c of A.coverPoints) consider(c.x, c.z);
+      for (const c of A.coverPoints) if(c.y<.5) consider(c.x, c.z);
       for (const n of A.nav.nodes) if (n.y < 0.5) consider(n.x, n.z);
       if (!best) {
         const ux = (b.pos.x - gx) / gd, uz = (b.pos.z - gz) / gd, Y = this.game.map.bounds;
@@ -8309,10 +8223,10 @@ class Enemy {
         break;
       }
       case 'cover': {
-        const c = this.coverPt, d = Math.hypot(c.x - b.pos.x, c.z - b.pos.z);
-        this.coverT += dt;
-        if (d > 0.6 && this.coverT < 5.5) {
-          this.follow(c.x, c.z, S.run, dt);
+        const c=this.coverPt, d=Math.hypot(c.x-b.pos.x,(c.y??0)-b.pos.y,c.z-b.pos.z);
+        this.coverT+=dt;
+        if(d>COVER_STOP && this.coverT<coverSeconds(false)) {
+          this.follow(c.x,c.z,S.run,dt,c.y,COVER_STOP);
           if (this.sees && distP < 14) { this.faceYaw = yawTo(toX, toZ); this.fire(dt); }
         } else {
           this.kneel = !this.sees; this.waitT -= dt;
@@ -8330,9 +8244,9 @@ class Enemy {
         break;
       }
       case 'retreat': {
-        const c = this.coverPt, d = Math.hypot(c.x - b.pos.x, c.z - b.pos.z);
-        this.coverT += dt;
-        if (d > 0.6 && this.coverT < 7) this.follow(c.x, c.z, S.run, dt);
+        const c=this.coverPt, d=Math.hypot(c.x-b.pos.x,(c.y??0)-b.pos.y,c.z-b.pos.z);
+        this.coverT+=dt;
+        if(d>COVER_STOP && this.coverT<coverSeconds(true)) this.follow(c.x,c.z,S.run,dt,c.y,COVER_STOP);
         else {
           this.kneel = !this.sees; this.faceYaw = yawTo(this.last.x - b.pos.x, this.last.z - b.pos.z);
           if (this.reloadT <= 0 && this.mag < this.magMax * 0.7) this.startReload();
@@ -8350,7 +8264,7 @@ class Enemy {
         if (this.follow(this.last.x, this.last.z, S.search, dt, this.last.y) || this.searchT > 18) {
           this.moveX = 0; this.moveZ = 0; this.lookT += dt; this.faceYaw += Math.sin(this.lookT * 2.1) * dt * 1.6;
           if (this.lookT > 3.2) {
-            if (this.sweep < 1 && A.sweepPoint(this)) { this.sweep++; this.lookT = 0; this.searchT = 5; this.path = null; }
+            if (this.sweep < 1 && patrolSweep(this,S.search*this.speedMult)) { this.sweep++; this.lookT = 0; this.searchT = 5; }
             else { this.state = 'patrol'; this.alerted = false; this.hasLast = false; this.path = null; this.waitT = 0; this.susp = 0; this.sweep = 0; A.say(this, 'c.clear'); }
           }
         }
@@ -8912,18 +8826,6 @@ class EnemyAI {
     const W = this.game.world;
     for (const o of ROOF_PROBE) if (Math.abs(W.groundAt(x + o[0], z + o[1], 0.02, y + 0.3) - y) > 0.06) return false;
     return W.bodyFree(x, y + 0.05, z, 0.36, 1.7);
-  }
-  sweepPoint(e) {
-    const b = e.body; let best = null, bs = 1e9;
-    for (const n of this.nav.nodes) {
-      if (n.y > 0.5) continue;
-      const d = Math.hypot(n.x - e.last.x, n.z - e.last.z);
-      if (d < 8 || d > 20 || Math.hypot(n.x - b.pos.x, n.z - b.pos.z) < 6) continue;
-      const s = Math.abs(d - 13) + Math.random() * 6;
-      if (s < bs) { bs = s; best = n; }
-    }
-    if (!best) return false;
-    e.last.set(best.x, 0, best.z); return true;
   }
   update(dt) {
     const L = this.list, pp = this.game.player.body.pos;

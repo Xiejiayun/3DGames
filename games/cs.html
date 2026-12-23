@@ -2215,8 +2215,12 @@ const I18N = {
     'signal.holdOrder': 'Attack', 'signal.joinOrder': 'Regroup',
     'signal.revive': 'Downed by {by} · Back in {n}s', 'signal.shield': 'Spawn shield · {n}s',
     'signal.moved': '{tag} online · {site}', 'signal.next': 'Next · {tag} · {site}',
-    'signal.route': 'Head to {tag} early', 'signal.back': 'Return to {tag}', 'signal.wait': 'Opens in {n}s',
-    'signal.plan': 'The dashed violet ring marks the next beacon. Only the active ring scores. Your squad keeps its orders.',
+    'signal.route': 'Route to {tag}', 'signal.back': 'Back to {tag}', 'signal.wait': 'Opens in {n}s',
+    'signal.plan': 'The violet route is yours. Send one teammate ahead along the blue dots. Select them again to recall, or give a squad order to bring both back under your command. Only the active beacon scores.',
+    'signal.assign': 'Send one teammate to {tag}',
+    'signal.send': 'Send to {tag}', 'signal.recall': 'Recall',
+    'signal.sent': '{slot} · Moving to {next}', 'signal.ready': '{slot} · Ready at {next}',
+    'signal.recalled': 'Squad orders restored',
     'signal.overtime': 'Overtime · Hold for 2s',
     'signal.neutral': 'Take the ring', 'signal.contested': 'Contested',
     'signal.home': 'Holding', 'signal.away': 'Rivals scoring',
@@ -2508,6 +2512,7 @@ const I18N = {
     'review.ally': 'Squad', 'review.watchAlly': 'Follow teammate {n} · {name}',
     'review.allyHint': 'Switch between teammates 1 and 2 and your view',
     'review.screen': 'Smoke thrown', 'review.arrive': 'Entered {tag}', 'review.backIn': 'Back in play',
+    'review.dispatch': 'Sent to {tag}', 'review.staged': 'Waiting at {tag}', 'review.recall': 'Recalled',
     'review.bounces': 'Bounces ×{n} · {time}s',
     'review.prevThrow': 'Previous throw', 'review.nextThrow': 'Next throw',
     'review.linked': 'Relay online', 'review.joined': 'Passengers joined · {n}/{total}',
@@ -2592,8 +2597,12 @@ const I18N = {
     'signal.holdOrder': '前往抢点', 'signal.joinOrder': '向我集结',
     'signal.revive': '被 {by} 击倒 · {n} 秒后返场', 'signal.shield': '返场保护 · {n} 秒',
     'signal.moved': '信标 {tag} 已启用 · {site}', 'signal.next': '下一站 {tag} · {site}',
-    'signal.route': '提前前往 {tag}', 'signal.back': '返回当前信标 {tag}', 'signal.wait': '{n} 秒后启用',
-    'signal.plan': '紫色虚线圈标出下一站。只有当前信标计分，队友仍执行原指令。',
+    'signal.route': '导航至 {tag}', 'signal.back': '返回 {tag} 点', 'signal.wait': '{n} 秒后启用',
+    'signal.plan': '紫线是你的提前路线。可单独派一名队友沿蓝色点线先行，再选一次召回。全队指令也会结束先行。只有当前信标计分。',
+    'signal.assign': '派一名队友先去 {tag} 点',
+    'signal.send': '先去 {tag}', 'signal.recall': '召回',
+    'signal.sent': '{slot} 号 · 前往 {next} 点', 'signal.ready': '{slot} 号 · 已在 {next} 点就位',
+    'signal.recalled': '已恢复全队指令',
     'signal.overtime': '加时 · 连续独占 2 秒获胜',
     'signal.neutral': '进入光圈', 'signal.contested': '争夺中 · 暂停计分',
     'signal.home': '我方占领', 'signal.away': '对方占领',
@@ -2885,6 +2894,7 @@ const I18N = {
     'review.ally': '队友视角', 'review.watchAlly': '跟随 {n} 号队友 · {name}',
     'review.allyHint': '依次切换至 1 号、2 号队友和自己的视角',
     'review.screen': '投出掩护烟雾弹', 'review.arrive': '进入 {tag} 点', 'review.backIn': '已返场',
+    'review.dispatch': '先去 {tag} 点', 'review.staged': '已在 {tag} 点就位', 'review.recall': '已召回',
     'review.bounces': '反弹 {n} 次 · {time} 秒',
     'review.prevThrow': '上一次投掷', 'review.nextThrow': '下一次投掷',
     'review.linked': '中继已恢复', 'review.joined': '已接应 {n}/{total} 人',
@@ -6094,8 +6104,13 @@ class Input {
     if (result) { if (!e.repeat && !onControl && code === 'Enter') { e.preventDefault(); g.endPrimary(); } return; }
     if (g.state !== 'playing') return;
     if (this.down('Tab')) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (code === 'KeyQ') { if (!e.repeat) g.toggleRoute(); return; }
-      if (!e.repeat && /^Digit[0-4]$/.test(code)) g.rescue.selectDestination(Number(code.at(-1)));
+      if (!e.repeat && /^Digit[0-4]$/.test(code)) {
+        const id=Number(code.at(-1));
+        if(g.signalMode) g.signal.dispatch(id);
+        else g.rescue.selectDestination(id);
+      }
       if (raw === 'ArrowDown' || raw === 'ArrowUp') g.ui.helpPanel.scrollTop += raw === 'ArrowDown' ? 64 : -64;
       if (code === 'Escape' && (this.fallback || this.touch.enabled)) g.pause();
       return;
@@ -8762,6 +8777,8 @@ class UIManager {
     $('btn-end-restart').addEventListener('click', () => game.retryLevel(true));
     $('guide-switch').addEventListener('click', () => game.toggleRoute());
     $('guide-options').addEventListener('click', e => {
+      const order=e.target.closest('[data-dispatch]');
+      if(order) return game.signal.dispatch(Number(order.dataset.dispatch));
       const button=e.target.closest('[data-destination]');
       if (button) game.rescue.selectDestination(Number(button.dataset.destination));
     });
@@ -9224,6 +9241,32 @@ class UIManager {
 
   destinationButtons() {
     const g=this.game, op=g.rescue, options=this.$('guide-options');
+    if(g.signalMode && g.signal.next) {
+      const match=g.signal, tag='ABC'[match.round.leg+1];
+      options.hidden=false;
+      options.setAttribute('aria-label',tr('signal.assign',{tag}));
+      // Keep both controls mounted while the sheet is open so a change
+      // of order or personal route doesn't reset focus or scroll.
+      if(!options.firstElementChild?.hasAttribute('data-dispatch')) {
+        options.replaceChildren();
+        for(const {slot} of match.allies) {
+          const button=document.createElement('button');
+          button.type='button'; button.dataset.dispatch=slot;
+          options.append(button);
+        }
+      }
+      for(const actor of match.allies) {
+        const {slot}=actor, button=options.children[slot-1], assigned=match.scout===actor;
+        const number=document.createElement('b');
+        number.textContent=String(slot);
+        const key=padHints ? (slot===1?'LB':'RB')+' · ' : '';
+        const action=tr(assigned?'signal.recall':'signal.send',{tag});
+        button.setAttribute('aria-pressed',String(assigned));
+        button.setAttribute('aria-label',slot+' · '+key+action+' · '+actor.name);
+        button.replaceChildren(number,key+action);
+      }
+      return;
+    }
     const choices=op.destinations;
     options.replaceChildren();
     options.hidden=!g.rescueMode || choices.length<2;
@@ -9281,14 +9324,14 @@ class UIManager {
     if (g.signalMode) {
       const match=g.signal, round=match.round;
       const stops=match.beacons.map((pos,i)=>{
-        const state=i<round.leg?'done':i===round.leg?'active':match.ahead && pos===match.next?'planned':'';
+        const state=i<round.leg?'done':i===round.leg?'active':(match.ahead || match.scout) && pos===match.next?'planned':'';
         return '<li class="'+state+'">'+'ABC'[i]+' · '+g.zone(pos)+'</li>';
       }).join('');
       this.$('help-mission').innerHTML =
         row(label,tr('mode.signal')+' · '+tr('signal.result',round),true) +
         '<ol class="itinerary">'+stops+'</ol>' +
         row(tr('help.objective'),tr('signal.brief')+' '+tr('signal.rules',SIGNAL)) +
-        (match.next ? row(tr('signal.route',{tag:'ABC'[round.leg+1]}),tr('signal.plan')) : '') +
+        (match.next ? row(tr('signal.assign',{tag:'ABC'[round.leg+1]}),tr('signal.plan')) : '') +
         row(tr('help.win'),tr('signal.tie')) +
         row(tr('signal.command'),tr(g.input.touch.enabled?'signal.touch':'signal.pc')+' '+tr('signal.dials')) +
         row(tr('board.assists'),tr('board.rule'));

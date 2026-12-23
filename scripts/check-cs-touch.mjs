@@ -208,6 +208,15 @@ export async function checkTouch(page) {
     });
     await send('touchStart',beacon);await send('touchEnd');
     await page.waitForFunction(()=>MIDNIGHT_PORT.signal.ahead && MIDNIGHT_PORT.signal.field.preview.visible);
+    const mapTime=await page.evaluate(()=>MIDNIGHT_PORT.signal.round.elapsed);
+    for(const [id,slot] of [[1,1],[2,2],[2,0]]) {
+      await tap('[data-dispatch="'+id+'"]');
+      await page.waitForFunction(slot=>(MIDNIGHT_PORT.signal.scout?.slot??0)===slot,slot);
+    }
+    assert.ok(await page.evaluate(t=>{
+      const {signal,input}=MIDNIGHT_PORT;
+      return signal.ahead && !signal.follow && !input.fire && signal.round.elapsed===t;
+    },mapTime),'map orders affected the personal route or advanced combat');
     await tap('#guide-switch');
     await page.waitForFunction(()=>!MIDNIGHT_PORT.signal.ahead);
     await tap('#touch-back');

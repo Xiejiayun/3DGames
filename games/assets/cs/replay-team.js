@@ -10,16 +10,28 @@ export function recordAllies(tape,match,frame,previous) {
     const slot=i+1, prior=previous?.allies?.[i];
     const here=point && occupiesBeacon(actor,point) ? BEACONS[round.leg] : '';
     const hp=actor.alive ? displayedHealth(actor.hp) : 0;
-    const action=prior && (!prior.hp && hp ? 'back' : here && here!==prior.here ? 'arrive' : null);
+    const order=match.scout===actor ? BEACONS[round.leg+1] : '';
+    const staged=!!order && match.waiting;
+    let action,tag=here;
+    if(prior) {
+      if(!prior.hp && hp) action='back';
+      else if(staged && !prior.staged) {action='staged';tag=order;}
+      else if(order && order!==prior.order) {action='dispatch';tag=order;}
+      else if(here && here!==prior.here) action='arrive';
+      // Reaching the next leg ends the order automatically.
+      else if(!order && prior.order && prior.order!==BEACONS[round.leg]) action='recall';
+    }
     const row=rows[i]??={};
     row.hp=hp;
     row.back=actor.respawn;
     row.shield=actor.shield;
     row.here=here;
+    row.order=order;
+    row.staged=staged;
     row.yaw=actor.yaw;
     if(action) {
       frame.pinned=true;
-      tape.event(frame.time,'ally',{ally:slot,action,tag:here});
+      tape.event(frame.time,'ally',{ally:slot,action,tag});
     }
   }
 }
@@ -33,7 +45,7 @@ export function allyTarget(tape,slot) {
     if(!track) continue;
     for(const event of track.events) {
       if(event.kind!=='ally' || event.ally!==slot || event.time<track.startTime || event.time>track.end) continue;
-      const rank=event.action==='hurt' || event.action==='back' ? 0 : 1;
+      const rank=['hurt','back','dispatch','recall'].includes(event.action) ? 0 : 1;
       if(rank>best || (rank===best && event.time>=target.event.time)) {
         target={ally:slot,track,event};
         best=rank;

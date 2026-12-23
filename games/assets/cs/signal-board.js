@@ -4,11 +4,15 @@ import { BEACONS, occupiesBeacon, signalSeconds } from './signal-rules.js';
 import { displayedHealth } from './vitals.js';
 
 function allyStatus(ally,match,tr) {
-  if(!ally.alive) return tr('board.back',{n:signalSeconds(ally.respawn)});
+  const scout=ally===match.scout;
+  const target=scout ? BEACONS[match.round.leg+1] : '';
+  const order=scout ? ' → '+target : '';
+  if(!ally.alive) return tr('board.back',{n:signalSeconds(ally.respawn)})+order;
   const health=tr('board.hp',{n:displayedHealth(ally.hp)});
-  if(ally.shield>0) return health+' · '+tr('board.shield');
-  if(occupiesBeacon(ally,match.point)) return health+' · '+tr('board.here',{tag:BEACONS[match.round.leg]});
-  return health;
+  if(ally.shield>0) return health+' · '+tr('board.shield')+order;
+  if(occupiesBeacon(ally,match.point)) return health+' · '+tr('board.here',{tag:BEACONS[match.round.leg]})+order;
+  if(scout && match.waiting) return health+' · '+tr('board.here',{tag:target});
+  return health+order;
 }
 
 // The six roster slots survive respawns. Store references to slots, not

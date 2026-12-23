@@ -167,7 +167,7 @@ export function plotSignal(match,plot,pins) {
   }
   const active=plot.pin(point,letter(round.leg),TINT[round.owner],18,!ahead);
   if(next) {
-    const planned=plot.pin(next,letter(round.leg+1),ahead?TINT.planned:'#e5dfb6',ahead?17:14,ahead);
+    const planned=plot.pin(next,letter(round.leg+1),ahead||match.scout?TINT.planned:'#e5dfb6',ahead?17:14,ahead);
     if(pins) pins.push({...active,ahead:false},{...planned,ahead:true});
   }
   for(const [i,target] of match.beacons.entries()) {

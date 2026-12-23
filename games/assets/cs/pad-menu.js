@@ -113,6 +113,11 @@ export class PadMenu {
       controls('#guide-switch')[0]?.click();
       return;
     }
+    if(scene==='route' && g.signalMode && (hit&(B.prev|B.next))) {
+      const order=controls('#guide-options [data-dispatch]')[hit&B.prev ? 0 : 1];
+      if(order) { this.focus(order); order.click(); }
+      return;
+    }
     if(scene==='result') {
       if(hit&B.use) { controls('#btn-review')[0]?.click(); return; }
       if(hit&B.reload) {

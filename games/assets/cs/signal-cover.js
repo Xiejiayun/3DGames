@@ -54,7 +54,7 @@ export class SmokeSupport {
   available(actor) {
     const m=this.match;
     return actor.alive && actor.smokes>0 && actor.body.onGround && !actor.shield && !actor.dodge &&
-      actor.reloadT<=0 && actor.burst<=0 && !(actor.team==='home' && m.follow) &&
+      actor.reloadT<=0 && actor.burst<=0 && actor!==m.scout && !(actor.team==='home' && m.follow) &&
       (actor.team==='home' ? this.owner==='away' : this.owner==='home') &&
       this.held>=delay && !m.round.overtime && m.round.left>7;
   }

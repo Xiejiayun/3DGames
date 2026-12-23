@@ -270,8 +270,17 @@ export async function checkGamepad(browser, origin) {
       const previous=g.signal.follow;tick([3]);tick([3]);
       check(g.signal.follow!==previous,'one order per press');
       tick();tap(8);g.ui.update(0);tick();
+      const initial=w.current;
+      tick([4]);tick([4]);g.ui.update(0);tick();
+      check(g.signal.scout?.slot===1 && document.activeElement.dataset.dispatch==='1' &&
+        document.activeElement.textContent.includes('LB'),'one detour per LB');
       tick([2]);tick([2]);tick();g.ui.update(0);
       check(g.signal.ahead && g.signal.follow!==previous && !w.reloading,'advance once on held X');
+      tap(5);g.ui.update(0);tick();
+      check(g.signal.scout?.slot===2 && document.activeElement.dataset.dispatch==='2' &&
+        document.activeElement.textContent.includes('RB') && g.signal.ahead,'switch scout and preserve route');
+      tap(0);g.ui.update(0);tick();
+      check(!g.signal.scout && document.activeElement.dataset.dispatch==='2' && w.current===initial,'A recalls without changing weapon or focus');
       tap(2);g.ui.update(0);
       check(!g.signal.ahead,'restore active beacon');
       tap(8);

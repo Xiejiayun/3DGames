@@ -323,6 +323,9 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 #guide-options button:first-child{--accent:#b4e2ff}
 #guide-options button:is(:hover,[aria-pressed=true]){color:var(--accent);border-color:currentColor;background:#213548}
 #guide-options b{border-radius:50%;background:var(--accent);color:#102032;font:800 12px/19px var(--mono);min-width:19px;text-align:center}
+#guide-options:has([data-dispatch]):not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#guide-options button[data-dispatch]{--accent:#83dfec;justify-content:center;min-width:0;padding-inline:4px}
+#guide-options button[data-dispatch][aria-pressed=true]{background:#163f50}
 .touch-mode #guide-options button{min-height:42px}
 #route-sheet:has(+#guide-options:not([hidden]),~#guide-switch.signal-route:not([hidden])){pointer-events:auto;cursor:crosshair}
 #guide-switch{
@@ -332,6 +335,21 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 #guide-switch[aria-pressed=true]{background:#5fd8e8;color:#071521}
 #guide-switch.signal-route{background:#271d48ad;color:#dbc9ff;border-color:#bd9afb9c}
 #guide-switch.signal-route[aria-pressed=true]{color:#151426;background:#c7a8ff}
+/* In short viewports the personal route and both orders must fit
+   beneath the map without pushing the last control below the fold. */
+@media(max-height:660px){
+  .route-pane:has([data-dispatch]){display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);column-gap:5px}
+  .route-pane:has([data-dispatch])>:not(#guide-options,#guide-switch){grid-column:1/-1}
+  #guide-options button[data-dispatch],#guide-switch.signal-route{padding:3px;letter-spacing:normal;text-wrap:balance}
+  #guide-options button[data-dispatch]{gap:4px}
+  #guide-switch.signal-route{margin-bottom:8px}
+  .touch-mode #route-sheet:has(~#guide-switch.signal-route:not([hidden])){max-height:min(60vh,100vh - 179px);margin-bottom:5px}
+}
+@media(max-height:480px){
+  .help-panel:has([data-dispatch]){padding-top:7px}
+  .touch-mode .help-panel:has([data-dispatch])+.help-foot{padding:4px 8px}
+  .touch-mode #route-sheet:has(~#guide-switch.signal-route:not([hidden])){max-height:min(60vh,100vh - 166px)}
+}
 .itinerary{
   display:flex;flex-wrap:wrap;list-style:none;gap:4px 15px;
   color:#ebc584;font-size:12px;line-height:1.43;margin:9px 0;
@@ -746,6 +764,7 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 #ally-2{right:var(--inset)}
 .signaling .ally-dial.low{--ink:#ff9878}
 .signaling .ally-dial.down{--ink:#ffda91;font-size:clamp(10px,1.4vmin,12px)}
+.signaling .ally-dial.scout{outline:2px solid #c7a8ff;outline-offset:1px}
 
 /* The signal scoreboard takes the place of the mission and manifest rows. */
 #signal-score,#squad-order,#signal-call,.signaling #objective>.obj-top,

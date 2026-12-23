@@ -148,6 +148,9 @@
 #replay-marks :is(.screen,.arrive,.back){width:7px;border-radius:50%;background:#83dfec;transform:translateX(-2px)}
 #replay-marks .screen{background:#f1fbff}
 #replay-marks .back{background:#96f7be}
+#replay-marks :is(.dispatch,.staged,.recall){background:#c7a8ff}
+#replay-marks .staged{width:7px;border-radius:50%;transform:translateX(-2px)}
+#replay-marks .recall{height:4px}
 #replay-marks .objective{bottom:0;width:8px;transform:translateX(-1px);background:#80ffc0;clip-path:polygon(0 0,100% 0,75% 32%,100% 65%,27% 65%,27% 100%,0 100%)}
 #replay-scrub{width:100%;height:44px;margin:0;accent-color:#8ee2ff;cursor:ew-resize;touch-action:none}
 @media(max-width:419px),(max-width:560px) and (min-height:421px){

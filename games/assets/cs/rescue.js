@@ -69,10 +69,15 @@ function aroundCorner(map,end,nearby,radius,walk,reverse) {
   return null;
 }
 
-export function route(map, start, target, radius=.36) {
+// A nonnegative symmetric cost in metres can steer an actor away from
+// a busy area without changing the shared walk graph or other routes.
+export function route(map, start, target, radius=.36, penalty=null) {
   const {world,nav} = map, nodes=nav.nodes, n=nodes.length;
   const walk = (a,b) => world.walkableLink(a,b,radius,1.8);
-  if (distance(start,target)<.2 || walk(start,target)) return [target];
+  if(distance(start,target)<.2) return [target];
+  const direct=walk(start,target);
+  const extra=direct && penalty ? penalty(start,target) : 0;
+  if(direct && !extra) return [target];
   const {g,closed,prev,exits,frontier,nearby,lengths,byDistance}=buffers(nav,n);
   let count=0,first=null,last=null;
   function connect(end,out,reverse) {
@@ -88,21 +93,21 @@ export function route(map, start, target, radius=.36) {
     for(const id of nearby) {
       const p=nodes[id],d=lengths[id];
       if(d>=.15 && !(reverse?walk(p,end):walk(end,p))) continue;
-      out[id]=d;
+      out[id]=penalty ? d+penalty(end,p) : d;
       if(!reverse) frontier[count++]=id;
       if(++found===4 || d<.15) break;
     }
     if(found) return true;
     const bend=aroundCorner(map,end,nearby,radius,walk,reverse);
     if(!bend) return false;
-    out[bend.id]=bend.cost;
+    out[bend.id]=penalty ? bend.cost+penalty(end,bend.via)+penalty(bend.via,nodes[bend.id]) : bend.cost;
     if(reverse) last=bend.via;
     else {first=bend.via; frontier[count++]=bend.id;}
     return true;
   }
-  if(!connect(target,exits,true) || !connect(start,g,false)) return [];
+  if(!connect(target,exits,true) || !connect(start,g,false)) return direct ? [target] : [];
   closed.fill(0);prev.fill(-1);
-  let best=-1, total=Infinity;
+  let best=-1, total=direct ? distance(start,target)+extra : Infinity;
   // Scan only discovered, unvisited nodes. Break ties by node id so
   // symmetric routes keep the same first turn as the full-graph search.
   while(count) {
@@ -116,13 +121,14 @@ export function route(map, start, target, radius=.36) {
     closed[id]=1;
     if(score+exits[id]<total) { best=id; total=score+exits[id]; }
     for(const link of nodes[id].links) {
-      const next = score + link.d;
-      if(closed[link.to] || next>=g[link.to]) continue;
+      if(closed[link.to]) continue;
+      const next = score+link.d+(penalty ? penalty(nodes[id],nodes[link.to]) : 0);
+      if(next>=g[link.to]) continue;
       if(g[link.to]===Infinity) frontier[count++]=link.to;
       g[link.to]=next; prev[link.to]=id;
     }
   }
-  if(best===-1) return [];
+  if(best===-1) return direct ? [target] : [];
   const path=[target];
   if(last) path.push(last);
   for(let id=best;id>=0;id=prev[id]) {
@@ -130,8 +136,13 @@ export function route(map, start, target, radius=.36) {
   }
   // The nearest graph junction can be behind the player. Skip it as soon as
   // the next stretch can be walked directly, including the slope at a landing.
-  // Only the original start-to-target line is already known to be blocked.
-  while(path.length>(first?1:2) && walk(first||start,path.at(-2))) path.pop();
+  // A shortcut may be clear to walk but cut back into the avoided area.
+  const from=first||start;
+  while(path.length>(first?1:2) && walk(from,path.at(-2))) {
+    const via=path.at(-1),to=path.at(-2);
+    if(penalty && penalty(from,to)>penalty(from,via)+penalty(via,to)+.1) break;
+    path.pop();
+  }
   if(first) path.push(first);
   return path.reverse();
 }

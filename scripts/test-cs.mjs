@@ -13,7 +13,7 @@ import { SLASH, poseBladeView } from '../games/assets/cs/knife-pose.js';
 import { clearReach, THROW } from '../games/assets/cs/throw-pose.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { CombatReport, reviewContacts } from '../games/assets/cs/combat-report.js';
-import { Squad } from '../games/assets/cs/squad.js';
+import { Squad, crossingCost } from '../games/assets/cs/squad.js';
 import { screenPoint, coversRoute, SmokeSupport } from '../games/assets/cs/signal-cover.js';
 import { HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
 import { Rescue, route } from '../games/assets/cs/rescue.js';
@@ -3004,6 +3004,45 @@ test('squad routes preserve tie ordering, independent waypoints and dynamic shor
   assert.deepEqual(route(map,a,b),copy);
 });
 
+test('exposure counts only the segment inside the current beacon approach',()=>{
+  const centre=new Vector3();
+  const score=(a,b)=>crossingCost(a,b,centre);
+  const left=new Vector3(-30,0,0),right=new Vector3(30,0,0);
+  assert.equal(score(left,right),110);
+  assert.equal(score(right,left),110);
+  assert.equal(score(left,centre)+score(centre,right),score(left,right));
+  assert.equal(score(left,left),0);
+  assert.equal(score(left,new Vector3(-22,0,0)),0);
+  assert.equal(score(new Vector3(-30,0,22),new Vector3(30,0,22)),0);
+  assert.equal(score(new Vector3(-30,23,0),new Vector3(30,23,0)),0);
+  assert.equal(score(centre,new Vector3(3,4,0)),12.5);
+});
+
+test('only the scout with time in hand takes a flank, even across walkable shortcuts',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-45,-1,-45,45,0,45,{ground:true});
+  const map={world,nav:new NavGraph(world,[[-30,0],[-30,24],[-10,24],[10,24],[30,24],[30,0]])};
+  const pos=new Vector3(-30,0,0),goal=new Vector3(30,0,0);
+  const scout={body:{pos,radius:.36,height:1.8},goal,path:[]};
+  const match={game:{map},point:new Vector3(),scout,round:{left:30,owner:'away'}};
+  const squad=new Squad(match);
+  const flank=squad.approach(scout);
+  assert.ok(flank.length>1 && flank.every(p=>p.z>=22 || p.x===pos.x || p.x===goal.x));
+  assert.ok(flank.at(-1).equals(goal));
+  assert.deepEqual(squad.approach({...scout}),[goal]);
+  match.round.left=7;
+  assert.deepEqual(squad.approach(scout),[goal]);
+  match.round.left=35;match.round.owner='home';
+  assert.deepEqual(squad.approach(scout),[goal]);
+  scout.path=flank;
+  assert.equal(squad.approach(scout),flank);
+  scout.path=[];
+  match.round.owner='contested';
+  assert.deepEqual(squad.approach(scout),flank);
+  map.nav.nodes=[];
+  assert.deepEqual(squad.approach(scout),[goal]);
+});
+
 test('flat spans skip probes only with one full floor and unobstructed headroom',()=>{
   const w=new PhysicsWorld();
   const a=new Vector3(-9,2,0),b=new Vector3(9,2,0);
@@ -3553,6 +3592,41 @@ test('ally markers track grounded entry, protection, return, and wounds before t
   assert.deepEqual(tape.events.map(e=>[e.ally,e.action,e.time]),[[1,'arrive',.5],[1,'back',3.6]]);
   assert.equal(down.hp,0);
   assert.equal(first.hp,72);
+});
+
+test('only accepted scout orders, staging and real active entries are bookmarked',()=>{
+  const tape=new ReplayTape(),point=new Vector3(2,0,5),next=new Vector3(0,0,30);
+  const actor=()=>({body:{pos:new Vector3(),onGround:true},hp:100,alive:true,shield:0,respawn:0,yaw:0});
+  const [a,b]=[actor(),actor()];
+  const m={allies:[a,b],point,round:{leg:0},scout:null,waiting:false};
+  let frame;
+  tape.recording=true;
+  const tick=time=>{
+    const prev=frame;
+    frame={time};
+    recordAllies(tape,m,frame,prev);
+  };
+  tick(0);
+  m.scout=a;tick(1);
+  assert.equal(frame.allies[0].order,'B');
+  assert.equal(frame.allies[1].order,'');
+  m.scout=b;tick(2);
+  b.body.pos.copy(next);m.waiting=true;tick(3);tick(4);
+  assert.equal(frame.allies[1].here,'');
+  assert.equal(frame.allies[1].staged,true);
+  m.round.leg++;m.point=next;m.scout=null;m.waiting=false;tick(5);
+  assert.equal(frame.allies[1].here,'B');
+  assert.equal(frame.allies[1].order,'');
+  m.scout=b;tick(6);
+  m.scout=null;tick(7);
+  assert.deepEqual(tape.events.map(e=>[e.time,e.ally,e.action]),[
+    [1,1,'dispatch'],[2,1,'recall'],[2,2,'dispatch'],[3,2,'staged'],
+    [5,2,'arrive'],[6,2,'dispatch'],[7,2,'recall'],
+  ]);
+  assert.deepEqual(tape.events.filter(e=>e.action==='dispatch').map(e=>e.tag),['B','B','C']);
+  assert.ok(tape.events.every(e=>!bookmark(e,0) && !bookmark(e,3-e.ally)));
+  const track={events:tape.events,startTime:0,end:7,duration:7};
+  assert.equal(allyTarget(track,2).event.time,5);
 });
 
 test('a fallen teammate keeps the same heading without moving towards the coming respawn',()=>{

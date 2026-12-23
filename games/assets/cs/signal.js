@@ -34,6 +34,7 @@ export class SignalMatch {
   get point() { return this.beacons[this.round.leg]; }
   get next() { return this.beacons?.[this.round.leg+1]; }
   get destination() { return this.ahead ? this.next : this.point; }
+  get waiting() { return !!this.scout && !!this.next && occupiesBeacon(this.scout,this.next); }
 
   stop() {
     this.squad.smoke.reset();
@@ -50,6 +51,7 @@ export class SignalMatch {
     this.radarLabels=new Map();
     this.round=new SignalRound();
     this.path=[]; this.respawn=0; this.follow=false; this.ahead=false;
+    this.scout=null; this.reported=false;
     this.deaths=0; this.shots=0; this.rewards=0;
     this.notice=''; this.noticeT=0;
     this.heard='neutral'; this.cueAt=0; this.counted=0;
@@ -96,6 +98,7 @@ export class SignalMatch {
   command() {
     const g=this.game;
     if (!this.active || !g.player.alive || g.state!=='playing') return;
+    if(this.scout) this.squad.sendAhead(null);
     this.follow=!this.follow;
     for (const e of this.allies) e.repathT=0;
     this.notice=this.follow?'signal.follow':'signal.push';
@@ -132,6 +135,10 @@ export class SignalMatch {
     const killer=this.board.down(e,info.by,this.round.elapsed,info.self);
     const mine=killer===g.player;
     e.respawn=SIGNAL.respawn;
+    if(e===this.scout) {
+      this.reported=false;
+      if(this.notice==='signal.ready' || this.notice==='signal.sent') this.noticeT=0;
+    }
     if (mine) {
       g.stats.kills++;
       g.player.addCash(300);
@@ -140,8 +147,21 @@ export class SignalMatch {
       info.zone==='head'?g.translate('feed.headshot'):'',e.team==='away');
   }
 
-  // Planning the next rotation changes guidance only. Occupancy, orders
-  // and reinforcement positions continue to use the active leg.
+  // Only a map order can split the squad. Issuing another order to the
+  // same slot recalls it, even while it is waiting to respawn.
+  dispatch(slot) {
+    const g=this.game;
+    if(!this.active || g.state!=='playing' || !this.next || !g.input.down('Tab')) return;
+    const actor=this.allies.find(e=>e.slot===slot);
+    if(!actor) return;
+    this.squad.sendAhead(actor===this.scout ? null : actor);
+    this.notice=this.scout ? 'signal.sent' : 'signal.recalled';
+    this.noticeT=1.7;
+    g.ui.helpKey='';
+    g.sound.ui(1);
+  }
+
+  // Personal guidance never changes orders, scoring or reinforcements.
   selectRoute(ahead) {
     const g=this.game;
     if(this.ahead===ahead || !this.active || !this.next || !g.input.down('Tab')) return;
@@ -190,6 +210,11 @@ export class SignalMatch {
       this.shots=g.stats.shots;
     }
     this.squad.update(dt);
+    if(!this.reported && this.waiting) {
+      this.reported=true;
+      this.notice='signal.ready';
+      this.noticeT=1.7;
+    }
     this.repath-=dt;
     if (this.repath<=0 && hero.body.onGround && hero.alive) this.guide();
     const pos=hero.body.pos;
@@ -232,7 +257,13 @@ export class SignalMatch {
     try { localStorage.setItem(storageKey,JSON.stringify(this.records)); } catch {}
   }
 
-  plot(plot,pins) { plotSignal(this,plot,pins); }
+  plot(plot,pins) {
+    const e=this.scout;
+    if(!plot.clip && e?.alive && !this.waiting) {
+      plot.route(this.squad.approach(e),TINT.home,e.body.pos);
+    }
+    plotSignal(this,plot,pins);
+  }
 
   showHud(ui) {
     const g=this.game, p=g.player, r=this.round, tr=g.translate;
@@ -269,6 +300,7 @@ export class SignalMatch {
       ui.style('allyArc'+slot,dial,'--arc',fraction.toFixed(2)+'turn');
       ui.cls('allyLow'+slot,dial,'low',alive && hp<=35);
       ui.cls('allyDown'+slot,dial,'down',!alive);
+      ui.cls('allyScout'+slot,dial,'scout',this.scout===ally);
     }
     const button=ui.$('squad-order');
     ui.text('sOrder',button,(g.input.touch.enabled?'':g.keyLabel('KeyE')+' · ')+tr(this.follow?'signal.holdOrder':'signal.joinOrder'));
@@ -277,7 +309,7 @@ export class SignalMatch {
     ui.cls('sDown',call,'down',!p.alive);
     if (!p.alive) ui.style('sReturn',call,'--return',(100*(1-this.respawn/SIGNAL.respawn)).toFixed(1)+'%');
     const message=!p.alive ? tr('signal.revive',{n:signalSeconds(this.respawn),by:g.deathBy})
-      : this.noticeT>0 ? tr(this.notice,{tag,site:g.zone(this.point)})
+      : this.noticeT>0 ? tr(this.notice,{tag,site:g.zone(this.point),slot:this.scout?.slot,next:nextTag})
       : p.shield>0 ? tr('signal.shield',{n:signalSeconds(p.shield)})
       : next && !this.ahead && r.left<=6 && r.left>3 ? tr('signal.next',{tag:nextTag,site:g.zone(next)}) : '';
     call.hidden=!message;

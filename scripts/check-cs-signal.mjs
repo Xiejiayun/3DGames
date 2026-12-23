@@ -81,7 +81,8 @@ export async function checkSignalCover(page) {
       g.sound.init=()=>{};g.sound.ready=false;
       g.setMode('signal');
       for(const [team,action,hz] of [['home','throw',30],['away','throw',120],['home','order',60],
-          ['away','dodge',30],['home','down',60],['away','contest',60],['home','rotate',30]]) {
+          ['away','dodge',30],['home','down',60],['away','contest',60],['home','rotate',30],
+          ['home','dispatch',60]]) {
         g.beginLevel(1,'new');g.state='playing';
         const level=g.map,original=level.world,dt=1/hz;
         const check=(ok,msg)=>{if(!ok) throw Error([team,action,msg].join(' · '));};
@@ -112,6 +113,10 @@ export async function checkSignalCover(page) {
           // Make the command change on the final step before release.
           for(let i=0;i<hz && e.throwT-dt>.22;i++) step();
           if(action==='order') m.command();
+          if(action==='dispatch') {
+            g.input.keys.add('Tab');m.dispatch(2);g.input.keys.delete('Tab');
+            check(m.scout===e,'missed detour');
+          }
           if(action==='dodge') e.dodge={goal:body.pos.clone(),duck:true};
           if(action==='down') e.die({self:true,weapon:'P',zone:'body'});
           if(action==='contest') m.round.owner='contested';
@@ -176,7 +181,7 @@ export async function checkSignalCover(page) {
     }
     return {thrown,canceled,samples};
   });
-  assert.ok(result.thrown===2 && result.canceled===5 && result.samples>100,JSON.stringify(result));
+  assert.ok(result.thrown===2 && result.canceled===6 && result.samples>100,JSON.stringify(result));
   return result;
 }
 
@@ -201,6 +206,34 @@ export async function checkSignal(page) {
     // from each reinforcement point, then check both lines of fire.
     const formations=[];
     const rotations=[];
+    const dispatches=[];
+    const advanceTeammates=()=>{
+      const previous=seed,q=m.squad,r=m.round;
+      for(const leg of [0,1]) for(const slot of [1,2]) {
+        r.leg=leg;r.elapsed=leg*40+3;r.owner='away';
+        q.changePoint();
+        for(const e of q.actors) q.respawn(e);
+        p.body.pos.copy(m.point);
+        i.keys.add('Tab');m.dispatch(slot);i.keys.delete('Tab');
+        const a=m.scout,pos=a.body.pos,first=q.approach(a),start=pos.clone();
+        a.senseT=30; // Keep shield timing and movement, suspend rifle duels.
+        const plan=lengthFrom(pos,first);
+        check(first.length && first.at(-1).distanceTo(a.goal)<.01,'no early route');
+        // Rapid owner changes would send the runner back and forth at
+        // the first fork if we discarded a perfectly usable route.
+        const dt=1/30;
+        let travel=0,seconds=0;
+        while(seconds<22 && !m.waiting) {
+          g.time+=dt;seconds+=dt;r.elapsed+=dt;
+          r.owner=Math.floor(seconds/1.15)%2 ? 'home' : 'away';
+          start.copy(pos);q.tick(a,dt);travel+=start.distanceTo(pos);
+        }
+        check(m.waiting,'scout '+slot+' did not arrive');
+        check(travel<=plan+2,'scout '+slot+' walked '+travel+' m on a '+plan+' m route');
+        dispatches.push({site:g.map.key,faction:g.faction,leg,slot,seconds:+seconds.toFixed(2)});
+      }
+      seed=previous;
+    };
     const checkRadar=()=>{
       const {ui,camera}=g,c=ui.el.radar.width/2;
       const saved=m.allies.map(e=>e.body.pos.clone());
@@ -344,13 +377,30 @@ export async function checkSignal(page) {
           check(!document.querySelector('#help-board [data-team="away"] :is(.ally-id,.ally-note)'),'rival status revealed');
           const toggle=document.querySelector('#guide-switch');
           check(!toggle.hidden && g.rescue.sheetPins.length===2,'missing beacon navigation');
+          const orders=[...document.querySelectorAll('#guide-options [data-dispatch]')];
+          const [leader,wing]=m.allies,oldWeapon=g.weapons.current;
+          check(orders.length===2 && orders.every(el=>el.getAttribute('aria-pressed')==='false'),'wrong scout controls');
+          press('Digit1');g.ui.update(.016);
+          check(m.scout===leader && atBeacon(leader.goal,m.next) && atBeacon(wing.goal,m.point) &&
+            orders[0].getAttribute('aria-pressed')==='true' && !m.ahead,'single scout');
+          i.keyDown({code:'Digit1',repeat:true});press('Digit3');press('Digit0');
+          i.keyDown({code:'Digit2',altKey:true});
+          check(m.scout===leader && g.weapons.current===oldWeapon,'held or invalid order');
           press('KeyQ');g.ui.update(.016);
           check(m.ahead && m.path.at(-1)===m.next && m.field.preview.visible && !m.follow &&
             toggle.getAttribute('aria-pressed')==='true' && m.field.sign.position.equals(m.point),'early rotation');
           checkRadar();
+          orders[1].firstChild.click();g.ui.update(.016);
+          check(m.scout===wing && m.ahead && atBeacon(leader.goal,m.point) && atBeacon(wing.goal,m.next) &&
+            orders[1].isConnected && orders[1].getAttribute('aria-pressed')==='true','scout switch');
           toggle.click();g.ui.update(.016);
           check(!m.ahead && m.path.at(-1)===m.point && !m.field.preview.visible,'return to active point');
+          check(m.scout===wing && !m.follow,'navigation changed orders');
+          press('Digit2');g.ui.update(.016);
+          check(!m.scout && atBeacon(wing.goal,m.point) && wing.smokes===1,'recall without resupply');
           i.keyUp({code:'Tab'});
+          m.dispatch(1);
+          check(!m.scout,'order without map');
           g.ui.drawRadar();
           check(!m.radarLabels.has('B'),'cancelled beacon on radar');
           const hp=p.health;
@@ -460,6 +510,8 @@ export async function checkSignal(page) {
           const notes=[...document.querySelectorAll('#help-board .ally-note')];
           check(m.ahead && notes[0].textContent.includes(g.translate('board.here',{tag:'A'})) &&
             notes[1].textContent===g.translate('board.back',{n:3}),'wrong beacon or timer on map');
+          press('Digit2');g.ui.update(.016);
+          check(document.querySelectorAll('#help-board .ally-note')[1].textContent.endsWith('→ B'),'lost order on return timer');
           press('KeyQ');i.keyUp({code:'Tab'});
           for(let n=1;n<=90;n++) {
             m.squad.tick(two,1/30);
@@ -469,8 +521,15 @@ export async function checkSignal(page) {
             }
           }
           check(!down.classList.contains('down') && down.style.getPropertyValue('--arc')==='1.00turn','ally dial after return');
+          const spawn=signalSpawn(g.map,g.faction,0,2);
+          check(m.scout===two && two.body.pos.distanceTo(spawn)<.01 && atBeacon(two.goal,m.next) &&
+            down.classList.contains('scout'),'scout changed reinforcement point or forgot order');
+          m.command();
+          check(!m.scout && m.follow && atBeacon(two.goal,m.point),'regroup failed to recall scout');
+          m.command();
           regroup();
           rotate();
+          advanceTeammates();
           // Stand at the next beacon across the last 40 ms of this leg.
           // Only the part after activation should count as personal control.
           for(const leg of [0,1]) {
@@ -480,16 +539,21 @@ export async function checkSignal(page) {
             const next=m.next, before=m.round.personal;
             p.body.pos.copy(next);p.body.onGround=true;p.shield=0;
             i.keyDown({code:'Tab',preventDefault(){}});
-            press('KeyQ');i.keyUp({code:'Tab'});
+            press('KeyQ');press('Digit1');i.keyUp({code:'Tab'});
+            const runner=m.scout;
+            runner.body.pos.copy(runner.goal);runner.shield=0;
+            const held=m.board.rows.get(runner).held;
             m.tick(.02);
-            check(m.ahead && m.round.personal===before && !m.field.trail.mesh.visible,'premature control');
+            check(m.ahead && m.waiting && m.notice==='signal.ready' && m.board.rows.get(runner).held===held &&
+              m.round.personal===before && !m.field.trail.mesh.visible,'premature control');
             m.tick(.04);
-            check(!m.ahead && !m.field.preview.visible && m.point===next && m.path.at(-1)===next &&
+            check(!m.scout && !m.ahead && !m.field.preview.visible && m.point===next && m.path.at(-1)===next &&
+              Math.abs(m.board.rows.get(runner).held-held-.02)<1e-6 &&
               Math.abs(m.round.personal-before-.02)<1e-6,'beacon activation');
           }
           i.keyDown({code:'Tab',preventDefault(){}});g.ui.update(.016);
-          press('KeyQ');i.keyUp({code:'Tab'});
-          check(toggle.hidden && !m.ahead,'planned past the last beacon');
+          press('KeyQ');press('Digit1');i.keyUp({code:'Tab'});
+          check(toggle.hidden && !m.ahead && !m.scout && g.ui.$('guide-options').hidden,'planned past the last beacon');
           g.pause(); g.toMenu();
           check(!m.field.root.visible && !m.allies.length && actors.every(e=>!e.group.parent),'squad leaked into lobby');
           check(!m.radarLabels.size,'previous squad on radar');
@@ -504,11 +568,12 @@ export async function checkSignal(page) {
       g.sound.beacon=originalCue;
       i.fallback=original.fallback; g.sound.ready=original.audio; g.sound.init=original.init;
     }
-    return {games,paths,formations,rotations,cues:Object.fromEntries([...new Set(cues)].map(event=>[event,cues.filter(x=>x===event).length]))};
+    return {games,paths,formations,rotations,dispatches,cues:Object.fromEntries([...new Set(cues)].map(event=>[event,cues.filter(x=>x===event).length]))};
   });
   assert.equal(result.games.length,6);
   assert.equal(result.formations.length,18);
   assert.equal(result.rotations.length,12);
+  assert.equal(result.dispatches.length,24);
   for(const event of ['home','away','contested','count']) assert.ok(result.cues[event]>0,event);
   for(let i=0;i<result.paths.length;i+=2) {
     result.paths[i].forEach((length,j)=>{

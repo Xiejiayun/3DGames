@@ -480,7 +480,8 @@ export class RoundReplay {
     if(ally) {
       $('replay-vitals').textContent=allyVitals(ally,time-a.time,wound,tr);
       note.dataset.incoming=String(event==='hurt');
-      note.textContent=objective || action || (ally.here?tr('board.here',{tag:ally.here}):'');
+      const order=ally.order && ally.hp ? tr(ally.staged?'review.staged':'review.dispatch',{tag:ally.order}) : '';
+      note.textContent=objective || action || order || (ally.here?tr('board.here',{tag:ally.here}):'');
       this.blasts.clear();
       if(!this.incoming.root.hidden) this.incoming.reset();
       return;

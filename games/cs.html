@@ -1996,22 +1996,22 @@ class SoundManager {
   footstep(o) {
     // A later replay sample may already have crossed the audible boundary.
     // Preserve silence in first person, but allow a closer chase camera.
-    const ear=this.listener;
-    const far=o.pos && Math.hypot(o.pos.x-ear.x,o.pos.y-ear.y,o.pos.z-ear.z)>30;
-    this.capture?.(far?'distantStep':'step',o.pos,o.mat,o.k);
+    const ear=this.listener, pos=o.local ? null : o.pos;
+    const far=pos && Math.hypot(pos.x-ear.x,pos.y-ear.y,pos.z-ear.z)>30;
+    this.capture?.(far?'distantStep':'step',o.pos,o.mat,o.k,!pos,o.foot);
     if(far) return null;
     const mat = o.mat || 'concrete';
     const k = clamp(o.k, 0.05, 1.2) * (mat === 'metal' ? 1.15 : mat === 'wood' ? 1.35 : 1.6);
-    let sp=o.pos ? this.acoustics.step(this.world,this.listener,o.pos,k) : null;
+    let sp=pos ? this.acoustics.step(this.world,this.listener,pos,k) : null;
     if (!this.ready || this.muted) return sp;
     const t=this.ctx.currentTime;
-    if (o.pos) {
+    if (pos) {
       if (!this.footfalls.admit(t,sp)) return sp;
     } else {
-      this.stepFlip = !this.stepFlip;
+      this.stepFlip = o.foot==null ? !this.stepFlip : o.foot===1;
       sp = { vol: 1, pan: this.stepFlip ? 0.12 : -0.12, lp: 20000 };
     }
-    const bus = this._bus(sp, o.pos ? 0.12 : 0.05), f = (o.pos ? 0.88 : this.stepFlip ? 1 : 0.93) * rand(0.95, 1.05);
+    const bus = this._bus(sp, pos ? 0.12 : 0.05), f = (pos ? 0.88 : this.stepFlip ? 1 : 0.93) * rand(0.95, 1.05);
     this._nz(bus, { t, dur: 0.07, type: 'lowpass', f0: 420 * f, f1: 140, q: 1, peak: 0.42 * k, buffer: this.brown });
     if (mat==='wet' || mat==='snow') this.surfaceSound(bus,t,mat,k);
     else if (mat === 'metal') {
@@ -5097,8 +5097,8 @@ class MapBuilder {
     return this;
   }
 
-  footMaterial(body) {
-    const col=body.groundCol, p=body.pos;
+  footMaterial(body,step) {
+    const col=step?.surface ?? body.groundCol, p=step?.point ?? body.pos;
     const base=col?.mat || 'concrete';
     if(this.key==='souk' || p.y>.1 || (col && !col.ground) || this.world.skySurface(p.x,p.z)>.25) return base;
     return this.key==='pier' ? 'wet' : 'snow';
@@ -6322,7 +6322,7 @@ class Player {
     this.avatar.reset();
     this.hitPose.reset();
     const s = this.game.spawn, P = CFG.player, b = this.body;
-    b.pos.set(s.x, s.y, s.z); b.vel.set(0, 0, 0); b.height = P.standH; b.onGround = true; b.groundCol = null;
+    b.pos.set(s.x, s.y, s.z); b.vel.set(0, 0, 0); b.height = P.standH; b.onGround = true; b.groundCol = null; b.landed = 0;
     this.yaw = s.yaw; this.pitch = 0; this.health = P.maxHp; this.alive = true;
     this.shield = 0;
     if (!keepGear) { this.armor = 0; this.cash = P.startCash; }
@@ -6360,6 +6360,14 @@ class Player {
   addRecoil(v, h, time) { this.recoil.kick(time, v * DEG, h * DEG); }
   addCash(n) { this.cash += n; this.game.ui.cashBump(); }
   surface() { const c = this.body.groundCol; return c ? c.mat : 'concrete'; }
+  footfall() {
+    const g=this.game, avatar=this.avatar;
+    const step=g.groundContact(avatar.rig.gait,avatar.phase);
+    if(!step || step.landing) return;
+    const k=(this.sprinting ? 1 : this.crouching ? .28 : .62)*Math.min(1,this.speed/1.3);
+    g.sound.footstep({mat:g.map.footMaterial(this.body,step),k,
+      local:true,pos:step.point,foot:step.foot});
+  }
   noise(radius, kind) {
     const g = this.game;
     if (radius >= this.loud || g.time - this.loudAt > 0.55) { this.loud = radius; this.loudAt = g.time; }
@@ -6455,11 +6463,12 @@ class Player {
     if (b.onGround && this.speed > 0.6) {
       const travel=Math.hypot(b.pos.x-fromX,b.pos.z-fromZ);
       this.bob += travel * (this.sprinting ? 1.5 : 1.75);
+      // AI hearing uses distance travelled, independent of stance changes
+      // and how many individual boots the player hears.
       this.stepDist += travel;
       const stride = this.sprinting ? 2.5 : this.crouching ? 1.5 : 2.05;
       if (this.stepDist > stride) {
         this.stepDist -= stride; const mat = this.surface(), N = CFG.noise, k = mat === 'metal' ? N.metal : 1;
-        g.sound.footstep({ mat:g.map.footMaterial(b), k: this.sprinting ? 1 : this.crouching ? 0.28 : 0.62 });
         if (this.sprinting) this.noise(N.sprint * k, 'step'); else if (!this.crouching) this.noise(N.walk * k, 'step');
       }
     }
@@ -7596,7 +7605,7 @@ class Enemy {
     this.searchT = 0; this.lookT = 0; this.sweep = 0; this.stuckT = 0; this.sideT = 0; this.sideDir = 1;
     this.moveX = 0; this.moveZ = 0; this.speedNow = 0;
     this.sinceHit = 99; this.hpShow = 0; this.sayT = 0; this.regen=false;
-    this.flinch = 0; this.lastFire = -99; this.deadT = 0; this.walk = Math.random() * 6; this.stepPh = 0; this.landedAt=-1; this.kick = 0;
+    this.flinch = 0; this.lastFire = -99; this.deadT = 0; this.walk = Math.random() * 6; this.kick = 0;
     this.shotOrigin=new THREE.Vector3();
     this.muzzle=new THREE.Vector3();
     this.scanPhase = Math.random() * 6; this.hipYaw = 0; this.look = 0;
@@ -7630,6 +7639,7 @@ class Enemy {
     this.beam.position.copy(this.glare.position); this.beam.visible=!g.signalMode; R.gun.add(this.beam);
     this.blob = new THREE.Mesh(A.geo.blob, A.mat.blob); this.blob.rotation.x = -Math.PI / 2; this.blob.position.y = 0.025; grp.add(this.blob);
     R.gait.body=this.body; R.gait.shadow=this.blob;
+    R.gait.contact.reset(this.walk);
     grp.position.copy(this.body.pos); grp.rotation.y = this.yaw;
     CharacterKit.pose(R, this.pose, g.world); g.scene.add(grp);
   }
@@ -8355,15 +8365,6 @@ class Enemy {
     this.hipYaw = damp(this.hipYaw, rel, 10, dt);
     const stride = stepLength(v);
     if(b.onGround) this.walk += ((v * dt) / stride) * Math.PI * (back ? -1 : 1);
-    const ph = Math.floor(this.walk / Math.PI);
-    const crossing=ph!==this.stepPh;
-    this.stepPh=ph;
-    if(dt>0 && b.onGround) {
-      if(b.landed>3) {
-        this.landedAt=g.time;
-        this.ai.footfall(this,b.landed*b.landed/(2*CFG.gravity));
-      } else if(crossing && v>.9 && g.time-this.landedAt>.12) this.ai.footfall(this);
-    }
     this.kick = Math.max(0, this.kick - dt * 9);
     const ready = this.sees || st === 'combat' || st === 'cover' || st === 'retreat' || (this.guard && this.alerted);
     const running = st === 'evade' || (v > 4.4 && !this.sees);
@@ -8382,6 +8383,11 @@ class Enemy {
     p.speed=v;
     this.rig.gait.advance(dt,v,this.walk);
     CharacterKit.pose(this.rig, p, g.world);
+    if(dt>0 && this.alive) {
+      const step=g.groundContact(this.rig.gait,this.walk);
+      if(step?.landing) this.ai.footfall(this,b.landed*b.landed/(2*CFG.gravity));
+      else if(step && v>.9) this.ai.footfall(this,0,step);
+    }
     const draw=this.rig.throwArm?.pose(this);
     if(p.reload>0) reloadSounds(this,this.rig,p.reload);
     if(draw) g.sound.pin(draw.getWorldPosition(_v4));
@@ -8532,15 +8538,15 @@ class EnemyAI {
       if (Math.hypot(e.body.pos.x - th.px, e.body.pos.z - th.pz) < 12) e.notice(th, true);
     }
   }
-  footfall(e,drop=0) {
-    const g = this.game, p = e.body.pos;
+  footfall(e,drop=0,step) {
+    const g = this.game, p = step?.point ?? e.body.pos;
     const v=e.speedNow;
     if(g.signalMode) {
       const radius=drop ? landingRadius(drop) : v>4.4 ? CFG.noise.sprint : CFG.noise.walk;
-      g.signal.squad.hear(e.team,p,radius,drop?'thud':'step');
+      g.signal.squad.hear(e.team,e.body.pos,radius,drop?'thud':'step');
     }
     const spatial=drop ? g.landing(e.body)
-      : g.sound.footstep({mat:g.map.footMaterial(e.body),k:v>3.3 ? .95 : v>2.3 ? .68 : .55,pos:p});
+      : g.sound.footstep({mat:g.map.footMaterial(e.body,step),k:v>3.3 ? .95 : v>2.3 ? .68 : .55,pos:p,foot:step?.foot});
     if (e.team!=='home') g.ui.steps.hear(g,p,spatial);
   }
   scanThreats() {
@@ -10531,6 +10537,12 @@ class Game {
     this.sound.init(); Difficulty.set(id); this.enemies.reset(this.level); this.sound.ui(1); this.ui.refreshStart(); this.dirty = true;
   }
 
+  groundContact(gait,phase) {
+    const step=gait.contact.sample(this.time,gait,phase,this.world);
+    if(step) this.fx.prints.stamp(this,gait,step);
+    return step;
+  }
+
   landing(body) {
     const drop=body.landed*body.landed/(2*CFG.gravity);
     return this.sound.land(drop/5,this.map.footMaterial(body),body===this.player.body ? null : body.pos);
@@ -10891,8 +10903,11 @@ class Game {
     const p=this.player;
     if(p.alive && Math.abs(p.crouchBlend-p.avatar.motion.kneel)>.001)
       p.avatar.update(0,p.crouchBlend);
-    if(p.alive) this.weapons.handCues();
-    this.fx.prints.update(this);
+    if(p.alive) {
+      this.weapons.handCues();
+      p.footfall();
+    }
+    this.fx.prints.draw(this.time);
     this.replay.tape.record(this);
     if (this.endT > 0) { this.endT -= dt; if (this.endT <= 0) this.finish(); }
   }

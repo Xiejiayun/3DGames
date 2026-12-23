@@ -9,13 +9,13 @@ export class ReplayAudio {
     this.index=0;
     this.heard=new WeakSet();
     this.channel=null;
-    this.sound.capture=(kind,pos,value,amount,local=!pos)=>{
+    this.sound.capture=(kind,pos,value,amount,local=!pos,foot)=>{
       if(!tape.recording) return;
       // Only steps and landings originate at the feet. Weapon cues
       // provide their own contact point after the final stance update.
       const base=kind==='step' || kind==='land';
       const origin=pos || (base ? game.player.body.pos : game.player.eye);
-      tape.sound(game.time,kind,origin,local,value,amount);
+      tape.sound(game.time,kind,origin,local,value,amount,foot);
     };
   }
 
@@ -63,7 +63,7 @@ export class ReplayAudio {
         case 'tick': fx.nadeTick(cue.value,cue); break;
         case 'drum': fx.drumFire(cue); break;
         case 'distantStep':
-        case 'step': fx.footstep({pos:source,mat:cue.value,k:cue.amount}); break;
+        case 'step': fx.footstep({pos:source,mat:cue.value,k:cue.amount,foot:cue.foot}); break;
         case 'land': fx.land(cue.amount,cue.value,source); break;
         case 'shell': fx.shell(cue.value.heavy,cue,cue.value.mat,cue.amount,cue.value.frequency); break;
         case 'fall': fx.bodyFall(cue); break;

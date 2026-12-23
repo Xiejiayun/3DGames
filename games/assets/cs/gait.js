@@ -7,6 +7,58 @@ const normal=new T.Vector3(), face=new T.Vector3(0,0,1);
 
 export const stepLength = speed => .7+.174*clamp(speed-1.4,0,6.5);
 
+// One contact for sound, replay and outdoor tracks. Read the final pose
+// once, after movement, so aiming or tracing the same joints cannot add steps.
+export class FootContact {
+  constructor() {
+    this.point=new T.Vector3();
+    this.reset();
+  }
+
+  reset(phase=0) {
+    this.phase=phase/Math.PI;
+    this.time=-Infinity;
+    this.landing=false;
+    this.plant=null;
+    this.stance=null;
+    this.surface=null;
+    this.foot=null;
+  }
+
+  sample(time,gait,phase,world) {
+    const b=gait.body, now=phase/Math.PI;
+    // Walking backwards enters the stance at its other end. Track both
+    // edges as it lengthens on deceleration, counting entries, never exits.
+    const backward=now<this.phase, stance=gait.legs[0].stance;
+    const step=Math.floor(now-(backward ? stance : 0));
+    const prev=Math.floor(this.phase-(backward ? this.stance??stance : 0));
+    const plant=backward ? prev : step;
+    const landed=b.landed>3 && !this.landing;
+    this.phase=now;
+    this.stance=stance;
+    this.landing=b.landed>3;
+    if(!b.onGround) return null;
+    // Changing speed can sweep a moving stance boundary over one boot
+    // twice. A landing replaces the first stride, including both prints.
+    if(!landed && (this.landing || step-prev!==(backward ? -1 : 1) || time-this.time<.12 ||
+        (this.plant===plant && this.backward===backward))) return null;
+    this.time=time;
+    this.plant=plant;
+    this.backward=backward;
+    this.foot=landed ? null : plant&1;
+    this.surface=b.groundCol;
+    if(landed) this.point.copy(b.pos);
+    else {
+      const p=gait.legs[this.foot].boot.localToWorld(this.point.set(0,-.15,-.044));
+      // The collider climbs on its uphill edge, often a full step before
+      // the back foot. Accept only a surface touching this sole.
+      if(world && Math.abs(world.groundAt(p.x,p.z,.003,p.y+.045)-p.y)<=.045)
+        this.surface=world._gcol;
+    }
+    return this;
+  }
+}
+
 // Blend the two limits from below. A straight supporting knee sits at
 // the singularity of the two-bone solve and can pop when support switches.
 function blendLimit(a,b,width) {
@@ -187,10 +239,12 @@ export class Gait {
     this.hips=hips;
     this.legs=upper.map((joint,i)=>new Leg(joint,lower[i],boots[i]));
     this.join=new RampJoin();
+    this.contact=new FootContact();
     this.reset();
   }
 
-  reset() {
+  reset(phase=0) {
+    this.contact.reset(phase);
     this.airTime=this.fold=this.compress=this.impact=0;
     this.surface=this.nextRamp=null;
     this.sink=0;

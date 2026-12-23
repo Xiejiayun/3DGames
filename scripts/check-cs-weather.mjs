@@ -161,7 +161,8 @@ export async function checkFootprints(page) {
         const stamp=(x,z)=>{
           b.pos.set(x,0,z);rig.root.position.copy(b.pos);
           gait.pose(0,0,0);
-          live.follow({map,time:2,player:{body:b}},gait,0);
+          gait.contact.reset();
+          live.stamp({map,time:2,player:{body:b}},gait,gait.contact.sample(2,gait,0));
         };
         const roof=map.overpasses[0];
         stamp((roof.minX+roof.maxX)/2,(roof.minZ+roof.maxZ)/2);

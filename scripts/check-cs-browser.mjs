@@ -19,7 +19,7 @@ import { checkFalls } from './check-cs-fall.mjs';
 import { checkCoverPose } from './check-cs-cover.mjs';
 import { checkSearch } from './check-cs-search.mjs';
 import { checkAudio } from './check-cs-audio.mjs';
-import { checkSpatialSound, checkStepCues, checkLandingAudio } from './check-cs-spatial.mjs';
+import { checkSpatialSound, checkStepCues, checkLandingAudio, checkGroundContacts } from './check-cs-spatial.mjs';
 import { checkActorDetail } from './check-cs-detail.mjs';
 import { checkActorShadows, checkFlashShadows } from './check-cs-shadows.mjs';
 import { checkRoundReplay, checkCloseShot, checkMuzzleReplay, checkBlastReplay, checkFuseReplay, checkSignalReplay, checkAllyReplay, checkMissionReplay, checkReplayHighlights } from './check-cs-replay.mjs';
@@ -100,6 +100,7 @@ try {
   report.airborne = await checkFlight(page);
   report.falls = await checkFalls(page);
   report.landingAudio = await checkLandingAudio(page);
+  report.contacts = await checkGroundContacts(page);
   report.cover = await checkCoverPose(page);
   report.search = await checkSearch(page);
   report.combat = await checkCombat(page);

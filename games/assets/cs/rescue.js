@@ -401,6 +401,7 @@ class Guest {
     this.cover.measure(g.world,this.actor,this.actor.root.rotation.y);
     this.actor.gait.advance(dt,speedNow,this.travel);
     this.actor.pose(this.travel,stride,g.reduceMotion.matches?0:g.time+this.index,!this.follow,speedNow,this.cover);
+    if(dt>0 && this.follow && !this.safe) g.groundContact(this.actor.gait,this.travel);
   }
 }
 

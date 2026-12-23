@@ -325,14 +325,14 @@ export class ReplayTape extends ReplayTrack {
     if(this.events.length>1536) this.events.shift();
   }
 
-  sound(time,kind,pos,local,value,amount) {
+  sound(time,kind,pos,local,value,amount,foot) {
     if(!this.recording) return;
     if(kind==='reload' && local) this.reloadAt=time;
     // Keep frequent footsteps out of the hit-marker and tracer budget.
     time=this.cueTime(time);
     if(time==null) return;
     const {x,y,z}=pos;
-    this.sounds.push({time,kind,x,y,z,local,value,amount});
+    this.sounds.push({time,kind,x,y,z,local,value,amount,foot});
     if(this.sounds.length>2048) this.sounds.shift();
   }
 

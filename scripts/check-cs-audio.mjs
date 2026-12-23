@@ -93,6 +93,7 @@ async function checkReplayMix(page) {
     const gun={kind:'shot',time:0,x:7,y:1.6,z:0,local:false,value:'pistol'};
     const pair=cue=>({sounds:[cue,{...cue,x:-7}]});
     const pistol={sounds:[gun]};
+    const boot=foot=>({sounds:[{...gun,y:0,kind:'step',local:true,value:'metal',amount:.62,foot}]});
     const pass={
       sounds:[{kind:'whiz',time:0,x:-.8,y:1.6,z:0}],
       events:[{kind:'line',time:0,ax:.8,ay:1.6,az:-8,bx:.8,by:1.6,bz:12}],
@@ -110,6 +111,7 @@ async function checkReplayMix(page) {
       local:await mix({sounds:[{...gun,local:true}]}),cut:await mix(pistol,{cut:true}),
       volley:await mix(pair({...gun,value:'m4'})),
       steps:await mix(pair({...gun,y:0,kind:'step',value:'metal',amount:.82})),
+      bootL:await mix(boot(0)),bootR:await mix(boot(1)),bootFollow:await mix(boot(0),{follow:true}),
       original:await mix(pass),follow:await mix(pass,{follow:true}),
       obstructed:await mix(pass,{follow:true,world:wall}),
       far:await mix(far,{x:42}),near:await mix(far,{follow:true,x:42}),
@@ -119,6 +121,10 @@ async function checkReplayMix(page) {
   assert.ok(report.local[0]>0 && Math.abs(report.local[0]-report.local[1])<1e-6);
   assert.deepEqual(report.cut,[0,0]);
   for(const mix of [report.volley,report.steps]) assert.ok(Math.min(...mix)>.3*Math.max(...mix),JSON.stringify(report));
+  // Start on either foot, including after a seek. A chase view localizes
+  // that same left boot by its world position to the camera's right.
+  assert.ok(report.bootL[0]>report.bootL[1]*1.1 && report.bootR[1]>report.bootR[0]*1.1);
+  assert.ok(report.bootFollow[1]>report.bootFollow[0]*3);
   assert.ok(report.original[0]>3*report.original[1] && report.follow[1]>3*report.follow[0]);
   assert.deepEqual(report.obstructed,[0,0]);
   assert.deepEqual(report.far,[0,0]);

@@ -107,46 +107,21 @@ export class Footprints {
   }
 
   reset() {
-    this.steps=new WeakMap();
     this.marks.length=0;
     this.tail=null;
     if(this.mesh) { this.mesh.visible=false; this.mesh.count=0; }
   }
 
-  // Sample only once, after the final contact pose of a simulation step.
-  // Hit tests and replay capture can request that pose again with dt=0.
-  follow(g,gait,phase) {
-    const b=gait.body, phaseNow=phase/Math.PI;
-    let last=this.steps.get(gait);
-    if(!last) {
-      last={phase:0,time:-1,landing:false};
-      this.steps.set(gait,last);
-    }
-    // The sole plants at the start of the stance in forward motion,
-    // and at its other end when the walk cycle runs backwards.
-    const backward=phaseNow<last.phase, offset=backward ? gait.legs[0].stance : 0;
-    const step=Math.floor(phaseNow-offset), prev=Math.floor(last.phase-offset);
-    const plant=Math.max(step,prev);
-    const landed=b.landed>3 && !last.landing;
-    last.phase=phaseNow;
-    last.landing=b.landed>3;
-    // Accelerating shortens the stance. Its moving boundary can pass
-    // the same boot twice even though the stride never changed direction.
-    if(!landed && (Math.abs(step-prev)!==1 || g.time-last.time<.11 ||
-        (last.plant===plant && last.backward===backward))) return;
-    if(!b.onGround || !b.groundCol?.ground || Math.abs(b.pos.y)>.02 ||
-       b.pos.distanceToSquared(g.player.body.pos)>32*32) return;
-    last.time=g.time;
-    last.plant=plant;
-    last.backward=backward;
-    const foot=plant&1;
+  stamp(g,gait,contact) {
+    const b=gait.body, {landing:landed,foot}=contact;
+    if(!contact.surface?.ground || b.pos.distanceToSquared(g.player.body.pos)>32*32) return;
     const intensity=landed ? Math.min(1,.74+b.landed*.025) : Math.min(.87,.57+Math.hypot(b.vel.x,b.vel.z)*.044);
     for(let i=0;i<2;i++) {
       if(!landed && foot!==i) continue;
       const boot=gait.legs[i].boot;
-      boot.localToWorld(centre.set(0,-.15,-.044));
-      if(Math.abs(centre.y)>.025) continue;
-      const {x,z}=centre, room=outdoorRoom(g.map,x,z);
+      const point=landed ? boot.localToWorld(centre.set(0,-.15,-.044)) : contact.point;
+      if(Math.abs(point.y)>.025) continue;
+      const {x,z}=point, room=outdoorRoom(g.map,x,z);
       if(room<.17) continue;
       const e=boot.matrixWorld.elements;
       const yaw=Math.atan2(e[8],e[10]);
@@ -156,16 +131,6 @@ export class Footprints {
       this.marks.push(mark);
       this.onMark?.(mark);
     }
-  }
-
-  update(g) {
-    const p=g.player;
-    if(p.alive) this.follow(g,p.avatar.rig.gait,p.avatar.phase);
-    for(const e of g.enemies.list) if(e.alive) this.follow(g,e.rig.gait,e.walk);
-    for(const e of g.signal.allies) if(e.alive) this.follow(g,e.rig.gait,e.walk);
-    if(g.rescueMode) for(const who of g.rescue.people)
-      if(who.follow && !who.safe) this.follow(g,who.actor.gait,who.travel);
-    this.draw(g.time);
   }
 
   build() {

@@ -70,6 +70,81 @@ export async function checkSpatialSound(page) {
   return result;
 }
 
+// Use the live movement, rig and tape together. The two feet have
+// asymmetric stance boundaries when walking backwards or changing pace.
+export async function checkGroundContacts(page) {
+  const rows=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,p=g.player,audio=g.sound,f=g.fx.prints,world=g.world;
+    const saved={mode:g.mode,muted:audio.muted,init:audio.init,down:g.input.down};
+    const start=g.map.nav.nodes.find(q=>q.y===0 && Array.from({length:27},(_,j)=>q.z-j*.4)
+      .every(z=>world.bodyFree(q.x,0,z,.63,2) && [-.55,0,.55].every(dx=>world.skySurface(q.x+dx,z)===0)));
+    if(!start) throw Error('No open lane for contact checks');
+    const floor=world.cols.find(c=>c.ground);
+    const rows=[];
+    audio.init=()=>{}; audio.muted=true;
+    try {
+      g.setMode('classic');g.beginLevel(1,'new');g.state='playing';
+      const tape=g.replay.tape,actor=g.enemies.list[0];
+      // Keep the rest of the patrol at spawn while simulating one actor.
+      const sample=(who,key,pace)=>{
+        const player=who==='player',b=player?p.body:actor.body;
+        const back=key==='KeyS',yaw=back?Math.PI:0;
+        f.reset();p.reset(false);p.shield=45;p.yaw=yaw;
+        p.body.pos.copy(start);p.applyCamera();
+        b.pos.copy(start);b.vel.setScalar(0);b.onGround=true;b.groundCol=floor;b.landed=0;
+        if(!player) {
+          actor.yaw=yaw;actor.walk=0;actor.hipYaw=0;actor.rig.gait.reset();
+          p.body.pos.x+=3;
+        }
+        if(pace==='low') p.crouch();
+        const from=g.time;
+        g.input.down=k=>k===key || pace==='low' && k==='KeyC' || pace==='run' && k==='ShiftLeft';
+        tape.sounds.length=0;tape.surfaces.prints.length=0;
+        for(let i=0;i<160 && b.pos.distanceTo(start)<8;i++) {
+          const dt=1/60;
+          if(player) {
+            g.arrival=10;g.step(dt);
+            p.avatar.update(0);
+          } else {
+            g.time+=dt;
+            actor.speedNow=4+2*Math.sin((g.time-from)*9);
+            b.vel.z=-actor.speedNow;
+            b.pos.z+=b.vel.z*dt;
+            actor.animate(dt);actor.animate(0);
+          }
+        }
+        const steps=tape.sounds.filter(e=>e.kind==='step'), marks=tape.surfaces.prints;
+        const errors=steps.filter((s,i)=>{
+          const m=marks[i]?.poly;
+          return !m || s.local!==player || s.time!==m.time || s.foot!==Number(m.weight<0) ||
+            Math.hypot(s.x-m.x,s.z-m.z)>.0001 || i>0 &&
+              (s.foot===steps[i-1].foot || s.time-steps[i-1].time<.119);
+        });
+        rows.push({who,key,pace,base:floor.mat,noise:p.noiseLevel(),strength:p.loud,
+          steps:steps.length,marks:marks.length,errors:errors.length});
+      };
+      sample('player','KeyW','walk');sample('player','KeyS','walk');
+      sample('player','KeyW','run');sample('player','KeyW','low');
+      sample('patrol','KeyS','variable');
+    } finally {
+      g.input.down=saved.down;
+      if(g.state==='playing') g.pause();
+      g.toMenu();g.setMode(saved.mode);audio.init=saved.init;audio.muted=saved.muted;
+      g.ui.syncAudio();
+    }
+    return rows;
+  });
+  for(const r of rows) {
+    assert.ok(r.steps>=4 && r.steps===r.marks && !r.errors,JSON.stringify(r));
+    if(r.who==='player') {
+      const radius=(r.pace==='low'?0:r.pace==='run'?17:8)*(r.base==='metal'?1.25:1);
+      assert.equal(r.strength,radius);
+      assert.equal(r.noise,radius>9.5?2:radius>0?1:0);
+    }
+  }
+  return rows;
+}
+
 export async function checkLandingAudio(page) {
   const result=await page.evaluate(async()=>{
     const g=MIDNIGHT_PORT, audio=g.sound, steps=g.ui.steps;
@@ -86,7 +161,7 @@ export async function checkLandingAudio(page) {
         const b=actor.body;
         b.pos.set(p.x+side*3,p.y,p.z);
         b.onGround=true;b.landed=8.4;actor.speedNow=4;
-        actor.walk=Math.PI-.01;actor.stepPh=0;
+        actor.walk=Math.PI-.01;actor.rig.gait.contact.reset(actor.walk);
         actor.animate(.025);
         b.landed=0;actor.walk=Math.PI*2-.01;
         g.time+=.03;actor.animate(.025);

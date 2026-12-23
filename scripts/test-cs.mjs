@@ -25,7 +25,7 @@ import { exposedTorso, teammateBlocks } from '../games/assets/cs/perception.js';
 import { placeBars } from '../games/assets/cs/foe-bars.js';
 import { clipMuzzle, flashGain, SupportArm } from '../games/assets/cs/weapon-pose.js';
 import { CylinderGeometry, InstancedMesh, MeshBasicMaterial, Object3D, PerspectiveCamera, PointLight, Quaternion, Scene, Vector3 } from 'three';
-import { Gait, stepLength } from '../games/assets/cs/gait.js';
+import { Gait, FootContact, stepLength } from '../games/assets/cs/gait.js';
 import { CoverPose } from '../games/assets/cs/cover-pose.js';
 import { watchFeet, recordFeet, replayFeet } from '../games/assets/cs/replay-feet.js';
 import { HitPose, hitTwist } from '../games/assets/cs/hit-pose.js';
@@ -3185,9 +3185,10 @@ function footprintFixture(key) {
   const layer=new Footprints(new Scene(),{matches:false});
   const follow=(time,turns=0)=>{
     game.time=time;
-    layer.follow(game,rig,turns*Math.PI);
+    const step=rig.contact.sample(time,rig,turns*Math.PI);
+    if(step) layer.stamp(game,rig,step);
   };
-  const rig={body,legs};
+  const rig={body,legs,contact:new FootContact()};
   return {layer,body,legs,follow,world};
 }
 
@@ -3219,6 +3220,79 @@ test('footprints take one contact per stride, including reverse acceleration and
   layer.draw(3.3);
   assert.equal(layer.mesh.visible,false);
   assert.equal(layer.mesh.count,0);
+  layer.dispose();
+});
+
+test('backpedalling enters a lengthening stance once and ignores a retreating edge',()=>{
+  const {layer,legs,body,follow}=footprintFixture('souk');
+  legs[0].stance=.5;
+  follow(.02,-.35); // phase minus stance is still above -1
+  assert.equal(layer.marks.length,0);
+  legs[0].stance=.77;
+  follow(.2,-.41); // slowing brings the boot down sooner
+  assert.equal(layer.marks.length,1);
+  assert.ok(layer.marks[0].weight<0);
+  legs[0].stance=.45;
+  follow(.39,-.5);
+  legs[0].stance=.75;
+  follow(.57,-.63);
+  assert.equal(layer.marks.length,1);
+  follow(.8,-1.3);
+  assert.equal(layer.marks.length,2);
+  assert.ok(layer.marks[1].weight>0);
+  body.onGround=false;
+  follow(1,-2.3);
+  body.onGround=true;
+  follow(1.2,-2.3);
+  assert.equal(layer.marks.length,2);
+  layer.dispose();
+});
+
+test('steps retain their contact off the pavement and restart at the respawn phase',()=>{
+  const {layer,body,legs}=footprintFixture('summit');
+  const contact=new FootContact(), rig={body,legs};
+  body.pos.set(-2,5,11);body.groundCol={mat:'metal'};
+  const phase=1.49*Math.PI;
+  contact.reset(phase);
+  assert.equal(contact.sample(.01,rig,phase+.1),null);
+  legs[0].boot.position.set(-2.1,5.15,11.35);
+  const foot=contact.sample(.3,rig,2.05*Math.PI);
+  assert.equal(foot.foot,0);
+  assert.ok(foot.point.distanceTo(new Vector3(-2.1,5,11.306))<1e-6);
+  layer.stamp({player:{body},time:.3},rig,foot);
+  assert.equal(layer.marks.length,0);
+  assert.equal(contact.sample(.3,rig,2.05*Math.PI),null);
+  body.landed=8;
+  const landing=contact.sample(.82,rig,2.99*Math.PI);
+  assert.ok(landing.landing && landing.point.equals(body.pos));
+  assert.equal(contact.sample(.83,rig,3.01*Math.PI),null);
+  body.landed=0;
+  assert.equal(contact.sample(.87,rig,4.01*Math.PI),null);
+  contact.reset(2.93*Math.PI);
+  assert.equal(contact.sample(.03,rig,3.01*Math.PI).foot,1);
+  layer.dispose();
+});
+
+test('a rear sole on pavement keeps its sound and print until it reaches the ramp',()=>{
+  const {layer,legs,body,world}=footprintFixture('pier');
+  const pavement=body.groundCol, contact=new FootContact(),rig={legs,body};
+  const ramp=world.addRamp(0,-3,4,3,0,0,2,0,1,{mat:'metal'});
+  body.pos.set(.01,.18,0);
+  body.groundCol=ramp;
+  legs[1].boot.position.set(-.33,.15,0);
+  const game={player:{body},map:{world,key:'pier',bounds:{minX:-5,maxX:5,minZ:-5,maxZ:5}},time:.3};
+  const back=contact.sample(game.time,rig,Math.PI,world);
+  assert.equal(back.surface,pavement);
+  layer.stamp(game,rig,back);
+  assert.equal(layer.marks.length,1);
+  assert.ok(layer.marks[0].ripple>0);
+  legs[0].boot.position.set(.32,.31,0);
+  game.time=.6;
+  const front=contact.sample(game.time,rig,2*Math.PI,world);
+  assert.equal(front.surface,ramp);
+  layer.stamp(game,rig,front);
+  assert.equal(layer.marks.length,1);
+  assert.equal(body.groundCol,ramp);
   layer.dispose();
 });
 
@@ -5024,6 +5098,28 @@ test('replay distinguishes personal sounds, equipment height and world landings'
   assert.deepEqual(events.splice(0),[['wet',.35,undefined,undefined],['reload',2,undefined,undefined],['bolt',0,undefined,undefined],...world]);
   audio.seek(1);audio.advance(1,view,true);
   assert.deepEqual(events,[['wet',.35,5,3],['reload',2,5.1,4.2],['bolt',0,5,4.6],...world]);
+});
+
+test('single-step replay seeks keep the planted side and use its position in a chase view',()=>{
+  const heard=[],tape=new ReplayTape(),view={position:new Vector3(),rotation:{y:0}};
+  const sound={ready:true,ctx:{state:'running'},playback:()=>({
+    master:{disconnect(){}},setListener(){},
+    footstep({pos,mat,k,foot}){ heard.push([foot,mat,k,pos?.x,pos?.z]); },
+  })};
+  const game={time:.24,sound},audio=new ReplayAudio(game,tape),point=new Vector3(2,0,5);
+  tape.recording=true;
+  sound.capture('step',point,'wet',.62,true,1);
+  game.time=.5;
+  sound.capture('step',point.set(1.8,0,3.4),'metal',1,true,0);
+  point.setScalar(0);
+  tape.recording=false;
+  for(const following of [true,false]) for(const time of [.5,.24]) {
+    audio.seek(time);audio.advance(time,view,following);audio.advance(time,view,following);
+  }
+  assert.deepEqual(heard,[
+    [0,'metal',1,1.8,3.4],[1,'wet',.62,2,5],
+    [0,'metal',1,undefined,undefined],[1,'wet',.62,undefined,undefined],
+  ]);
 });
 
 test('a replay near miss crosses the camera once and respects muzzle, entry, exit and impact',()=>{

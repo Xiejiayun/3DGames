@@ -1265,7 +1265,7 @@ import { displayedHealth, recover, recoverActor } from './assets/cs/vitals.js';
 import { SupportArm, clipMuzzle, flashGain, alignSight, makeReticle } from './assets/cs/weapon-pose.js';
 import { PierRain } from './assets/cs/weather.js';
 import { SurfaceMarks } from './assets/cs/surface-marks.js';
-import { Footprints } from './assets/cs/footprints.js';
+import { Footprints, outdoorRoom } from './assets/cs/footprints.js';
 import { WaterImpacts, waterHit } from './assets/cs/water-impacts.js';
 import { ImpactFragments } from './assets/cs/fragments.js';
 import { tracerArrival } from './assets/cs/replay-tracer.js';
@@ -1967,7 +1967,15 @@ class SoundManager {
     const sp = this._sp(pos, 7);
     if (sp.vol < 0.03) return;
     const t = this.ctx.currentTime, bus = this._bus(sp);
-    if (mat === 'metal') {
+    // Keep the base surface's random draws (noise offsets included).
+    // The horizontal recoil kick is sampled just after this sound.
+    if (mat === 'wet') {
+      this._nz(bus, { t, dur:.045, type:'bandpass', f0:1250, f1:420, q:.9, peak:.46 });
+      this._nz(bus, { t:t+.009, dur:.16, attack:.012, type:'bandpass', f0:4200, f1:1900, q:1.3, peak:.23 });
+    } else if (mat === 'snow') {
+      this._nz(bus, { t, dur:.082, type:'lowpass', f0:rand(820,1120), f1:240, q:.7, peak:.72 });
+      this._nz(bus, { t:t+.006, dur:.19, attack:.009, type:'bandpass', f0:2100, f1:620, q:.9, peak:.13 });
+    } else if (mat === 'metal') {
       this._osc(bus, { t, dur: 0.13, type: 'triangle', f0: rand(2300, 3900), f1: rand(1500, 2100), peak: 0.2 });
       this._nz(bus, { t, dur: 0.035, type: 'highpass', f0: 3600, peak: 0.3 });
     } else if (mat === 'wood') {
@@ -2598,6 +2606,7 @@ const I18N = {
     'shot.pad':'LB / RB Shots · A Play · LT+X Events',
     'shot.prev':'Previous shot', 'shot.next':'Next shot', 'shot.delta':'Offset {n}°',
     'shot.drum':'Fuel drum', 'shot.wood':'Wood', 'shot.concrete':'Concrete', 'shot.metal':'Metal',
+    'shot.wet':'Wet ground', 'shot.snow':'Snow',
     'shot.sand':'Sandbags', 'shot.water':'Water', 'shot.open':'No contact', 'shot.cover':'Cover',
     'review.linked': 'Relay online', 'review.joined': 'Passengers joined · {n}/{total}',
     'review.beacon': 'Beacon {tag} online',
@@ -3019,6 +3028,7 @@ const I18N = {
     'shot.pad':'LB / RB 逐发 · A 播放 · LT+X 事件',
     'shot.prev':'上一发', 'shot.next':'下一发', 'shot.delta':'偏离 {n}°',
     'shot.drum':'油桶', 'shot.wood':'木板', 'shot.concrete':'混凝土', 'shot.metal':'金属',
+    'shot.wet':'潮湿地面', 'shot.snow':'积雪',
     'shot.sand':'沙袋', 'shot.water':'落水', 'shot.open':'打空', 'shot.cover':'掩体',
     'review.linked': '中继已恢复', 'review.joined': '已接应 {n}/{total} 人',
     'review.beacon': '信标 {tag} 已启用',
@@ -5121,8 +5131,14 @@ class MapBuilder {
 
   footMaterial(body,step) {
     const col=step?.surface ?? body.groundCol, p=step?.point ?? body.pos;
+    return this.surfaceMaterial(col,p.x,p.y,p.z);
+  }
+
+  surfaceMaterial(col,x,y,z) {
     const base=col?.mat || 'concrete';
-    if(this.key==='souk' || p.y>.1 || (col && !col.ground) || this.world.skySurface(p.x,p.z)>.25) return base;
+    if(this.key==='souk' || (col && !col.ground) || Math.abs(y)>.1) return base;
+    const b=this.bounds;
+    if(x<b.minX || x>b.maxX || z<b.minZ || z>b.maxZ || this.world.skySurface(x,z)>.25) return base;
     return this.key==='pier' ? 'wet' : 'snow';
   }
 
@@ -5964,11 +5980,14 @@ class Effects {
     const g=this.game;
     return g.rangeMode && g.range.round ? g.range.round.elapsed : g.time;
   }
-  impact(x, y, z, nx, ny, nz, col, mark=true, delay=0) {
-    const mat=col?.mat || 'concrete';
-    if(mark) this.decals.add(this.game.world,col,x,y,z,nx,ny,nz,rand(.13,.2),Math.random()*TAU);
-    this.fragments.hit(this.game.world,this.surfaceTime,x,y,z,nx,ny,nz,mat,false,delay);
-    this.game.sound.impact(_v4.set(x,y,z),mat);
+  impact(x, y, z, nx, ny, nz, col, mark=true, {delay=0,dx=0,dz=0}={}) {
+    const {map,world,sound}=this.game, mat=col?.mat || 'concrete';
+    const finish=col?.ground && ny>.999 ? map.surfaceMaterial(col,x,y,z) : mat;
+    const spray=finish===mat ? null : {coat:finish,dx,dz,room:finish==='wet' ? outdoorRoom(map,x,z) : 0};
+    if(mark) this.decals.add(world,col,x,y,z,nx,ny,nz,rand(.13,.2),Math.random()*TAU);
+    this.fragments.hit(world,this.surfaceTime,x,y,z,nx,ny,nz,mat,false,{delay,spray});
+    sound.impact(_v4.set(x,y,z),finish);
+    return finish;
   }
   scrape(point,hit,camera) {
     const {x,y,z}=point,{nx,ny,nz,col}=hit,mat=col?.mat || 'concrete';
@@ -7000,7 +7019,8 @@ class WeaponSystem {
     }
     if (surface) {
       const {t,nx,ny,nz,col}=surface;
-      g.fx.impact(ox+dx*t,oy+dy*t,oz+dz*t,nx,ny,nz,col,true,exit ? tracerArrival(t,endT) : 0);
+      const delay=exit ? tracerArrival(t,endT) : 0;
+      surface.finish=g.fx.impact(ox+dx*t,oy+dy*t,oz+dz*t,nx,ny,nz,col,true,{dx,dz,delay});
       if (col.drum && !g.rangeMode) g.map.hitDrum(col.drum,d.dmg*penMult);
     } else if(!eh) {
       water=g.fx.waterShot(ox,oy,oz,dx,dy,dz,maxD);
@@ -8286,7 +8306,10 @@ class Enemy {
       const dmg = this.lv.dmg * (this.role === 'sniper' ? 1.85 : 1) * rand(0.85, 1.15) * fall;
       P.takeDamage(dmg, 'bullet', {x:ox,y:oy,z:oz}, this.name, this.role==='sniper' ? WEAPONS.sniper.short : RIFLES[this.ai.rifle].short, this, P.avatar.contact);
     } else {
-      if (ally==null && tW >= 0 && tW < 150) { g.fx.impact(ox + dx * tW, oy + dy * tW, oz + dz * tW, wnx, wny, wnz, wcol); if (wcol && wcol.drum) g.map.hitDrum(wcol.drum, 30, this); }
+      if (ally==null && tW >= 0 && tW < 150) {
+        g.fx.impact(ox+dx*tW,oy+dy*tW,oz+dz*tW,wnx,wny,wnz,wcol,true,{dx,dz});
+        if (wcol?.drum) g.map.hitDrum(wcol.drum,30,this);
+      }
       if(ally==null && tW<0) end=g.fx.waterShot(ox,oy,oz,dx,dy,dz,limit)??end;
       if (P.alive) g.sound.flyby(ox,oy,oz,dx,dy,dz,end);
     }

@@ -578,7 +578,7 @@ export class Squad {
     const end=this.ray.at(dist,this.impact);
     if (!victim && wall>=0 && limit===wall) {
       const h=g.world.hit;
-      g.fx.impact(end.x,end.y,end.z,h.nx,h.ny,h.nz,h.col);
+      g.fx.impact(end.x,end.y,end.z,h.nx,h.ny,h.nz,h.col,true,{dx,dz});
     }
     if (victim) {
       const damage=e.rating.damage*(.85+.3*Math.random());

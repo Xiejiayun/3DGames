@@ -2703,6 +2703,81 @@ test('impact tracks preserve thin-panel rebounds, facets and dust while seeking 
   copy.dispose();layer.dispose();
 });
 
+test('weather spray follows the shot, settles on contact and rewinds without rerolling recoil',t=>{
+  const w=new PhysicsWorld(),motion={matches:false},live=new ImpactFragments(new Scene(),motion,null,null);
+  const copy=live.copyTo(new Scene());
+  w.addBox(-5,-1,-5,5,0,5,{ground:true});
+  w.addBox(.18,0,-1,.21,2,1);
+  let seed;
+  t.mock.method(Math,'random',()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296));
+  const capture=fx=>{
+    const {rings}=fx, count=rings.count;
+    assert.equal(rings.visible,count>0);
+    return [fragmentBuffer(fx),...rings.instanceMatrix.array.slice(0,16*count),
+      ...rings.geometry.attributes.color.array.slice(0,4*count)];
+  };
+  for(const [mat,coat] of [['concrete','wet'],['metal','snow']]) {
+    const emit=dx=>{
+      seed=1324;live.reset();
+      const spray=dx==null ? null : {dx,dz:0,coat,room:.18};
+      live.hit(w,4,0,0,0,0,1,0,mat,false,{spray,delay:.25});
+      return live.history[0];
+    };
+    emit(null);
+    const baseline=seed;
+    const left=emit(-.85);
+    const {poly,vel}=emit(.85);
+    assert.equal(seed,baseline);
+    assert.equal(poly.coat,coat);
+    assert.ok(!poly.metal && !poly.wood);
+    for(let i=0;i<vel.length;i+=3) {
+      assert.ok(vel[i]>left.vel[i] && vel[i+1]>0);
+      assert.equal(vel[i+2],left.vel[i+2]);
+    }
+    const saved=[],history=[{time:4,poly}];
+    for(const at of [4.24,4.31,4.39,4.44,4.47,4.57,4.65,5.2]) {
+      live.update(w,at);
+      assert.ok(!live.glow.visible);
+      if(at===4.31) {
+        assert.ok(live.dust.visible && live.mesh.visible);
+        assert.equal(live.rings.count,coat==='wet'?2:0);
+        if(live.rings.visible) assert.ok(live.rings.instanceMatrix.array[0]<.18);
+      }
+      if(at===4.24 || at===5.2) assert.deepEqual(capture(live),[[0,0,0]]);
+      saved.push([at,capture(live)]);
+    }
+    assert.ok(poly.stops.some(Number.isFinite));
+    for(const [at,frame] of saved.reverse()) {
+      copy.seek(history,at,w);
+      assert.deepEqual(capture(copy),frame);
+    }
+    motion.matches=true;
+    copy.seek(history,4.31,w);
+    assert.ok(!copy.mesh.visible && !copy.rings.visible && copy.dust.visible);
+    motion.matches=false;
+    assert.equal(seed,baseline);
+  }
+  live.dispose();copy.dispose();
+});
+
+test('a strike on the seam of two panels stays on the near side after Float32 rounding',()=>{
+  const w=new PhysicsWorld(),fx=new ImpactFragments(new Scene(),{matches:false},null,null);
+  w.addBox(-2,-1,-2,2,0,2);
+  w.addBox(.66,0,-2,.68,2,2);
+  w.addBox(-2,0,.55,2,2,.57);
+  assert.ok(Math.fround(.66)>.66 && Math.fround(.55)>.55);
+  fx.hit(w,0,.66,0,.55,0,1,0,'concrete',false,{spray:{coat:'wet',dx:.65,dz:.65,room:0}});
+  const {poly}=fx.history[0];
+  fx.update(w,.5);
+  for(const track of [poly.points,poly.cloud.points]) {
+    for(let i=0;i<track.length;i+=3) {
+      assert.ok(track[i]<.66 && track[i+1]>=0 && track[i+2]<.55);
+    }
+  }
+  assert.ok(!fx.rings.visible);
+  fx.dispose();
+});
+
 test('impact sprites clear an inclined deck and retain the frame before a burst evicts them',()=>{
   const w=new PhysicsWorld(),layer=new ImpactFragments(new Scene(),{matches:false},null,null);
   const ramp=w.addRamp(-5,-5,5,5,0,0,5,0,1);
@@ -2795,14 +2870,14 @@ test('impact batches bound dense fire, react to reduced motion and release only 
   layer.update(w,1.05);
   assert.deepEqual(fragmentBuffer(layer),full);
   let disposals=0;
-  for(const mesh of [layer.mesh,layer.glow,layer.dust]) {
+  for(const mesh of [layer.mesh,layer.glow,layer.dust,layer.rings]) {
     for(const r of [mesh.geometry,mesh.material]) r.addEventListener('dispose',()=>disposals++);
   }
   layer.reset();
   assert.deepEqual(fragmentBuffer(layer),[0,0,0]);
   assert.equal(layer.history.length,0);
   layer.dispose();layer.dispose();
-  assert.equal(disposals,6);
+  assert.equal(disposals,8);
   assert.equal(scene.children.length,0);
 });
 
@@ -5468,6 +5543,8 @@ test('combat shots preserve the ray, stance, penetration and the real contact on
   assert.equal(hit.x,1.3);assert.equal(hit.result,'hit');assert.equal(hit.name,'Hawk');assert.equal(hit.through,'wood');
   assert.equal(record({target}).result,'kill');
   assert.equal(record({surface:entry}).result,'metal');
+  assert.equal(record({surface:{...entry,finish:'snow'}}).result,'snow');
+  assert.equal(record({surface:{t:6,col:{mat:'concrete'},finish:'wet'}}).result,'wet');
   col.drum={};
   assert.equal(record({surface:entry}).result,'drum');
   assert.equal(record({},14.2).result,'water');

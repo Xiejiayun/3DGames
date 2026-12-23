@@ -6,9 +6,9 @@ import { firingPose } from './handling.js';
 export function recordShot(game,weapon,dx,dy,dz,deviation,{entry,exit,surface,target},water,lost) {
   const {x,y,z}=game.camera.position;
   const col=surface?.col;
-  const material=col?.drum ? 'drum' : col?.mat;
+  const material=col?.drum ? 'drum' : surface?.finish??col?.mat;
   const result=target ? target.enemy.alive ? 'hit' : 'kill' : water!=null ? 'water' :
-    !col ? 'open' : ['drum','metal','wood','concrete','sand'].includes(material) ? material : 'cover';
+    !col ? 'open' : ['drum','metal','wood','concrete','sand','wet','snow'].includes(material) ? material : 'cover';
   return {
     time:game.time,number:game.stats.shots,weapon,...firingPose(game),
     x,y,z,dx,dy,dz,deviation:Math.atan(deviation)*180/Math.PI,

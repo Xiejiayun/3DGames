@@ -29,7 +29,13 @@ export async function checkWeather(page) {
       const open=m.nav.nodes.find(p=>p.y<.1 && w.skySurface(p.x,p.z)===0);
       const surface=m.footMaterial({pos:open,groundCol:ground});
       const under=m.footMaterial({pos:{x,y:0,z},groundCol:ground});
-      results.push({map:m.key,checked,below,rings,surface,under});
+      const shoot=p=>{
+        const finish=g.fx.impact(p.x,0,p.z,0,1,0,ground,false,{dx:.8,dz:0});
+        const {poly}=g.fx.fragments.history.at(-1);
+        return {finish,display:poly.coat??ground.mat,metal:poly.metal};
+      };
+      results.push({map:m.key,checked,below,rings,surface,under,exposed:shoot(open),covered:shoot({x,z})});
+      g.fx.fragments.reset();
     }
     g.dirty=true;
     return results;
@@ -37,6 +43,9 @@ export async function checkWeather(page) {
   assert.deepEqual(results.map(r=>r.surface),['wet','concrete','snow']);
   assert.deepEqual(results.map(r=>r.under),['concrete','concrete','metal']);
   for(const entry of results) {
+    for(const [hit,mat] of [[entry.exposed,entry.surface],[entry.covered,entry.under]]) {
+      assert.deepEqual(hit,{finish:mat,display:mat,metal:mat==='metal'});
+    }
     assert.ok(entry.checked>100 && !entry.below,JSON.stringify(entry));
     if(entry.map==='pier') assert.ok(entry.rings>0 && entry.rings<=72);
     else assert.equal(entry.rings,0);

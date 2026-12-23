@@ -7,11 +7,17 @@ const contact={},clearance={};
 const a=new T.Vector3(),b=new T.Vector3();
 
 export function advanceSparks(world,poly,pos,vel,tick,gravity) {
-  const {points,n,life}=poly;
+  const {points,n,life,stops}=poly;
   for(let i=0;i<n;i++) {
-    if(tick*step>=life[i]) continue;
+    if(tick*step>=life[i] || (stops && tick>=stops[i])) continue;
     contact.fraction=-1;
     moveSpark(world,pos,vel,3*i,gravity,step,contact);
+    // A drop settles at the first contact. Keep its original lifetime so
+    // seeking backwards can't change the fade on the way down.
+    if(stops && contact.fraction>=0) {
+      stops[i]=tick+contact.fraction;
+      pos[3*i]=contact.x;pos[3*i+1]=contact.y;pos[3*i+2]=contact.z;
+    }
     // Repeated contact on a resting chip needs no extra waypoint.
     const k=(tick*n+i)*3;
     if(contact.fraction>0 && contact.fraction<1 &&

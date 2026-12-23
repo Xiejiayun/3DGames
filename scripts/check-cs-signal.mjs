@@ -72,6 +72,111 @@ export async function checkSignalHazards(page) {
   return rows;
 }
 
+export async function checkSignalCover(page) {
+  const result=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,m=g.signal,s=m.squad,w=g.weapons,ai=g.enemies,r=g.replay,tape=r.tape;
+    const saved={mode:g.mode,init:g.sound.init,ready:g.sound.ready,random:Math.random};
+    let thrown=0,canceled=0,samples=0;
+    try {
+      g.sound.init=()=>{};g.sound.ready=false;
+      g.setMode('signal');
+      for(const [team,action,hz] of [['home','throw',30],['away','throw',120],['home','order',60],
+          ['away','dodge',30],['home','down',60],['away','contest',60],['home','rotate',30]]) {
+        g.beginLevel(1,'new');g.state='playing';
+        const level=g.map,original=level.world,dt=1/hz;
+        const check=(ok,msg)=>{if(!ok) throw Error([team,action,msg].join(' · '));};
+        try {
+          const world=g.world=level.world=new original.constructor();
+          const floor=world.addBox(-70,-1,-70,70,0,70,{ground:true});
+          const e=s.actors.find(a=>a.slot===2 && a.team===team);
+          const {body,rig}=e,arm=rig.throwArm,item=arm.items.smoke;
+          for(const actor of s.actors) {
+            actor.body.pos.set(40,0,40);
+            check(actor.smokes===Number(actor.slot===2),'initial supply');
+          }
+          m.point.set(0,0,0);
+          m.round.owner=team==='home'?'away':'home';
+          g.player.body.pos.set(5,0,20);g.player.applyCamera();g.player.shield=0;
+          Object.assign(e,{shield:0,yaw:0,faceYaw:0,senseT:50,repathT:50,sees:false,
+            goal:m.point.clone(),path:[m.point.clone()]});
+          body.pos.set(0,0,22);body.groundCol=floor;
+          const cooldown=ai.nadeCool,stock=w.smokes;
+          const step=()=>{
+            g.time+=dt;g.clock+=dt;
+            g.grenades.update(dt);s.smoke.update(dt,s.actors);s.tick(e,dt);tape.record(g);
+          };
+          Math.random=()=>.5;
+          s.smoke.update(7,[]);
+          for(let i=0;i<hz && !item.visible;i++) step();
+          check(item.visible && e.throwV && e.smokes===1 && !g.grenades.list.length,'missing draw');
+          // Make the command change on the final step before release.
+          for(let i=0;i<hz && e.throwT-dt>.22;i++) step();
+          if(action==='order') m.command();
+          if(action==='dodge') e.dodge={goal:body.pos.clone(),duck:true};
+          if(action==='down') e.die({self:true,weapon:'P',zone:'body'});
+          if(action==='contest') m.round.owner='contested';
+          if(action==='rotate') {m.round.leg++;m.round.owner='neutral';s.changePoint();}
+          step();
+          const ok=action==='throw', gr=g.grenades.list[0];
+          check(Boolean(gr)===ok && e.smokes===Number(!ok),'bad debit or late throw');
+          check((m.notice==='signal.cover')===(ok && team==='home'),'incorrect radio call');
+          if(action==='order') check(m.notice==='signal.follow','order overwritten');
+          if(ok) {
+            thrown++;
+            check(gr.owner===e && gr.type==='smoke' && !item.visible,'projectile handoff');
+          } else canceled++;
+          for(let j=0;j<hz/2;j++) step();
+          check(!e.throwT && !e.throwV && !item.visible && !arm.forearm.visible && arm.ready.visible &&
+            rig.damageParts===arm.rest,'sleeve not restored');
+          check(!g.stats.shots && w.smokes===stock && ai.nadeCool===cooldown,'changed other supplies or stats');
+          if(ok) {
+            for(let i=0;i<hz*4;i++) step();
+            check(gr.cloud && gr.cloud.life===11 && gr.cloud.r>5 &&
+              Math.hypot(gr.x-m.point.x,gr.z-m.point.z)>gr.cloud.r,'no screen or covered centre');
+            s.respawn(e);
+            check(!e.smokes && !e.throwT && !item.visible,'resupply on reinforcement');
+            s.changePoint();
+            check(e.smokes===1,'no supply on rotation');
+          }
+          m.round.winner='draw';g.finish();r.open();r.play(false);
+          const scene=r.world,copy=scene.targets[tape.nodes.indexOf(item)];
+          const sounds=kind=>tape.sounds.filter(x=>x.kind===kind);
+          const pins=sounds('pin'),releases=sounds('throw');
+          check(pins.length===1 && !pins[0].local && releases.length===Number(ok) &&
+            sounds('smoke').length===Number(ok),'audio mismatch');
+          const seek=time=>{
+            const frame=tape.sample(time-tape.startTime,scene.targets,scene.chase);
+            scene.collision=scene.chase.coverAt(frame.a.drums);
+            scene.showHazards(frame);
+            return scene.items.smoke.some(mesh=>mesh.visible);
+          };
+          check(!seek(pins[0].time) && copy.visible,'draw missing on rewind');
+          if(ok) {
+            const at=releases[0].time,fore=scene.targets[tape.nodes.indexOf(arm.forearm)];
+            check(seek(at) && !copy.visible,'release missing in replay');
+            for(let t=at-.00001;t>pins[0].time;t-=.005) {
+              check(!seek(t) && copy.visible,'duplicate or missing throw');
+              const p=fore.localToWorld(arm.grip.clone());
+              check(copy.getWorldPosition(p.clone()).distanceTo(p)<1e-5,'canister left the grip');
+              samples++;
+            }
+          }
+        } finally {
+          if(g.state==='replay') r.close();
+          Math.random=saved.random;
+          g.world=level.world=original;g.state='paused';g.toMenu();
+        }
+        check(!s.smoke.job && !s.smoke.held,'stale tactic in lobby');
+      }
+    } finally {
+      g.sound.init=saved.init;g.sound.ready=saved.ready;g.setMode(saved.mode);
+    }
+    return {thrown,canceled,samples};
+  });
+  assert.ok(result.thrown===2 && result.canceled===5 && result.samples>100,JSON.stringify(result));
+  return result;
+}
+
 export async function checkSignal(page) {
   const result = await page.evaluate(async () => {
     const g = MIDNIGHT_PORT, m = g.signal, i = g.input, p = g.player;

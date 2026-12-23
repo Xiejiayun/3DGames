@@ -5,6 +5,7 @@ import { inView, clearView, teammateBlocks } from './perception.js';
 import { recoverActor } from './vitals.js';
 import { spaceTeam } from './spacing.js';
 import { HazardWatch, RETREAT_SPEED } from './blast-escape.js';
+import { SmokeSupport } from './signal-cover.js';
 
 const JOG=5.75, BURST_GAP=.12;
 const angle = (x,z) => Math.atan2(-x,-z);
@@ -83,6 +84,7 @@ export class Squad {
     this.ray=new T.Ray();
     this.impact=new T.Vector3();
     this.actors=[];
+    this.smoke=new SmokeSupport(match);
   }
 
   deploy(create) {
@@ -110,8 +112,10 @@ export class Squad {
 
   changePoint() {
     this.heading=this.firstSide=null;
+    this.smoke.reset();
     for (const e of this.actors) {
       e.goal=stationOffset(this.match,e);
+      e.smokes=e.slot===2 ? 1 : 0;
       e.repathT=0;
       e.path=[];
     }
@@ -127,11 +131,13 @@ export class Squad {
       sightGoal:0,sightShift:0,
       yaw:s.yaw,faceYaw:s.yaw,aimPitch:0,look:0,aimK:0,hipYaw:0,burst:0,kick:0,
       mag:e.magMax,reloadT:0,shotT:0,speedNow:0,rushing:false,path:[],repathT:0,stuckT:0,
+      screen:null,throwT:0,throwV:null,
       listenUntil:0,listenYaw:s.yaw,listenStrength:0,shiftAt:0,passAt:0,pass:null,wing:null,
       dodge:null,
     });
     b.pos.set(s.x,s.y,s.z); b.vel.set(0,0,0); b.onGround=true; b.groundCol=null;
     e.rig.gait.reset();
+    e.rig.throwArm?.reset(e.rig);
     e.landedAt=-1;
     e.group.rotation.set(0,s.yaw,0);
     e.fall=null;
@@ -487,6 +493,11 @@ export class Squad {
       this.acquire(e);
       e.senseT=.105+Math.random()*.056;
     }
+    if(e.throwT>0 && this.smoke.wind(e,dt)) {
+      e.yaw=turnTowards(e.yaw,e.faceYaw,dt*6.5);
+      e.animate(dt);
+      return;
+    }
     this.move(e,dt);
     e.reloadTick(dt);
     e.shotT-=dt; e.react-=dt;
@@ -519,6 +530,7 @@ export class Squad {
   update(dt) {
     // Friendly explosives cannot hurt squadmates in Signal Rush.
     this.hazards.update(this.game,this.away,this.match.point);
+    this.smoke.update(dt,this.actors);
     for (const actor of this.actors) this.tick(actor,dt);
     this.game.enemies.aware=this.away.some(e=>e.alive && e.target===this.game.player) ? 2 : 0;
   }

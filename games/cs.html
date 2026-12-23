@@ -2201,6 +2201,7 @@ const I18N = {
     'signal.command': 'Regroup / attack beacon',
     'signal.follow': 'Squad regrouping on you',
     'signal.push': 'Squad moving to the beacon',
+    'signal.cover': '2 · Covering with smoke',
     'signal.holdOrder': 'Attack', 'signal.joinOrder': 'Regroup',
     'signal.revive': 'Downed by {by} · Back in {n}s', 'signal.shield': 'Spawn shield · {n}s',
     'signal.moved': '{tag} online · {site}', 'signal.next': 'Next · {tag} · {site}',
@@ -2574,6 +2575,7 @@ const I18N = {
     'signal.command': '小队集结 / 抢点',
     'signal.follow': '队友正在向你集结',
     'signal.push': '队友正在前往信标',
+    'signal.cover': '2 号 · 烟幕掩护',
     'signal.holdOrder': '前往抢点', 'signal.joinOrder': '向我集结',
     'signal.revive': '被 {by} 击倒 · {n} 秒后返场', 'signal.shield': '返场保护 · {n} 秒',
     'signal.moved': '信标 {tag} 已启用 · {site}', 'signal.next': '下一站 {tag} · {site}',
@@ -7274,7 +7276,7 @@ class GrenadeSystem {
     });
   }
   pop(gr, firstStep) {
-    gr.popped = true; gr.life = SMOKE.life;
+    gr.popped = true; gr.life = gr.smokeLife ?? SMOKE.life;
     if(gr.flight) gr.flight.opened=gr.age-firstStep;
     const cloud = { x: gr.x, y: gr.y, z: gr.z, cy: gr.y, age: 0, life: gr.life, r: 0, src: gr, firstStep };
     gr.cloud = cloud; this.clouds.push(cloud); this.game.sound.smokeHiss(_v4.set(gr.x, gr.y, gr.z));
@@ -7431,7 +7433,7 @@ class Enemy {
     const R = (this.rig = g.chars.rig(SUITS[faction][this.idx % 2], gunId));
     const grp = (this.group = R.root);
     if (this.role === 'heavy') grp.scale.set(1.08, 1.04, 1.08);
-    if(!g.signalMode && !this.guard)
+    if(!this.guard && (!g.signalMode || this.idx===2))
       R.throwArm=new PatrolThrow(R,g.chars.cast,SUITS[faction][this.idx%2],g.kit);
     this.glare = new THREE.Sprite(new THREE.SpriteMaterial({
       map: A.glowTex, color: this.role === 'sniper' ? 0xff4a3a : 0xd6ecff,
@@ -7684,7 +7686,7 @@ class Enemy {
     this.burst=0; A.nadeCool=1.4;
   }
 
-  releaseFrag() {
+  releaseThrow(accept=null) {
     const g=this.game, v=this.throwV, type=this.throwType;
     this.throwV=null;
     if(!v || !this.alive) return;
@@ -7693,17 +7695,18 @@ class Enemy {
     const arm=this.rig.throwArm, start=arm.launch(this);
     const vx=v.x*rand(.97,1.03), vy=v.y*rand(.98,1.02), vz=v.z*rand(.97,1.03);
     const end=g.grenades.destination(type,start.x,start.y,start.z,vx,vy,vz);
-    if(!this.ai.clearThrow(type,end)) {
+    if(!this.ai.clearThrow(type,end) || (accept && !accept(end))) {
       arm.stowing=true;
       this.tryT=2;
       return;
     }
     if(type==='smoke') this.smokes--;
     else this.frags--;
-    g.grenades.spawn(type,start.x,start.y,start.z,vx,vy,vz,this);
-    this.ai.nadeCool=rand(9,14);
+    const grenade=g.grenades.spawn(type,start.x,start.y,start.z,vx,vy,vz,this);
+    if(!g.signalMode) this.ai.nadeCool=rand(9,14);
     if(type==='frag') this.ai.say(this,'c.frag',true);
     g.sound.toss(start);
+    return grenade;
   }
 
   pickEscape(th) {
@@ -8097,7 +8100,7 @@ class Enemy {
   die(info) {
     this.alive = false; this.state = 'dead'; this.deadT = 0;
     this.pose.reload=this.pose.toss=0;
-    this.sees = false; this.threat = null; this.throwT = 0; this.throwV = null; this.job = null; this.hpShow = 0;
+    this.sees = false; this.threat = null; this.throwT = 0; this.throwV = null; this.screen=null; this.job = null; this.hpShow = 0;
     this.rig.throwArm?.reset(this.rig);
     this.glare.visible = false; this.beam.visible = false; this.blob.visible = false;
     if (this.glint) this.glint.visible=false;
@@ -8134,7 +8137,7 @@ class Enemy {
       else { this.threatT -= dt; if (this.threatT <= 0) this.startEvade(); }
     }
     if (this.job && this.ai.solveStep(this.job)) this.startThrow(this.job.best);
-    if (this.throwT > 0) { const t0 = this.throwT; this.throwT -= dt; if (t0 > PATROL_THROW.recovery && this.throwT <= PATROL_THROW.recovery) this.releaseFrag(); }
+    if (this.throwT > 0) { const t0 = this.throwT; this.throwT -= dt; if (t0 > PATROL_THROW.recovery && this.throwT <= PATROL_THROW.recovery) this.releaseThrow(); }
     this.think(dt);
 
     const want = Math.hypot(this.moveX, this.moveZ);

@@ -14,6 +14,7 @@ import { clearReach, THROW } from '../games/assets/cs/throw-pose.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { CombatReport, reviewContacts } from '../games/assets/cs/combat-report.js';
 import { Squad } from '../games/assets/cs/squad.js';
+import { screenPoint, coversRoute, SmokeSupport } from '../games/assets/cs/signal-cover.js';
 import { HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
 import { Rescue, route } from '../games/assets/cs/rescue.js';
 import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
@@ -651,6 +652,78 @@ function signalRange() {
   squad.home=[guard,mate]; squad.away=[rival]; squad.actors=[guard,mate,rival];
   return {game,match,squad,guard,mate,rival};
 }
+
+test('a relief throw must settle on the approach without rolling onto the beacon or through cover',()=>{
+  const {game:{world},match:{point},guard}=signalRange();
+  guard.body.pos.z=22;
+  guard.path=[point];
+  const mark=screenPoint(world,guard,point);
+  assert.deepEqual(mark,new Vector3(0,.16,8));
+  const end={x:0,y:.085,z:8,opens:1};
+  assert.ok(coversRoute(world,mark,point,end));
+  for(const bad of [{dead:true},{y:-3},{x:2.6},{z:6},{opens:2.1}])
+    assert.ok(!coversRoute(world,mark,point,{...end,...bad}),JSON.stringify(bad));
+  world.addBox(.6,0,6,.8,3,10);
+  assert.ok(!coversRoute(world,mark,point,{...end,x:1.4}));
+  assert.equal(screenPoint(new PhysicsWorld(),guard,point),null);
+  guard.yaw=Math.PI;
+  assert.equal(screenPoint(world,guard,point),null);
+  guard.yaw=0;
+  guard.path=[new Vector3(-14,0,10),point];
+  assert.equal(screenPoint(world,guard,point),null);
+  guard.path=[];
+  assert.equal(screenPoint(world,guard,point),null);
+});
+
+test('signal squads coordinate smoke without seeing enemy throws or clouds through walls',()=>{
+  const {game,match,guard}=signalRange();
+  guard.body.pos.z=22;
+  const smoke=new SmokeSupport(match), mark=new Vector3(0,.16,8);
+  const gr={x:0,z:21,vx:0,vz:-12,type:'smoke',owner:null};
+  Object.assign(game.grenades,{list:[gr],clouds:[]});
+  assert.ok(smoke.covered(guard,mark),'teammate called a throw');
+  gr.z=38;
+  assert.ok(!smoke.covered(guard,mark),'a distant friendly throw should not cancel support');
+  gr.z=8;gr.owner={team:'away'};
+  assert.ok(!smoke.covered(guard,mark),'hidden opposing throw');
+  gr.popped=true;gr.life=12;
+  game.grenades.clouds.push({x:0,cy:2,z:8,r:5});
+  game.grenades.blocks=(...p)=>smokeBlocks(game.grenades.clouds,...p);
+  assert.ok(smoke.covered(guard,mark),'already screened');
+  game.world.addBox(-8,0,16,8,3,16.2);
+  assert.ok(!smoke.covered(guard,mark),'hidden by wall');
+});
+
+test('support only follows continuous enemy control and stops for shields, orders, reloads and emergencies',()=>{
+  const {match,guard}=signalRange(), smoke=new SmokeSupport(match);
+  Object.assign(guard,{smokes:1,reloadT:0,burst:0});
+  const active=()=>smoke.available(guard);
+  match.round.owner='away';
+  smoke.update(5,[]);
+  assert.ok(!active());
+  match.round.owner='contested';smoke.update(.01,[]);
+  match.round.owner='away';smoke.update(3,[]);
+  assert.ok(!active());
+  smoke.update(4,[]);
+  assert.ok(active());
+  for(const [key,stop] of Object.entries({alive:false,smokes:0,shield:.2,reloadT:1,burst:1,dodge:{}})) {
+    const before=guard[key];
+    guard[key]=stop;assert.ok(!active(),key);guard[key]=before;
+  }
+  guard.body.onGround=false;
+  assert.ok(!active());
+  guard.body.onGround=true;match.follow=true;
+  assert.ok(!active());
+  guard.team='away';match.round.owner='home';smoke.update(7,[]);
+  assert.ok(active(),'orders must not affect opponents');
+  match.round.elapsed=34;
+  assert.ok(!active());
+  match.round.elapsed=120;match.round.overtime=true;
+  assert.ok(!active());
+  smoke.reset();
+  assert.equal(smoke.owner,null);
+  assert.equal(smoke.job,null);
+});
 
 function signalHazard() {
   const {game,match,guard}=signalRange(), watch=new HazardWatch();

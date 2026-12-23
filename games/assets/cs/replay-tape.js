@@ -227,7 +227,8 @@ export class ReplayTape extends ReplayTrack {
     this.radius=g.player.body.radius;
     for(const item of g.loot?.items || []) this.drop(0,item);
     // Pose nodes in the same traversal order as their playback clones.
-    this.roots=[g.camera,g.weapons.root,...g.enemies.list.map(e=>e.group),...g.signal.allies.map(e=>e.group)];
+    const actors=[...g.enemies.list,...g.signal.allies];
+    this.roots=[g.camera,g.weapons.root,...actors.map(e=>e.group)];
     for(const e of g.enemies.list) if(e.glare) this.fades.push(e.glare.material);
     if(g.rescueMode) {
       this.roots.push(g.rescue.group);
@@ -246,7 +247,7 @@ export class ReplayTape extends ReplayTrack {
     for(const [i,root] of this.roots.entries()) {
       const start=this.nodes.length;
       root.traverse(node=>this.nodes.push(node));
-      const arm=root===this.hero ? g.player.avatar.rig?.throwArm : g.enemies.list[i-2]?.rig?.throwArm;
+      const arm=root===this.hero ? g.player.avatar.rig?.throwArm : actors[i-2]?.rig?.throwArm;
       if(arm) {
         const joints={root:start,upper:this.nodes.indexOf(arm.upper,start),lower:this.nodes.indexOf(arm.forearm,start),
           blade:arm.blade ? this.nodes.indexOf(arm.blade,start) : -1,

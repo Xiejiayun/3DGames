@@ -36,6 +36,7 @@ export class SignalMatch {
   get destination() { return this.ahead ? this.next : this.point; }
 
   stop() {
+    this.squad.smoke.reset();
     this.active=false;
     if (this.field) this.field.root.visible=false;
     for (const e of this.allies) {

@@ -78,6 +78,72 @@ export async function checkMotion(page) {
   return {bursts:trials.flat().length,maximum};
 }
 
+// Compare the camera and the held model with actual foot contacts. In
+// particular, a high refresh rate must not make the gun snap on takeoff.
+export async function checkStrideView(page) {
+  const rows=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,p=g.player,b=p.body,w=g.weapons,i=g.input;
+    const {world,mode,map,sound,enemies}=g, {ready,init}=sound,{down}=i;
+    const motion=g.reduceMotion.mode,ai=enemies.update,rows=[];
+    try {
+      sound.ready=false;sound.init=()=>{};
+      g.setMode('classic');g.beginLevel(1,'new');g.state='playing';
+      enemies.update=()=>{};
+      const clear=g.world=map.world=new world.constructor();
+      const floor=clear.addBox(-40,-1,-40,40,0,40,{ground:true});
+      for(const hz of [25,60,144,240]) for(const kind of ['run','back','turn','reverse','jump','reduced']) {
+        i.release();p.reset(false);p.shield=10;p.yaw=p.pitch=0;
+        g.reduceMotion.mode=kind==='reduced'?'reduced':'system';
+        b.pos.set(0,0,0);b.groundCol=floor;p.applyCamera();w.resetTransient();
+        const row={hz,kind,steps:0,contacts:0,worst:1,drift:0,arm:0,roll:0,air:0,lands:0};
+        const model=w.models[w.current].group,dir=p.eye.clone();
+        let y=model.position.y,roll=model.rotation.z;
+        let back=kind==='back';
+        i.down=key=>key===(back?'KeyS':'KeyW') || key==='ShiftLeft' && kind==='run';
+        for(let n=0;n<2*hz;n++) {
+          if(n===hz && kind==='turn') p.yaw=Math.PI;
+          if(n===hz && kind==='reverse') back=true;
+          if(n===Math.floor(hz/2) && (kind==='jump'||kind==='reduced')) i.jumpBuf=.1;
+          g.advancePlay(1/hz);
+          g.camera.getWorldDirection(dir);
+          if(Math.abs(dir.z+Math.cos(p.yaw))>1e-7 || Math.abs(dir.x)+Math.abs(dir.y)>1e-7)
+            throw Error('Stride turned the sight line');
+          const contact=p.avatar.rig.gait.contact;
+          if(n>.35*hz && contact.time===g.time && !contact.landing) {
+            row.contacts++;
+            row.worst=Math.min(row.worst,Math.cos(p.bob)*(1-2*contact.foot));
+          }
+          row.steps++;
+          if(!b.onGround) row.air++;
+          if(b.landed>3) {
+            row.lands++;
+            if(p.landDip!==0 || p.stepOff!==0) throw Error('Landing snapped the camera below the floor');
+          }
+          row.drift=Math.max(row.drift,Math.abs(p.eye.y-b.pos.y-p.eyeH),Math.abs(p.eye.x-b.pos.x));
+          row.arm=Math.max(row.arm,Math.abs(model.position.y-y)*hz);
+          row.roll=Math.max(row.roll,Math.abs(model.rotation.z-roll)*hz);
+          y=model.position.y;roll=model.rotation.z;
+        }
+        rows.push(row);
+      }
+    } finally {
+      i.down=down;i.release();g.world=map.world=world;enemies.update=ai;
+      g.reduceMotion.mode=motion;
+      if(g.state==='playing')g.pause();
+      g.toMenu();g.setMode(mode);sound.init=init;sound.ready=ready;
+    }
+    return rows;
+  });
+  for(const r of rows) {
+    assert.ok(r.contacts>=2 && r.worst>.7,JSON.stringify(r));
+    if(r.kind==='jump'||r.kind==='reduced') {
+      assert.ok(r.air>0 && r.lands===1 && r.arm<.65 && r.drift<=.1,JSON.stringify(r));
+      if(r.kind==='reduced') assert.ok(r.arm+r.drift+r.roll<1e-6,JSON.stringify(r));
+    } else assert.ok(r.drift<=.006001,JSON.stringify(r));
+  }
+  return rows;
+}
+
 // Use the same physical turn for a pointer and an analog stick.
 // Only the display pose is averaged across catch-up steps. The first
 // shot of a slow frame must already see the complete pointer movement.

@@ -1228,7 +1228,7 @@ import { SLASH, poseBladeView } from './assets/cs/knife-pose.js';
 import { PatrolThrow, PATROL_THROW } from './assets/cs/patrol-throw.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from './assets/cs/grenade-flight.js';
 import { RELOAD_BEATS, poseReload, resetReload } from './assets/cs/reload-pose.js';
-import { Gait, stepLength } from './assets/cs/gait.js';
+import { Gait, landingCompression, stepLength } from './assets/cs/gait.js';
 import { FallPose, slideBody } from './assets/cs/fall.js';
 import { HitPose, hitTwist } from './assets/cs/hit-pose.js';
 import { CoverPose } from './assets/cs/cover-pose.js';
@@ -4634,7 +4634,9 @@ class PhysicsWorld {
     const allow = was ? b.step : b.airStep;
     const g = this.groundAt(p.x, p.z, b.radius, prevY + allow + 1e-3);
     if (p.y <= g + 1e-5) {
-      if (!was && g - p.y > 1e-3) b.lift += g - p.y;
+      // Only a step onto higher ground lifts the camera. The distance
+      // integrated below a landing surface is not a change of level.
+      if (!was && g - prevY > 1e-3) b.lift += g - prevY;
       p.y = g;
       if (v.y <= 0) {
         // Use the speed at contact, not at the end of a frame below the floor.
@@ -6327,7 +6329,8 @@ class Player {
     this.shield = 0;
     if (!keepGear) { this.armor = 0; this.cash = P.startCash; }
     this.crouching = false; this.sprinting = false; this.moving = false;
-    this.eyeH = P.eyeStand; this.stepOff = 0; this.landDip = 0; this.tilt = 0;
+    this.eyeH = P.eyeStand; this.stepOff = 0; this.tilt = 0;
+    this.landStart=this.landPeak=this.landDip=0; this.landedAt=-Infinity;
     this.recoil.reset();
     this.shake = 0; this.bob = 0; this.bobAmp = 0; this.coyote = 0; this.sinceHit = 99; this.stepDist = 0;
     this.deathT = 0; this.lookRateX = 0; this.lookRateY = 0; this.speed = 0;
@@ -6440,7 +6443,8 @@ class Player {
     this.stepOff = damp(this.stepOff, 0, 13, dt);
     if (b.landed > 3) {
       const F = CFG.fall, drop = (b.landed * b.landed) / (2 * CFG.gravity);
-      this.landDip = Math.min(0.3, b.landed * 0.014); this.stepDist=0; g.landing(b);
+      this.landedAt=g.time; this.landStart=this.landDip; this.landPeak=Math.min(.24,b.landed*.011);
+      this.stepDist=0; g.landing(b);
       if (drop > F.safe + 1e-6) {
         const dmg = (drop - F.safe) * F.perM; this.takeDamage(dmg, 'fall', null, '');
         this.stagger = clamp(0.35 + dmg / 60, 0.4, 1.1); this.tiltKick = (Math.random() < 0.5 ? -1 : 1) * clamp(dmg / 220, 0.03, 0.13);
@@ -6450,7 +6454,8 @@ class Player {
       }
       this.noise(landingRadius(drop), 'thud');
     }
-    this.landDip = damp(this.landDip, 0, 9, dt); this.tiltKick = damp(this.tiltKick, 0, 5, dt);
+    this.landDip=landingCompression(g.time-this.landedAt,this.landStart,this.landPeak);
+    this.tiltKick = damp(this.tiltKick, 0, 5, dt);
 
     const Y = g.map.bounds;
     if (b.pos.y < -20 || b.pos.x < Y.minX - 3 || b.pos.x > Y.maxX + 3 || b.pos.z < Y.minZ - 3 || b.pos.z > Y.maxZ + 3) {
@@ -6462,7 +6467,6 @@ class Player {
     this.bobAmp = damp(this.bobAmp, targetAmp, 9, dt);
     if (b.onGround && this.speed > 0.6) {
       const travel=Math.hypot(b.pos.x-fromX,b.pos.z-fromZ);
-      this.bob += travel * (this.sprinting ? 1.5 : 1.75);
       // AI hearing uses distance travelled, independent of stance changes
       // and how many individual boots the player hears.
       this.stepDist += travel;
@@ -6476,6 +6480,7 @@ class Player {
     this.eyeH = damp(this.eyeH, this.crouching ? P.eyeCrouch : P.eyeStand, 12, dt);
     this.tilt = damp(this.tilt, this.tiltKick * 0.35, 10, dt);
     this.recoil.sample(g.time);
+    this.bob=this.avatar.viewPhase(dt);
     this.shake = Math.max(0, this.shake - dt * 1.9);
     this.sinceHit += dt;
     this.health=recover(this.health,P.maxHp,this.sinceHit,dt,Difficulty.def.regen,P.regenRate);
@@ -6495,7 +6500,7 @@ class Player {
     const sy = (Math.sin(t * 63.1 + 2.1) + Math.sin(t * 39.9)) * 0.5 * sh * 0.025;
     const sz = Math.sin(t * 57.7 + 0.7) * sh * 0.015;
     const ads = g.weapons ? g.weapons.ads : 0, bobK = still ? 0 : this.bobAmp * (1 - ads * 0.85);
-    const bobY = Math.abs(Math.sin(this.bob)) * 0.014 * bobK - 0.006 * bobK, bobX = Math.cos(this.bob) * 0.006 * bobK;
+    const bobY = (.001-.005*Math.cos(2*this.bob))*bobK, bobX = Math.cos(this.bob) * 0.006 * bobK;
     const cs = Math.cos(this.yaw), sn = Math.sin(this.yaw);
     cam.position.set(b.pos.x + cs * bobX, b.pos.y + this.eyeH + this.stepOff - (still ? 0 : this.landDip) + bobY, b.pos.z - sn * bobX);
     cam.rotation.set(clamp(this.pitch + this.recP, -1.55, 1.55) + sx, this.yaw + this.recY + sy, (still ? 0 : this.tilt) + sz);
@@ -6654,7 +6659,7 @@ class WeaponSystem {
     this.triggerTime = 0; this.nextFire = {}; this.emptyShot = false;
     this.reloading = false; this.reloadT = 0; this.reloadStage = 0;
     this.ads = 0; this.isScoped = false; this.scopeK = 0;
-    this.sprintBlend = 0; this.swayX = 0; this.swayY = 0; this.kickZ = 0; this.kickR = 0;
+    this.sprintBlend = 0; this.swayX = 0; this.swayY = 0; this.airSway = 0; this.kickZ = 0; this.kickR = 0;
     if(this.throwType) resetThrow(this.models[this.throwType]);
     this.slashT = -1; this.slashHit = false; this.throwT = -1; this.throwType=null; this.pendingThrow = null; this.afterThrow = null;
     this.slashCue=false;
@@ -7278,13 +7283,15 @@ class WeaponSystem {
     const hip = d.hip, tgt = d.ads || hip, bob = P.bob * motion, amp = P.bobAmp * (1 - a * 0.92) * motion;
     let px = lerp(hip[0], tgt[0], a), py = lerp(hip[1], tgt[1], a), pz = lerp(hip[2], tgt[2], a), rx = 0, ry = lerp(0.05, 0, a), rz = 0;
     this.idleT += dt * motion; px += Math.sin(this.idleT * 0.9) * 0.0012 * (1 - a); py += Math.sin(this.idleT * 1.7) * 0.0018 * (1 - a * 0.8);
-    px += Math.cos(bob) * 0.0065 * amp; py -= Math.abs(Math.sin(bob)) * 0.009 * amp;
-    px += (-0.045 + Math.cos(bob) * 0.022) * sb; py += (-0.045 + Math.sin(bob * 2) * 0.014) * sb; pz += 0.035 * sb;
-    ry += (0.5 + Math.cos(bob) * 0.06) * sb; rx -= 0.2 * sb; rz += (0.16 + Math.sin(bob) * 0.05) * sb;
+    px += Math.cos(bob) * .0055 * amp; py -= (1-Math.cos(2*bob)) * .003 * amp;
+    px += (-.045+Math.cos(bob)*.019*motion)*sb; py += (-.045+Math.sin(bob*2)*.011*motion)*sb; pz += .035*sb;
+    ry += (.5+Math.cos(bob)*.052*motion)*sb; rx -= .2*sb; rz += (.16+Math.sin(bob)*.043*motion)*sb;
     const sw = 1 - a * (mdl.def.postZ!=null ? .9 : .75);
     px += this.swayX * sw; py += this.swayY * sw; ry += this.swayX * 1.5 * sw; rx -= this.swayY * 1.5 * sw; rz += this.swayX * 1.2 * sw;
-    py += clamp(-P.body.vel.y * 0.0035, -0.03, 0.03) * (1 - a);
-    if (P.crouching) { rz += 0.05 * (1 - a); py += 0.008 * (1 - a); }
+    this.airSway=motion ? damp(this.airSway,clamp(-P.body.vel.y*.0035,-.03,.03),18,dt) : 0;
+    const low=P.crouchBlend*(1-a);
+    py+=this.airSway*(1-a)+.008*low;
+    rz+=.05*low;
     pz += this.kickZ; rx += this.kickR * (1 - a * 0.6); py += this.kickR * 0.03;
     const lower = 1 - smooth(this.drawK);
 

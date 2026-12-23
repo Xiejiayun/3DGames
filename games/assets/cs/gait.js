@@ -7,6 +7,15 @@ const normal=new T.Vector3(), face=new T.Vector3(0,0,1);
 
 export const stepLength = speed => .7+.174*clamp(speed-1.4,0,6.5);
 
+// Knees start bracing in the air. The eye begins its shorter dip on
+// contact. Both reach maximum compression and recover at the same time.
+const brace=.065, recover=.32;
+export function landingCompression(age,start,peak) {
+  if(age>=recover) return 0;
+  return age<brace ? T.MathUtils.lerp(start,peak,smoothstep(age,0,brace))
+    : peak*(1-smoothstep(age,brace,recover));
+}
+
 // One contact for sound, replay and outdoor tracks. Read the final pose
 // once, after movement, so aiming or tracing the same joints cannot add steps.
 export class FootContact {
@@ -185,8 +194,9 @@ class Leg {
     const step=u<=stance ? span-travel*u : -span*Math.cos(progress*Math.PI);
     const folded=low ? .16+.055*Math.cos(u*Math.PI)*pace
       : left ? T.MathUtils.lerp(.39,-.065,tuck) : T.MathUtils.lerp(-.42,-.09,tuck);
-    const forward=this.forward=T.MathUtils.lerp(step*pace,folded,kneel);
-    const toe=T.MathUtils.lerp(-.5*arc*(1-progress)*pace,left || low ? 0 : -.78*(1-tuck),kneel);
+    const forward=this.forward=T.MathUtils.lerp(step*pace*flight.direction,folded,kneel);
+    const rollOff=.5+(.5-progress)*flight.direction;
+    const toe=T.MathUtils.lerp(-.5*arc*rollOff*pace,left || low ? 0 : -.78*(1-tuck),kneel);
     const lift=low && kneel ? .025*arc*pace : (.105+.145*run)*arc**1.55*pace*(1-kneel);
     this.toe=toe;
     this.lift=lift;
@@ -250,6 +260,7 @@ export class Gait {
     this.sink=0;
     this.recovery=1;
     this.takeoff=0;
+    this.direction=1;
     for(const leg of this.legs) leg.forward=0;
   }
 
@@ -286,10 +297,9 @@ export class Gait {
     if(b.landed>2.5) {
       this.impact=.145*smoothstep(b.landed,2.5,11.5);
       this.recovery=0;
-    } else if(this.recovery<.32) this.recovery+=dt;
+    } else if(this.recovery<recover) this.recovery+=dt;
     else return;
-    const t=this.recovery;
-    this.compress=this.impact*(.28+.72*smoothstep(t,0,.065))*(1-smoothstep(t,.065,.32));
+    this.compress=landingCompression(this.recovery,.28*this.impact,this.impact);
   }
 
   get lean() { return .065*this.fold+.58*this.compress; }

@@ -25,7 +25,7 @@ import { exposedTorso, teammateBlocks } from '../games/assets/cs/perception.js';
 import { placeBars } from '../games/assets/cs/foe-bars.js';
 import { clipMuzzle, flashGain, SupportArm } from '../games/assets/cs/weapon-pose.js';
 import { CylinderGeometry, InstancedMesh, MeshBasicMaterial, Object3D, PerspectiveCamera, PointLight, Quaternion, Scene, Vector3 } from 'three';
-import { Gait, FootContact, stepLength } from '../games/assets/cs/gait.js';
+import { Gait, FootContact, landingCompression, stepLength } from '../games/assets/cs/gait.js';
 import { CoverPose } from '../games/assets/cs/cover-pose.js';
 import { watchFeet, recordFeet, replayFeet } from '../games/assets/cs/replay-feet.js';
 import { HitPose, hitTwist } from '../games/assets/cs/hit-pose.js';
@@ -4489,6 +4489,67 @@ test('transferring support avoids locked knees without changing the planted foot
     const forward=gait.legs[0].forward;
     gait.pose(Math.PI*speed*dt/stride,speed);
     assert.ok(Math.abs(forward-gait.legs[0].forward-speed*dt)<1e-6);
+  }
+});
+
+test('landing compression begins at the current pose and eases out after the knee bend',()=>{
+  for(const start of [0,.028,.11]) {
+    const sample=t=>landingCompression(t,start,.1);
+    assert.equal(sample(0),start);
+    assert.equal(sample(.065),.1);
+    assert.equal(sample(.32),0);
+    assert.equal(sample(3),0);
+    for(const time of [0,.065,.32]) {
+      assert.ok(Math.abs(sample(time)-sample(time+1e-5))<1e-7);
+      assert.ok(Math.abs(sample(time)-sample(time-1e-5))<1e-7);
+    }
+  }
+});
+
+test('backward swing reverses foot travel while preserving contact order and leg length',()=>{
+  const pair=()=>[new Object3D(),new Object3D()];
+  const gait=new Gait(new Object3D(),new Object3D(),pair(),pair(),pair());
+  for(const speed of [1.9,3.2,5.1,6.2]) {
+    for(const direction of [1,.5,0,-.5,-1]) {
+      gait.direction=direction;
+      for(let foot=0;foot<2;foot++) {
+        const phase=foot*Math.PI;
+        gait.pose(phase,speed);
+        const leg=gait.legs[foot],front=leg.forward;
+        assert.ok(Math.abs(leg.y-.15)<1e-6);
+        gait.pose(phase+speed*Math.PI/stepLength(speed)/60,speed);
+        assert.ok(Math.abs(front-leg.forward-direction*speed/60)<1e-6);
+        assert.ok(Math.abs(leg.y-.15)<1e-6);
+        gait.pose(phase+1.5*Math.PI,speed);
+        assert.ok(leg.lift>.02 && leg.lower.rotation.x<0);
+      }
+    }
+  }
+  gait.reset();
+  assert.equal(gait.direction,1);
+});
+
+test('camera step height excludes overshoot on landing and includes actual ledges',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-10,-1,-10,10,0,10,{ground:true});
+  world.addBox(0,0,-2,4,.24,2);
+  for(const dt of [1/25,1/30,1/60,1/144,1/240]) {
+    const b={pos:new Vector3(),vel:new Vector3(),radius:.36,height:1.8,
+      onGround:false,step:.55,airStep:.34,snap:.42};
+    b.pos.set(-3,dt,0);b.vel.set(0,-6,0);
+    world.moveBody(b,dt);
+    assert.ok(b.onGround && b.landed>=6 && b.pos.y===0);
+    assert.equal(b.lift,0);
+    for(const walk of [true,false]) {
+      const y=walk?0:.08;
+      b.pos.set(-.36-dt,y,0);b.vel.set(2,walk?0:-1,0);b.onGround=walk;
+      world.moveBody(b,dt);
+      assert.ok(b.onGround && b.pos.y===.24);
+      assert.ok(Math.abs(b.lift-(.24-y))<1e-7);
+    }
+    b.pos.set(-.36+dt,.24,0);b.vel.set(-2,0,0);
+    world.moveBody(b,dt);
+    assert.equal(b.lift,-.24);
   }
 });
 

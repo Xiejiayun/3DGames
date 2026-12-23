@@ -9,6 +9,13 @@ import { mountBlade, poseBlade, slashArc } from './knife-pose.js';
 
 const {clamp,damp,smoothstep}=T.MathUtils;
 
+// Use the same stride for the eye, hands and third-person rig.
+// The camera is placed before the weapon runs, so read the coming phase
+// without advancing the body a second time when a grenade is released.
+function strideDelta(speed,dt) {
+  return speed*dt*Math.PI/stepLength(speed);
+}
+
 // The tape addresses joints in traversal order. Keep the same children
 // throughout a round, even while switching weapons or throwing from a slot.
 function equipment(rig,kit,rifle) {
@@ -66,8 +73,20 @@ export class PlayerPose {
 
   reset() {
     for(const rig of this.rigs.values()) rig.gait.reset();
-    this.phase=this.hip=0;
+    this.phase=this.hip=this.viewRate=0;
     this.fall=null;
+  }
+
+  viewPhase(dt) {
+    const p=this.player;
+    if(!dt) return p.bob;
+    const speed=p.body.onGround ? p.speed : 0;
+    const gap=this.phase+strideDelta(speed,dt)-p.bob;
+    // Ease through takeoff and landing. At a sprint the legs travel
+    // just under 16 radians per second, allowing a little catch-up.
+    const rate=clamp(gap/dt,-18,18);
+    this.viewRate+=clamp(rate-this.viewRate,-720*dt,720*dt);
+    return p.bob+this.viewRate*dt;
   }
 
   update(dt,kneel=Number(this.player.crouching)) {
@@ -92,7 +111,13 @@ export class PlayerPose {
     const way=ahead<-.25*speed ? -1 : 1;
     const angle=speed>.5 ? Math.atan2(-side*way,Math.abs(ahead)) : 0;
     this.hip=damp(this.hip,clamp(angle,-1.15,1.15),10,dt);
-    this.phase+=way*speed*dt*Math.PI/stepLength(speed);
+    // Keep alternating feet through a turn. Reverse the direction of
+    // the swing instead of rewinding the half-step already in progress.
+    if(dt>0 && speed>0) {
+      const gait=rig.gait;
+      gait.direction=gait.takeoff>.5 ? damp(gait.direction,way,20,dt) : way;
+    }
+    this.phase+=strideDelta(speed,dt);
     const m=this.motion;
     m.walk=this.phase;
     m.hip=this.hip;

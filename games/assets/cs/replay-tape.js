@@ -1,4 +1,5 @@
 import { Quaternion } from 'three';
+import { insertEffect } from './effect-time.js';
 import { replayGrips, replayReloads } from './replay-grip.js';
 import { HitSamples, replayHits } from './replay-hits.js';
 import { watchFeet, recordFeet, replayFeet } from './replay-feet.js';
@@ -328,24 +329,24 @@ export class ReplayTape extends ReplayTrack {
     if(this.events.length>1536) this.events.shift();
   }
 
-  sound(time,kind,pos,local,value,amount,foot) {
+  sound(time,kind,pos,local,value,amount,foot,lag=0) {
     if(!this.recording) return;
     if(kind==='reload' && local) this.reloadAt=time;
     // Keep frequent footsteps out of the hit-marker and tracer budget.
     time=this.cueTime(time);
     if(time==null) return;
     const {x,y,z}=pos;
-    this.sounds.push({time,kind,x,y,z,local,value,amount,foot});
+    insertEffect(this.sounds,{time:Math.max(0,time-lag),kind,x,y,z,local,value,amount,foot});
     if(this.sounds.length>2048) this.sounds.shift();
   }
 
-  surface(time,kind,poly,capacity) {
+  surface(time,kind,poly,capacity,lag=0) {
     if(!this.recording) return;
     time=this.cueTime(time);
     if(time==null) return;
     if(this.practice && kind==='prints') poly={...poly,time};
     const history=this.surfaces[kind];
-    history.push({time,poly});
+    insertEffect(history,{time:Math.max(0,time-lag),poly});
     // Retain enough marks to paint the first frame after the ring wraps.
     // Keep this separate from hit markers, even during sustained fire.
     while(history.length>capacity && (history[capacity].time<time-this.span-.5 || history.length>2048)) history.shift();

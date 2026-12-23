@@ -9,13 +9,13 @@ export class ReplayAudio {
     this.index=0;
     this.heard=new WeakSet();
     this.channel=null;
-    this.sound.capture=(kind,pos,value,amount,local=!pos,foot)=>{
+    this.sound.capture=(kind,pos,value,amount,local=!pos,foot,lag)=>{
       if(!tape.recording) return;
       // Only steps and landings originate at the feet. Weapon cues
       // provide their own contact point after the final stance update.
       const base=kind==='step' || kind==='land';
       const origin=pos || (base ? game.player.body.pos : game.player.eye);
-      tape.sound(game.time,kind,origin,local,value,amount,foot);
+      tape.sound(game.time,kind,origin,local,value,amount,foot,lag);
     };
   }
 

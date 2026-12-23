@@ -1876,8 +1876,14 @@ class SoundManager {
     this._nz(bus, { t: t + 0.07, dur: 0.16, type: 'bandpass', f0: 600, f1: 1900, q: 1.4, peak: 0.2, attack: 0.05 });
   }
 
-  bounce(pos, strength, mat) {
-    this.capture?.('bounce',pos,mat,strength);
+  // The speaker plays immediately. The tape can keep the earlier impact
+  // time within the display frame, even for two simultaneous throws.
+  contactCue(kind,pos,lag,mat,strength) {
+    this.capture?.(kind,pos,mat,strength,false,undefined,lag);
+  }
+
+  bounce(pos, strength, mat, lag) {
+    this.contactCue('bounce',pos,lag,mat,strength);
     if (!this.ready) return;
     const sp = this._sp(pos, 9), t = this.ctx.currentTime, bus = this._bus(sp, 0.12), k = clamp(strength, 0.1, 1);
     if (mat==='wet' || mat==='snow') {
@@ -1911,8 +1917,8 @@ class SoundManager {
     }
   }
 
-  smokeHiss(pos) {
-    this.capture?.('smoke',pos);
+  smokeHiss(pos,lag) {
+    this.contactCue('smoke',pos,lag);
     if (!this.ready) return;
     const sp = this._sp(pos, 12), t = this.ctx.currentTime, bus = this._bus(sp, 0.1);
     this._nz(bus, { t, dur: 0.07, type: 'bandpass', f0: 1500, q: 2, peak: 0.6 });
@@ -5949,7 +5955,7 @@ class Effects {
     this.detonations=new Detonations(scene,game.reduceMotion,this.sparkPts.material.map);
     for(const kind of Object.keys(game.replay.tape.surfaces)) {
       const layer=this[kind];
-      layer.onMark=poly=>game.replay.tape.surface(game.time,kind,poly,layer.capacity);
+      layer.onMark=(poly,lag)=>game.replay.tape.surface(game.time,kind,poly,layer.capacity,lag);
     }
     this.lights = [];
     for (let i = 0; i < 2; i++) {
@@ -6032,6 +6038,11 @@ class Effects {
     this.scratches.scratch(this.game.world,hit,point,camera.quaternion);
     if(!this.game.reduceMotion.matches) this.fragments.hit(this.game.world,this.surfaceTime,x,y,z,nx,ny,nz,mat,true);
     this.game.sound.knifeHit(mat,point,true);
+  }
+  groundBounce(x,z,vx,vz,strength,coat,lag) {
+    const {map,world}=this.game;
+    const room=coat==='wet' ? outdoorRoom(map,x,z) : 0;
+    this.fragments.bounce(world,this.surfaceTime,x,z,vx,vz,strength,coat,room,lag);
   }
   exit(x,y,z,face,dx,dy,dz,end) {
     const w=this.game.world;
@@ -7536,7 +7547,8 @@ class GrenadeSystem {
       remaining-=tick;
       const speed=Math.hypot(gr.vx,gr.vy,gr.vz)+20*tick;
       const count=Math.max(1,Math.ceil(speed*tick/this.R));
-      for (let i=0;i<count && !gr.rest && !gr.dead;i++) this.step(gr,tick/count,sample);
+      const lag=Math.max(0,remaining);
+      for (let i=0;i<count && !gr.rest && !gr.dead;i++) this.step(gr,tick/count,sample,lag);
       // Hold the contact point until the display step removes the item.
       // A slow frame can include several more ticks after water entry.
       if(gr.flight && (gr.flight.touched || gr.dead)) gr.flight.contact(gr,gr.age-remaining);
@@ -7547,7 +7559,7 @@ class GrenadeSystem {
     }
     gr.remainder=gr.rest || gr.dead ? 0 : Math.max(0,remaining);
   }
-  step(gr, dt, sample) {
+  step(gr, dt, sample, lag=0) {
     const g = this.game, W = g.world, R = this.R;
     if (gr.rest) return;
     gr.x += gr.vx * dt; gr.y += (gr.vy-10*dt)*dt; gr.z += gr.vz * dt; gr.vy -= 20 * dt;
@@ -7584,8 +7596,9 @@ class GrenadeSystem {
         gr.flight?.bounce(gr);
         const mat=c.col.ground && c.ny>.999 && g.map
           ? g.map.surfaceMaterial(c.col,gr.x,gr.y-R,gr.z) : c.col.mat;
-        g.sound.bounce(_v4.set(gr.x,gr.y,gr.z),-vn/9,mat);
+        g.sound.bounce(_v4.set(gr.x,gr.y,gr.z),-vn/9,mat,lag);
         if (!gr.landed) { gr.landed = true; if (!gr.owner) g.enemies.hearNoise(_v4, CFG.noise.clink, 'clink'); }
+        if(mat==='wet' || mat==='snow') g.fx.groundBounce(gr.x,gr.z,tx,tz,-vn/9,mat,lag);
       } else if (c.ny > 0.6 && Math.hypot(gr.vx, gr.vz) < 0.35) {
         gr.vx = gr.vy = gr.vz = 0; gr.rest = true; gr.sx = gr.sy = gr.sz = 0; gr.landed = true;
         gr.support=c.col; gr.supportHeight=c.col.maxY;
@@ -7614,7 +7627,7 @@ class GrenadeSystem {
     gr.popped = true; gr.life = gr.smokeLife ?? SMOKE.life;
     if(gr.flight) gr.flight.opened=gr.age-firstStep;
     const cloud = { x: gr.x, y: gr.y, z: gr.z, cy: gr.y, age: 0, life: gr.life, r: 0, src: gr, firstStep };
-    gr.cloud = cloud; this.clouds.push(cloud); this.game.sound.smokeHiss(_v4.set(gr.x, gr.y, gr.z));
+    gr.cloud = cloud; this.clouds.push(cloud); this.game.sound.smokeHiss(_v4.set(gr.x, gr.y, gr.z),firstStep);
   }
   blocks(ax, ay, az, bx, by, bz) {
     return smokeBlocks(this.clouds,ax,ay,az,bx,by,bz);

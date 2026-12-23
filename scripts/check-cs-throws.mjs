@@ -229,8 +229,35 @@ export async function checkFlightReplay(page) {
       const scene=r.world;
       const expected=map.surfaceMaterial(w.cols[0],0,0,0);
       check(t.sounds.some(c=>c.kind==='bounce' && c.value===expected && c.amount>0),'Bounce surface audio');
+      check(t.sounds.every((c,i)=>!i || c.time>=t.sounds[i-1].time),'Unsorted contact audio');
+      const spray=t.surfaces.fragments.filter(c=>c.poly.kick);
+      const cues=t.sounds.filter(c=>c.kind==='bounce');
+      let coated=0;
+      for(const [gr,launch] of [[first,.4],[smoke,.4],[third,1.1]]) {
+        for(const b of gr.flight.bounces) {
+          const same=c=>Math.abs(launch+b.age-c.time)<1e-7;
+          const cue=cues.find(c=>same(c) && Math.hypot(c.x-b.x,c.y-b.y,c.z-b.z)<1e-6);
+          check(cue,'Bounce sound off the flight clock');
+          if(cue.value==='wet' || cue.value==='snow') {
+            check(spray.some(c=>same(c) && c.poly.coat===cue.value &&
+              Math.hypot(c.poly.points[0]-b.x,c.poly.points[2]-b.z)<1e-5),'Missing bounce spray');
+            coated++;
+          }
+        }
+      }
+      check(spray.length===coated,'Extra landing effects');
+      check(t.sounds.some(c=>c.kind==='smoke' && Math.abs(c.time-.4-smoke.flight.opened)<1e-7),'Smoke hiss time');
       let checks=0;
       const update=()=>{g.dirty=true;r.update(performance.now(),'low');};
+      if(coated) {
+        const fx=scene.surfaces.fragments;
+        const stamp=spray[0].time;
+        r.seek(stamp+.05);update();
+        check(fx.dust.visible,'Missing contact on replay');
+        r.seek(stamp-.001);update();
+        check(!fx.mesh.visible && !fx.dust.visible && !fx.rings.visible,'Premature contact on rewind');
+        r.seek(0);
+      }
       const selected=gr=>{
         update();
         check(scene.projectile?.flight===gr.flight && scene.following,'Wrong flight at '+r.offset);
@@ -281,7 +308,7 @@ export async function checkFlightReplay(page) {
       check(!scene.projectile && !r.orbit.throws && r.orbit.enabled,'Return to follow camera');
       $('back').click();
       check(!r.world && !r.throws && !r.activeMark && r.panel.hidden,'Flight teardown');
-      return {checks,bounces:first.flight.bounces.length};
+      return {checks,bounces:first.flight.bounces.length,coated};
     } finally {
       r.close();
       g.world=map.world=world;g.state='paused';g.toMenu();g.setMode(mode);

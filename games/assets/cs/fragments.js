@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { insertEffect } from './effect-time.js';
 import { movePuff, placePuff } from './particles.js';
 import { advanceSparks, sampleSpark, billboards, addSprite, upload, showSprites, Hz, step } from './particle-batch.js';
 
@@ -22,12 +23,13 @@ function clearEdge(world,p) {
   }
 }
 
-// Exit fragments use a local sequence. Adding them must not draw from
-// the stream used for the next recoil kick, damage effects or shot.
+// Exits and throwable contacts use local sequences. Adding them must not
+// draw from the stream used for the next recoil kick, damage or shot.
 function strike(world,x,y,z,nx,ny,nz,mat,blade,{delay=0,exit,spray}={}) {
-  let seed=exit?.seed;
-  const rand=(a,b)=>a+(b-a)*(exit ? (seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296 : Math.random());
-  const metal=mat==='metal',wood=mat==='wood',n=blade || exit ? (metal?5:3) : (metal?9:5);
+  let seed=exit?.seed??spray?.seed;
+  const rand=(a,b)=>a+(b-a)*(seed!=null ? (seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296 : Math.random());
+  const metal=mat==='metal',wood=mat==='wood',kick=spray?.kick;
+  const n=kick ? 2+Math.round(5*kick) : blade || exit ? (metal?5:3) : (metal?9:5);
   const pos=new Float32Array(n*3),vel=new Float32Array(n*3);
   const life=new Float32Array(n),tone=new Float32Array(n);
   const source={x:x+nx*.004,y:y+ny*.004,z:z+nz*.004};
@@ -57,6 +59,11 @@ function strike(world,x,y,z,nx,ny,nz,mat,blade,{delay=0,exit,spray}={}) {
       vel[k]=vx*spread+spray.dx*drift;
       vel[k+1]=wet ? .78+.23*sp+.09*vy : .59+.13*sp+.041*vy;
       vel[k+2]=vz*spread+spray.dz*drift;
+      if(kick) {
+        vel[k]*=kick;
+        vel[k+1]*=kick;
+        vel[k+2]*=kick;
+      }
       life[i]=wet ? .34+.13*life[i] : .38+.26*life[i];
     }
     max=Math.max(max,life[i]);
@@ -68,7 +75,8 @@ function strike(world,x,y,z,nx,ny,nz,mat,blade,{delay=0,exit,spray}={}) {
     poly.coat=spray.coat;
     poly.metal=false;
     poly.stops=new Float32Array(n).fill(Infinity);
-    if(wet) poly.ripple=Math.min(.37,spray.room-.01);
+    if(kick) poly.kick=kick;
+    if(wet) poly.ripple=Math.max(0,Math.min(.37*(kick??1),spray.room-.01));
   }
   let dust=null;
   if(!blade && !exit) {
@@ -76,16 +84,22 @@ function strike(world,x,y,z,nx,ny,nz,mat,blade,{delay=0,exit,spray}={}) {
     if(spray) {
       duration=wet ? .29+.23*duration : .31+.6*duration;
       size*=wet ? .55 : .93;
+      if(kick) {
+        duration=Math.max(max,duration*(.55+.45*kick));
+        size*=.72*kick;
+      }
     }
-    const cloud=poly.cloud={duration,size,rotation:Math.random()*tau,
+    const cloud=poly.cloud={duration,size,rotation:rand(0,tau),
       points:new Float32Array((Math.ceil(duration*Hz)+1)*3)};
-    const p=new T.Vector3(source.x+nx*.096,source.y+ny*.096,source.z+nz*.096);
+    const lift=.096*(kick??1);
+    const p=new T.Vector3(source.x+nx*lift,source.y+ny*lift,source.z+nz*lift);
     placePuff(world,source,p);
     p.toArray(cloud.points);
     dust={p,vx:nx*.9,vy:ny*.9+.25,vz:nz*.9};
     if(spray) {
       dust.vx=spray.dx*.52; dust.vz=spray.dz*.52;
       dust.vy=wet ? .57 : .91;
+      if(kick) { dust.vx*=kick;dust.vy*=kick;dust.vz*=kick; }
     }
   }
   return {poly,pos,vel,dust,tick:0};
@@ -171,14 +185,25 @@ export class ImpactFragments {
 
   hit(world,time,x,y,z,nx,ny,nz,mat,blade,options) {
     const state=strike(world,x,y,z,nx,ny,nz,mat,blade,options);
-    if(this.history.length===capacity) {
+    const lag=options?.lag??0;
+    state.time=Math.max(0,time-lag);
+    insertEffect(this.history,state);
+    if(this.history.length>capacity) {
       // The tape can still seek between the previous draw and eviction.
       const old=this.history.shift();
       simulate(world,old,ageAt(time,old.time+old.poly.delay));
     }
-    state.time=time;
-    this.history.push(state);
-    this.onMark?.(state.poly);
+    this.onMark?.(state.poly,lag);
+  }
+
+  bounce(world,time,x,z,vx,vz,strength,coat,room,lag=0) {
+    // Vertical speed sets the size. Tangential speed carries drops down
+    // the path of a skipping grenade, with almost no drift on a drop.
+    const kick=Math.min(1,Math.sqrt(strength*.8));
+    const speed=Math.max(15,Math.hypot(vx,vz));
+    const seed=Math.round((time-lag)*1e5)^Math.round(x*7393+z*1789);
+    const spray={coat,room,dx:vx/speed,dz:vz/speed,kick,seed};
+    this.hit(world,time,x,0,z,0,1,0,'concrete',false,{spray,lag});
   }
 
   exit(world,time,x,y,z,face,dx,dy,dz,delay) {
@@ -204,7 +229,7 @@ export class ImpactFragments {
   draw(poly,age,world) {
     const frame=age*Hz,tick=Math.max(0,Math.ceil(frame)-1),k=frame-tick;
     const {mesh,motion}=this,{cloud,wood,metal,life,tone,coat}=poly;
-    const wet=coat==='wet';
+    const wet=coat==='wet',kick=poly.kick??1;
     if(!motion.matches && poly.ripple>.035 && age>0 && age<.36) {
       const {rings}=this;
       const u=age/.36,r=poly.ripple*u*(2-u);
@@ -212,7 +237,7 @@ export class ImpactFragments {
         const radius=r*(i ? .66 : 1);
         matrix.makeScale(radius,1,radius).setPosition(poly.points[0],.006,poly.points[2]);
         rings.setMatrixAt(rings.count,matrix);
-        rings.geometry.attributes.color.setXYZW(rings.count++,.4,.74,1,(i ? .42 : .76)*(1-u));
+        rings.geometry.attributes.color.setXYZW(rings.count++,.4,.74,1,(i ? .42 : .76)*(1-u)*kick);
       }
     }
     if(!motion.matches || metal) for(let i=0;i<poly.n;i++) {
@@ -256,7 +281,7 @@ export class ImpactFragments {
           rgb.setHex(wood?0xcb965d:0xb4b3ae).multiplyScalar(.65+.6*v);
         }
       }
-      size.multiplyScalar(Math.min(1,age*80,fade*4)*(metal ? 1 : .72+.45*v));
+      size.multiplyScalar(Math.min(1,age*80,fade*4)*(metal ? 1 : .72+.45*v)*kick);
       // Keep the whole rotating shard outside nearby cover. The longest
       // irregular tip is 1.08 local units. Allow for sloped surfaces too.
       const radius=Math.max(size.x,size.y,size.z)*1.25;
@@ -273,10 +298,10 @@ export class ImpactFragments {
     if(!cloud || age>=cloud.duration) return;
     at.fromArray(cloud.points,tick*3).lerp(b.fromArray(cloud.points,tick*3+3),k);
     const u=age/cloud.duration;
-    const width=.16+(cloud.size-.16)*(1-(1-u)**2);
+    const width=.16*kick+(cloud.size-.16*kick)*(1-(1-u)**2);
     rgb.setHex(wet?0x92cbeb:coat==='snow'?0xe0f4ff:wood?0x8b7355:0x8a8f94);
     const alpha=(motion.matches ? .16 : wet ? .27 : coat ? .46 : .3)*Math.min(1,u/.08,(1-u)/.55);
-    addSprite(this.dust,world,at,width,cloud.rotation,alpha,rgb);
+    addSprite(this.dust,world,at,width,cloud.rotation,alpha*kick,rgb);
   }
 
   seek(history,time,world,eye,clouds) {

@@ -2813,6 +2813,74 @@ test('impact tracks preserve thin-panel rebounds, facets and dust while seeking 
   copy.dispose();layer.dispose();
 });
 
+test('thrown ground contacts kick up material by speed without consuming gun randomness',t=>{
+  const world=new PhysicsWorld(),motion={matches:false},fx=new ImpactFragments(new Scene(),motion,null,null);
+  const view=fx.copyTo(new Scene()),tape=new ReplayTape();
+  world.addBox(-20,-1,-20,20,0,20,{ground:true});
+  world.addBox(.22,0,-1,.24,1,1);
+  tape.recording=true;
+  t.mock.method(Math,'random',()=>assert.fail('a bounce changed the next shot'));
+  const emit=(lag,force,coat,vx=10)=>{
+    fx.bounce(world,2,0,0,vx,0,force,coat,.22,lag);
+    return fx.history.find(s=>s.time===2-lag);
+  };
+  fx.onMark=(poly,lag)=>tape.surface(2,'fragments',poly,fx.capacity,lag);
+  const light=emit(.01,.15,'wet'),heavy=emit(.04,1,'wet'),snow=emit(.02,.6,'snow');
+  assert.ok(heavy.poly.kick>light.poly.kick && heavy.poly.n>light.poly.n);
+  assert.ok(heavy.poly.ripple>light.poly.ripple && heavy.poly.ripple<.22);
+  assert.equal(snow.poly.ripple,undefined);
+  const history=tape.surfaces.fragments,forward=heavy.vel.slice();
+  assert.deepEqual(fx.history.map(s=>s.time),[1.96,1.98,1.99]);
+  assert.deepEqual(history.map(s=>s.time),[1.96,1.98,1.99]);
+  const captures=[];
+  for(const time of [2,2.025,2.08,2.16,2.3,2.58,3]) {
+    fx.update(world,time);
+    captures.push([time,fragmentBuffer(fx),fx.rings.count]);
+  }
+  assert.ok(captures[1][1][0]>0 && captures[1][2]===4);
+  for(const [time,expected,rings] of captures.reverse()) {
+    view.seek(history,time,world);
+    assert.deepEqual(fragmentBuffer(view),expected);
+    assert.equal(view.rings.count,rings);
+  }
+  view.seek(history,1.959,world);
+  assert.deepEqual(fragmentBuffer(view),[0,0,0]);
+  view.seek(history,1.974,world);
+  assert.equal(view.rings.count,2);
+  motion.matches=true;
+  view.seek(history,2.03,world);
+  assert.ok(view.dust.visible && !view.mesh.visible && !view.rings.visible);
+  fx.reset();
+  const back=emit(.04,1,'wet',-10);
+  for(let i=0;i<back.poly.n*3;i+=3) assert.ok(back.vel[i]<forward[i]);
+  fx.dispose();view.dispose();
+});
+
+test('replay inserts bounces and smoke release before later cues from the same step',()=>{
+  const tape=new ReplayTape(),heard=[],point=new Vector3(2,0,5);
+  const sound={ready:true,ctx:{state:'running'},playback:()=>({
+    master:{disconnect(){}},setListener(){},
+    bounce(pos,k,mat){heard.push(mat);},smokeHiss(){heard.push('smoke');},shot(){heard.push('shot');},
+  })};
+  const audio=new ReplayAudio({time:17,sound},tape),view={position:new Vector3(),rotation:{y:0}};
+  tape.recording=true;
+  tape.practice={started:true,elapsed:4};
+  sound.capture('shot',point,'ar');
+  sound.capture('bounce',point,'metal',.1,false,undefined,.012);
+  sound.capture('bounce',point,'wet',.9,false,undefined,.032);
+  sound.capture('smoke',point,undefined,undefined,false,undefined,.032);
+  assert.deepEqual(tape.sounds.map(c=>c.time),[3.968,3.968,3.988,4]);
+  tape.recording=false;
+  audio.seek(3.96);audio.advance(3.9679,view,false);
+  assert.equal(heard.length,0);
+  audio.advance(3.968,view,false);audio.advance(3.968,view,false);
+  assert.deepEqual(heard,['wet','smoke']);
+  audio.advance(4,view,false);
+  assert.deepEqual(heard,['wet','smoke','metal','shot']);
+  audio.seek(3.988);audio.advance(3.988,view,false);
+  assert.equal(heard.at(-1),'metal');
+});
+
 test('weather spray follows the shot, settles on contact and rewinds without rerolling recoil',t=>{
   const w=new PhysicsWorld(),motion={matches:false},live=new ImpactFragments(new Scene(),motion,null,null);
   const copy=live.copyTo(new Scene());

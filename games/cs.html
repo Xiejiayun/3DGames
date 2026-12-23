@@ -2171,6 +2171,7 @@ const I18N = {
     'combat.legend': 'HP lost after armor · × hits', 'combat.partial': 'HP × hits · Earlier records unavailable',
     'combat.jump': 'Review the latest recorded hit · {name}',
     'board.squad': 'Player', 'board.kills': 'Kills', 'board.assists': 'Ast', 'board.deaths': 'Deaths', 'board.held': 'Held',
+    'board.review': 'Select a highlighted rival to replay your last recorded exchange.',
     'board.home': 'Your squad', 'board.away': 'Rivals',
     'board.rule': 'Assist with 20 damage in the 6s before a teammate scores a kill.',
     'signal.stats': 'On point {seconds}s · {deaths} deaths · ${cash} earned on point',
@@ -2529,6 +2530,7 @@ const I18N = {
     'combat.legend': '护甲减伤后实际扣除的 HP · × 次数', 'combat.partial': 'HP × 次数 · 缺少早期记录',
     'combat.jump': '回看最近有记录的交手 · {name}',
     'board.squad': '队员', 'board.kills': '击倒', 'board.assists': '助攻', 'board.deaths': '阵亡', 'board.held': '守点',
+    'board.review': '选择带播放标记的对手，回看最近一次有录像的交手。',
     'board.home': '我方', 'board.away': '对方',
     'board.rule': '队友击倒对手前 6 秒内，累计造成至少 20 点伤害记一次助攻。',
     'signal.stats': '个人守点 {seconds} 秒 · 阵亡 {deaths} 次 · 守点奖励 ${cash}',
@@ -9046,7 +9048,7 @@ class UIManager {
     this.el.end.classList.toggle('show-board',open);
     if(!open) board.replaceChildren();
     else if(g.rangeMode) g.range.report(board);
-    else if(g.signalMode) g.signal.board.render(board,tr);
+    else if(g.signalMode) g.signal.board.render(board,tr,g.replay);
     else g.combat.render(board,g,tr);
     this.el.end.querySelector('.end-body').scrollTop=0;
   }

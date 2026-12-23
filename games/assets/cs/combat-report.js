@@ -26,6 +26,17 @@ export function reviewContacts(tape) {
   return reviewTargets(tape,'opponent');
 }
 
+export function reviewButton(replay,target,name,tr) {
+  const button=document.createElement('button');
+  button.type='button';
+  button.dataset.opponent=target.event.opponent;
+  button.title=tr('combat.jump',{name});
+  button.setAttribute('aria-label',button.title);
+  button.setAttribute('aria-controls','replay');
+  button.addEventListener('click',()=>replay.open(target));
+  return button;
+}
+
 export class CombatReport {
   constructor(size,stage) {
     this.rows=new Map();
@@ -101,16 +112,7 @@ export class CombatReport {
       damage(row,dealt,hits);damage(row,taken,wounds);
       sum.dealt+=dealt;sum.hits+=hits;sum.taken+=taken;sum.wounds+=wounds;
       const action=row.insertCell(),target=targets.get(slot);
-      if(target) {
-        const button=document.createElement('button');
-        button.type='button';
-        button.dataset.opponent=slot;
-        button.title=tr('combat.jump',{name});
-        button.setAttribute('aria-label',button.title);
-        button.setAttribute('aria-controls','replay');
-        button.addEventListener('click',()=>game.replay.open(target));
-        action.append(button);
-      }
+      if(target) action.append(reviewButton(game.replay,target,name,tr));
     }
     const footer=table.createTFoot().insertRow();
     title(footer,'row',tr('combat.total'));

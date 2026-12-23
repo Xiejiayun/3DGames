@@ -1,3 +1,5 @@
+import { reviewButton, reviewContacts } from './combat-report.js';
+
 // The six roster slots survive respawns. Store references to slots, not
 // localised display names. A new match always starts with an empty ledger.
 export class SignalBoard {
@@ -55,8 +57,8 @@ export class SignalBoard {
     }
   }
 
-  render(container,translate) {
-    const tr=translate;
+  render(container,tr,replay=null) {
+    const targets=replay && reviewContacts(replay.tape);
     const table=document.createElement('table');
     table.setAttribute('aria-label',tr('signal.board'));
     const head=table.createTHead().insertRow();
@@ -78,7 +80,15 @@ export class SignalBoard {
         label.scope='row';
         const badge=document.createElement('span');
         badge.textContent=(mine?this.side:who.faction).toUpperCase();
-        label.append(badge,mine?tr('you'):who.name);
+        // During play the map shows the same table without replay controls.
+        const target=team==='away' && targets?.get(who.idx);
+        if(target) {
+          const button=reviewButton(replay,target,who.name,tr);
+          button.className='duel-review';
+          button.append(badge,who.name);
+          label.append(button);
+          if(!table.caption) table.createCaption().textContent=tr('board.review');
+        } else label.append(badge,mine?tr('you'):who.name);
         line.append(label);
         for(const n of [row.kills,row.assists,row.deaths]) line.insertCell().textContent=String(n);
         const clock=line.insertCell(), sec=Math.floor(row.held+1e-7);

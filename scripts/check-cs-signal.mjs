@@ -88,7 +88,7 @@ export async function checkSignal(page) {
     const paths=[], games=[], cues=[], pushing=new Set();
     const originalCue=g.sound.beacon;
     const oldBest=JSON.stringify(g.best);
-    let seed=305;
+    let seed=305,reviews=0;
     // Isolate regrouping from random engagements. Walk the real slopes
     // from each reinforcement point, then check both lines of fire.
     const formations=[];
@@ -196,6 +196,7 @@ export async function checkSignal(page) {
           i.keyDown({code:'Tab',preventDefault(){}}); g.ui.update(.016);
           check(!document.querySelector('#route-sheet').hidden && document.querySelectorAll('#help-mission li').length===3,'missing signal itinerary');
           check(document.querySelectorAll('#help-board tbody tr').length===6,'missing team roster');
+          check(!document.querySelector('#help-board button'),'live roster linked to a replay');
           const toggle=document.querySelector('#guide-switch');
           check(!toggle.hidden && g.rescue.sheetPins.length===2,'missing beacon navigation');
           press('KeyQ');g.ui.update(.016);
@@ -265,6 +266,22 @@ export async function checkSignal(page) {
           document.querySelector('#btn-board').click();
           check(document.querySelectorAll('#end-board tbody tr').length===6 && !document.querySelector('#end-board').hidden,'result roster missing');
           check(+document.querySelector('#end-board tr.local td').textContent===g.stats.kills,'wrong player');
+          const review=g.replay, end=document.querySelector('#end-board');
+          const jumps=end.querySelectorAll('button[data-opponent]');
+          check(!end.querySelector('tbody[data-team="home"] button'),'ally shares opponent slot');
+          const before=seed;
+          for(const slot of Array.from(jumps,button=>Number(button.dataset.opponent))) {
+            const find=()=>end.querySelector('[data-opponent="'+slot+'"]');
+            find().click();
+            const event=review.selected;
+            check(g.state==='replay' && !review.playing && event?.opponent===slot &&
+              event.name===g.enemies.list[slot].name,'wrong signal opponent');
+            check(Math.abs(review.track.startTime+review.offset-event.time)<1e-6,'wrong signal recording');
+            review.close();
+            check(!end.hidden && document.activeElement===find(),'lost roster position');
+            reviews++;
+          }
+          seed=before;
           document.querySelector('#btn-board').click();
           check(document.querySelector('#end-board').hidden,'did not restore match summary');
           games.push({key:map.key,faction,score:[r.home,r.away],seconds:Math.round(r.elapsed),returns:m.deaths});
@@ -298,6 +315,7 @@ export async function checkSignal(page) {
         }
       }
       check(pushing.has('home') && pushing.has('away'),'no advance between bursts');
+      check(reviews>0,'no recorded signal exchanges');
       check(JSON.stringify(g.best)===oldBest,'overwrote classic record');
       g.setFaction('ct'); await g.setSite('pier'); g.setMode('classic');
     } finally {

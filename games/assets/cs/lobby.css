@@ -588,7 +588,15 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
   background:var(--team);width:calc(var(--held)*.85);opacity:.72}
 #end.show-board :is(.stats,.end-note,.end-next,#medals){display:none}
 #end.show-board:has(.combat-report) .end-summary{display:none}
-.match-board .combat-report caption{font:600 12px/1.45 var(--font);color:#b6c4d4;text-align:left;padding:4px 0 10px}
+.match-board caption{font:600 12px/1.45 var(--font);color:#b6c4d4;text-align:left;padding:4px 0 10px}
+.match-board th:has(.duel-review){padding-block:1px}
+.duel-review{display:flex;align-items:center;min-height:44px;padding:0 5px 0 0;width:100%;
+  border:1px solid #ffac9559;border-radius:5px;background:#ffac9510;color:#fff;cursor:pointer;
+  font:inherit;text-align:left}
+.duel-review span{margin-left:4px}
+.duel-review::after{content:"";margin-left:auto;transform:translateX(2px);border:5px solid transparent;
+  border-left:7px solid var(--team);border-right:0}
+.duel-review:is(:hover,:focus-visible,[data-pad-focus]){background:#ffac9526;outline:2px solid var(--team);outline-offset:-2px}
 .combat-report thead{position:sticky;top:0;background:#111e2b;z-index:1}
 .combat-report small{display:block;font-size:11px;line-height:1.25;color:#b6c4d4}
 .combat-report th small{font-family:var(--font)}

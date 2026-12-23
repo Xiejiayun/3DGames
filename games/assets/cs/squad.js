@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { route } from './rescue.js';
+import { route, lengthFrom } from './rescue.js';
 import { atBeacon, SIGNAL_ROUTES, SIGNAL } from './signal-rules.js';
 import { inView, clearView, teammateBlocks } from './perception.js';
 import { recoverActor } from './vitals.js';
@@ -7,6 +7,7 @@ import { spaceTeam } from './spacing.js';
 import { STILL_FLASH } from './weapon-pose.js';
 import { HazardWatch, RETREAT_SPEED } from './blast-escape.js';
 
+const JOG=5.75, BURST_GAP=.12;
 const angle = (x,z) => Math.atan2(-x,-z);
 const delta = (a,b) => Math.atan2(Math.sin(a-b),Math.cos(a-b));
 const clamp = T.MathUtils.clamp;
@@ -56,6 +57,24 @@ function stationOffset(match,e) {
     if (g.world.walkableLink(point,p,.36,1.8)) return p;
   }
   return point.clone();
+}
+
+// The wings close the last stretch between bursts. Measure the walk
+// to the assigned spot, so a ramp on another floor does not trigger a rush.
+function approachPace(e,match,cruise,dx,dz,gap) {
+  const p=e.body.pos;
+  if(!e.slot || !e.body.onGround || match.round.owner===e.team ||
+     gap<=.025 || p.distanceToSquared(e.goal)>=21**2) return cruise;
+  const facing=(-Math.sin(e.yaw)*dx-Math.cos(e.yaw)*dz)/gap;
+  if(facing<=.35) return cruise;
+  const remaining=lengthFrom(p,e.path);
+  if(remaining>=21) return cruise;
+  // Leave a full interval between rounds at shooting pace. This also
+  // prevents a new acceleration on every shot in a three-round burst.
+  const ready=e.sees ? Math.max(e.react,e.shotT,e.reloadT) : 1;
+  const dash=T.MathUtils.lerp(JOG,8,T.MathUtils.smoothstep(ready,BURST_GAP,BURST_GAP+.15));
+  const push=T.MathUtils.smoothstep(facing,.35,.7)*T.MathUtils.smoothstep(21-remaining,0,3);
+  return T.MathUtils.lerp(cruise,dash,push);
 }
 
 export class Squad {
@@ -108,7 +127,7 @@ export class Squad {
       target:null,sees:false,senseT:0,react:0,alerted:false,kneel:false,kneelK:0,
       sightGoal:0,sightShift:0,
       yaw:s.yaw,faceYaw:s.yaw,aimPitch:0,look:0,aimK:0,hipYaw:0,burst:0,kick:0,
-      mag:e.magMax,reloadT:0,shotT:0,speedNow:0,path:[],repathT:0,stuckT:0,
+      mag:e.magMax,reloadT:0,shotT:0,speedNow:0,rushing:false,path:[],repathT:0,stuckT:0,
       listenUntil:0,listenYaw:s.yaw,listenStrength:0,shiftAt:0,passAt:0,pass:null,wing:null,
       dodge:null,
     });
@@ -328,8 +347,10 @@ export class Squad {
     let vx=0, vz=0;
     if (wp && !near) {
       const dx=wp.x-p.x, dz=wp.z-p.z, gap=Math.hypot(dx,dz);
-      let pace=dodge ? RETREAT_SPEED : e.sees ? 3.65 : 5.75;
-      if(follow && range>8) pace=8;
+      let pace=e.sees ? 3.65 : JOG;
+      if(dodge) pace=RETREAT_SPEED;
+      else if(!follow && !onPoint) pace=approachPace(e,m,pace,dx,dz,gap);
+      else if(follow && range>8) pace=8;
       else if(follow && !e.sees) pace=Math.max(pace,Math.min(9,(hero.speed||0)+.55));
       const speed=Math.min(pace,gap/Math.max(.001,dt));
       if (gap>.025) { vx=dx*speed/gap; vz=dz*speed/gap; }
@@ -382,6 +403,8 @@ export class Squad {
     const x=p.x,z=p.z;
     g.world.moveBody(b,dt);
     e.speedNow=Math.hypot(p.x-x,p.z-z)/Math.max(dt,.0001);
+    // Contact or a regroup order can also carry a walker above firing speed.
+    e.rushing=e.speedNow>6.2;
     if (!near && e.speedNow<.25) {
       e.stuckT+=dt;
       if (e.stuckT>.45) { e.wing=null; e.repathT=0; e.stuckT=0; }
@@ -446,7 +469,7 @@ export class Squad {
     this.hear(e.team,p,e.faction==='ct'?46:50,'shot');
     e.lastFire=g.time; e.kick=1; e.mag--; e.burst--;
     e.shotOrigin.copy(p);
-    e.shotT=e.burst>0?.12:.54+Math.random()*.52;
+    e.shotT=e.burst>0 ? BURST_GAP : .54+Math.random()*.52;
   }
 
   tick(e,dt) {
@@ -477,7 +500,7 @@ export class Squad {
       e.sightShift=shift+clamp((e.sightGoal??0)-shift,-1.5*dt,1.5*dt);
       const dy=q.y+targetHeight(e.target,e.sightShift)-(p.y+1.45-e.kneelK*.34);
       e.aimPitch=Math.atan2(dy,Math.max(.2,Math.hypot(q.x-p.x,q.z-p.z)));
-      if ((!e.dodge?.goal || e.speedNow<.5) && e.react<=0 && e.shotT<=0 && e.reloadT<=0 && e.mag>0 &&
+      if (!e.rushing && (!e.dodge?.goal || e.speedNow<.5) && e.react<=0 && e.shotT<=0 && e.reloadT<=0 && e.mag>0 &&
           Math.abs(delta(e.faceYaw,e.yaw))<.23 && clearShot(this.game,e,e.target,p,e.sightShift)) {
         if (this.blocked(e,e.target)) { if(!e.dodge?.goal) this.reposition(e); }
         else {

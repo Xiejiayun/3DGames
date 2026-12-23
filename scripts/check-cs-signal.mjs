@@ -85,7 +85,7 @@ export async function checkSignal(page) {
     const press = code => {
       for (const event of ['keydown','keyup']) document.dispatchEvent(new KeyboardEvent(event,{code}));
     };
-    const paths=[], games=[], cues=[];
+    const paths=[], games=[], cues=[], pushing=new Set();
     const originalCue=g.sound.beacon;
     const oldBest=JSON.stringify(g.best);
     let seed=305;
@@ -237,6 +237,11 @@ export async function checkSignal(page) {
               i.keys.clear(); i.fire=i.ads=true;
             }
             g.advancePlay(1/30);
+            for(const e of m.squad.actors) {
+              if(!e.alive || !e.rushing) continue;
+              check(e.lastFire<g.time,'shot during sprint');
+              if(e.slot && e.sees && !e.dodge?.goal) pushing.add(e.team);
+            }
             if (frame%30===0) {
               g.ui.update(1/30);
               check(m.squad.actors.every(e=>Number.isFinite(e.body.pos.length()) && e.body.pos.y>-2),'invalid actor position');
@@ -292,6 +297,7 @@ export async function checkSignal(page) {
           check(!m.field.root.visible && !m.allies.length && actors.every(e=>!e.group.parent),'squad leaked into lobby');
         }
       }
+      check(pushing.has('home') && pushing.has('away'),'no advance between bursts');
       check(JSON.stringify(g.best)===oldBest,'overwrote classic record');
       g.setFaction('ct'); await g.setSite('pier'); g.setMode('classic');
     } finally {

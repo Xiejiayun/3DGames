@@ -553,8 +553,8 @@ const Grenades=vm.runInNewContext(
 function signalRange() {
   const world=new PhysicsWorld();
   world.addBox(-30,-1,-30,30,0,30,{ground:true});
-  const game={time:5,world,grenades:{blocks:()=>false}};
-  const match={game,point:new Vector3(),active:true};
+  const game={time:5,world,map:{key:'pier',world,nav:{nodes:[]}},grenades:{blocks:()=>false}};
+  const match={game,point:new Vector3(),active:true,round:new SignalRound()};
   const squad=new Squad(match);
   const actor=(team,z)=>({
     team,alive:true,yaw:0,kneelK:0,shield:0,slot:1,goal:new Vector3(),rating:{reaction:.35},
@@ -921,6 +921,64 @@ test('fire discipline checks height, distance, stance and team membership',()=>{
     assert.ok(!blocked());
   }
   assert.ok(teammateBlocks([other],shooter,shooter.body.pos,1.6,aim));
+});
+
+test('signal wings close between bursts, slow for a shot and respect the order and walk distance',()=>{
+  for(const hz of [25,30,60,144]) {
+    const {game,match,squad,guard:e,mate,rival}=signalRange();
+    game.player=mate;mate.body.pos.set(5,0,0);
+    match.allies=[e];
+    rival.body.pos.z=-23;
+    match.point.z=-14;
+    e.goal.copy(match.point);
+    Object.assign(e,{group:{},stuckT:0,repathT:10,sees:true,target:rival,
+      shotT:0,reloadT:0,react:.4,senseT:3,mag:30,burst:3,flinch:0,
+      sinceHit:1,hp:100,maxHp:100,hpShow:0,animate(){},reloadTick(){}});
+    Object.assign(e.body,{vel:new Vector3(),step:.55,airStep:.2,snap:.45});
+    const move=()=>{
+      e.body.pos.set(0,0,0);
+      squad.move(e,1/hz);
+      return +e.speedNow.toFixed(3);
+    };
+    e.path=[new Vector3(0,0,-9),new Vector3(12,0,-9),e.goal];
+    assert.equal(move(),3.65,'long detour');
+    e.path=[e.goal];
+    e.slot=0;
+    assert.equal(move(),3.65,'support');
+    e.slot=1;e.yaw=Math.PI;
+    assert.equal(move(),3.65,'backpedal');
+    e.yaw=0;match.follow=true;
+    assert.equal(move(),3.65,'regroup');
+    match.follow=false;match.round.owner=e.team;
+    assert.equal(move(),3.65,'reinforce');
+    match.round.owner='away';
+    e.dodge={goal:e.goal};
+    assert.equal(move(),RETREAT_SPEED);
+    e.dodge=null;
+    assert.equal(move(),8,'attack');
+    e.react=.195;
+    assert.ok(Math.abs(move()-6.875)<.001,'smooth deceleration');
+    e.react=.4;
+    e.body.pos.set(0,0,0);
+    const shots=[];
+    squad.shoot=actor=>{
+      shots.push(actor.speedNow);
+      actor.shotT=--actor.burst>0 ? .12 : .65;
+    };
+    for(let i=0;i<hz;i++) {
+      game.time+=1/hz;
+      squad.tick(e,1/hz);
+      if(shots.length && shots.length<3) assert.ok(e.speedNow<5.751,'held pace within burst');
+    }
+    assert.deepEqual(shots.map(v=>+v.toFixed(2)),[5.75,5.75,5.75]);
+    assert.ok(e.rushing && e.speedNow>7.99,'resume after burst');
+    match.follow=true;
+    mate.body.pos.set(12,0,-15);
+    e.shotT=0;
+    squad.tick(e,1/hz);
+    assert.ok(e.rushing);
+    assert.equal(shots.length,3,'no sprinting shot on a long regroup');
+  }
 });
 
 test('two opposing signal routes can pass in a narrow aisle without crossing through each other',()=>{

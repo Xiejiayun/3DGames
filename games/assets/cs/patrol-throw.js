@@ -21,6 +21,7 @@ export class PatrolThrow extends ThrowArm {
     this.restTurn=new T.Quaternion().setFromUnitVectors(this.foreAxis,forward);
     this.forward=new T.Vector3();
     this.origin=new T.Vector3();
+    this.stowing=false;
   }
 
   // Let the elbow swing below the hand from the belt to the release.
@@ -43,7 +44,7 @@ export class PatrolThrow extends ThrowArm {
     // opponent must not steer an already chosen throw.
     this.forward.set(x-p.x,0,z-p.z).normalize();
     const start=this.launch(actor);
-    const job=actor.ai.throwJob(start.x,start.y,start.z,x,y,z);
+    const job=actor.ai.throwJob(start.x,start.y,start.z,x,y,z,actor.throwType);
     job.fromX=p.x;
     job.fromZ=p.z;
     return job;
@@ -59,6 +60,7 @@ export class PatrolThrow extends ThrowArm {
   }
 
   reset(rig) {
+    this.stowing=false;
     this.items.frag.visible=this.items.smoke.visible=false;
     this.show(rig,false);
   }
@@ -70,7 +72,11 @@ export class PatrolThrow extends ThrowArm {
       return;
     }
     this.show(rig,true);
-    const t=PATROL_THROW.duration-throwT, p=body.pos;
+    // If a teammate entered the blast area, return the same canister
+    // to the belt along the draw arc instead of faking a release.
+    const {duration,recovery}=PATROL_THROW;
+    const t=this.stowing ? (duration-recovery)*throwT/recovery : duration-throwT;
+    const p=body.pos;
     const inverse=this.frame(rig);
     const transfer=smoothstep(t,0,.1)*(1-smoothstep(t,.45,.6));
     const lift=smoothstep(t,.085,.225);
@@ -84,10 +90,10 @@ export class PatrolThrow extends ThrowArm {
     // retain the exact point used by physics, even if the feet move.
     hand.set(p.x+cs*side-sn*depth,p.y+1.08+.63*lift-.32*actor.kneelK,p.z-sn*side-cs*depth)
       .applyMatrix4(inverse).lerp(this.home,1-transfer);
-    if(actor.throwV) this.launch(actor);
+    if(actor.throwV || this.stowing) this.launch(actor);
     hand.lerp(end.copy(this.origin).applyMatrix4(inverse),cast);
     const item=this.items[throwType],wasHeld=item.visible;
-    item.visible=!!actor.throwV && t>=.078;
+    item.visible=(!!actor.throwV || this.stowing) && t>=.078;
     this.place(rig,game.world,item,hand,cast);
     return item.visible && !wasHeld ? item : null;
   }

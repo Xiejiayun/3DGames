@@ -1,6 +1,5 @@
 import * as T from 'three';
 import { BLAST, blastExposure } from './blast-warnings.js';
-import { SMOKE } from './smoke.js';
 
 // One instanced draw. Keep the dots in the world depth pass so a trace never
 // reveals a landing spot behind a wall or through the station floor.
@@ -16,7 +15,7 @@ export class ThrowGuide {
     this.last=new T.Vector3();
     this.cursor=new T.Vector3();
     this.end=new T.Vector3();
-    this.sample=(point,bounce=false,time)=>{
+    this.sample=(point,bounce=false)=>{
       if(point.dead) return;
       // Space regular dots along the path between physics samples. Always
       // terminate the segment at a bounce before starting the next arc.
@@ -24,11 +23,6 @@ export class ThrowGuide {
       const step=Math.max(.5,Math.min(.6,.015*this.last.distanceTo(this.eye)));
       const d=this.last.distanceTo(point);
       if (d>=step) this.dot(this.cursor.lerpVectors(this.last,point,step/d),1);
-      if(this.smoke) {
-        if(point.landed) this.opens=Math.min(this.opens,time);
-        // Mark the canister position when the cloud reaches full size.
-        if(time+1e-9>=this.opens+SMOKE.grow) return false;
-      }
     };
   }
 
@@ -52,12 +46,11 @@ export class ThrowGuide {
     const path=w.throwPath();
     mesh.count=0;
     this.smoke=w.current==='smoke';
-    this.opens=SMOKE.timeout;
     mesh.material.color.setHex(this.smoke?0x69e9ff:0xffca54);
     this.eye=g.camera.position;
     this.last.copy(path);
-    const duration=this.smoke ? SMOKE.timeout+SMOKE.grow : BLAST.frag.fuse;
-    const end=g.grenades.simulate(path.x,path.y,path.z,path.vx,path.vy,path.vz,duration,this.sample);
+    const end=g.grenades.destination(w.current,path.x,path.y,path.z,path.vx,path.vy,path.vz,this.sample);
+    this.opens=end.opens;
     this.end.copy(end);
     this.bounced=end.landed;
     if(!end.dead) this.dot(end,2.35);

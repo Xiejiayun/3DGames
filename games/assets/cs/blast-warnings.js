@@ -16,6 +16,18 @@ export function blastExposure(world,x,y,z,body,kneel=0,skipCol) {
   return (clear(.92)+clear(.76,-1)+clear(.76,1)+2*clear(.62)+2*clear(.42)+clear(.17))/8;
 }
 
+// Patrols weigh the same posture, distance and cover that a live blast
+// uses for damage and knockback. This also includes the thrower.
+export function actorBlast(world,x,y,z,actor,radius) {
+  if(!actor.alive || actor.shield>0) return null;
+  const {body,kneelK}=actor, p=body.pos;
+  const dx=p.x-x, dy=p.y+1-.26*kneelK-y, dz=p.z-z;
+  const distance=Math.hypot(dx,dy,dz);
+  if(distance>=radius) return null;
+  const exposure=blastExposure(world,x,y,z,body,kneelK);
+  return exposure ? {dx,dy,dz,distance,exposure} : null;
+}
+
 export function blastFlash(eye,forward,x,y,z) {
   const dx=x-eye.x,dy=y-eye.y,dz=z-eye.z,d=Math.hypot(dx,dy,dz);
   if(d>=16) return 0;

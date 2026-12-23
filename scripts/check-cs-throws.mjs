@@ -198,7 +198,10 @@ export async function checkPatrolThrows(page) {
     try {
       g.sound.init=()=>{};g.sound.ready=false;
       g.setMode('classic');
-      for(const [role,type,cancel] of [['rifle','frag',false],['rusher','smoke',true],['heavy','smoke',false]]) {
+      const cases=[['rifle','frag','release'],['rusher','smoke','evade'],['heavy','smoke','release'],
+        ['rifle','frag','stow'],['rifle','frag','shelter']];
+      for(const [role,type,action] of cases) {
+        const stow=action==='stow', cancel=stow || action==='evade';
         g.beginLevel(8,'new');g.state='playing';
         const level=g.map,original=level.world;
         try {
@@ -227,13 +230,31 @@ export async function checkPatrolThrows(page) {
           check(item.visible && arm.forearm.visible && !arm.ready.visible && rig.gun.visible &&
             rig.damageParts.includes(arm.forearm) && !rig.damageParts.includes(arm.ready),'Missing patrol gesture');
           check(stock()===1 && !g.grenades.list.length,'Early patrol debit');
-          if(cancel) {
+          let end;
+          if(action==='evade') {
             e.threat={px:2,py:.5,pz:-1};
-            e.startEvade();aborted++;
-          } else thrown++;
+            e.startEvade();
+            end=held+dt;
+          } else if(stow || action==='shelter') {
+            // A squadmate walks into the target area only after the draw.
+            // The second run has a solid partition between them and the blast.
+            ai.list.find(o=>o!==e && o.alive).body.pos.set(-5,0,-19);
+            if(!stow) world.addBox(-3,0,-29,-2.8,4,-9);
+          }
+          if(cancel) aborted++;
+          else thrown++;
           steps(15);
           const flight=g.grenades.list[0];
-          check(!item.visible && Boolean(flight)!==cancel && stock()===Number(cancel),'Patrol inventory mismatch');
+          check(item.visible===stow && Boolean(flight)!==cancel && stock()===Number(cancel),
+            'Patrol inventory mismatch '+[action,item.visible,Boolean(flight),stock(),arm.stowing,e.throwT]);
+          check((ai.nadeCool<2)===cancel,'Patrol retry timing');
+          if(type==='frag') check((e.sayT>0)===!cancel,'Frag call without a throw');
+          if(stow) {
+            check(arm.stowing && !e.throwV && !flight,'Patrol did not withdraw');
+            for(let j=0;j<16 && item.visible;j++) steps(1);
+            check(!item.visible && !g.grenades.list.length && stock()===1,'Patrol failed to stow');
+            end=g.time;
+          }
           if(flight) e.die({self:true,weapon:'P',zone:'body'});
           steps(26);
           check(rig.damageParts===arm.rest && arm.ready.visible && !arm.upper.visible,'Patrol sleeve not restored');
@@ -247,7 +268,7 @@ export async function checkPatrolThrows(page) {
             scene.showHazards(frame);
             return scene.items[type].find(m=>m.visible);
           };
-          const end=cancel?held+dt:release[0].time;
+          if(!cancel) end=release[0].time;
           check(Boolean(seek(end))!==cancel && !copy(item).visible,'Patrol release boundary');
           for(let time=end-.0001;time>=pin[0].time;time-=.005) {
             check(!seek(time) && copy(item).visible,'Incorrect patrol handoff');
@@ -274,6 +295,6 @@ export async function checkPatrolThrows(page) {
     }
     return {thrown,aborted,samples};
   });
-  assert.ok(result.thrown===2 && result.aborted===1 && result.samples>100,JSON.stringify(result));
+  assert.ok(result.thrown===3 && result.aborted===2 && result.samples>200,JSON.stringify(result));
   return result;
 }

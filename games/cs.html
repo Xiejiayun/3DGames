@@ -1181,7 +1181,7 @@ import { PlayerPose } from './assets/cs/player-pose.js';
 import { movePlayer, Recoil, recoverSpread } from './assets/cs/handling.js';
 import { CameraSettings } from './assets/cs/camera-settings.js';
 import { Reticle } from './assets/cs/reticle.js';
-import { BLAST, BlastIndicators, blastExposure, blastFlash, blastGlow } from './assets/cs/blast-warnings.js';
+import { BLAST, BlastIndicators, blastExposure, actorBlast, blastFlash, blastGlow } from './assets/cs/blast-warnings.js';
 import { clearLights, lightBlast, lightMuzzle, MUZZLE_TIME, PLAYER_FLASH_TIME, playerFlash, transmission } from './assets/cs/combat-lights.js';
 import { DamageCues, setupVignette } from './assets/cs/damage-cues.js';
 import { ClassicSearch } from './assets/cs/search.js';
@@ -7148,12 +7148,23 @@ class GrenadeSystem {
       }
     }
   }
-  simulate(x, y, z, vx, vy, vz, secs = 3, sample) {
+  simulate(x, y, z, vx, vy, vz, secs = BLAST.frag.fuse, sample) {
     const gr = this.ghost || (this.ghost = { ghost: true, type: 'frag' });
     gr.x = x; gr.y = y; gr.z = z; gr.vx = vx; gr.vy = vy; gr.vz = vz; gr.rest = false; gr.dead = false;
-    gr.remainder=0; gr.landed=false;
+    gr.remainder=0; gr.landed=false; gr.opens=SMOKE.timeout;
     this.advance(gr,secs,sample);
     return gr;
+  }
+  // Share the end of the arc between the player's dots and the patrol's
+  // decision. Bounces give exact contact points, only full ticks give time.
+  destination(type,x,y,z,vx,vy,vz,sample) {
+    if(type!=='smoke') return this.simulate(x,y,z,vx,vy,vz,BLAST.frag.fuse,sample);
+    return this.simulate(x,y,z,vx,vy,vz,SMOKE.timeout+SMOKE.grow,(point,bounce,time)=>{
+      sample?.(point,bounce,time);
+      if(bounce) return;
+      if(point.landed || point.rest) point.opens=Math.min(point.opens,time);
+      return time+1e-9<point.opens+SMOKE.grow;
+    });
   }
   pop(gr, firstStep) {
     gr.popped = true; gr.life = SMOKE.life;
@@ -7189,11 +7200,9 @@ class GrenadeSystem {
     }
     const RE = o.re;
     for (const e of g.enemies.list) {
-      if (!e.alive || e.shield>0) continue;
-      const ex = e.body.pos.x - x, ey = e.body.pos.y + 1.0 - .26*e.kneelK - y, ez = e.body.pos.z - z, ed = Math.hypot(ex, ey, ez);
-      if (ed >= RE) continue;
-      const exposed=blastExposure(W,x,y,z,e.body,e.kneelK);
-      if (!exposed) continue;
+      const hit=actorBlast(W,x,y,z,e,RE);
+      if(!hit) continue;
+      const {dx:ex,dy:ey,dz:ez,distance:ed,exposure:exposed}=hit;
       const k = 1 - ed / RE, il = ed > 0.01 ? 1 / ed : 0, push = k * exposed;
       e.body.vel.x += ex * il * 11 * push; e.body.vel.z += ez * il * 11 * push; e.body.vel.y += 4 * push;
       if (e.body.vel.y > .5) e.body.onGround = false;
@@ -7553,18 +7562,30 @@ class Enemy {
     if (Math.hypot(b.pos.x - j.fromX, b.pos.z - j.fromZ) > 1.2) return;
     this.throwV = v; this.throwT = PATROL_THROW.duration;
     if(this.throwType==='smoke') this.game.grenades.prepareSmoke();
-    this.burst = 0; A.nadeCool = rand(9, 14);
-    if (this.throwType === 'frag') A.say(this, 'c.frag', true);
+    // Reserve the team slot through the wind-up. A cancellation only
+    // needs a brief retry delay, the long cooldown starts on release.
+    this.burst=0; A.nadeCool=1.4;
   }
 
   releaseFrag() {
-    const g = this.game, v = this.throwV; this.throwV = null;
-    if (!v || !this.alive) return;
-    // A dodge or a death before release leaves nothing in flight.
-    if(this.throwType==='smoke') this.smokes--;
+    const g=this.game, v=this.throwV, type=this.throwType;
+    this.throwV=null;
+    if(!v || !this.alive) return;
+    // Use this frame's hand and the original spread. Never steer toward
+    // a new sighting or reroll a bad bounce for a better shot.
+    const arm=this.rig.throwArm, start=arm.launch(this);
+    const vx=v.x*rand(.97,1.03), vy=v.y*rand(.98,1.02), vz=v.z*rand(.97,1.03);
+    const end=g.grenades.destination(type,start.x,start.y,start.z,vx,vy,vz);
+    if(!this.ai.clearThrow(type,end)) {
+      arm.stowing=true;
+      this.tryT=2;
+      return;
+    }
+    if(type==='smoke') this.smokes--;
     else this.frags--;
-    const start=this.rig.throwArm.launch(this);
-    g.grenades.spawn(this.throwType || 'frag', start.x, start.y, start.z, v.x * rand(0.97, 1.03), v.y * rand(0.98, 1.02), v.z * rand(0.97, 1.03), this);
+    g.grenades.spawn(type,start.x,start.y,start.z,vx,vy,vz,this);
+    this.ai.nadeCool=rand(9,14);
+    if(type==='frag') this.ai.say(this,'c.frag',true);
     g.sound.throwFoe(start);
   }
 
@@ -8240,7 +8261,18 @@ class EnemyAI {
       }
     }
   }
-  throwJob(ox, oy, oz, tx, ty, tz) { return { ox, oy, oz, tx, ty, tz, i: 0, best: null, err: 3 }; }
+  throwJob(ox,oy,oz,tx,ty,tz,type='frag') {
+    return {ox,oy,oz,tx,ty,tz,type,i:0,best:null,err:3};
+  }
+  clearThrow(type,point) {
+    if(point.dead) return false;
+    if(type==='smoke') return true;
+    const {x,y,z}=point;
+    for(const e of this.list) {
+      if(actorBlast(this.game.world,x,y,z,e,BLAST.frag.actorRadius)) return false;
+    }
+    return true;
+  }
   solveStep(job) {
     const G = 20, dx = job.tx - job.ox, dz = job.tz - job.oz, D = Math.hypot(dx, dz), h = job.ty - job.oy;
     while (job.i < THROW_TRIALS.length && D >= 1) {
@@ -8248,9 +8280,12 @@ class EnemyAI {
       if (den <= 0.05) continue;
       const v = Math.sqrt((G * d * d) / den); if (v > 22 || v < 6) continue;
       const vx = (dx / D) * v * c, vz = (dz / D) * v * c, vy = v * Math.sin(a);
-      const r = this.game.grenades.simulate(job.ox, job.oy, job.oz, vx, vy, vz);
+      const r = this.game.grenades.destination(job.type,job.ox, job.oy, job.oz, vx, vy, vz);
       const err = r.dead ? 99 : Math.hypot(r.x - job.tx, (r.y - job.ty) * 2, r.z - job.tz);
-      if (err < job.err && Math.hypot(r.x - job.ox, r.z - job.oz) > 7) { job.err = err; job.best = { x: vx, y: vy, z: vz }; }
+      if(err<job.err && Math.hypot(r.x-job.ox,r.z-job.oz)>7 && this.clearThrow(job.type,r)) {
+        job.err=err;
+        job.best={x:vx,y:vy,z:vz};
+      }
       return job.err < 1.6 || job.i >= THROW_TRIALS.length;
     }
     return true;

@@ -28,7 +28,7 @@ import { movePuff, moveSpark, placePuff, riseFrom } from '../games/assets/cs/par
 import { PierRain, rainStop } from '../games/assets/cs/weather.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from '../games/assets/cs/grenade-flight.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
-import { blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
+import { BLAST, actorBlast, blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
 import { clearLights, lightBlast, lightMuzzle } from '../games/assets/cs/combat-lights.js';
 import { recentDamage } from '../games/assets/cs/damage-cues.js';
 import { displayedHealth, recover, recoverActor } from '../games/assets/cs/vitals.js';
@@ -631,7 +631,7 @@ const Grenades=vm.runInNewContext(
   html.match(/const clamp = .+/)[0]+'\n'+
   html.match(/const smooth = .+/)[0]+'\n'+
   html.slice(html.indexOf('class GrenadeSystem {'),html.indexOf('class Enemy {'))+'\nGrenadeSystem',
-  {SMOKE,GrenadeFlight,grenadeBlink,THROW_STEP,_v4:new Vector3(),Quality:{resolve:()=>'low'},CFG:{waterY:-2.6}},
+  {SMOKE,BLAST,actorBlast,GrenadeFlight,grenadeBlink,THROW_STEP,_v4:new Vector3(),Quality:{resolve:()=>'low'},CFG:{waterY:-2.6}},
 );
 
 function signalRange() {
@@ -1479,6 +1479,26 @@ test('blast exposure follows stance, corners, floors and the actual point of det
   assert.equal(from(0,2.36,-4),1);
 });
 
+test('patrol safety and knockback respect posture, solid cover and the actor blast radius',()=>{
+  const world=new PhysicsWorld(),body={pos:new Vector3(),radius:.34,height:1.74};
+  const actor={alive:true,shield:0,kneelK:0,body};
+  const hit=(y=.11,z=-4)=>actorBlast(world,0,y,z,actor,BLAST.frag.actorRadius);
+  assert.equal(hit(1,-BLAST.frag.actorRadius),null);
+  assert.equal(hit(1,-BLAST.frag.actorRadius+.01).exposure,1);
+  const wall=world.addBox(-3,0,-1.05,3,.95,-.8);
+  const open=hit();
+  assert.equal(open.exposure,blastExposure(world,0,.11,-4,body));
+  assert.ok(open.exposure>0 && open.exposure<1 && open.dy===.89);
+  actor.kneelK=1;
+  assert.equal(hit(),null);
+  wall.noRay=true;
+  assert.ok(Math.abs(hit().dy-.63)<1e-6);
+  actor.shield=.1;
+  assert.equal(hit(),null);
+  actor.shield=0;actor.alive=false;
+  assert.equal(hit(),null);
+});
+
 test('sparks sweep thin faces at all frame rates and keep the weapon hit intact',()=>{
   const w=new PhysicsWorld();
   w.addBox(-.02,0,-5,0,6,5);
@@ -2189,6 +2209,8 @@ test('a rolling canister reaches the preview point when smoke finishes expanding
   for(const intervals of [[1/25],[1/60],[1/144],[1/240],[.037,.01,.028,.016]]) {
     const {game,guide,grenades,gr}=throwFixture(path,'smoke');
     guide.update(game);
+    const expected=grenades.destination('smoke',path.x,path.y,path.z,path.vx,path.vy,path.vz);
+    assert.ok(guide.end.distanceTo(expected)<1e-6 && guide.opens===expected.opens);
     const old=grenades.simulate(path.x,path.y,path.z,path.vx,path.vy,path.vz,3);
     assert.ok(guide.end.distanceTo(old)>.15);
     gr.firstStep=.002;
@@ -2204,6 +2226,20 @@ test('a rolling canister reaches the preview point when smoke finishes expanding
     assert.equal(grenades.clouds.length,1);
     assert.ok(guide.end.distanceTo(gr)<1e-6);
   }
+});
+
+test('predicting a quiet landing or a timeout never emits a cloud or shortens the next fuse',()=>{
+  const path={x:0,y:.086,z:0,vx:0,vy:0,vz:0};
+  const {grenades,contacts}=throwFixture(path,'smoke');
+  const parked=grenades.destination('smoke',path.x,path.y,path.z,0,0,0);
+  // A millimetre above the floor needs two gravity ticks to make contact.
+  assert.ok(parked.rest && Math.abs(parked.opens-2*THROW_STEP)<1e-7);
+  const falling=grenades.destination('smoke',0,800,0,4,0,0);
+  assert.equal(falling.opens,SMOKE.timeout);
+  assert.ok(Math.abs(falling.x-4*(SMOKE.timeout+SMOKE.grow))<1e-6);
+  const frag=grenades.destination('frag',0,800,0,4,0,0);
+  assert.ok(Math.abs(frag.x-4*BLAST.frag.fuse)<1e-6);
+  assert.equal(grenades.clouds.length+contacts.length,0);
 });
 
 test('a resting grenade falls again when its supporting drum collapses',()=>{

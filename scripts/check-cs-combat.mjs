@@ -168,7 +168,9 @@ export async function checkCoverShots(page) {
         g.ui.el.hit.classList.contains('through')===(back==='actor'),'feedback');
       const behind=g.fx.tracers.find(t=>t.on && t.oz===-4.3);
       check(behind && !behind.mesh.visible,'premature exit');
-      g.fx.update(.01);
+      g.time=.105;g.fx.update(.005);
+      check(!behind.mesh.visible,'tracer outran the first splinters');
+      g.time=.11;g.fx.update(.005);
       check(behind.mesh.visible && behind.mesh.position.z < -4.3,'exit segment');
       if(back==='wall') check(marks[2]===-6.998 && actor.hp===100,'second wall');
       if(back==='drum') check(Math.abs(drum.hp-44.6)<.001 && drum.fuse>0,'second contact');

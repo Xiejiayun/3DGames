@@ -1,5 +1,6 @@
 import { Quaternion } from 'three';
 import { insertEffect } from './effect-time.js';
+import { crossesCut } from './replay-tracer.js';
 import { STEP_LIFE } from './footstep-cues.js';
 import { replayGrips, replayReloads } from './replay-grip.js';
 import { HitSamples, replayHits } from './replay-hits.js';
@@ -406,7 +407,7 @@ export class ReplayTape extends ReplayTrack {
       clip.count++;
     }
     const inRange=e=>e.time>=clip.startTime && e.time<=clip.end;
-    clip.events=this.events.filter(inRange);
+    clip.events=this.events.filter(e=>inRange(e) || crossesCut(e,clip.startTime));
     clip.sounds=this.sounds.filter(inRange);
     // A bearing can still be visible on the first frame of a clip.
     clip.footsteps=this.footsteps.filter(e=>e.at>clip.startTime-STEP_LIFE && e.at<=clip.end+1e-7);
@@ -688,7 +689,11 @@ export class ReplayTape extends ReplayTrack {
       this.candidate=null;
       this.exchanges.length=0;
     }
-    while(this.events.length && this.events[0].time<time-this.span-.5) this.events.shift();
+    const start=time-this.span;
+    while(this.events.length && this.events[0].time<start-.5) {
+      if(crossesCut(this.events[0],start)) break;
+      this.events.shift();
+    }
     while(this.sounds.length && this.sounds[0].time<time-this.span-.5) this.sounds.shift();
     while(this.footsteps.length && this.footsteps[0].at<time-this.span-STEP_LIFE) this.footsteps.shift();
   }

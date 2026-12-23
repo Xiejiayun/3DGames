@@ -4,7 +4,7 @@ import { ReplayCamera } from './replay-camera.js';
 import { Headroom, projectView } from './camera-settings.js';
 import { FlightTrace } from './replay-flight.js';
 import { sizeLanding } from './throw-field.js';
-import { tracerHead } from './replay-tracer.js';
+import { tracerMaterial, tracerSpan, sizeTracer, TRACER_WINDOW } from './replay-tracer.js';
 import { ShotPath } from './shot-path.js';
 import { SupplyCases } from './supply-cases.js';
 import { flashGain } from './weapon-pose.js';
@@ -15,6 +15,7 @@ import { PatrolBeam, patrolLamp } from './patrol-beam.js';
 import { allyScale, sizeBeacon } from './signal-field.js';
 
 const axis=new T.Vector3(0,0,1), delta=new T.Vector3();
+const segment={};
 const origin=new T.Vector3();
 const lens=new T.Vector3(), observer=new T.Vector3(), forward=new T.Vector3();
 const reflectionLimit=Math.cos(Math.PI/15);
@@ -173,7 +174,7 @@ export class ReplayWorld {
 
   line(i) {
     if(!this.lines[i]) {
-      const material=new T.MeshBasicMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,fog:false});
+      const material=tracerMaterial();
       this.disposables.push(material);
       const mesh=this.lines[i]=new T.Mesh(this.game.fx.tracerGeo,material);
       this.scene.add(mesh);
@@ -271,7 +272,7 @@ export class ReplayWorld {
       // Use the same frame boundary as the recorded poses and sound cues.
       if(e.time>frame.time+1e-7) continue;
       const age=Math.max(0,frame.time-e.time);
-      if(age>.5) break;
+      if(age>TRACER_WINDOW) break;
       if(e.kind!=='line') continue;
       if(this.shot && (e.barrel || e.travel)) continue;
       const barrel=this.following && e.barrel;
@@ -303,14 +304,13 @@ export class ReplayWorld {
           glow.material.opacity=opacity;
         }
       }
-      const head=tracerHead(len,e.travel||0,age), tail=Math.max(0,head-11);
-      if(head<=0 || tail>len || len<.01) continue;
-      const mesh=this.line(n++), tip=Math.min(len,head);
+      if(len<.01 || !tracerSpan(segment,len,e.travel||0,age,e.pathLength) || segment.span<=1e-7) continue;
+      const mesh=this.line(n++);
       mesh.visible=true;
       delta.normalize();
-      mesh.position.set(x,y,z).addScaledVector(delta,(tail+tip)/2);
+      mesh.position.set(x,y,z).addScaledVector(delta,segment.mid);
       mesh.quaternion.setFromUnitVectors(axis,delta);
-      mesh.scale.set(e.width,e.width,Math.max(.05,tip-tail));
+      sizeTracer(mesh,segment,e.width,still);
       mesh.material.color.setHex(e.color);
     }
     for(;n<this.lines.length;n++) this.lines[n].visible=false;

@@ -58,7 +58,7 @@ import { allyTarget, allyVitals, bookmark, recordAllies } from '../games/assets/
 import { groupEvents, nextEvent, hitDetails, bindMarkerTaps, closestMarker } from '../games/assets/cs/replay-moments.js';
 import { replayGrips } from '../games/assets/cs/replay-grip.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
-import { passingPoint, tracerArrival, tracerHead } from '../games/assets/cs/replay-tracer.js';
+import { passingPoint, tracerArrival, tracerHead, tracerSpan, sizeTracer, tracerGeometry } from '../games/assets/cs/replay-tracer.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
 import { ThrowTrack, FlightTrace } from '../games/assets/cs/replay-flight.js';
 import { movePlayer, Recoil, recoverSpread } from '../games/assets/cs/handling.js';
@@ -5960,6 +5960,59 @@ test('single-step replay seeks keep the planted side and use its position in a c
   ]);
 });
 
+test('tracers share one clock through cover and never extend beyond the shot segment',()=>{
+  const out={};
+  for(const distance of [.1,1.6,3,6,12,17,60,150]) {
+    for(const hz of [10,20,25,30,60,144,240]) {
+      let visible=0,previous=0;
+      for(let i=0;i/hz<.55;i++) {
+        const age=i/hz;
+        if(!tracerSpan(out,distance,0,age)) break;
+        assert.ok(out.span>0 && out.span<=11+1e-8 && out.mid+out.span/2<=distance+1e-8);
+        assert.ok(out.mid-out.span/2>=-1e-8 && out.mid>=previous);
+        assert.ok(out.opacity>0 && out.opacity<=.9);
+        previous=out.mid; visible++;
+      }
+      assert.ok(visible>=Math.ceil(hz*.075));
+    }
+  }
+  for(const [entry,exit,end] of [[3,4.3,7],[6,6.1,38],[16,16.1,16.12],[30,30.2,70]]) {
+    const at=tracerArrival(exit,end);
+    // The first segment cannot be slower than the one leaving the wall.
+    assert.ok(tracerHead(entry,0,at,end)>=entry);
+    assert.ok(tracerSpan(out,end-exit,exit,at-.001));
+    assert.equal(out.span,0);
+    assert.ok(tracerSpan(out,end-exit,exit,at+.00001));
+    assert.ok(out.span>0 && out.span<.01);
+    assert.ok(out.mid-out.span/2>=0 && out.mid+out.span/2<end-exit);
+    assert.equal(tracerSpan(out,end-exit,exit,1),false);
+    assert.equal(out.span,0);
+  }
+});
+
+test('tracer geometry tapers to the rear and reduced motion keeps the same endpoints',()=>{
+  const geometry=tracerGeometry(),mesh={material:{},scale:new Vector3()};
+  const {position,color}=geometry.attributes;
+  const extent=[0,0],gain=[0,0];
+  for(let i=0;i<position.count;i++) {
+    const z=position.getZ(i);
+    if(Math.abs(z)<.49) continue;
+    const end=Number(z>0);
+    extent[end]=Math.max(extent[end],Math.hypot(position.getX(i),position.getY(i)));
+    gain[end]=Math.max(gain[end],color.getX(i));
+  }
+  assert.ok(extent[0]<extent[1]*.3 && gain[0]<gain[1]*.1);
+  const segment={};
+  tracerSpan(segment,6,0,.012);
+  sizeTracer(mesh,segment,.026,false);
+  const opacity=mesh.material.opacity,scale=mesh.scale.clone();
+  sizeTracer(mesh,segment,.026,true);
+  assert.ok(mesh.material.opacity>0 && mesh.material.opacity<opacity);
+  assert.deepEqual(mesh.scale,scale);
+  assert.equal(mesh.scale.z,segment.span);
+  geometry.dispose();
+});
+
 test('a replay near miss crosses the camera once and respects muzzle, entry, exit and impact',()=>{
   const a=new Acoustics(),ear={x:0,y:1.5,z:0};
   const e={time:2,ax:4,ay:2,az:-10,bx:.5,by:1.5,bz:20,barrel:{x:.5,y:1.5,z:-10}};
@@ -5976,6 +6029,35 @@ test('a replay near miss crosses the camera once and respects muzzle, entry, exi
   assert.ok(pass(2.03,2.05,exit));
   assert.equal(pass(2.05,2.07,exit),null);
   assert.equal(tracerHead(30,0,.05),19.5);
+});
+
+test('a cut keeps in-flight traces without replaying pre-cut hits or gunshots',()=>{
+  const tape=new ReplayTape();
+  tape.frames=[{time:1},{time:1.05},{time:1.55}];
+  tape.count=tape.head=3;
+  const beam={kind:'line',ax:-200,ay:1.5,az:.6,bx:15,by:1.5,bz:.6,time:.5};
+  const expired={...beam,ax:-2};
+  const exit={...beam,ax:-3,travel:197};
+  const old={...beam,time:-1};
+  const future={...beam,time:2};
+  tape.events=[old,expired,beam,exit,{kind:'hit',time:.7},future];
+  tape.sounds=[{kind:'shot',time:.5}];
+  const clip=tape.clip(1,1.55);
+  assert.deepEqual(clip.events,[beam,exit]);
+  assert.deepEqual(clip.sounds,[]);
+  assert.equal(tape.events.length,6);
+  const heard=[],view={position:new Vector3(0,1.5,0),rotation:{y:0}};
+  const sound={ready:true,ctx:{state:'running'},acoustics:new Acoustics(),
+    playback:()=>({master:{disconnect(){}},setListener(){},whiz(p){heard.push(p);}})};
+  const audio=new ReplayAudio({sound},{events:[beam],sounds:clip.sounds});
+  audio.seek(1);
+  audio.advance(1.06,view,true);
+  assert.equal(heard.length,0);
+  audio.advance(1.09,view,true);
+  audio.advance(1.12,view,true);
+  assert.equal(heard.length,1);
+  audio.seek(1.1);audio.advance(1.13,view,true);
+  assert.equal(heard.length,1);
 });
 
 test('following cameras rebuild passes, first person keeps the original cue, and scrubbing stays silent',()=>{

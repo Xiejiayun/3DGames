@@ -1282,7 +1282,7 @@ import { SurfaceMarks } from './assets/cs/surface-marks.js';
 import { Footprints, outdoorRoom } from './assets/cs/footprints.js';
 import { WaterImpacts, waterHit } from './assets/cs/water-impacts.js';
 import { ImpactFragments } from './assets/cs/fragments.js';
-import { tracerArrival } from './assets/cs/replay-tracer.js';
+import { tracerArrival, tracerGeometry, tracerMaterial, tracerSpan, sizeTracer } from './assets/cs/replay-tracer.js';
 import { movePuff, moveSpark, placePuff } from './assets/cs/particles.js';
 import { Detonations } from './assets/cs/detonations.js';
 import { Cases } from './assets/cs/cases.js';
@@ -5981,11 +5981,11 @@ class Effects {
     this.game = game;
     const scene = (this.scene = game.scene), tf = game.tex;
     this.glowTex = game.map.M.glowTex; this.smokeTex = tf.smoke();
-    this.tracerGeo = new THREE.BoxGeometry(1, 1, 1); this.tracers = [];
+    this.tracerGeo = tracerGeometry(); this.tracers = [];
     for (let i = 0; i < 40; i++) {
-      const mesh = new THREE.Mesh(this.tracerGeo, new THREE.MeshBasicMaterial({ color: 0xffe2a8, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+      const mesh = new THREE.Mesh(this.tracerGeo,tracerMaterial());
       mesh.visible = false; mesh.frustumCulled = false; scene.add(mesh);
-      this.tracers.push({ mesh, on: false, ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: 1, len: 0, head: 0, speed: 0, seg: 0 });
+      this.tracers.push({mesh,on:false});
     }
     this.tracerI = 0;
     const N = (this.sparkN = 520);
@@ -6037,26 +6037,30 @@ class Effects {
     this.sLife.fill(0); this.sPos.fill(-999); this.sparkGeo.attributes.position.needsUpdate = true;
   }
 
-  tracer(ax, ay, az, bx, by, bz, color = 0xffe2a8, width = 0.028, barrel = null, travel = 0) {
-    this.game.replay.tape.event(this.game.time,'line',{ax,ay,az,bx,by,bz,color,width,barrel,travel});
+  tracer(ax, ay, az, bx, by, bz, color = 0xffe2a8, width = 0.028, barrel = null, travel = 0, pathLength = 0) {
+    this.game.replay.tape.event(this.game.time,'line',{ax,ay,az,bx,by,bz,color,width,barrel,travel,pathLength});
     const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.sqrt(dx * dx + dy * dy + dz * dz);
     // An actor tracer starts on the posed gun. The player has a dedicated
     // viewmodel flash, and a penetration exit must not light a second muzzle.
     if(!barrel && !travel) this.puff({x:ax,y:ay,z:az,life:MUZZLE_TIME,s0:.45,s1:.9,
       add:true,glow:true,color,muzzle:{color,length:len,time:this.game.time}});
-    if (len < (travel ? .05 : 1.5)) return;
-    const t = this.tracers[this.tracerI]; this.tracerI = (this.tracerI + 1) % this.tracers.length;
-    t.on = true; t.ox = ax; t.oy = ay; t.oz = az; t.dx = dx / len; t.dy = dy / len; t.dz = dz / len;
-    t.len = len; t.head = Math.min(len, 2.5-travel); t.speed = 340; t.seg = Math.min(len+travel, 11); t.w = width;
-    t.mesh.material.color.setHex(color); t.mesh.quaternion.setFromUnitVectors(_Z, _v1.set(t.dx, t.dy, t.dz));
-    this._placeTracer(t);
+    if(len<.01) return;
+    const t=this.tracers[this.tracerI];
+    this.tracerI=(this.tracerI+1)%this.tracers.length;
+    t.ox=ax; t.oy=ay; t.oz=az; t.dx=dx/len; t.dy=dy/len; t.dz=dz/len;
+    t.len=len; t.travel=travel; t.pathLength=pathLength; t.w=width; t.born=this.surfaceTime;
+    t.mesh.material.color.setHex(color);
+    t.mesh.quaternion.setFromUnitVectors(_Z,_v1.set(t.dx,t.dy,t.dz));
+    this._placeTracer(t,t.born,this.game.reduceMotion.matches);
   }
-  _placeTracer(t) {
-    t.mesh.visible=t.head>0;
+  _placeTracer(t,time,still) {
+    // A new line is already at this tick's time. Advancing it by the
+    // previous step would skip its entire flight on a slow first frame.
+    t.on=tracerSpan(t,t.len,t.travel,Math.max(0,time-t.born),t.pathLength);
+    t.mesh.visible=t.on && t.span>1e-7;
     if(!t.mesh.visible) return;
-    const head = Math.min(t.head, t.len), tail = Math.max(0, t.head - t.seg), mid = (head + tail) / 2;
-    t.mesh.position.set(t.ox + t.dx * mid, t.oy + t.dy * mid, t.oz + t.dz * mid);
-    t.mesh.scale.set(t.w, t.w, Math.max(0.05, head - tail));
+    t.mesh.position.set(t.ox+t.dx*t.mid,t.oy+t.dy*t.mid,t.oz+t.dz*t.mid);
+    sizeTracer(t.mesh,t,t.w,still);
   }
   spark(x, y, z, vx, vy, vz, life, r, g, b, grav = 9) {
     const i = this.sparkI; this.sparkI = (i + 1) % this.sparkN; const k = i * 3;
@@ -6135,7 +6139,7 @@ class Effects {
     clearLights(this.lights);
     this.detonations.update(g.world,time,g.camera.position,g.grenades.clouds,Quality.resolve(),this.lights);
     this.sparkPts.material.opacity=still ? .26 : 1;
-    for (const t of this.tracers) { if (!t.on) continue; t.head += t.speed * dt; if (t.head - t.seg >= t.len) { t.on = false; t.mesh.visible = false; continue; } this._placeTracer(t); }
+    for(const t of this.tracers) if(t.on) this._placeTracer(t,time,still);
     const N = this.sparkN, P = this.sPos, V = this.sVel, C = this.sCol, B = this.sBase, L = this.sLife;
     let any = false;
     for (let i = 0; i < N; i++) {
@@ -7185,7 +7189,7 @@ class WeaponSystem {
       g.replay.tape.trigger=recordShot(g,d.short,dx,dy,dz,r,path,water,lost);
     const near=entry?.t ?? endT, mz=this.muzzleWorld(_v4,near), width=d.scoped ? .045 : .028;
     const bx=ox+dx*near, by=oy+dy*near, bz=oz+dz*near;
-    g.fx.tracer(mz.x, mz.y, mz.z, bx, by, bz, d.tracer, width, P.avatar.muzzle(near));
+    g.fx.tracer(mz.x, mz.y, mz.z, bx, by, bz, d.tracer, width, P.avatar.muzzle(near),0,exit ? endT : 0);
     if(exit) g.fx.tracer(ox+dx*exit.t,oy+dy*exit.t,oz+dz*exit.t,ox+dx*endT,oy+dy*endT,oz+dz*endT,
       d.tracer,width*penMult,null,exit.t);
     const adsK = lerp(1, 0.72, this.ads), climb = 1 + Math.min(this.burst, 9) * 0.045;

@@ -1,4 +1,4 @@
-import { passingPoint } from './replay-tracer.js';
+import { passingPoint, TRACER_WINDOW } from './replay-tracer.js';
 import { canPlayEffects } from './acoustics.js';
 
 // Only synthesized game effects are stored, as timestamped cues with
@@ -101,7 +101,7 @@ export class ReplayAudio {
     if(silent || !following || !tape.events || from>=until) return;
     for(let i=tape.events.length-1;i>=0;i--) {
       const e=tape.events[i],age=time-e.time;
-      if(age>.5 || e.time<=this.originalThrough) break;
+      if(age>TRACER_WINDOW || e.time<=this.originalThrough) break;
       if(e.time>until || e.kind!=='line' || this.heard.has(e)) continue;
       const p=passingPoint(sound.acoustics,view.position,e,from,until);
       if(!p) continue;

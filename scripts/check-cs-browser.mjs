@@ -35,7 +35,7 @@ import { checkHandling, checkPatrolBeam, checkPatrolReplay } from './check-cs-ha
 import { checkPerception } from './check-cs-perception.mjs';
 import { checkBackup, checkFieldSupplies, checkSidearmShop, checkSupplyModels } from './check-cs-backup.mjs';
 import { checkWeather, checkWeatherReplay, checkFootprints } from './check-cs-weather.mjs';
-import { checkBlastPixels, checkImpactPixels, checkMarks } from './check-cs-marks.mjs';
+import { checkBlastPixels, checkImpactPixels, checkMarks, checkTracerPixels } from './check-cs-marks.mjs';
 import { checkRange } from './check-cs-range.mjs';
 import { checkThrowDrill } from './check-cs-drill.mjs';
 
@@ -70,6 +70,7 @@ try {
   report.prints = await checkFootprints(page);
   report.marks = await checkMarks(page);
   report.impactPixels = await checkImpactPixels(page);
+  report.tracerPixels = await checkTracerPixels(page);
   report.blastPixels = await checkBlastPixels(page);
   report.detail = await checkActorDetail(page);
   report.shadows = await checkActorShadows(page);

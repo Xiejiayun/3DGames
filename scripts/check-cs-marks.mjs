@@ -60,6 +60,43 @@ export async function checkMarks(page) {
   return result;
 }
 
+// At arm's length, a 45 mm trail can otherwise fill a magnified sight.
+// A distant trail can also disappear between two pixel centers.
+// Draw both broadside against black and measure framebuffer rows.
+export async function checkTracerPixels(page) {
+  const result=await page.evaluate(async()=>{
+    const T=await import('three'),g=MIDNIGHT_PORT,r=g.renderer;
+    const {tracerMaterial}=await import('/games/assets/cs/replay-tracer.js');
+    const scene=new T.Scene(),size=320;
+    const target=new T.WebGLRenderTarget(size,size),data=new Uint8Array(4*size*size);
+    const line=new T.Mesh(g.fx.tracerGeo,tracerMaterial());
+    line.rotation.y=Math.PI/2;scene.add(line);
+    const prev=r.getRenderTarget(),color=r.getClearColor(new T.Color()),alpha=r.getClearAlpha();
+    try {
+      r.setRenderTarget(target);r.setClearColor(0,1);
+      return [25,52,84].flatMap(fov=>[.35,15].map(distance=>{
+        line.position.z=-distance;
+        const width=distance<1 ? .045 : .028;
+        line.scale.set(width,width,distance*.35);
+        const camera=new T.PerspectiveCamera(fov,1,.07,100);
+        r.clear();r.render(scene,camera);
+        r.readRenderTargetPixels(target,0,0,size,size,data);
+        let lit=0,off=0;
+        for(let j=0;j<data.length;j+=4) if(data[j]>2) {
+          if(Math.abs(Math.floor(j/4/size)+.5-size/2)>2) off++;
+          lit++;
+        }
+        return {fov,distance,lit,off};
+      }));
+    } finally {
+      r.setRenderTarget(prev);r.setClearColor(color,alpha);
+      line.material.dispose();target.dispose();
+    }
+  });
+  for(const test of result) assert.ok(test.lit>=8 && !test.off,JSON.stringify(test));
+  return result;
+}
+
 // A black panel blocks the complete viewport even at a very shallow
 // angle. Count light on the wrong side as well as the lit front view.
 export async function checkImpactPixels(page) {

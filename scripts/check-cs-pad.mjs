@@ -236,7 +236,8 @@ export async function checkGamepad(browser, origin) {
       g.grenades.spawn('frag',from.x,from.y+1.6,from.z,0,4,-6);
       frames(45);
       const attacker=g.enemies.list[0];
-      g.player.takeDamage(2,'bullet',attacker.body.pos,attacker.name,'AK-47',attacker);
+      for(const zone of ['legs','body'])
+        g.player.takeDamage(2,'bullet',attacker.body.pos,attacker.name,'AK-47',attacker,{zone,dx:0,dz:1});
       g.finish();tick();
       check(g.state==='dead' && !$('btn-review').hidden,'result');
       tap(2);
@@ -246,6 +247,14 @@ export async function checkGamepad(browser, origin) {
       check(slot!=null,'focus replay in log');
       tap(0);
       check(g.state==='replay' && !g.replay.playing && g.replay.selected?.opponent===Number(slot),'jump to contact');
+      g.replay.update(now,'low');
+      const at=g.replay.offset;
+      check(!$('replay-cycle').hidden && g.replay.recent.zone==='body','coincident events');
+      tick([6,5]);tick();g.replay.update(now,'low');
+      check(g.replay.offset===at && g.replay.recent.zone==='legs' &&
+        $('replay-detail').textContent.includes(g.translate('review.legs')),'next contact at same instant');
+      tick([6,4]);tick();g.replay.update(now,'low');
+      check(g.replay.offset===at && g.replay.recent.zone==='body','previous contact at same instant');
       tap(1);
       check(g.state==='dead' && document.activeElement.dataset.opponent===slot,'return to contact');
       tap(2);check($('end-board').hidden && document.activeElement===$('btn-board'),'close log');

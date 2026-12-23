@@ -621,6 +621,15 @@ export async function checkSignalReplay(page) {
       r.update(performance.now(),'low');
       check(r.selected?.kind==='hurt' && !r.playing && $('replay-event').textContent===tr('review.hurt',r.selected),'opponent jump');
       check(Math.abs(r.offset+t.startTime-122)<1e-6 && $('replay-event').dataset.objective==='false','coincident flags');
+      const at=r.offset;
+      check(!$('replay-cycle').hidden && $('replay-cycle').querySelector('span').textContent==='1/2','missing second event');
+      $('replay-cycle').click();r.update(performance.now(),'low');
+      check(r.offset===at && r.recent.key==='review.homeReset' && $('replay-event').dataset.objective==='true' &&
+        $('replay-marks').querySelector('.objective.current'),'switch to flag');
+      document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyE',shiftKey:true}));
+      r.update(performance.now(),'low');
+      check(r.recent===r.selected && r.offset===at && r.scrub.getAttribute('aria-valuetext').includes(enemy.name),
+        'previous event at same instant');
       r.close();
       check(document.activeElement===document.querySelector(selector),'report focus');
       check(JSON.stringify(round)===final,'report changed result');
@@ -861,7 +870,10 @@ export async function checkReplayHighlights(page) {
       g.input.firePressed=true;step(1);
       step(325);
       const shooters=g.enemies.list.slice(1,3);
-      if(!quiet) for(const e of shooters) p.takeDamage(6,'bullet',e.body.pos,e.name,'AK',e);
+      if(!quiet) {
+        p.armor=5;
+        for(const e of shooters) p.takeDamage(6,'bullet',e.body.pos,e.name,'AK',e,{zone:'body',dx:0,dz:1});
+      }
       step(1);g.finish();
       const end=t.end, stats=JSON.stringify(g.stats), position=p.body.pos.clone();
       const inventory=()=>JSON.stringify([p.cash,p.armor,g.weapons.snapshot(),g.loot.items,g.loot.models.beam.count]);
@@ -941,7 +953,15 @@ export async function checkReplayHighlights(page) {
         const named=$('replay-event').textContent.includes(e.name);
         r.toggleRival();
         checks['sameFrame'+e.idx]=named && r.orbit.shooter===e.idx;
+        const original=r.selected, offset=r.offset, other=shooters.find(s=>s!==e);
+        r.update(performance.now(),'low');
+        const blocked=e===shooters[0]?4:1;
+        checks['armor'+e.idx]=$('replay-detail').textContent.includes(g.translate('review.absorbed',{n:blocked}));
+        $('replay-cycle').click();r.update(performance.now(),'low');
+        checks['cycle'+e.idx]=r.selected===original && r.orbit.shooter===other.idx &&
+          r.offset===offset && $('replay-event').textContent.includes(other.name);
         r.close();
+        checks['focus'+e.idx]=document.activeElement.dataset.opponent===String(e.idx);
       }
       document.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape',repeat:true}));
       checks.hold=!$('end-board').hidden;

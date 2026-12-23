@@ -1021,7 +1021,13 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
   </div>
   <div class="replay-console">
     <div id="replay-pad" hidden></div>
-    <div class="replay-readout"><b id="replay-vitals"></b><span id="replay-event"></span></div>
+    <div class="replay-readout">
+      <b id="replay-vitals"></b>
+      <div id="replay-note"><span id="replay-event"></span><span id="replay-detail"></span></div>
+      <button type="button" id="replay-cycle" hidden aria-controls="replay-note" aria-keyshortcuts="E Shift+E">
+        <kbd></kbd><span></span>
+      </button>
+    </div>
     <div class="replay-transport">
       <button type="button" id="replay-prev" class="replay-jump"></button>
       <button type="button" id="replay-play"></button>
@@ -2547,6 +2553,9 @@ const I18N = {
     'review.homeReset': 'Our hold ended', 'review.awayReset': 'Rival hold ended',
     'review.hit': 'Hit {name} · {value} HP', 'review.kill': 'Eliminated {name}', 'review.hurt': '{name} · −{value} HP',
     'review.through': 'Through cover',
+    'review.head': 'Head', 'review.body': 'Body', 'review.legs': 'Legs',
+    'review.absorbed': 'Armor blocked {n}',
+    'review.cycle': 'Event {n} of {total} at this instant. Show next event',
     'end.lose.sub': 'Killed by {by} — {n} of {total} hostiles still standing',
     'end.lose.fall': 'You fell — {n} of {total} hostiles still standing',
     'end.reward': 'Mission bonus <b>+{v}</b> — your cash, weapons and armor carry over.',
@@ -2936,6 +2945,9 @@ const I18N = {
     'review.homeReset': '我方连续占领中断', 'review.awayReset': '对方连续占领中断',
     'review.hit': '命中 {name} · {value} HP', 'review.kill': '击倒 {name}', 'review.hurt': '{name} · −{value} HP',
     'review.through': '穿透掩体',
+    'review.head': '头部', 'review.body': '身体', 'review.legs': '腿部',
+    'review.absorbed': '护甲抵消 {n}',
+    'review.cycle': '同一时刻第 {n} 条，共 {total} 条。查看下一条',
     'end.lose.sub': '你被 {by} 击杀 —— 仍有 {n} / {total} 名敌人存活',
     'end.lose.fall': '你坠落身亡 —— 仍有 {n} / {total} 名敌人存活',
     'end.reward': '通关奖励 <b>+{v}</b> —— 资金、武器和护甲都会带入下一关。',
@@ -6440,6 +6452,7 @@ class Player {
     const level=Math.abs(dy)>1.8 ? Math.sign(dy) : 0;
     g.ui.damage(lost,bearing,level);
     g.replay.tape.event(g.time,'hurt',{bearing,level,value:Math.round(lost),
+      zone:contact?.zone,absorbed:amount-dmg,
       hp:displayedHealth(this.health),range:src ? Math.round(range) : null,
       opponent,shooter:type==='bullet' ? opponent : -1,weapon:cause,
       name:by || cause || tr(type==='fall'?'feed.fall':'feed.frag')});
@@ -8140,6 +8153,7 @@ class Enemy {
       g.combat?.give(this.idx,lost,amount>=this.hp);
       g.replay.tape.event(g.time,amount>=this.hp?'kill':'hit',{
         name:this.name,opponent:this.idx,value:Math.round(lost),through:!!info.through,
+        weapon:info.weapon,zone:info.blast ? undefined : info.zone,
       });
     }
     if (g.signalMode) g.signal.hit(this,info,lost);

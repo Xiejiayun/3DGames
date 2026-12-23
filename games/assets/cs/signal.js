@@ -125,6 +125,7 @@ export class SignalMatch {
     const action=away ? (lost>=victim.hp ? 'kill' : 'hit') : 'hurt';
     g.replay.tape.event(g.time,'ally',{
       ally:(away?attacker:victim).slot,action,value:Math.round(lost),
+      weapon:info.weapon,zone:info.blast || info.self ? undefined : info.zone,
       name:away ? victim.name : info.by || info.weapon || g.translate('feed.fall'),
       hp:away ? undefined : displayedHealth(victim.hp-lost),
     });

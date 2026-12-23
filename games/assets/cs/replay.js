@@ -7,6 +7,7 @@ import { DamageCues } from './damage-cues.js';
 import { BlastIndicators } from './blast-warnings.js';
 import { TINT, signalClock, signalControl } from './signal-field.js';
 import { allyVitals, bookmark } from './replay-team.js';
+import { groupEvents, nextEvent, hitDetails, bindMarkerTaps, closestMarker } from './replay-moments.js';
 
 const $=id=>document.getElementById(id);
 const label=t=>t.toFixed(1)+'s';
@@ -31,11 +32,20 @@ export class RoundReplay {
     $('replay-play').addEventListener('click',()=>this.toggle());
     this.prev=$('replay-prev');
     this.next=$('replay-next');
+    this.cycleButton=$('replay-cycle');
+    this.cycleButton.addEventListener('click',()=>this.cycleEvent(1));
     this.prev.addEventListener('click',()=>this.jump(-1));
     this.next.addEventListener('click',()=>this.jump(1));
     $('replay-rate').addEventListener('click',()=>this.setSpeed(this.speed===1 ? .5 : 1));
     this.scrub.addEventListener('input',()=>this.seek(Number(this.scrub.value)));
     this.scrub.addEventListener('pointerdown',()=>this.play(false));
+    bindMarkerTaps(this.scrub,point=>{
+      if(!this.world) return;
+      if(this.orbit.throws) {
+        const list=this.throws.entries.map(item=>[item,item.mark]);
+        this.watchThrow(closestMarker(list,point));
+      } else this.selectEvent(closestMarker(this.symbols,point));
+    });
   }
 
   setupView() {
@@ -120,7 +130,7 @@ export class RoundReplay {
   }
 
   attacker() {
-    return nearestShooter(this.track,this.track.startTime+this.offset,this.selected);
+    return nearestShooter(this.track,this.track.startTime+this.offset,this.pick?.kind==='hurt' ? this.pick : this.selected);
   }
 
   toggleRival() {
@@ -227,16 +237,20 @@ export class RoundReplay {
     const tape=this.track;
     const marks=$('replay-marks');
     marks.replaceChildren();
+    this.pick=this.recent=this.mark=null;
+    this.groups=groupEvents(tape,this.orbit.ally);
     this.points=[];
-    for(const event of tape.events) {
-      const kind=bookmark(event,this.orbit.ally);
-      if(event.time<tape.startTime || !kind) continue;
-      const point=event.time-tape.startTime;
-      if(point!==this.points.at(-1)) this.points.push(point);
-      const mark=document.createElement('i');
-      mark.className=kind;
-      mark.style.left=(100*point/tape.duration)+'%';
-      marks.appendChild(mark);
+    this.symbols=new Map();
+    for(const [time,events] of this.groups) {
+      const point=time-tape.startTime;
+      this.points.push(point);
+      for(const event of events) {
+        const mark=document.createElement('i');
+        mark.className=bookmark(event,this.orbit.ally);
+        mark.style.left=(100*point/tape.duration)+'%';
+        marks.appendChild(mark);
+        this.symbols.set(event,mark);
+      }
     }
     for(const item of this.throws.entries) {
       const mark=item.mark=document.createElement('i');
@@ -258,6 +272,8 @@ export class RoundReplay {
     this.view(false);
     this.throws=null;
     this.activeMark=null;
+    this.mark=this.pick=this.recent=this.groups=this.symbols=null;
+    this.cycleButton.hidden=true;
     $('replay-marks').replaceChildren();
     this.panel.hidden=true;
     this.score.hidden=true;
@@ -311,6 +327,7 @@ export class RoundReplay {
 
   play(on,{ended=false}={}) {
     if(!on && !ended) this.audio.cut();
+    if(this.playing!==on) this.game.dirty=true;
     this.playing=on;
     this.game.last=-1;
     $('replay-play').textContent=this.game.translate(on?'review.pause':'review.play');
@@ -331,6 +348,7 @@ export class RoundReplay {
 
   seek(offset) {
     this.play(false);
+    this.pick=this.recent=null;
     this.offset=Math.max(0,Math.min(offset,this.track.duration));
     this.audio.seek(this.track.startTime+this.offset);
     this.nav();
@@ -363,6 +381,52 @@ export class RoundReplay {
     }
   }
 
+  // A report link owns the focus to restore on exit. Browsing other
+  // events at that instant must never replace the original link.
+  cycleEvent(step) {
+    if(!this.world || !this.recent || this.orbit.throws) return false;
+    return this.selectEvent(nextEvent(this.groups.get(this.recent.time),this.recent,step));
+  }
+
+  selectEvent(item) {
+    if(!item) return false;
+    this.seek(item.time-this.track.startTime);
+    this.pick=this.recent=item;
+    if(this.rival && item.kind==='hurt' && item.shooter>=0) {
+      if(this.rival.shooter!==item.shooter) this.view(true,item);
+      else this.rival=item;
+    }
+    return true;
+  }
+
+  showEvent(event) {
+    const g=this.game,tr=g.translate,btn=this.cycleButton;
+    const group=event && this.groups.get(event.time);
+    const index=group?.indexOf(event)??-1;
+    this.recent=event;
+    const current=this.orbit.throws ? null : this.symbols.get(event)??null;
+    if(this.mark!==current) {
+      this.mark?.classList.remove('current');
+      this.mark=current;
+      this.mark?.classList.add('current');
+    }
+    const detail=this.playing || g.rangeMode ? '' : hitDetails(event,tr);
+    g.ui.text('reviewDetail',$('replay-detail'),detail);
+    const shared=index>=0 && group.length>1 && !this.orbit.throws;
+    if(!shared && document.activeElement===btn) $('replay-play').focus({preventScroll:true});
+    btn.hidden=!shared;
+    if(!shared) return detail;
+    const key=g.input.pad.active?'LT+RB':'E';
+    const label=tr('review.cycle',{n:index+1,total:group.length})+' ('+key+')';
+    if(btn.title!==label) {
+      btn.title=label;
+      btn.setAttribute('aria-label',label);
+      btn.querySelector('kbd').textContent=key;
+      btn.querySelector('span').textContent=(index+1)+'/'+group.length;
+    }
+    return detail ? detail+', '+label : label;
+  }
+
   key(e,code) {
     if(e.altKey || e.ctrlKey || e.metaKey) return;
     if(code==='Escape') this.close();
@@ -372,6 +436,7 @@ export class RoundReplay {
     else if(code==='KeyR') { if(!e.repeat) this.toggleRival(); }
     else if(code==='KeyG') { if(!e.repeat) this.toggleFlight(); }
     else if(code==='KeyQ' && this.game.signalMode) { if(!e.repeat) this.cycleAlly(); }
+    else if(code==='KeyE') { if(!e.repeat) this.cycleEvent(e.shiftKey?-1:1); }
     else if(code==='ArrowUp' || code==='ArrowDown') this.jump(code==='ArrowUp'?-1:1);
     else if(code==='ArrowLeft' || code==='ArrowRight') this.seek(this.offset+(code==='ArrowLeft'?-1:1)*(e.shiftKey ? .05 : .5));
     else if(code==='Home') this.seek(0);
@@ -464,45 +529,47 @@ export class RoundReplay {
       if(slot && e.ally===slot && e.action==='hurt' && e.time>a.time && !wound) wound=e;
       if(bookmark(e,slot) && (!recent || (e===this.selected && time-e.time<1e-6))) recent=e;
     }
+    if(this.pick && this.pick.time===recent?.time && bookmark(this.pick,slot)) recent=this.pick;
+    const detail=this.showEvent(recent);
     const note=$('replay-event');
-    const objective=recent?.kind==='objective' ? tr(recent.key,recent) : '';
-    note.dataset.objective=String(!!objective);
     const event=recent && bookmark(recent,slot);
-    const action=ally && event && !objective ? tr(event==='back'?'review.backIn':'review.'+event,recent) : '';
-    this.scrub.setAttribute('aria-valuetext',clock+status+(objective||action?', '+(objective||action):''));
+    const flag=event==='objective';
+    note.dataset.objective=String(flag);
+    note.dataset.incoming=String(g.rangeMode ? event==='miss' : event==='hurt');
+    const range=recent?.range!=null ? ' · '+recent.range+' m' : '';
+    let text='';
     if(g.rangeMode) {
       // Score the exact shot even if its bookmark falls between poses.
       const points=recent && recent.time>a.time ? recent.points : a.rangePoints;
       $('replay-vitals').textContent=tr('range.score',{points});
-      note.dataset.incoming=String(recent?.kind==='miss');
-      note.textContent=recent ? tr('group.shot',{n:recent.shot+1})+' · '+tr(recent.result)+
-        (recent.range!=null?' · '+recent.range+' m':'') : '';
-      return;
+      if(recent) text=tr('group.shot',{n:recent.shot+1})+' · '+tr(recent.result)+range;
+    } else {
+      if(recent) {
+        const key=flag ? recent.key : event==='back' ? 'review.backIn' : 'review.'+event;
+        text=tr(key,recent.value===0 ? {...recent,value:'<1'} : recent);
+        if(!flag) text+=range+(recent.through?' · '+tr('review.through'):'');
+      }
+      if(ally) {
+        $('replay-vitals').textContent=allyVitals(ally,time-a.time,wound,tr);
+        if(!text && ally.order && ally.hp) text=tr(ally.staged?'review.staged':'review.dispatch',{tag:ally.order});
+        if(!text && ally.here) text=tr('board.here',{tag:ally.here});
+      } else {
+        const prefix=(this.rival || shot) && follow ? tr('you')+' · ' : '';
+        $('replay-vitals').textContent=prefix+(hp??a.hp)+' HP';
+      }
+      if(follow || !a.alive || (hp??a.hp)<=0) this.blasts.clear();
+      else this.blasts.review(this.world);
+      if((ally || this.rival || shot) && follow) {
+        if(!this.incoming.root.hidden) this.incoming.reset();
+      } else this.incoming.draw(time,this.world.view.rotation.y,this.track.events);
+      if(shot && follow && !recent) {
+        const age=Math.max(0,Math.min(time,shot.stop)-shot.launch);
+        const n=shot.flight.bounces.findLastIndex(p=>p.age<=age+1e-9)+1;
+        text=shot.flight.sunk && time>=shot.launch+shot.flight.end-1e-7 ? tr('throw.water') :
+          tr('review.bounces',{n,time:age.toFixed(1)});
+      }
     }
-    if(ally) {
-      $('replay-vitals').textContent=allyVitals(ally,time-a.time,wound,tr);
-      note.dataset.incoming=String(event==='hurt');
-      const order=ally.order && ally.hp ? tr(ally.staged?'review.staged':'review.dispatch',{tag:ally.order}) : '';
-      note.textContent=objective || action || order || (ally.here?tr('board.here',{tag:ally.here}):'');
-      this.blasts.clear();
-      if(!this.incoming.root.hidden) this.incoming.reset();
-      return;
-    }
-    $('replay-vitals').textContent=((this.rival || shot) && follow ? tr('you')+' · ' : '')+(hp??a.hp)+' HP';
-    if(follow || !a.alive || (hp??a.hp)<=0) this.blasts.clear();
-    else this.blasts.review(this.world);
-    if((this.rival || shot) && follow) {
-      if(!this.incoming.root.hidden) this.incoming.reset();
-    } else this.incoming.draw(time,this.world.view.rotation.y,this.track.events);
-    note.dataset.incoming=String(recent?.kind==='hurt');
-    if(objective) note.textContent=objective;
-    else if(shot && follow && !recent) {
-      const age=Math.max(0,Math.min(time,shot.stop)-shot.launch);
-      const n=shot.flight.bounces.findLastIndex(p=>p.age<=age+1e-9)+1;
-      note.textContent=shot.flight.sunk && time>=shot.launch+shot.flight.end-1e-7 ? tr('throw.water') :
-        tr('review.bounces',{n,time:age.toFixed(1)});
-    }
-    else note.textContent=recent ? tr('review.'+recent.kind,recent)+(recent.range!=null?' · '+recent.range+' m':'')+
-      (recent.through?' · '+tr('review.through'):'') : '';
+    if(note.textContent!==text) note.textContent=text;
+    this.scrub.setAttribute('aria-valuetext',[clock+status,text,detail].filter(Boolean).join(', '));
   }
 }

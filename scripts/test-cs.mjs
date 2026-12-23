@@ -45,6 +45,7 @@ import { recentDamage } from '../games/assets/cs/damage-cues.js';
 import { displayedHealth, recover, recoverActor } from '../games/assets/cs/vitals.js';
 import { ReplayTape, reviewTargets, nearestShooter } from '../games/assets/cs/replay-tape.js';
 import { allyTarget, allyVitals, bookmark, recordAllies } from '../games/assets/cs/replay-team.js';
+import { groupEvents, nextEvent, hitDetails, bindMarkerTaps, closestMarker } from '../games/assets/cs/replay-moments.js';
 import { replayGrips } from '../games/assets/cs/replay-grip.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
 import { passingPoint, tracerArrival, tracerHead } from '../games/assets/cs/replay-tracer.js';
@@ -5117,6 +5118,54 @@ test('clustered return ticks keep twelve seconds of shots and a highlight across
       for(const t of shots) if(t>=track.startTime && t<=track.end) assert.ok(times.has(t),hz+' Hz lost shot at '+t);
     }
   }
+});
+
+test('one replay time can hold several attacks, a squad call and a shared objective',()=>{
+  const self={kind:'hurt',time:3,shooter:0}, second={kind:'hurt',time:3,shooter:2};
+  const ally={kind:'ally',time:3,ally:1,action:'kill'},other={kind:'ally',ally:2,time:3,action:'hurt'};
+  const flag={kind:'objective',time:3};
+  const track={startTime:3,end:4,events:[{...self,time:2.9},self,ally,second,other,flag,
+    {kind:'line',time:3},{kind:'hit',time:3.002},{...self,time:4.1}]};
+  const personal=groupEvents(track,0);
+  assert.deepEqual([...personal.keys()],[3,3.002]);
+  assert.deepEqual(personal.get(3),[self,second,flag]);
+  assert.deepEqual(groupEvents(track,1).get(3),[ally,flag]);
+  assert.deepEqual(groupEvents(track,2).get(3),[other,flag]);
+  assert.equal(nextEvent(personal.get(3),flag,1),self);
+  assert.equal(nextEvent(personal.get(3),self,-1),flag);
+  assert.equal(nextEvent(personal.get(3),ally,-1),null);
+  assert.equal(nextEvent(personal.get(3.002),track.events[7],1),null);
+});
+
+test('only a short tap on the symbol rows overrides free scrubbing',()=>{
+  const slider=new EventTarget(),picks=[];
+  slider.getBoundingClientRect=()=>({top:100,height:44});
+  const item=(x,y)=>({getBoundingClientRect:()=>({x,y,width:4,height:6})});
+  const marks=new Map([['first',item(40,101)],['hit',item(40,101)],['flag',item(40,137)]]);
+  bindMarkerTaps(slider,point=>picks.push(closestMarker(marks,point)));
+  const send=(type,x,y,fields={})=>{
+    const e=new Event(type);
+    slider.dispatchEvent(Object.assign(e,{isPrimary:true,pointerId:1,pointerType:'mouse',
+      button:0,clientX:x,clientY:y,...fields}));
+  };
+  const tap=(x,y,fields)=>{send('pointerdown',x,y,fields);send('pointerup',x,y,fields);};
+  tap(42,104);tap(42,140);tap(42,122);tap(42,104,{shiftKey:true});
+  tap(53,104,{pointerType:'touch'});
+  send('pointerdown',42,104);send('pointermove',63,104);send('pointerup',42,104);
+  send('pointerdown',42,104);send('pointercancel',42,104);send('pointerup',42,104);
+  assert.deepEqual(picks,['hit','flag','hit']);
+  assert.equal(closestMarker(marks,{x:53,y:104,touch:false}),null);
+});
+
+test('paused replay details distinguish armor from hit points and keep practice separate',()=>{
+  const tr=(key,values)=>key==='review.absorbed' ? 'Blocked '+values.n : key.split('.')[1];
+  const bullet={kind:'hurt',name:'ALPHA',zone:'head',weapon:'AR',value:6,absorbed:14};
+  assert.equal(hitDetails(bullet,tr),'AR · head · Blocked 14');
+  assert.equal(hitDetails({...bullet,absorbed:.2},tr),'AR · head · Blocked <1');
+  assert.equal(hitDetails({kind:'hurt',weapon:'Blast',name:'Blast',absorbed:0},tr),'');
+  assert.equal(hitDetails({kind:'ally',action:'kill',zone:'legs',value:25},tr),'legs · 25 HP');
+  assert.equal(hitDetails({kind:'hit',result:'bull',value:3,weapon:'AR'},tr),'');
+  assert.equal(hitDetails({kind:'objective',zone:'body'},tr),'');
 });
 
 test('signal replay bookmarks preserve lead changes, held ties and same-slot shots',()=>{

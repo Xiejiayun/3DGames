@@ -250,6 +250,11 @@ export async function checkFlightReplay(page) {
       r.seek(6.34);update();
       check(!scene.following && !scene.trace.mesh.visible && !scene.projectile,'Idle flight camera');
       $('prev').click();selected(third);
+      const mark=r.throws.entries[0].mark.getBoundingClientRect();
+      for(const name of ['pointerdown','pointerup']) $('scrub').dispatchEvent(new PointerEvent(name,{
+        pointerId:12,isPrimary:true,clientX:mark.x+mark.width/2,clientY:mark.y+mark.height/2}));
+      selected(smoke);
+      $('next').click();selected(third);
       r.orbit.yaw=2.3;r.orbit.pitch=.42;selected(third);
       r.resetView();selected(third);
       check(!r.orbit.yaw && !r.orbit.pitch,'Flight camera reset');

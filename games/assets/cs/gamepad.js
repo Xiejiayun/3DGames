@@ -226,8 +226,8 @@ export class GamepadInput {
     if(pressed&B.reload) r.setSpeed(r.speed===1?.5:1);
     if(pressed&B.view) g.ui.toggleAudio();
     if(pressed&B.quick && r.orbit.enabled) r.resetView();
-    if(pressed&B.prev) r.jump(-1);
-    if(pressed&B.next) r.jump(1);
+    if(pressed&B.prev && (!(held&B.aim) || !r.cycleEvent(-1))) r.jump(-1);
+    if(pressed&B.next && (!(held&B.aim) || !r.cycleEvent(1))) r.jump(1);
     const step=B.frag|B.smoke;
     if(held&step && (pressed&step || now>=this.nextSeek)) {
       r.seek(r.offset+((held&B.frag)?-1:1)*((held&B.aim)?.05:.5));

@@ -1213,7 +1213,7 @@ import { Footprints } from './assets/cs/footprints.js';
 import { WaterImpacts, waterHit } from './assets/cs/water-impacts.js';
 import { movePuff, moveSpark, placePuff, riseFrom } from './assets/cs/particles.js';
 import { Cases } from './assets/cs/cases.js';
-import { Acoustics } from './assets/cs/acoustics.js';
+import { Acoustics, SpatialLimiter } from './assets/cs/acoustics.js';
 import { FootstepCues } from './assets/cs/footstep-cues.js';
 import { TacticalPlot, drawDistrict, isOverpass, drawHeight } from './assets/cs/tactical-map.js';
 import { SUPPLY_COLORS, supplyIcon, canCollect, nearestSupply } from './assets/cs/supplies.js';
@@ -1356,8 +1356,8 @@ class SoundManager {
     this.listener = { x: 0, y: 0, z: 0, yaw: 0 };
     this.acoustics = new Acoustics();
     this.stepFlip = false;
-    this.lastFoeShot = -1;
-    this.lastFoeStep = -1;
+    this.rifles = new SpatialLimiter(.028,.02);
+    this.footfalls = new SpatialLimiter(.03,.005);
     this.muted = false;
     if (parent) {
       // A replay shares the synthesized noise buffers and output compressor.
@@ -1668,10 +1668,7 @@ class SoundManager {
   shotAK(pos) {
     if (!this.ready) return;
     const sp = this._sp(pos, 22), t = this.ctx.currentTime, k = pos ? 0.75 : 1, det = rand(0.94, 1.06);
-    if (pos) {
-      if (t - this.lastFoeShot < 0.028 || sp.vol < 0.02) return;
-      this.lastFoeShot = t;
-    }
+    if (pos && !this.rifles.admit(t,sp)) return;
     const bus = this._bus(sp, pos ? 0.6 : 0.36);
     this._nz(bus, { t, dur: 0.21, type: 'bandpass', f0: 1500 * det, f1: 420, q: 0.6, peak: 1.0 * k });
     this._nz(bus, { t, dur: 0.04, type: 'highpass', f0: 3400, q: 0.7, peak: 0.5 * k });
@@ -1722,10 +1719,7 @@ class SoundManager {
   shotAR(pos) {
     if (!this.ready) return;
     const sp = this._sp(pos, 22), t = this.ctx.currentTime, k = pos ? 0.75 : 1, det = rand(0.93, 1.07);
-    if (pos) {
-      if (t - this.lastFoeShot < 0.028 || sp.vol < 0.02) return;
-      this.lastFoeShot = t;
-    }
+    if (pos && !this.rifles.admit(t,sp)) return;
     const bus = this._bus(sp, pos ? 0.55 : 0.3);
     this._nz(bus, { t, dur: 0.17, type: 'bandpass', f0: 2200 * det, f1: 650, q: 0.7, peak: 0.95 * k });
     this._nz(bus, { t, dur: 0.045, type: 'highpass', f0: 4200, q: 0.7, peak: 0.6 * k });
@@ -1872,6 +1866,7 @@ class SoundManager {
   }
 
   beacon(event) {
+    this.capture?.('beacon',null,event);
     if (!this.ready || this.muted || this.background) return;
     const notes={home:[523,784],away:[440,294],contested:[392,392],count:[880]};
     const t=this.ctx.currentTime, bus=this._bus(null,.05);
@@ -1957,8 +1952,7 @@ class SoundManager {
     if (!this.ready || this.muted) return sp;
     const t=this.ctx.currentTime;
     if (o.pos) {
-      if (sp.vol<.005 || (t-this.lastFoeStep<.03 && sp.vol<this.lastStepGain*1.5)) return sp;
-      this.lastFoeStep=t; this.lastStepGain=sp.vol;
+      if (!this.footfalls.admit(t,sp)) return sp;
     } else {
       this.stepFlip = !this.stepFlip;
       sp = { vol: 1, pan: this.stepFlip ? 0.12 : -0.12, lp: 20000 };

@@ -1,5 +1,29 @@
 const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));
 
+// A volley can start on both flanks in one simulation tick. Keep a second
+// voice for a new bearing or a louder arrival, without extending the hold
+// on the first voice. Shots and footsteps have independent limits.
+export class SpatialLimiter {
+  constructor(interval,minimum) {
+    this.interval=interval;
+    this.minimum=minimum;
+    this.next=this.extra=-Infinity;
+  }
+
+  admit(time,{vol,pan}) {
+    if(vol<this.minimum) return false;
+    if(time+1e-7>=this.next) {
+      this.next=time+this.interval;
+      this.pan=pan;
+      this.volume=vol;
+      return true;
+    }
+    if(time+1e-7<this.extra || (Math.abs(pan-this.pan)<=.5 && vol<this.volume*1.25)) return false;
+    this.extra=time+this.interval;
+    return true;
+  }
+}
+
 // Audio queries use their own hit record. Some sounds are triggered while
 // the weapon or grenade code is still using the last gameplay ray.
 export class Acoustics {

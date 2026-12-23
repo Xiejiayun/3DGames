@@ -267,8 +267,8 @@ export class RoundReplay {
     $('replay-pad').textContent=pad?tr('review.pad'):'';
   }
 
-  play(on) {
-    if(!on) this.audio.cut();
+  play(on,{ended=false}={}) {
+    if(!on && !ended) this.audio.cut();
     this.playing=on;
     this.game.last=-1;
     $('replay-play').textContent=this.game.translate(on?'review.pause':'review.play');
@@ -344,12 +344,14 @@ export class RoundReplay {
     if(!g.dirty && !this.playing) return;
     const dt=g.frameDelta(now,quality==='high' ? 60 : 30);
     if(dt<0 && !g.dirty) return;
-    if(this.playing && dt>0) {
-      this.offset=Math.min(this.track.duration,this.offset+dt*this.speed);
-      if(this.offset>=this.track.duration) this.play(false);
-    }
+    if(this.playing && dt>0) this.offset=Math.min(this.track.duration,this.offset+dt*this.speed);
     const frame=this.world.render(this.offset,quality,this.orbit);
-    if(this.playing) this.audio.advance(frame.time,this.world.view,this.world.following,this.world.collision);
+    if(this.playing) {
+      this.audio.advance(frame.time,this.world.view,this.world.following,this.world.collision);
+      // A final shot can be recorded on the very last pose. Let the
+      // sound decay when the clock stops. User actions still cut it.
+      if(this.offset>=this.track.duration) this.play(false,{ended:true});
+    }
     this.readout(frame);
     g.dirty=false;
   }

@@ -521,6 +521,7 @@ export async function checkSignalReplay(page) {
         }
       }
       const final=JSON.stringify(round);
+      g.sound.beacon('away');
       g.finish();r.open();r.play(false);
       check(t.highlight && t.highlight.startTime<40 && t.highlight.end>40,'missing rotation');
       const sign=r.world.targets[t.nodes.indexOf(m.field.sign)];
@@ -566,6 +567,22 @@ export async function checkSignalReplay(page) {
       check(r.rival && $('replay-site').textContent.includes('AX-50'),'attacker caption');
       r.view(true);seek(2440);
       check(final===JSON.stringify(round),'mutated result');
+      // A cue on the last frame plays once and rings out until a user
+      // action interrupts it. Keep this independent of device mute state.
+      const output=r.audio.sound,heard=[];
+      let cuts=0;
+      try {
+        r.audio.sound={ready:true,ctx:{state:'running'},playback:()=>({
+          setListener(){},master:{disconnect(){cuts++;}},beacon(kind){heard.push(kind);},
+        })};
+        r.seek(t.duration-.04);r.play(true);
+        r.update(1000,'low');r.update(1050,'low');
+        check(!r.playing && r.offset===t.duration && heard.join()==='away' && cuts===0,'clipped last cue');
+        g.dirty=true;r.update(1100,'low');
+        check(heard.length===1,'repeated last cue');
+        r.seek(0);
+        check(cuts===1 && !r.audio.channel,'seek left audio connected');
+      } finally { r.audio.sound=output; }
       r.close();
       // Damage and an interrupted hold share one timeline position. The
       // report link names the actual shooter rather than the later flag.

@@ -78,22 +78,29 @@ async function checkReplayMix(page) {
   const report=await page.evaluate(async()=>{
     const g=MIDNIGHT_PORT, live=g.sound;
     const {ReplayAudio}=await import('./assets/cs/replay-audio.js');
-    const mix=async(yaw,local=false,cut=false)=>{
+    const mix=async(yaw,local=false,cut=false,pair=null)=>{
       const rate=live.ctx.sampleRate, ctx=new OfflineAudioContext(2,Math.ceil(rate*.3),rate);
       const output=Object.assign(Object.create(live),{ctx,master:ctx.destination,world:null});
       const sound=Object.create(live);
       sound.playback=()=>output.playback();
-      const cue={kind:'shot',time:0,x:7,y:1.6,z:0,local,value:'pistol'};
-      const audio=new ReplayAudio({sound},{sounds:[cue]});
+      const cue={kind:'shot',time:0,x:7,y:1.6,z:0,local,value:pair?'m4':'pistol'};
+      if(pair==='step') Object.assign(cue,{kind:'step',y:0,value:'metal',amount:.82});
+      const sounds=[cue];
+      if(pair) sounds.push({...cue,x:-7});
+      const audio=new ReplayAudio({sound},{sounds});
       audio.advance(0,{position:{x:0,y:1.6,z:0},rotation:{y:yaw}},false);
       if(cut) audio.cut();
       const buffer=await ctx.startRendering();
       return [0,1].map(c=>Math.sqrt(buffer.getChannelData(c).reduce((n,x)=>n+x*x,0)/buffer.length));
     };
-    return {right:await mix(0),left:await mix(Math.PI),local:await mix(0,true),cut:await mix(0,false,true)};
+    return {
+      right:await mix(0),left:await mix(Math.PI),local:await mix(0,true),cut:await mix(0,false,true),
+      volley:await mix(0,false,false,'shot'),steps:await mix(0,false,false,'step'),
+    };
   });
   assert.ok(report.right[1]>report.right[0]*3 && report.left[0]>report.left[1]*3,JSON.stringify(report));
   assert.ok(report.local[0]>0 && Math.abs(report.local[0]-report.local[1])<1e-6);
   assert.deepEqual(report.cut,[0,0]);
+  for(const mix of [report.volley,report.steps]) assert.ok(Math.min(...mix)>.3*Math.max(...mix),JSON.stringify(report));
   return report;
 }

@@ -45,6 +45,7 @@ export class ReplayAudio {
       const source=cue.local && !following ? null : cue;
       switch(cue.kind) {
         case 'shot': fx.shot(cue.value,source); break;
+        case 'beacon': fx.beacon(cue.value); break;
         case 'whiz': fx.whiz(cue); break;
         case 'tick': fx.nadeTick(cue.value,cue); break;
         case 'drum': fx.drumFire(cue); break;

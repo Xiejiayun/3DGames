@@ -30,7 +30,7 @@ import { movePuff, moveSpark, placePuff, riseFrom } from '../games/assets/cs/par
 import { PierRain, rainStop } from '../games/assets/cs/weather.js';
 import { WaterImpacts, waterHit } from '../games/assets/cs/water-impacts.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from '../games/assets/cs/grenade-flight.js';
-import { Acoustics } from '../games/assets/cs/acoustics.js';
+import { Acoustics, SpatialLimiter } from '../games/assets/cs/acoustics.js';
 import { BLAST, actorBlast, blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
 import { clearLights, lightBlast, lightMuzzle } from '../games/assets/cs/combat-lights.js';
 import { recentDamage } from '../games/assets/cs/damage-cues.js';
@@ -1418,6 +1418,25 @@ test('smoke flows around ramps and doorways and gives both observers the same vi
     assert.ok(Math.abs(depth-smokeDepth(c,...b,...a))<1e-8);
   }
   smoke.dispose();
+});
+
+test('simultaneous volleys keep a second bearing without muting the next burst or changing radar gain',()=>{
+  for(const [gap,floor] of [[.028,.02],[.03,.005]]) {
+    const voices=new SpatialLimiter(gap,floor);
+    const left=Object.freeze({vol:.3,pan:-.7}), right=Object.freeze({vol:.3,pan:.7});
+    assert.ok(!voices.admit(0,{...left,vol:floor/2}));
+    assert.ok(voices.admit(0,left));
+    assert.ok(!voices.admit(gap/3,{vol:.34,pan:-.5}));
+    assert.ok(voices.admit(gap/2,right));
+    assert.ok(!voices.admit(gap*.75,{vol:1,pan:0}));
+    assert.ok(voices.admit(gap,left));
+    assert.ok(!voices.admit(gap*1.25,right));
+    assert.ok(voices.admit(gap*1.5,right));
+    assert.ok(voices.admit(1,{vol:floor,pan:-.7}));
+    assert.ok(voices.admit(1,left),'near sound after a faint sound');
+    assert.ok(!voices.admit(1,right),'two overlapping sounds at most');
+    assert.ok(voices.admit(1+gap,right),'extra voice must not postpone the next group');
+  }
 });
 
 test('spatial sound respects floors, muzzle height and cover without replacing the shot hit', () => {
@@ -3616,6 +3635,7 @@ test('replay cues use the recorded position once per pass and cut delayed sounds
       shot(id,pos){heard.push([id,pos?.x,this.yaw]);},
       whiz(pos){heard.push(['whiz',pos.x,this.yaw]);},
       pickup(pos){heard.push(['pickup',pos.x,this.yaw]);},
+      beacon(kind){heard.push(['beacon',kind]);},
       impact(pos,mat){heard.push([mat,pos.x,this.yaw]);},
       footstep({pos,mat}){heard.push([mat,pos?.x,this.yaw]);},
     })},
@@ -3635,6 +3655,7 @@ test('replay cues use the recorded position once per pass and cut delayed sounds
   source.x=40;
   game.time=1; game.sound.capture('impact',source,'wood');
   source.x=50;
+  game.time=1.1; game.sound.capture('beacon',null,'contested');
   tape.recording=false;
   audio.seek(0);
   audio.advance(0,view,false);
@@ -3666,6 +3687,12 @@ test('replay cues use the recorded position once per pass and cut delayed sounds
   assert.deepEqual(heard.slice(4),[['pickup',30,Math.PI]]);
   audio.advance(1,view,true);
   assert.deepEqual(heard.at(-1),['wood',40,Math.PI]);
+  audio.advance(1.1,view,true);
+  audio.advance(1.2,view,false);
+  assert.deepEqual(heard.slice(-2),[['wood',40,Math.PI],['beacon','contested']]);
+  audio.seek(1.1);
+  audio.advance(1.1,view,false);
+  assert.deepEqual(heard.at(-1),['beacon','contested']);
   tape.clear(true);
   assert.equal(tape.sounds.length,0);
 });

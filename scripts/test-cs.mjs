@@ -2311,6 +2311,41 @@ test('squad routes preserve tie ordering, independent waypoints and dynamic shor
   assert.deepEqual(route(map,a,b),copy);
 });
 
+test('flat spans skip probes only with one full floor and unobstructed headroom',()=>{
+  const w=new PhysicsWorld();
+  const a=new Vector3(-9,2,0),b=new Vector3(9,2,0);
+  const floor=w.addBox(-12,1,-2,12,2,2);
+  let count=0;
+  const sample=w.groundAt.bind(w);
+  w.groundAt=(...args)=>{count++;return sample(...args);};
+  const check=(allowed,fast)=>{
+    for(const [p,q] of [[a,b],[b,a]]) {
+      count=0;
+      assert.equal(w.walkableLink(p,q,.42,1.74),allowed);
+      assert.equal(count===0,fast);
+    }
+  };
+  check(true,true);
+  // The slab remains in its original grid cells as its edge recedes.
+  floor.maxX=-.6;
+  w.addBox(.6,1,-2,12,2,2);
+  check(false,false);
+  w.addBox(-.6,1,-2,.6,2,2);
+  check(true,false);
+  floor.maxX=12;
+  const step=w.addBox(-1,2,-2,1,2.3,2);
+  check(true,false);
+  step.maxY=2.54;
+  check(false,false);
+  step.maxY=2;
+  const beam=w.addBox(-1,3.65,-2,1,3.8,2,{nav:false});
+  check(false,false);
+  beam.minY=3.8;
+  check(true,true);
+  w.addRamp(-4,-2,4,2,2,2,3.3,0,1);
+  check(false,false);
+});
+
 test('walking links catch glancing wall corners and distinguish climbing from stepping down',()=>{
   const w=new PhysicsWorld(),a=new Vector3(),b=new Vector3(3,0,3);
   w.addBox(-12,-1,-12,12,0,12,{ground:true});

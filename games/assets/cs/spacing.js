@@ -15,7 +15,7 @@ export function leaveRoom(body,other,dt,world,brake=false) {
   // for the sidestep, limit the part still heading towards the other body.
   const cx=Math.max(0,-v.x*x),cz=Math.max(0,-v.z*z);
   if((cx+cz)*dt<=d*gap+1e-8 ||
-     (!brake && world.corridorClear(p.x,p.z,p.x+v.x*dt,p.z+v.z*dt,body.radius,p.y,body.height,true))) return closing;
+     (!brake && world.corridorClear(p.x,p.z,p.x+v.x*dt,p.z+v.z*dt,body.radius,p.y,body.height,'walls'))) return closing;
   const scale=d*gap/(dt*(cx+cz));
   if(cx) v.x*=scale;
   if(cz) v.z*=scale;

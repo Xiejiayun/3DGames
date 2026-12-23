@@ -2354,7 +2354,7 @@ const I18N = {
     'boot.loading': 'Loading local assets…',
     'boot.ready': '{bindMove} to move · Mouse to look',
     'boot.fail': 'Could not load the game. Check your connection and WebGL settings.',
-    'boot.graphics': 'WebGL 2 is unavailable. Enable hardware acceleration or try a supported browser.',
+    'boot.graphics': 'WebGL 2 could not start. Retry or check hardware acceleration in your browser.',
     'boot.network': 'Could not load the 3D models. Check your connection and retry.',
     'k.move': 'Move', 'k.aim': 'Look / aim', 'k.fire': 'Fire / slash / throw', 'k.ads': 'Aim · scope · preview throw',
     'k.sprint': 'Sprint (loud)', 'k.jump': 'Jump / climb', 'k.crouch': 'Crouch · silent', 'k.reload': 'Reload / throw strength',
@@ -2718,7 +2718,7 @@ const I18N = {
     'boot.loading': '载入场景中…',
     'boot.ready': '{bindMove} 移动 · 鼠标转向',
     'boot.fail': '未能载入游戏，请检查网络和 WebGL 设置。',
-    'boot.graphics': '无法启动 WebGL 2。请启用浏览器硬件加速，或换用支持 WebGL 2 的浏览器。',
+    'boot.graphics': 'WebGL 2 启动失败或中断。请重试，或检查浏览器的硬件加速设置。',
     'boot.network': '未能载入 3D 模型。请检查网络后重试。',
     'k.move': '移动', 'k.aim': '转动视角 / 瞄准', 'k.fire': '开火 / 挥刀 / 投掷', 'k.ads': '瞄准 · 开镜 · 预览投掷轨迹',
     'k.sprint': '冲刺（脚步声大）', 'k.jump': '跳跃 / 攀爬', 'k.crouch': '下蹲 · 无声移动', 'k.reload': '换弹 / 切换投法',
@@ -4579,10 +4579,13 @@ class PhysicsWorld {
   }
 
   walkableLink(a, b, radius = 0.42, height = 1.74) {
-    // Sampling floor heights can miss a short diagonal cut across the
-    // corner of a box. Sweep the entire flat span, then sample ramps.
+    // A single slab supporting the entire corridor, clear even of low
+    // steps and props, needs no quarter-metre samples. Widen this test
+    // slightly so grazing edges still run the original checks below.
+    if (a.y===b.y && this.corridorClear(a.x,a.z,b.x,b.z,radius+this.EPS,a.y,Math.max(.56,height),'floor')) return true;
+    // Sweep flat walls before sampling to catch small diagonal cuts.
     if (Math.abs(a.y-b.y)<.001 &&
-        !this.corridorClear(a.x,a.z,b.x,b.z,radius,a.y,height,true)) return false;
+        !this.corridorClear(a.x,a.z,b.x,b.z,radius,a.y,height,'walls')) return false;
     const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.25));
     let y = a.y;
     for (let i = 0; i <= steps; i++) {
@@ -4594,13 +4597,22 @@ class PhysicsWorld {
     return Math.abs(y - b.y) < 0.1;
   }
 
-  corridorClear(x0, z0, x1, z1, r, y = 0, height=1.7, flatOnly=false) {
-    const cols = this._query(Math.min(x0, x1) - r, Math.min(z0, z1) - r, Math.max(x0, x1) + r, Math.max(z0, z1) + r);
+  corridorClear(x0, z0, x1, z1, r, y = 0, height=1.7, test='nav') {
+    const left=Math.min(x0,x1)-r, right=Math.max(x0,x1)+r;
+    const near=Math.min(z0,z1)-r, far=Math.max(z0,z1)+r;
+    const cols=this._query(left,near,right,far);
     const dx = x1 - x0, dz = z1 - z0;
+    let supported=test!=='floor';
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
-      if (c.ground || !c.nav || (flatOnly && c.kind===1)) continue;
-      if (c.minY >= y + height - .001 || c.maxY <= y + 0.58) continue;
+      if (test==='floor') {
+        if (c.kind===0 && c.maxY===y && c.minX<=left && c.maxX>=right && c.minZ<=near && c.maxZ>=far)
+          supported=true;
+        if (c.maxY<=y || c.minY>=y+height) continue;
+      } else {
+        if (c.ground || !c.nav || (test==='walls' && c.kind===1)) continue;
+        if (c.minY >= y + height - .001 || c.maxY <= y + 0.58) continue;
+      }
       const minX = c.minX - r, maxX = c.maxX + r, minZ = c.minZ - r, maxZ = c.maxZ + r;
       let t0 = 0, t1 = 1;
       if (Math.abs(dx) < 1e-9) { if (x0 <= minX || x0 >= maxX) continue; }
@@ -4619,7 +4631,7 @@ class PhysicsWorld {
       }
       return false;
     }
-    return true;
+    return supported;
   }
 }
 
@@ -4814,11 +4826,25 @@ class MapBuilder {
     this.coverPoints = [];
   }
 
-  build(shared) {
+  // Leave input and painting a turn between expensive groups of textures.
+  // Continue immediately when this part of the build still fits the budget.
+  async yieldIfBusy() {
+    if (performance.now() < this.buildDeadline) return;
+    if (globalThis.scheduler?.yield) await scheduler.yield();
+    else await new Promise(resolve => setTimeout(resolve, 0));
+    this.buildDeadline = performance.now() + 10;
+  }
+
+  async build(shared) {
+    this.buildDeadline = performance.now() + 10;
+    this.game.dressSite(this.model);
+    await this.yieldIfBusy();
     if (this.key === 'pier') {
-      this.materials(shared);
+      await this.materials(shared);
+      await this.yieldIfBusy();
       this.ground(); this.perimeter(); this.layout(); this.warehouse(); this.vehicles();
       placeStructures(this);
+      await this.yieldIfBusy();
       this.instances(); this.lighting(); this.batchScenery(); this.backdrop();
       // Navigation beacons share the geometry coordinates of the Blender gantries.
       for (const x of [-20,25]) for (const z of [8,36,88]) {
@@ -4826,6 +4852,7 @@ class MapBuilder {
         this.blinkers.push(t => { s.material.opacity = Math.sin(t*2.4+z) > .4 ? .82 : .12; });
       }
     } else buildDistrict(this, shared);
+    await this.yieldIfBusy();
     this.scene.add(this.model);
     animateLocation(this);
     this.navigation();
@@ -4873,19 +4900,23 @@ class MapBuilder {
     }
   }
 
-  materials(shared) {
+  async materials(shared) {
     const tf = this.tf, M = (this.M = {...shared});
     const std = (o) => new THREE.MeshStandardMaterial(o);
     M.contNormal = tf.containerNormalAtlas();
     M.cont = {};
     for (const k of CONT_KEYS) {
       M.cont[k] = std({ map: tf.containerAtlas(CONT_DEFS[k]), normalMap: M.contNormal, normalScale: new THREE.Vector2(1.15, 1.15), roughness: 0.42, metalness: 0.32 });
+      await this.yieldIfBusy();
     }
-    const asphalt = tf.asphalt(), asphaltN = tf.asphaltNormal(), wet = tf.wetRoughness();
+    const asphalt = tf.asphalt(), asphaltN = tf.asphaltNormal();
+    await this.yieldIfBusy();
+    const wet = tf.wetRoughness();
     asphalt.repeat.set(30, 20); asphaltN.repeat.set(42, 29); wet.repeat.set(11, 7);
     M.ground = std({ map: asphalt, normalMap: asphaltN, normalScale: new THREE.Vector2(0.55, 0.55), roughnessMap: wet, roughness: 0.86, metalness: 0.08 });
     const concreteN = tf.concreteNormal();
     M.concrete = std({ map: tf.concrete(), normalMap: concreteN, normalScale: new THREE.Vector2(1.15, 1.15), roughness: 0.72, metalness: 0.06 });
+    await this.yieldIfBusy();
     const ribN = tf.ribNormal(32, 0.7); ribN.repeat.set(4, 1);
     M.clad = std({ map: tf.cladding(), normalMap: ribN, normalScale: new THREE.Vector2(1.0, 1.0), roughness: 0.46, metalness: 0.36 });
     M.roof = std({ color: 0x323840, roughness: 0.78, metalness: 0.15 });
@@ -9509,14 +9540,20 @@ class Game {
     this.actorShadows = new ActorShadows();
     this.replay = new RoundReplay(this);
     this.maps = Array(SITES.length).fill(null);
-    this.buildSite(assets.site);
+  }
+
+  async initialize() {
+    await this.buildSite(this.assets.site);
+    // A context loss during a yield predates the in-game recovery handlers.
+    // Keep the deploy button disabled and let the boot screen offer a retry.
+    if (this.renderer.getContext().isContextLost()) throw new Error('WebGL context lost during startup');
     this.activateMap(this.startIndex);
     this.manifest = new DockManifest(this);
     this.rescue = new Rescue(this);
     this.search = new ClassicSearch(this);
     this.signal = new SignalMatch(this);
     this.range = new ShootingRange(this);
-    this.fitting = new FittingRoom(assets.cast);
+    this.fitting = new FittingRoom(this.assets.cast);
     this.fitting.choose(this.actorName);
     this.fitting.onChange = () => { this.dirty = true; };
     this.fx = new Effects(this); this.ui = new UIManager(this); this.input = new Input(this);
@@ -9525,7 +9562,7 @@ class Game {
     this.player = new Player(this); this.weapons = new WeaponSystem(this); this.grenades = new GrenadeSystem(this);
     this.sceneQuality();
     this.loot = new LootSystem(this); this.enemies = new EnemyAI(this); this.enemies.reset(1);
-    this.envTex = q.env ? buildEnvMap(r) : null;
+    this.envTex = Quality.cfg().env ? buildEnvMap(this.renderer) : null;
     this.scene.environment = this.envTex;
     this.vmScene.environment = this.envTex;
     this.fitting.scene.environment = this.envTex;
@@ -9549,7 +9586,7 @@ class Game {
       this.setQuality(Quality.pref); this.warmUp(); this.dirty = true;
       this.ui.siteStatus();
     });
-    this.resetPerformance();
+    this.resize();
     window.addEventListener('resize', () => this.resize());
     this._frame = (now) => this.frame(now); requestAnimationFrame(this._frame);
   }
@@ -9654,9 +9691,8 @@ class Game {
       : Math.abs(z + 2) < 4 ? 'zone.crossing' : x < 0 ? 'zone.track1' : 'zone.track2');
   }
 
-  buildSite(asset) {
-    this.dressSite(asset.model);
-    const map = new MapBuilder(this, asset).build(this.shared);
+  async buildSite(asset) {
+    const map = await new MapBuilder(this, asset).build(this.shared);
     this.maps[SITES.indexOf(asset.key)] = map;
     return map;
   }
@@ -10329,6 +10365,7 @@ class Game {
     // Give the loading text a paint before creating the renderer.
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const game = new Game(assets,pref);
+    await game.initialize();
     window.MIDNIGHT_PORT = game;
     bootUI.finish();
     game.ui.siteStatus();

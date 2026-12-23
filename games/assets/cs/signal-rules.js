@@ -17,6 +17,7 @@ export const SIGNAL_ROUTES = {
     [[0,-41,4.5], [-44,-45], [45,-45]],
   ],
 };
+export const BEACONS = 'ABC';
 
 export const SIGNAL = Object.freeze({
   interval:40, legs:3, limit:60, radius:2.9, overtime:15, decider:2,

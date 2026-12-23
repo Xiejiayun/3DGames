@@ -2992,6 +2992,71 @@ test('practice preserves every trigger on the scoring clock and reuses its poses
   assert.equal(tape.practice,null);
 });
 
+test('signal replay bookmarks preserve lead changes, held ties and same-slot shots',()=>{
+  const tape=new ReplayTape(), camera=new PerspectiveCamera(), hero=new Scene();
+  const round=new SignalRound();
+  const g={camera,time:0,signalMode:true,manifest:{group:new Scene()},
+    player:{alive:true,health:100,body:{height:1.8},avatar:{update:()=>({root:hero})}},
+    weapons:{root:new Scene(),vmFlash:{intensity:0}},enemies:{list:[]},
+    signal:{round,allies:[],deaths:0,field:{root:new Scene(),shields:[],letters:[],
+      glow:{opacity:1,color:{getHex:()=>0}}}},
+    map:{drums:[]},grenades:{list:[],clouds:[]}};
+  const record=(time,home,away,shot=false,final=false)=>{
+    g.time=time;
+    Object.assign(round.held,{home,away});
+    if(shot) tape.captureShot(time,camera);
+    tape.record(g,final);
+  };
+  const marks=()=>tape.events.filter(e=>e.kind==='objective').map(e=>[e.time,e.key]);
+  tape.start(g);
+  record(0,0,0);
+  record(.05,.98,0);
+  const slot=tape.at(1).score;
+  record(.06,1,0,true);
+  assert.equal(tape.at(1).score,slot);
+  assert.equal(tape.count,2);
+  record(.10,2,0);
+  record(.15,2,1);
+  record(.20,2,2);
+  record(.21,2,2,true);
+  record(.30,2,3);
+  record(.35,2,4);
+  record(.40,4,4);
+  record(.45,5,4);
+  record(.50,5,5);
+  record(.55,6,5);
+  record(.60,6,5,false,true);
+  assert.deepEqual(marks(),[[.06,'review.homeLead'],[.2,'review.awayTie'],[.3,'review.awayPass'],
+    [.4,'review.homeTie'],[.45,'review.homePass'],[.5,'review.awayTie'],[.55,'review.homeLead']]);
+  for(const [time] of marks()) {
+    const {a}=tape.sample(time,[]);
+    assert.equal(a.time,time);
+    assert.ok(a.pinned);
+  }
+  const {a}=tape.sample(.2,[]);
+  assert.equal(a.score.home,2);
+  assert.equal(a.score.away,2);
+  assert.equal(tape.recording,false);
+
+  tape.start(g);
+  record(0,0,0);
+  record(.05,0,1);
+  round.overtime=true;
+  record(.10,1,1);
+  Object.assign(round,{owner:'away',streak:.95});
+  record(.15,1,1);
+  Object.assign(round,{owner:'contested',streak:0});
+  record(.20,1,1);
+  Object.assign(round,{owner:'away',streak:1.3});
+  record(.25,1,1);
+  Object.assign(round,{owner:'neutral',streak:0});
+  record(.30,1,1);
+  round.winner='draw';
+  record(.31,1,1,false,true);
+  assert.deepEqual(marks(),[[.05,'review.awayLead'],[.10,'signal.overtime'],
+    [.30,'review.awayReset'],[.31,'signal.draw']]);
+});
+
 test('the strongest exchange survives repeated wraps without pinning the whole match',()=>{
   const tape=new ReplayTape(), hero=new Scene(), camera=new Scene();
   const g={camera,weapons:{root:new Scene(),vmFlash:{intensity:0},scopeK:0},

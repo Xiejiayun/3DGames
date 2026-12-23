@@ -1,6 +1,7 @@
 import { Quaternion } from 'three';
 import { displayedHealth } from './vitals.js';
 import { RANGE } from './range-rules.js';
+import { BEACONS, SIGNAL } from './signal-rules.js';
 
 const seconds=12, fps=20;
 const lead=2, burst=4, tail=1.75;
@@ -200,6 +201,7 @@ export class ReplayTape extends ReplayTrack {
     this.poses=null;
     this.hero=null;
     this.mission=null;
+    this.lastLead=0;
     this.nodes=[];
     this.head=this.count=this.next=0;
   }
@@ -362,13 +364,46 @@ export class ReplayTape extends ReplayTrack {
     if(next.complete && !prev.complete) mark(op.delivery?'delivery.complete':'rescue.complete');
   }
 
+  // Track the last team in front through a tie, including when its lead
+  // predates the clip. A normal scoring tick does not need a bookmark.
+  recordSignal(g,frame,previous,final) {
+    const round=g.signal.round;
+    const lead=Math.sign(round.home-round.away);
+    const reversal=lead && this.lastLead===-lead;
+    if(lead) this.lastLead=lead;
+    let key;
+    if(previous) {
+      if(final && round.winner && (round.overtime || Math.max(round.home,round.away)===SIGNAL.limit))
+        key=round.winner==='draw' ? 'signal.draw' : lead>0 ? 'signal.win' : 'signal.loss';
+      else if(round.overtime && !previous.overtime) key='signal.overtime';
+      else if(round.leg!==previous.leg) key='review.beacon';
+      else if(round.overtime) {
+        // Only a sustained hold matters. Ignore short entries and exits.
+        if(previous.owner!==round.owner && previous.tenths>=10)
+          key=previous.owner==='home'?'review.homeReset':'review.awayReset';
+      } else if(lead!==Math.sign(previous.home-previous.away)) {
+        if(!lead) key=previous.home<previous.away?'review.homeTie':'review.awayTie';
+        else if(reversal) key=lead>0?'review.homePass':'review.awayPass';
+        else key=lead>0?'review.homeLead':'review.awayLead';
+      }
+    }
+    // A shot can replace the previous frame. Read it before recycling
+    // that score object and keep the marked pose for the next jump.
+    frame.score=round.snapshot(frame.score);
+    frame.color=g.signal.field.glow.color.getHex();
+    if(key) {
+      frame.pinned=true;
+      this.event(g.time,'objective',{key,tag:BEACONS[round.leg]});
+    }
+  }
+
   record(g,final=false) {
     if(!this.recording) return;
     if(this.practice && !this.practice.started && !final) return;
     const time=this.practice?.elapsed ?? g.time, shot=this.shotAt===g.time, due=time+1e-7>=this.next;
     if(!due && !final && !shot) return;
     // Move the nearest 20 Hz sample onto the shot. Preserve the first
-    // pose, earlier shots, mission completions and respawn boundaries.
+    // pose, earlier shots, objective changes and respawn boundaries.
     const prev=this.count ? this.at(this.count-1) : null;
     const life=g.signalMode ? g.signal.deaths : 0;
     const replace=prev && (prev.time===time || (!due && shot && this.count>1 &&
@@ -423,16 +458,13 @@ export class ReplayTape extends ReplayTrack {
     for(let i=0;i<this.fades.length;i++) frame.fades[i]=this.fades[i].opacity;
     if(this.mission) this.recordMission(g,frame);
     else frame.mission=undefined;
-    if(final) this.recording=false;
-    // A pinned highlight may be on a different beacon. Never read
-    // ownership or scores from the finished match while seeking.
     if(g.signalMode) {
-      frame.color=g.signal.field.glow.color.getHex();
-      frame.score=g.signal.round.snapshot(frame.score);
+      this.recordSignal(g,frame,prev?.score,final);
     } else {
       frame.color=g.rescueMode ? g.rescue.screen.material.color.getHex() : undefined;
       frame.score=undefined;
     }
+    if(final) this.recording=false;
     frame.drums=0;
     frame.burning=null;
     for(const d of g.map.drums) {

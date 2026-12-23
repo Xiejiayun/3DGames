@@ -125,7 +125,10 @@ export class RoundReplay {
     $('replay-clips').hidden=!tape.highlight;
     $('replay-clips').setAttribute('aria-label',tr('review.clips'));
     this.positions=[0,0];
-    const quiet=tape.highlight && !tape.events.some(e=>e.time>=tape.startTime && isContact(e));
+    // A late rotation or overtime finish still tells the story of a
+    // beacon round without a final exchange of fire.
+    const quiet=tape.highlight && !tape.events.some(e=>e.time>=tape.startTime &&
+      (isContact(e) || (g.signalMode && e.kind==='objective')));
     this.selectTrack(target?.track || (quiet ? tape.highlight : tape));
     if(target) this.seek(target.event.time-this.track.startTime);
     this.play(!target && !g.reduceMotion.matches);
@@ -160,7 +163,7 @@ export class RoundReplay {
       if(point!==this.points.at(-1)) this.points.push(point);
       const mark=document.createElement('i');
       mark.className=event.kind;
-      mark.style.left=(100*(event.time-tape.startTime)/tape.duration)+'%';
+      mark.style.left=(100*point/tape.duration)+'%';
       marks.appendChild(mark);
     }
     this.seek(this.positions[Number(highlight)]);
@@ -301,6 +304,7 @@ export class RoundReplay {
     ui.cls('reviewUrgent',this.score,'urgent',score.seconds<=6 || score.overtime);
     const label=tr('signal.us')+' '+score.home+', '+tr('signal.them')+' '+score.away+', '+time+', '+control;
     if(this.score.getAttribute('aria-label')!==label) this.score.setAttribute('aria-label',label);
+    return label;
   }
 
   readout(frame) {
@@ -308,8 +312,7 @@ export class RoundReplay {
     const g=this.game, tr=g.translate;
     const follow=this.world.following, scope=follow ? 0 : a.scope;
     const site=$('replay-site');
-    if(a.score) this.showScore(a.score);
-    let status='';
+    let status=a.score?', '+this.showScore(a.score):'';
     if(a.mission) {
       const task=a.mission,phase=tr('rescue.'+task.phase,task),progress=task.percent ? task.percent+'%' : '';
       g.ui.text('reviewPhase',$('replay-phase'),phase);
@@ -326,18 +329,19 @@ export class RoundReplay {
     this.nav();
     const clock=label(this.offset)+' / '+label(this.track.duration);
     this.scrub.value=String(this.offset);
-    this.scrub.setAttribute('aria-valuetext',clock+status);
     $('replay-time').textContent=clock;
     let recent=null,hp=null;
     for(let i=this.track.events.length-1;i>=0;i--) {
       const e=this.track.events[i];
       if(e.time>time+1e-7) continue;
-      if(time-e.time>1.15) break;
+      if(e.time<this.track.startTime || time-e.time>1.15) break;
       if(e.kind==='hurt' && e.time>a.time && hp===null) hp=e.hp;
       if((!recent && isBookmark(e)) || (e===this.selected && time-e.time<1e-6)) recent=e;
     }
     const note=$('replay-event');
-    note.dataset.objective=String(recent?.kind==='objective');
+    const objective=recent?.kind==='objective' ? tr(recent.key,recent) : '';
+    note.dataset.objective=String(!!objective);
+    this.scrub.setAttribute('aria-valuetext',clock+status+(objective?', '+objective:''));
     if(g.rangeMode) {
       // Score the exact shot even if its bookmark falls between poses.
       const points=recent && recent.time>a.time ? recent.points : a.rangePoints;
@@ -354,7 +358,7 @@ export class RoundReplay {
       if(!this.incoming.root.hidden) this.incoming.reset();
     } else this.incoming.draw(time,this.world.view.rotation.y,this.track.events);
     note.dataset.incoming=String(recent?.kind==='hurt');
-    if(recent?.kind==='objective') note.textContent=tr(recent.key,recent);
+    if(objective) note.textContent=objective;
     else note.textContent=recent ? tr('review.'+recent.kind,recent)+(recent.range!=null?' · '+recent.range+' m':'')+
       (recent.through?' · '+tr('review.through'):'') : '';
   }

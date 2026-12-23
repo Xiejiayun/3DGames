@@ -400,7 +400,7 @@ export async function checkSignalReplay(page) {
         enemy.glare.material.opacity=.3+.1*(n%4);
         m.field.update(m);
         if(n===782 || n===831) t.event(g.time,'kill',{name:'TEST',value:80});
-        if(n===2420) t.event(g.time,'hurt',{name:enemy.name,value:16,hp:75,weapon:'AX-50',shooter:0});
+        if(n===2420 || n===2440) t.event(g.time,'hurt',{name:enemy.name,value:16,hp:75,weapon:'AX-50',shooter:0,opponent:enemy.idx});
         t.record(g);
         if([799,800,820,2399,2400,2439,2440,2479,2480].includes(n)) {
           m.showHud(g.ui);
@@ -427,13 +427,51 @@ export async function checkSignalReplay(page) {
         check(JSON.stringify(fades([m.field.ticks,shield,enemy.glare]))===JSON.stringify(look[2480]),'changed live material');
         if(!r.orbit.enabled) check($('replay-site').textContent===g.zone(m.beacons[leg]),'zone');
       };
+      const marker=(n,key,step=1)=>{
+        r.jump(step);
+        r.update(performance.now(),'low');
+        check(Math.abs(r.offset+r.track.startTime-n/20)<1e-6,'jump to '+n);
+        const e=r.track.events.find(e=>e.time===n/20 && e.key===key);
+        check(e && $('replay-event').textContent===tr(key,e),'wrong label '+key);
+        check($('replay-event').dataset.objective==='true','flag colour');
+        const readout=r.scrub.getAttribute('aria-valuetext');
+        check(readout.includes(tr(key,e)) && readout.includes($('replay-clock').textContent),'timeline description');
+      };
+      check(r.points.length===4 && $('replay-marks').querySelectorAll('.objective').length===3,'overtime flags');
+      const shared=$('replay-marks').querySelector('.hurt + .objective');
+      const flag=shared.getBoundingClientRect(),hit=shared.previousElementSibling.getBoundingClientRect();
+      check(flag.top>=hit.bottom && Math.abs(flag.left+1-hit.left)<.1,'displaced damage mark');
+      seek(2399);marker(2400,'signal.overtime');
+      r.jump(1);marker(2440,'review.homeReset');
+      seek(799);marker(800,'review.beacon');
+      check(sign.position.distanceTo(m.beacons[1])<.001 && $('replay-clock').textContent===live[800][1],'jump to B');
+      r.switchTrack(false);
+      check(Math.abs(r.offset+t.startTime-122)<1e-6,'lost overtime position');
+      marker(2480,'signal.loss');
+      check(r.next.disabled,'event after the finish');
+      marker(2440,'review.homeReset',-1);
       for(const i of [2399,2400,2439,2440,2479,2480,799,800,820,799,2479]) seek(i);
       r.toggleRival();seek(2479);
       check(r.rival && $('replay-site').textContent.includes('AX-50'),'attacker caption');
       r.view(true);seek(2440);
       check(final===JSON.stringify(round),'mutated result');
       r.close();
+      // Damage and an interrupted hold share one timeline position. The
+      // report link names the actual shooter rather than the later flag.
+      g.ui.showBoard(true);
+      const selector='#end-board [data-opponent="'+enemy.idx+'"]';
+      document.querySelector(selector).click();
+      r.update(performance.now(),'low');
+      check(r.selected?.kind==='hurt' && !r.playing && $('replay-event').textContent===tr('review.hurt',r.selected),'opponent jump');
+      check(Math.abs(r.offset+t.startTime-122)<1e-6 && $('replay-event').dataset.objective==='false','coincident flags');
+      r.close();
+      check(document.activeElement===document.querySelector(selector),'report focus');
+      check(JSON.stringify(round)===final,'report changed result');
       check($('replay-score').hidden,'stale score');
+      t.events=t.events.filter(e=>e.kind!=='hurt');
+      r.open();
+      check(r.track===t,'skipped decisive overtime');
+      r.close();
       return live;
     } finally {
       r.close();g.pause();g.toMenu();g.setMode(mode);

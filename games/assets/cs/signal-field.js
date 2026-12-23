@@ -1,9 +1,9 @@
 import * as T from 'three';
 import { Trail } from './rescue.js';
-import { SIGNAL, atBeacon } from './signal-rules.js';
+import { BEACONS, SIGNAL, atBeacon } from './signal-rules.js';
 
 export const TINT = {neutral:'#ffd063',home:'#64e5ff',away:'#ff715c',contested:'#ffe9ac',planned:'#c7a8ff'};
-export const letter = leg => 'ABC'[leg];
+export const letter = leg => BEACONS[leg];
 
 export function signalClock(round,tr) {
   return (round.overtime?tr('signal.extra'):letter(round.leg))+' · '+round.seconds+'s';
@@ -67,7 +67,7 @@ export class SignalField {
       new T.MeshBasicMaterial({map:g.tex.tex(canvas),side:T.DoubleSide,transparent:true,depthWrite:false,toneMapped:false}));
     wall.material.color=glow.color;
     wall.position.y=.55;
-    const letters=this.letters=[...'ABC'].map(ch=>label(g.tex,ch,'#ffffff'));
+    const letters=this.letters=[...BEACONS].map(ch=>label(g.tex,ch,'#ffffff'));
     sign.add(ring,ticks,bases,caps,wall,...letters);
     this.trail=new Trail();
     // A dashed floor outline is distinct from the scoring ring, even
@@ -79,7 +79,7 @@ export class SignalField {
       const a=i*Math.PI*2/dashes.count;
       dashes.setMatrixAt(i,matrix.makeRotationY(a).setPosition((r-.05)*Math.sin(a),.066,(r-.05)*Math.cos(a)));
     }
-    this.upcoming=['B','C'].map(ch=>label(g.tex,ch,TINT.planned));
+    this.upcoming=[...BEACONS.slice(1)].map(ch=>label(g.tex,ch,TINT.planned));
     preview.add(dashes,...this.upcoming);
     preview.visible=false;
     this.allies=['1','2'].map(n=>label(g.tex,n,TINT.home));

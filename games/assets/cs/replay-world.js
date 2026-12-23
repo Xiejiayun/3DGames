@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { SmokeVolumes, smokeBlocks } from './smoke.js';
 import { ReplayCamera } from './replay-camera.js';
+import { FlightTrace } from './replay-flight.js';
 import { SupplyCases } from './supply-cases.js';
 import { flashGain } from './weapon-pose.js';
 import { blastGlow } from './blast-warnings.js';
@@ -338,6 +339,21 @@ export class ReplayWorld {
     }
   }
 
+  // At release the camera sits behind the thrower. Hide a replay
+  // body only if it blocks the line between the lens and the canister.
+  hideObstructions() {
+    const eye=this.view.position,p=this.chase.anchor;
+    const x=p.x-eye.x,z=p.z-eye.z,span=Math.max(1e-8,x*x+z*z);
+    for(const actor of this.actors) {
+      if(!actor.visible) continue;
+      const at=actor.getWorldPosition(origin);
+      const dx=at.x-eye.x,dz=at.z-eye.z;
+      const t=T.MathUtils.clamp((dx*x+dz*z)/span,0,1);
+      const height=eye.y+t*(p.y-eye.y)-at.y;
+      if(height>-.1 && height<2 && Math.hypot(dx-t*x,dz-t*z)<.43) actor.visible=false;
+    }
+  }
+
   render(offset,quality,orbit) {
     const g=this.game, r=g.renderer, camera=this.camera;
     const frame=this.tape.sample(offset,this.targets,this.chase), {a,b,t,time}=frame;
@@ -347,12 +363,23 @@ export class ReplayWorld {
     camera.fov=T.MathUtils.lerp(a.fov,b.fov,t);
     camera.updateProjectionMatrix();
     const foe=orbit?.enabled && orbit.shooter>=0 ? this.actors[orbit.shooter] : null;
-    if(foe) this.view=this.chase.shoulder(camera,foe,frame,orbit);
+    this.projectile=orbit?.throws?.at(time);
+    if(this.projectile) this.view=this.chase.projectile(camera,frame,{...orbit,projectile:this.projectile});
+    else if(orbit?.throws) this.view=camera;
+    else if(foe) this.view=this.chase.shoulder(camera,foe,frame,orbit);
     else this.view=orbit?.enabled ? this.chase.follow(camera,this.hero,frame,orbit) : camera;
     this.following=this.view!==camera;
     this.hero.visible=this.following;
     // All actor transforms (including visibility) are restored on each sample.
     if(foe && this.following && this.chase.atEye) foe.visible=false;
+    if(this.projectile && this.following) {
+      this.hideObstructions();
+      if(!this.trace) {
+        this.trace=new FlightTrace(this.scene);
+        this.disposables.push(this.trace);
+      }
+      this.trace.show(this.projectile,time,this.view.position);
+    } else if(this.trace) this.trace.mesh.visible=false;
     const fire=playerFlash(a.flashT-Math.max(0,time-a.time),g.reduceMotion.matches);
     this.flash.intensity=3.2*fire;
     if(fire>0) this.flash.position.fromArray(a.flashPos);

@@ -24,10 +24,12 @@ function at(keys,age) {
 export class GrenadeFlight {
   constructor(gr) {
     this.size=gr.mesh.scale.x;
+    this.thrower=gr.owner?.name || '';
     this.end=Infinity;
     this.saved=false;
     this.keys=[];
     this.turns=[];
+    this.bounces=[];
     this.contact(gr,0);
     this.spin(gr,0);
   }
@@ -35,7 +37,13 @@ export class GrenadeFlight {
   contact(gr,age,resume=false) {
     const {x,y,z,vx,vy,vz,rest}=gr;
     this.keys.push({age,x,y,z,vx,vy,vz,rest,resume});
+    // A corner can produce two audible impacts in the same tick.
+    for(let i=this.bounces.length-1;i>=0 && this.bounces[i].age==null;i--) this.bounces[i].age=age;
     this.touched=false;
+  }
+
+  bounce({x,y,z}) {
+    this.bounces.push({x,y,z});
   }
 
   spin(gr,age) {
@@ -51,18 +59,23 @@ export class GrenadeFlight {
     return {id:gr.mesh.id,type:gr.type,age:gr.age,fuse:gr.fuse,rest:gr.rest,blink:gr.blink?.visible,flight:this};
   }
 
-  sample(mesh,age) {
-    mesh.visible=age+1e-9<this.end;
-    if(!mesh.visible) return false;
-    const k=at(this.keys,age),spin=at(this.turns,age);
+  position(out,age) {
+    const k=at(this.keys,age);
     const elapsed=Math.max(0,age-k.age);
     // Draw the same completed step as the live mesh. Never lerp a path
     // through a thin railing or run the collision solver a second time.
     const t=k.rest ? 0 : Math.floor((elapsed+1e-9)/THROW_STEP)*THROW_STEP;
-    mesh.position.set(k.x+t*k.vx,k.y+t*(k.vy-10*t),k.z+t*k.vz);
+    out.set(k.x+t*k.vx,k.y+t*(k.vy-10*t),k.z+t*k.vz);
+    return k.rest;
+  }
+
+  sample(mesh,age) {
+    mesh.visible=age+1e-9<this.end;
+    if(!mesh.visible) return false;
+    const rest=this.position(mesh.position,age), spin=at(this.turns,age);
     mesh.scale.setScalar(this.size);
     const dt=Math.max(0,age-spin.age);
     mesh.rotation.set(spin.x+dt*spin.sx,0,spin.z+dt*spin.sz);
-    return k.rest;
+    return rest;
   }
 }

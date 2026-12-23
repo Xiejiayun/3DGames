@@ -187,6 +187,90 @@ export async function checkThrows(page) {
   return result;
 }
 
+// Add a second throw on the same tick and a later one while the first
+// is still in flight. Each must remain selectable on a shared timeline.
+export async function checkFlightReplay(page) {
+  const result=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,r=g.replay,t=r.tape,p=g.player,n=g.grenades,map=g.map;
+    const {mode,world}=g,sound={init:g.sound.init,ready:g.sound.ready};
+    const $=id=>document.getElementById('replay-'+id);
+    const check=(ok,message)=>{if(!ok) throw Error(message);};
+    try {
+      g.sound.init=()=>{};g.sound.ready=false;
+      g.setMode('classic');g.beginLevel(6,'new');g.state='playing';
+      const w=g.world=map.world=new world.constructor(),actor=g.enemies.list[0];
+      w.addBox(-65,-1,-65,65,0,65,{ground:true});
+      w.addBox(-10,0,-7.02,10,3,-7);
+      for(const other of g.enemies.list) other.body.pos.set(42,0,42);
+      p.body.pos.set(0,0,0);p.shield=15;
+      let first,smoke,third;
+      for(let i=0;i<=350;i++) {
+        g.time=i/50;
+        if(i) n.update(.02);
+        if(i===20) {
+          first=n.spawn('frag',.3,1.6,-.4,0,2,-9);
+          smoke=n.spawn('smoke',4,1.6,-4,-3,4,6,actor);
+        }
+        if(i===55) third=n.spawn('frag',6,1,-3,-3,2,7,actor);
+        p.yaw=i/120;p.applyCamera();p.avatar.update(0);
+        g.fx.update(.02);t.record(g);
+      }
+      g.finish();r.open();r.seek(0);
+      const scene=r.world;
+      let checks=0;
+      const update=()=>{g.dirty=true;r.update(performance.now(),'low');};
+      const selected=gr=>{
+        update();
+        check(scene.projectile?.flight===gr.flight && scene.following,'Wrong flight at '+r.offset);
+        check($('flight').getAttribute('aria-pressed')==='true' && $('view').getAttribute('aria-pressed')==='false','Flight toggle');
+        check(!document.querySelector('#replay-inds .on') && $('dir').hidden,'Player warning in flight camera');
+        check($('marks').querySelectorAll('.flight.active').length===1,'Flight indicator');
+        checks++;
+      };
+      update();
+      check(!scene.following && !$('flight').hidden && !$('tools').hidden,'Default flight controls');
+      $('flight').click();selected(first);
+      check(r.offset===.4 && $('prev').disabled && !$('next').disabled,'First release');
+      $('next').click();selected(smoke);
+      check(r.offset===.4 && $('site').textContent.includes(actor.name),'Thrower identity');
+      $('next').click();selected(third);
+      check(Math.abs(r.offset-1.1)<1e-6 && $('next').disabled,'Last release');
+      $('prev').click();selected(smoke);
+      $('prev').click();selected(first);
+      const sample=time=>{
+        r.seek(time);selected(first);
+        return [scene.view.position.toArray(),scene.view.quaternion.toArray(),scene.trace.mesh.count,$('event').textContent];
+      };
+      const bounce=sample(.8);
+      check(scene.trace.mesh.visible && bounce[2]>0 && bounce[3],'Missing flight path');
+      sample(3.71);
+      check(!scene.items.frag[1]?.visible && scene.blasts.some(m=>m.visible),'Blast handoff');
+      check(JSON.stringify(sample(.8))===JSON.stringify(bounce),'Flight changed on rewind');
+      r.seek(6.34);update();
+      check(!scene.following && !scene.trace.mesh.visible && !scene.projectile,'Idle flight camera');
+      $('prev').click();selected(third);
+      r.orbit.yaw=2.3;r.orbit.pitch=.42;selected(third);
+      r.resetView();selected(third);
+      check(!r.orbit.yaw && !r.orbit.pitch,'Flight camera reset');
+      const key=()=>document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyG',bubbles:true}));
+      key();update();
+      check(!scene.following && !r.orbit.enabled,'Flight key off');
+      key();selected(third);
+      r.toggleFollow();update();
+      check(!scene.projectile && !r.orbit.throws && r.orbit.enabled,'Return to follow camera');
+      $('back').click();
+      check(!r.world && !r.throws && !r.activeMark && r.panel.hidden,'Flight teardown');
+      return {checks,bounces:first.flight.bounces.length};
+    } finally {
+      r.close();
+      g.world=map.world=world;g.state='paused';g.toMenu();g.setMode(mode);
+      g.sound.init=sound.init;g.sound.ready=sound.ready;
+    }
+  });
+  assert.ok(result.checks>=12 && result.bounces>0,JSON.stringify(result));
+  return result;
+}
+
 // A patrol may cancel before release or die after the projectile has
 // left. Record both cases and seek across the handoff in either direction.
 export async function checkPatrolThrows(page) {

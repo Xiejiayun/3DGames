@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { FlightCamera } from './flight-camera.js';
 
 // A deterministic camera path also works when the time slider jumps backwards.
 // Sweep a sphere larger than the near plane, including the recorded height
@@ -55,6 +56,13 @@ export class ReplayCamera {
       distance=d;
     }
     return distance;
+  }
+
+  projectile(camera,frame,orbit) {
+    const rig=this.flight??=new FlightCamera();
+    const view=rig.frame(camera,this.coverAt(frame.a.drums),frame,orbit);
+    this.anchor.copy(rig.target);
+    return view;
   }
 
   shoulder(camera,foe,{a,b,t},orbit) {

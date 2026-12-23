@@ -216,6 +216,8 @@ export async function checkGamepad(browser, origin) {
       $('pause-note').dispatchEvent(new PointerEvent('pointerdown',{pointerType:'touch',bubbles:true}));
       check(!pad.active && i.touch.enabled && document.documentElement.classList.contains('touch-mode'),'touch restored');
       tap(1);
+      const from=g.player.body.pos;
+      g.grenades.spawn('frag',from.x,from.y+1.6,from.z,0,4,-6);
       frames(45);
       const attacker=g.enemies.list[0];
       g.player.takeDamage(2,'bullet',attacker.body.pos,attacker.name,'AK-47',attacker);
@@ -238,6 +240,11 @@ export async function checkGamepad(browser, origin) {
       tap(13);check(g.replay.orbit.shooter===0 && g.replay.orbit.enabled,'attacker view');
       tap(11);check(g.replay.orbit.shooter===0,'reset attacker view');
       tap(13);check(!g.replay.orbit.enabled,'return to own view');
+      tap(7);check(g.replay.orbit.throws && $('replay-flight').getAttribute('aria-pressed')==='true','flight camera');
+      tick([],[0,0,1,-1]);tick();tap(11);
+      check(g.replay.orbit.throws && !g.replay.orbit.yaw && !g.replay.orbit.pitch,'reset flight camera');
+      tap(7);check(!g.replay.orbit.enabled,'leave flight camera');
+      g.replay.seek(0);
       tap(0);check(g.replay.playing,'play');tap(0);
       tap(15);tap(2);tap(3);tick([],[0,0,1,-1]);
       check(g.replay.orbit.enabled && !!g.replay.orbit.yaw && g.replay.speed===.5 && g.replay.offset===.5,'follow and seek');

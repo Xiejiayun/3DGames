@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { startAssetServer } from './_test-utils.mjs';
 import { checkRescue } from './check-cs-rescue.mjs';
 import { checkAttribution, checkBlasts, checkCombat, checkCoverShots } from './check-cs-combat.mjs';
-import { checkThrows, checkPatrolThrows } from './check-cs-throws.mjs';
+import { checkThrows, checkPatrolThrows, checkFlightReplay } from './check-cs-throws.mjs';
 import { checkCrossfire, checkRecoveryTimer, checkReloadCue, checkScopeGlint } from './check-cs-feedback.mjs';
 import { checkTouch } from './check-cs-touch.mjs';
 import { checkStreaming } from './check-cs-streaming.mjs';
@@ -101,6 +101,7 @@ try {
   report.recoveryTimer = await checkRecoveryTimer(page);
   report.throws = await checkThrows(page);
   report.patrolThrows = await checkPatrolThrows(page);
+  report.flightReplay = await checkFlightReplay(page);
   report.motion = await checkMotion(page);
   report.turnSway = await checkTurnSway(page);
   report.contact = await checkContact(page);

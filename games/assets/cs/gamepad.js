@@ -220,10 +220,11 @@ export class GamepadInput {
     if(pressed&(B.jump|B.menu)) r.toggle();
     if(pressed&B.use) r.toggleFollow();
     if(pressed&B.knife) r.toggleRival();
+    if(pressed&B.fire) r.toggleFlight();
     if(pressed&B.shop) r.switchTrack();
     if(pressed&B.reload) r.setSpeed(r.speed===1?.5:1);
     if(pressed&B.view) g.ui.toggleAudio();
-    if(pressed&B.quick && r.orbit.enabled) r.view(true,r.rival);
+    if(pressed&B.quick && r.orbit.enabled) r.resetView();
     if(pressed&B.prev) r.jump(-1);
     if(pressed&B.next) r.jump(1);
     const step=B.frag|B.smoke;

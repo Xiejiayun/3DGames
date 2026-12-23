@@ -36,6 +36,7 @@ import { ReplayTape, reviewTargets, nearestShooter } from '../games/assets/cs/re
 import { replayGrips } from '../games/assets/cs/replay-grip.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
+import { ThrowTrack, FlightTrace } from '../games/assets/cs/replay-flight.js';
 import { movePlayer, Recoil, recoverSpread } from '../games/assets/cs/handling.js';
 import { slideBody } from '../games/assets/cs/fall.js';
 import { KeyBindings } from '../games/assets/cs/keys.js';
@@ -3096,6 +3097,85 @@ test('attacker selection uses a bullet source inside the selected clip and ignor
   assert.equal(nearestShooter(track,13-1e-8,first),first);
   assert.equal(nearestShooter(track,11,first).shooter,2);
   assert.equal(nearestShooter(track,13,{...first}),second);
+});
+
+test('throw navigation includes partial arcs, simultaneous releases and no long-lived clouds',()=>{
+  const old={opened:.4,end:20},frag={end:3},smoke={opened:1,end:19},rival={end:3};
+  const frames=[
+    {time:9.98,items:[{flight:old,type:'smoke',age:9},{flight:frag,type:'frag',age:1.98}]},
+    {time:10.2,items:[{flight:frag,type:'frag',age:2.2},{flight:smoke,type:'smoke',age:.02},{flight:rival,type:'frag',age:0}]},
+    {time:11.2,items:[{flight:smoke,type:'smoke',age:1.02},{flight:rival,type:'frag',age:1}]}
+  ];
+  const track=new ThrowTrack({startTime:10,end:14,count:frames.length,at:i=>frames[i]});
+  const [first,second,third]=track.entries;
+  assert.equal(track.entries.length,3);
+  assert.equal(first.flight,frag);
+  assert.equal(first.from,10);
+  assert.equal(first.stop,11);
+  assert.equal(track.step(10,1),second);
+  assert.equal(second.from,third.from);
+  assert.equal(track.at(10.2),third);
+  assert.equal(track.step(10.2,-1),second);
+  track.picked=second;
+  assert.equal(track.at(10.7),second);
+  assert.equal(track.step(10.2,1),third);
+  assert.equal(track.step(10.7,1),third);
+  assert.equal(track.step(10.7,-1),second);
+  assert.equal(track.at(10.05),first);
+  assert.ok(Math.abs(second.stop-(10.18+1+SMOKE.grow))<1e-7);
+  assert.equal(second.until,14);
+  assert.equal(track.at(14.01),undefined);
+});
+
+test('the throw trace retains only visible history and forgets future impacts on rewind',()=>{
+  const gr={x:0,y:1,z:0,vx:10,vy:2,vz:0,mesh:new Object3D(),sx:0,sz:0};
+  const flight=new GrenadeFlight(gr);
+  gr.x=3;gr.y=.7;gr.vx=-4;
+  flight.bounce(gr);flight.contact(gr,.3);
+  const trace=new FlightTrace(new Scene()),eye=new Vector3(0,3,2);
+  const shot={flight,type:'frag',launch:0,from:.1,stop:1};
+  const marks=t=>{
+    trace.show(shot,t,eye);
+    const {mesh}=trace;
+    return Array.from({length:mesh.count},(_,i)=>mesh.instanceMatrix.array[i*16+12]);
+  };
+  const early=marks(.2);
+  assert.ok(early.length && early.every(x=>x>=1 && x<2));
+  assert.ok(marks(.32).includes(3));
+  assert.deepEqual(marks(.2),early);
+  assert.ok(!marks(.9).includes(3));
+  assert.equal(marks(1.51).length,0);
+  assert.ok(!trace.mesh.visible && trace.mesh.material.depthTest && !trace.mesh.material.depthWrite);
+  trace.dispose();
+});
+
+test('a flight camera keeps the projectile centred in both directions below a canopy and near a wall',()=>{
+  const path={x:0,y:1.6,z:0,vx:0,vy:14,vz:-19};
+  const {world,grenades,gr}=throwFixture(path,'frag');
+  const chase=new ReplayCamera({world,drums:[]}),camera=new PerspectiveCamera(72,16/9);
+  world.addBox(-7,3.34,-5,7,3.9,4);
+  world.addBox(-.7,0,-2.75,.7,3.34,-2.12);
+  gr.flight=new GrenadeFlight(gr);gr.fuse=3;
+  for(let i=0;i<180;i++) {gr.age+=1/60;grenades.advance(gr,1/60);}
+  assert.ok(gr.flight.bounces.length>1);
+  const projectile={type:'frag',flight:gr.flight,launch:0,stop:3};
+  const point=new Vector3();
+  for(const [aspect,yaw] of [[.45,0],[1,Math.PI],[16/9,1],[32/9,-1]]) {
+    camera.aspect=aspect;
+    const sample=time=>{
+      const view=chase.projectile(camera,{a:{drums:0},time},{projectile,yaw,pitch:0});
+      assert.notEqual(view,camera);
+      gr.flight.position(point,time);
+      const {x,y,z}=view.position;
+      assert.ok(!world.sphereContact(x,y,z,.05,{}));
+      assert.ok(world.lineClear(x,y,z,point.x,point.y,point.z));
+      point.project(view);
+      assert.ok(Math.abs(point.z)<1 && Math.hypot(point.x,point.y)<1e-6);
+      return view.position.clone();
+    };
+    const positions=Array.from({length:361},(_,i)=>sample(i/120));
+    for(let i=360;i>=0;i--) assert.ok(positions[i].distanceTo(sample(i/120))<1e-6);
+  }
 });
 
 test('attacker camera follows recorded aim, moves to eye level at a wall and skips missing actors',()=>{

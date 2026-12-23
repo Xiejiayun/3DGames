@@ -24,6 +24,7 @@ import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Footprints } from '../games/assets/cs/footprints.js';
 import { CaseReplay, Cases } from '../games/assets/cs/cases.js';
 import { movePuff, moveSpark, placePuff, riseFrom } from '../games/assets/cs/particles.js';
+import { PierRain, rainStop } from '../games/assets/cs/weather.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
 import { blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
 import { clearLights, lightBlast, lightMuzzle } from '../games/assets/cs/combat-lights.js';
@@ -2009,6 +2010,60 @@ test('tracks stay on exposed pavement and can seek back before the live buffer w
   copy.reset();
   assert.ok(!copy.mesh.visible && !copy.marks.length);
   layer.dispose();copy.dispose();
+});
+
+test('windblown rain hits railings before a lower ramp and clips above thin roofs',()=>{
+  const w=new PhysicsWorld();
+  w.addBox(-4,-2,-4,4,0,4,{ground:true});
+  assert.equal(rainStop(w,0,0),0);
+  const rail=w.addBox(.36,2,.18,.44,3,.26);
+  w.addRamp(-5,-3,5,3,0,0,4,0,1);
+  assert.equal(rainStop(w,0,0),3);
+  rail.noRay=true;
+  assert.ok(Math.abs(rainStop(w,0,0)-2/(1-.4*3.4/25))<1e-6);
+  w.addBox(.59,3,.334,.61,5,.337);
+  const contact=rainStop(w,0,0);
+  assert.ok(contact>4.39 && contact<4.45,'short horizontal overlap between tips');
+  w.addBox(-3,6,-2,3,6.01,2);
+  assert.equal(rainStop(w,0,0),6.01);
+  w.addBox(-4,7,-4,4,12,4,{noRay:true});
+  assert.equal(rainStop(w,0,0),6.01);
+});
+
+test('rain and ripples can seek backwards without sampling random numbers or leaking through a roof',()=>{
+  const w=new PhysicsWorld(),eye=new Vector3(3,1.6,3);
+  const bounds={minX:-60,minZ:-60,maxX:60,maxZ:60};
+  let seed=3,calls=0;
+  const rain=new PierRain(new Scene(),()=>{
+    calls++;
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    return seed/4294967296;
+  });
+  const init=calls;
+  const sample=(time,world=w)=>{
+    rain.sample(time,eye,world,bounds,true);
+    const points=rain.streaks.geometry.drawRange.count;
+    return [rain.coords.slice(0,points*3),rain.circles.instanceMatrix.array.slice(0,rain.circles.count*16),
+      rain.circles.instanceColor.array.slice(0,rain.circles.count*3)];
+  };
+  const start=sample(32.431);
+  assert.ok(start[0].length>4000 && start[2].length>0);
+  const copies=sample(32.431);
+  assert.deepEqual(start,copies);
+  const roof=w.copyForReplay();
+  roof.addBox(-50,4,-50,50,4.1,50);
+  const [drops,marks]=sample(32.431,roof);
+  assert.ok(drops.length>0 && drops.length<start[0].length);
+  assert.equal(marks.length,0);
+  for(let j=1;j<drops.length;j+=3) assert.ok(drops[j]>=4.1);
+  assert.deepEqual(sample(32.431),start);
+  eye.set(-21,6,-21);
+  sample(1.1);
+  eye.set(3,1.6,3);
+  assert.deepEqual(sample(32.431),start);
+  assert.equal(calls,init,'no gameplay RNG when scrubbing');
+  rain.sample(33,eye,w,bounds,false);
+  assert.ok(!rain.streaks.visible && !rain.circles.visible && !rain.circles.count);
 });
 
 test('weather reaches the first exposed surface above an underpass or slope', () => {

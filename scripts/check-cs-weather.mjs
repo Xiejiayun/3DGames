@@ -3,27 +3,27 @@ import assert from 'node:assert/strict';
 export async function checkWeather(page) {
   await page.emulateMedia({reducedMotion:'no-preference'});
   const results=await page.evaluate(()=>{
-    const g=MIDNIGHT_PORT, rain=g.fx.rain, results=[];
+    const g=MIDNIGHT_PORT, results=[];
     g.setQuality('med');
     for(let index=0;index<3;index++) {
       g.activateMap(index);
-      const m=g.map, w=g.world;
+      const m=g.map, w=g.world,rain=m.rain;
       const cover=w.cols.filter(c=>c.minY>2 && !c.noRay)
         .sort((a,b)=>(b.maxX-b.minX)*(b.maxZ-b.minZ)-(a.maxX-a.minX)*(a.maxZ-a.minZ))[0];
       const x=(cover.minX+cover.maxX)*.5,z=(cover.minZ+cover.maxZ)*.5;
       g.camera.position.set(x,1.62,z);
       let checked=0,below=0,rings=0;
       for(let j=0;j<30;j++) {
-        m.animateWeather?.(1/30,j/30);
-        g.fx.updateRain(1/30);
-        const positions=index===0 ? rain.coords : m.weather.geometry.attributes.position.array;
-        const drift=m.weather?.position.x || 0;
-        for(let k=0;k<positions.length;k+=3) {
+        m.animateAt(j/30);
+        const field=rain?.streaks || m.weather;
+        const positions=field.geometry.attributes.position.array;
+        const drift=field.position.x;
+        for(let k=0;k<field.geometry.drawRange.count*3;k+=3) {
           const h=w.skySurface(positions[k]+drift,positions[k+2]);
           if(h>.5) checked++;
           if(positions[k+1]<h-.001) below++;
         }
-        rings=Math.max(rings,rain.circles.count);
+        rings=Math.max(rings,rain?.circles.count||0);
       }
       const ground=w.cols.find(c=>c.ground);
       const open=m.nav.nodes.find(p=>p.y<.1 && w.skySurface(p.x,p.z)===0);
@@ -46,16 +46,85 @@ export async function checkWeather(page) {
   assert.equal(await page.evaluate(()=>{
     const g=MIDNIGHT_PORT;
     g.activateMap(0);
-    return g.fx.rainLines.visible || g.fx.rain.circles.visible;
+    return g.map.rain.streaks.visible || g.map.rain.circles.visible;
   }),false);
   await page.emulateMedia({reducedMotion:'no-preference'});
-  await page.waitForFunction(()=>MIDNIGHT_PORT.fx.rainLines.visible);
+  await page.waitForFunction(()=>MIDNIGHT_PORT.map.rain.streaks.visible);
   assert.equal(await page.evaluate(()=>{
     const g=MIDNIGHT_PORT;
     g.setQuality('low');
-    return g.fx.rainLines.visible || g.fx.rain.circles.visible;
+    return g.map.rain.streaks.visible || g.map.rain.circles.visible;
   }),false);
   return results;
+}
+
+export async function checkWeatherReplay(page) {
+  const rows=await page.evaluate(async()=>{
+    const T=await import('three'),g=MIDNIGHT_PORT,r=g.replay,p=g.player;
+    const {mode,clock,baseIndex,renderer}=g,quality=localStorage.getItem('midnight-port.qual')||'auto';
+    const motion=g.reduceMotion.mode,previous=renderer.getRenderTarget(),target=new T.WebGLRenderTarget(128,72);
+    const results=[];
+    try {
+      g.setMode('classic');
+      g.setQuality('med');
+      g.reduceMotion.mode='full';
+      renderer.setRenderTarget(target);
+      for(const [i,m] of g.maps.entries()) {
+        g.selectSite(i);
+        g.beginLevel(1,'new');g.state='playing';g.ui.hide('start');g.ui.show('hud');
+        const mobile=m.model.getObjectByName(m.key+'_'+['Launch','Aerostat','SkylineExpress'][i]);
+        const field=m.rain?.streaks || m.weather;
+        const sample=scene=>{
+          if(m.scene.parent!==scene || field.parent!==m.scene) throw Error('missing weather '+m.key);
+          const pos=field.geometry.attributes.position.array,n=field.geometry.drawRange.count;
+          const bits=new Uint32Array(pos.buffer,pos.byteOffset,n*3);
+          let key=0;
+          for(const value of bits) key=(Math.imul(key,33)^value)>>>0;
+          const circles=m.rain?.circles;
+          return {enabled:field.visible,key,n,mobile:mobile.position.x,sky:m.skyDome.rotation.y,
+            water:m.waterNormal?.offset.x,rings:circles?.count,light:m.beacon?.intensity};
+        };
+        const live=[];
+        p.applyCamera();p.avatar.update(0);
+        for(let j=0;j<=24;j++) {
+          g.time=j/20;
+          g.clock=21.25+g.time;
+          m.animateAt(g.clock);
+          live.push(sample(g.scene));
+          r.tape.record(g);
+        }
+        g.finish();r.open();r.play(false);
+        const show=(j,quality='med')=>{
+          r.world.render(j/20,quality,r.orbit);
+          return sample(r.world.scene);
+        };
+        const old=show(4),later=show(20),low=show(5,'low');
+        g.reduceMotion.mode='reduced';
+        const still=show(7),again=show(18);
+        g.reduceMotion.mode='full';
+        const back=show(4);
+        r.close();
+        results.push({site:m.key,old,later,back,low,still,again,expected:live[4],end:live.at(-1),
+          restored:sample(g.scene)});
+        g.toMenu();
+      }
+    } finally {
+      renderer.setRenderTarget(previous);target.dispose();
+      r.close();g.pause();g.toMenu();g.clock=clock;
+      g.reduceMotion.mode=motion;g.setQuality(quality);g.selectSite(baseIndex);g.setMode(mode);
+    }
+    return results;
+  });
+  for(const row of rows) {
+    assert.ok(row.old.enabled && row.old.n>100 && row.old.key!==row.later.key,row.site);
+    assert.notEqual(row.old.mobile,row.later.mobile);
+    assert.ok(!row.low.enabled && !row.still.enabled);
+    assert.deepEqual(row.again,row.still);
+    assert.deepEqual(row.old,row.expected);
+    assert.deepEqual(row.back,row.old);
+    assert.deepEqual(row.restored,row.end);
+  }
+  return rows.map(({site,old})=>({site,...old}));
 }
 
 // Render the layer alone over a uniform floor colour. The same two real

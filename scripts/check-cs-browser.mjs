@@ -32,7 +32,7 @@ import { checkSmoke } from './check-cs-smoke.mjs';
 import { checkHandling } from './check-cs-handling.mjs';
 import { checkPerception } from './check-cs-perception.mjs';
 import { checkBackup, checkFieldSupplies, checkSidearmShop, checkSupplyModels } from './check-cs-backup.mjs';
-import { checkWeather, checkFootprints } from './check-cs-weather.mjs';
+import { checkWeather, checkWeatherReplay, checkFootprints } from './check-cs-weather.mjs';
 import { checkMarks } from './check-cs-marks.mjs';
 import { checkRange } from './check-cs-range.mjs';
 
@@ -63,6 +63,7 @@ try {
   assert.equal(await page.evaluate(() => MIDNIGHT_PORT.error?.message), undefined);
   report.streaming = await checkStreaming(page);
   report.weather = await checkWeather(page);
+  report.weatherReplay = await checkWeatherReplay(page);
   report.prints = await checkFootprints(page);
   report.marks = await checkMarks(page);
   report.detail = await checkActorDetail(page);
@@ -378,7 +379,7 @@ try {
       const g = MIDNIGHT_PORT;
       return { main: g.renderer.toneMapping, shop: g.ui.showcase.renderer.toneMapping,
         cap: Math.max(1, g.renderer.capabilities.getMaxAnisotropy()), aniso: g.map.M.ground.map.anisotropy,
-        rain: g.fx.rainLines.visible, baked: !!(g.map.M.ground.aoMap && g.map.M.ground.lightMap) };
+        rain: g.map.rain.streaks.visible, baked: !!(g.map.M.ground.aoMap && g.map.M.ground.lightMap) };
     });
     assert.equal(sync.main, sync.shop);
     assert.equal(sync.aniso, Math.min(sync.cap, { high: 4, med: 2, low: 1 }[quality]));

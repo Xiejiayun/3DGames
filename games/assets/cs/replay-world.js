@@ -132,6 +132,7 @@ export class ReplayWorld {
     const g=this.game;
     g.scene.add(g.map.scene);
     g.map.paintDrums();
+    g.map.animateAt(g.clock);
     g.renderer.shadowMap.needsUpdate=true;
     for(const resource of this.disposables) resource.dispose();
     this.smoke.dispose();
@@ -360,6 +361,7 @@ export class ReplayWorld {
     for(let i=0;i<this.fades.length;i++) this.fades[i].opacity=a.fades[i];
     if(this.glow && g.reduceMotion.matches && a.score.owner==='contested') this.glow.opacity=.7;
     if(a.drums!==this.drums) g.map.paintDrums(this.drums=a.drums);
+    g.map.animateAt(frame.clock,this.view,this.collision,quality);
     this.showSupplies(frame,quality);
     this.brass.seek(frame,g.reduceMotion.matches,this.following ? this.collision : null);
     if(this.following) this.adjustOptics(a.clouds);

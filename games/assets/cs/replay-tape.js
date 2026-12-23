@@ -141,13 +141,17 @@ class ReplayTrack {
       else hi=mid;
     }
     const a=this.at(lo), b=this.at(Math.min(lo+1,this.count-1));
-    const t=a===b || a.life!==b.life || a.alive!==b.alive ? 0 : Math.max(0,(time-a.time)/(b.time-a.time));
+    const fraction=a===b ? 0 : Math.max(0,(time-a.time)/(b.time-a.time));
+    const t=a.life!==b.life || a.alive!==b.alive ? 0 : fraction;
+    // Scenery keeps moving across a respawn. Practice also has its own
+    // wall clock, which can run faster than capped physics after a stall.
+    const clock=a.clock+(b.clock-a.clock)*fraction;
     const poses=this.poses;
     // Supply both orientations even at t=0. Three's slerp can take a
     // different normalization path when its two inputs are identical.
     const left=poses.read(a,poses.left),right=a===b ? left : poses.read(b,poses.right);
     for(let i=0;i<targets.length;i++) pose(targets[i],left,right,t,i*width);
-    return {a:this.afterBlasts(a,b,time),b,t,time};
+    return {a:this.afterBlasts(a,b,time),b,t,time,clock};
   }
 
   // A detonation can occur between 20 Hz poses. Retire its source on
@@ -435,6 +439,7 @@ export class ReplayTape extends ReplayTrack {
       frame.sights[2*i+1]=e.alive ? e.aimPitch : 0;
     }
     frame.time=time;
+    frame.clock=g.clock??time;
     frame.pinned=pin || !!prev && (prev.alive!==g.player.alive || prev.life!==life);
     frame.fov=shot ? this.shotFov : g.camera.fov;
     frame.alive=g.player.alive;

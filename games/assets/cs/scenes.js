@@ -3,6 +3,7 @@ import { Gait } from './gait.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { SITES, modelBytes, rawModelBytes } from './model-files.js';
+import { airParticles } from './weather.js';
 
 export { SITES };
 export const SUITS = { ct: ['Osprey', 'Rime'], t: ['Ember', 'Dune'] };
@@ -444,32 +445,11 @@ export function buildDistrict(map, shared) {
     const p=new T.PointLight(winter?0xffbd75:0x66f6ec,winter?105:26,16,1.85);
     p.position.set(x,y,z); scene.add(p);
   }
-  // Drifting alpine snowfall and windblown pollen use a single points draw.
-  const count=winter?2460:515, pos=new Float32Array(3*count);
-  for(let i=0;i<count;i++) pos.set([(map.rng()-.5)*w,map.rng()*19,(map.rng()-.5)*d],3*i);
-  const geo=new T.BufferGeometry();
-  geo.setAttribute('position',new T.BufferAttribute(pos,3).setUsage(T.DynamicDrawUsage));
-  const weather=new T.Points(geo,new T.PointsMaterial({
-    size:winter?.11:.05,color:winter?0xe1f6ff:0xffe3a2,map:shared.contact,opacity:.85,transparent:true,depthWrite:false
-  }));
-  scene.add(weather);
-  map.weather=weather;
-  const spray = winter ? null : fountain(map);
-  map.animateWeather=(dt,t)=>{
-    const still=map.game.reduceMotion.matches;
-    spray?.(still?0:t);
-    if(!weather.visible || still) return;
-    weather.position.x=3*Math.sin(.29*t);
-    for(let i=0;i<count;i++) {
-      const k=3*i;
-      pos[k+1] -= dt*(winter?1.4+(i%7)*.19:.38);
-      if(pos[k+1]<world.skySurface(pos[k]+weather.position.x,pos[k+2])) {
-        pos[k]=(map.rng()-.5)*w;
-        pos[k+2]=(map.rng()-.5)*d;
-        pos[k+1]=Math.max(19,world.skySurface(pos[k]+weather.position.x,pos[k+2])+.1);
-      }
-    }
-    geo.attributes.position.needsUpdate=true;
+  const particles=airParticles(map,shared.contact);
+  const spray=winter ? null : fountain(map);
+  map.animateWeather=(time,world,on)=>{
+    particles(time,world,on);
+    spray?.(time);
   };
 }
 

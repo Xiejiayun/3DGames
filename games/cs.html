@@ -4871,6 +4871,7 @@ class MapBuilder {
     await this.yieldIfBusy();
     this.scene.add(this.model);
     animateLocation(this);
+    if(this.key==='pier') this.rain=new PierRain(this.scene,mulberry32(13781));
     this.navigation();
     populate(this);
     this.minimap();
@@ -5365,6 +5366,7 @@ class MapBuilder {
   }
 
   paintDrums(replayMask) {
+    this.rain?.invalidate();
     if (!this.drumMesh) return;
     const done = b => replayMask == null ? b.done : !!(replayMask & (1 << b.i));
     const d = new THREE.Object3D(), col = new THREE.Color(), pal = [0x2f5f9a, 0x3a4047, 0x9a6a1e], im = this.drumMesh, bm = this.bandMesh;
@@ -5594,12 +5596,17 @@ class MapBuilder {
     this.mapCanvas = c;
   }
 
-  update(dt, t) {
-    if (this.waterNormal && !this.game.reduceMotion.matches) { this.waterNormal.offset.x = t * 0.011; this.waterNormal.offset.y = t * 0.006; }
-    if (this.skyDome && !this.game.reduceMotion.matches) this.skyDome.rotation.y = t * 0.0035;
-    this.animateWeather?.(dt,t);
-    this.animateScenery(this.game.reduceMotion.matches ? 0 : t);
-    for (let i = 0; i < this.blinkers.length; i++) this.blinkers[i](t);
+  // A replay borrows this scene. All ambient motion is a direct sample
+  // of its clock, so an orbit or a backwards jump needs no catch-up steps.
+  animateAt(time,camera=this.game.camera,world=this.world,quality=Quality.resolve()) {
+    const still=this.game.reduceMotion.matches, t=still?0:time;
+    const weather=!still && quality!=='low';
+    if(this.waterNormal) this.waterNormal.offset.set(t*.011,t*.006);
+    if(this.skyDome) this.skyDome.rotation.y=t*.0035;
+    this.rain?.sample(t,camera.position,world,this.bounds,weather);
+    this.animateWeather?.(t,world,weather);
+    this.animateScenery(t);
+    for(const blinker of this.blinkers) blinker(t);
   }
 }
 
@@ -5654,13 +5661,10 @@ class Effects {
       const light = new THREE.PointLight(0xffc27a, 0, 30, 1.8); light.position.set(0, -50, 0); scene.add(light);
       this.lights.push({light,t:0,rank:0,burst:null});
     }
-    this.rain=new PierRain(scene,mulberry32(13781));
-    this.rainLines=this.rain.streaks;
   }
 
   reset() {
     for (const t of this.tracers) { t.on = false; t.mesh.visible = false; }
-    this.rain.reset();
     for (const p of this.puffs) { p.on = false; p.sprite.visible = false; }
     this.decals.reset();
     this.flames.length = 0;
@@ -5822,11 +5826,6 @@ class Effects {
       if (!r.mesh.visible) continue;
       const s = lerp(0.6, r.max, 1 - (1 - k) * (1 - k)); r.mesh.scale.set(s, s, 1); r.mesh.material.opacity = 0.55 * (1 - k) * r.burst.gain;
     }
-  }
-  updateRain(dt) {
-    const g=this.game;
-    this.rain.update(dt,g.camera.position,g.map,
-      g.map.key==='pier' && Quality.resolve()!=='low' && !g.reduceMotion.matches);
   }
 }
 
@@ -9631,7 +9630,6 @@ class Game {
     this.fitting.onChange = () => { this.dirty = true; };
     this.fx = new Effects(this); this.ui = new UIManager(this); this.input = new Input(this);
     this.editor = new KeyEditor(this,binds,()=>this.ui.setLang(Lang.current,false));
-    this.fx.updateRain(0);
     this.player = new Player(this); this.weapons = new WeaponSystem(this); this.grenades = new GrenadeSystem(this);
     this.sceneQuality();
     this.loot = new LootSystem(this); this.enemies = new EnemyAI(this); this.enemies.reset(1);
@@ -9808,7 +9806,6 @@ class Game {
       this.needsWarmUp = true;
     }
     this.sceneQuality();
-    this.fx?.updateRain(0);
     this.dirty = true;
   }
 
@@ -9816,7 +9813,7 @@ class Game {
     const low = Quality.resolve() === 'low';
     this.map.setLowDetail(low);
     this.loot?.models.setLowDetail(low);
-    this.map.animateWeather?.(0,this.clock);
+    this.map.animateAt(this.clock);
     if (this.fx) for (const entry of this.fx.lights) entry.light.visible = !low;
   }
 
@@ -10338,7 +10335,6 @@ class Game {
     Quality.set(pref);
     const q = Quality.cfg(), r = this.renderer;
     this.tex.setAnisotropy(Math.min(q.aniso, r.capabilities.getMaxAnisotropy()));
-    this.fx.updateRain(0);
     this.grenades.smoke.update(this.grenades.clouds,Quality.resolve(),this.reduceMotion.matches,this.world);
     this.sceneQuality();
     r.shadowMap.enabled = r.shadowMap.needsUpdate = q.shadows;
@@ -10391,7 +10387,6 @@ class Game {
         this.player.applyCamera();
       }
       this.sceneQuality();
-      this.fx.updateRain(0);
       this.fx.update(0);
       this.fx.prints.draw(this.time);
       this.weapons.cases.update(0,this.map,this.sound,this.still);
@@ -10415,7 +10410,7 @@ class Game {
     if (this.state === 'menu') this.menuCamera();
     else if (this.state === 'resuming') { this.resumeT += dt; if (this.resumeT > 1.2) this.pause(); }
     else if (this.state === 'shop') this.ui.showcase.update(dt);
-    if (!frozen) { this.map.update(dt, this.clock); this.fx.updateRain(dt); }
+    if (!frozen) this.map.animateAt(this.clock);
     this.ui.update(dt);
     if (!frozen || this.dirty) { this.render(); this.dirty = false; }
     if (!frozen) this.tunePerformance(raw);

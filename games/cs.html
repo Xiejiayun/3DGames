@@ -647,7 +647,10 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
   <canvas id="scope"></canvas>
   <canvas id="vignette" width="192" height="192" aria-hidden="true"></canvas>
   <div id="flash"></div>
-  <div id="radar-wrap"><canvas id="radar" width="376" height="376"></canvas></div>
+  <div id="radar-wrap">
+    <canvas id="radar" width="376" height="376"></canvas>
+    <b id="ally-1" class="ally-dial"></b><b id="ally-2" class="ally-dial"></b>
+  </div>
   <div id="zone"></div>
 
   <div id="objective">
@@ -2192,6 +2195,8 @@ const I18N = {
     'board.squad': 'Player', 'board.kills': 'Kills', 'board.assists': 'Ast', 'board.deaths': 'Deaths', 'board.held': 'Held',
     'board.review': 'Select a highlighted rival to replay your last recorded exchange.',
     'board.home': 'Your squad', 'board.away': 'Rivals',
+    'board.hp': '{n} HP', 'board.shield': 'Shield', 'board.here': 'At {tag}', 'board.back': 'Back in {n}s',
+    'signal.dials': 'The rings above the radar show your teammates’ health or how soon they return.',
     'board.rule': 'Assist with 20 damage in the 6s before a teammate scores a kill.',
     'signal.stats': 'On point {seconds}s · {deaths} deaths · ${cash} earned on point',
     'signal.replay': 'Play again',
@@ -2559,6 +2564,8 @@ const I18N = {
     'board.squad': '队员', 'board.kills': '击倒', 'board.assists': '助攻', 'board.deaths': '阵亡', 'board.held': '守点',
     'board.review': '选择带播放标记的对手，回看最近一次有录像的交手。',
     'board.home': '我方', 'board.away': '对方',
+    'board.hp': '{n} 生命', 'board.shield': '保护中', 'board.here': '在 {tag} 点', 'board.back': '{n} 秒后返场',
+    'signal.dials': '雷达上方的圆环显示队友生命值。队友倒下后，编号会变成返场倒计时。',
     'board.rule': '队友击倒对手前 6 秒内，累计造成至少 20 点伤害记一次助攻。',
     'signal.stats': '个人守点 {seconds} 秒 · 阵亡 {deaths} 次 · 守点奖励 ${cash}',
     'signal.replay': '再来一局',
@@ -8996,7 +9003,7 @@ class UIManager {
     const g = this.game, row = (lbl, txt, big) => `<div class="mi${big ? ' big' : ''}"><span class="lbl">${lbl}</span>${txt}</div>`;
     const board=this.$('help-board');
     board.hidden=!g.signalMode;
-    if (g.signalMode) g.signal.board.render(board,tr);
+    if (g.signalMode) g.signal.board.render(board,tr,{match:g.signal});
     const sheet = this.$('route-sheet');
     sheet.hidden = false;
     this.$('map-name').textContent=tr('site.'+g.map.key);
@@ -9041,7 +9048,7 @@ class UIManager {
         row(tr('help.objective'),tr('signal.brief')+' '+tr('signal.rules',SIGNAL)) +
         (match.next ? row(tr('signal.route',{tag:'ABC'[round.leg+1]}),tr('signal.plan')) : '') +
         row(tr('help.win'),tr('signal.tie')) +
-        row(tr('signal.command'),tr(g.input.touch.enabled?'signal.touch':'signal.pc')) +
+        row(tr('signal.command'),tr(g.input.touch.enabled?'signal.touch':'signal.pc')+' '+tr('signal.dials')) +
         row(tr('board.assists'),tr('board.rule'));
       return;
     }
@@ -9167,7 +9174,7 @@ class UIManager {
     this.el.end.classList.toggle('show-board',open);
     if(!open) board.replaceChildren();
     else if(g.rangeMode) g.range.report(board);
-    else if(g.signalMode) g.signal.board.render(board,tr,g.replay);
+    else if(g.signalMode) g.signal.board.render(board,tr,{replay:g.replay});
     else g.combat.render(board,g,tr);
     this.el.end.querySelector('.end-body').scrollTop=0;
   }

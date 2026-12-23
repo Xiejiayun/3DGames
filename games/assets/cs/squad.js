@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { route, lengthFrom } from './rescue.js';
-import { atBeacon, SIGNAL_ROUTES, SIGNAL } from './signal-rules.js';
+import { advanceTimer, atBeacon, SIGNAL_ROUTES, SIGNAL } from './signal-rules.js';
 import { inView, clearView, teammateBlocks } from './perception.js';
 import { recoverActor } from './vitals.js';
 import { spaceTeam } from './spacing.js';
@@ -475,11 +475,11 @@ export class Squad {
   tick(e,dt) {
     if (!e.alive) {
       e.update(dt);
-      e.respawn-=dt;
+      e.respawn=advanceTimer(e.respawn,dt);
       if (e.respawn<=0) this.respawn(e);
       return;
     }
-    e.shield=Math.max(0,e.shield-dt);
+    e.shield=advanceTimer(e.shield,dt);
     e.hpShow-=dt;
     recoverActor(e,dt,6,10);
     e.flinch=Math.max(0,e.flinch-dt*1.35);

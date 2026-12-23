@@ -1,4 +1,14 @@
 import { reviewButton, reviewContacts } from './combat-report.js';
+import { BEACONS, occupiesBeacon, signalSeconds } from './signal-rules.js';
+import { displayedHealth } from './vitals.js';
+
+function allyStatus(ally,match,tr) {
+  if(!ally.alive) return tr('board.back',{n:signalSeconds(ally.respawn)});
+  const health=tr('board.hp',{n:displayedHealth(ally.hp)});
+  if(ally.shield>0) return health+' · '+tr('board.shield');
+  if(occupiesBeacon(ally,match.point)) return health+' · '+tr('board.here',{tag:BEACONS[match.round.leg]});
+  return health;
+}
 
 // The six roster slots survive respawns. Store references to slots, not
 // localised display names. A new match always starts with an empty ledger.
@@ -57,7 +67,7 @@ export class SignalBoard {
     }
   }
 
-  render(container,tr,replay=null) {
+  render(container,tr,{replay,match}={}) {
     const targets=replay && reviewContacts(replay.tape);
     const table=document.createElement('table');
     table.setAttribute('aria-label',tr('signal.board'));
@@ -79,7 +89,11 @@ export class SignalBoard {
         const label=document.createElement('th');
         label.scope='row';
         const badge=document.createElement('span');
-        badge.textContent=(mine?this.side:who.faction).toUpperCase();
+        const ally=team==='home' && !mine;
+        if(ally) {
+          badge.className='ally-id';
+          badge.textContent=String(who.slot);
+        } else badge.textContent=(mine?this.side:who.faction).toUpperCase();
         // During play the map shows the same table without replay controls.
         const target=team==='away' && targets?.get(who.idx);
         if(target) {
@@ -89,6 +103,12 @@ export class SignalBoard {
           label.append(button);
           if(!table.caption) table.createCaption().textContent=tr('board.review');
         } else label.append(badge,mine?tr('you'):who.name);
+        if(ally && match) {
+          const note=document.createElement('small');
+          note.className=who.alive?'ally-note':'ally-note down';
+          note.textContent=allyStatus(who,match,tr);
+          label.append(note);
+        }
         line.append(label);
         for(const n of [row.kills,row.assists,row.deaths]) line.insertCell().textContent=String(n);
         const clock=line.insertCell(), sec=Math.floor(row.held+1e-7);

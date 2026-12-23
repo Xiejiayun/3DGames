@@ -1,9 +1,10 @@
 import * as T from 'three';
 import { lengthFrom, route } from './rescue.js';
-import { atBeacon, SIGNAL, SIGNAL_ROUTES, SignalRound } from './signal-rules.js';
+import { advanceTimer, atBeacon, occupiesBeacon, signalSeconds, SIGNAL, SIGNAL_ROUTES, SignalRound } from './signal-rules.js';
 import { SignalField, TINT, letter, plotSignal, signalClock, signalControl } from './signal-field.js';
 import { Squad, signalSpawn } from './squad.js';
 import { SignalBoard } from './signal-board.js';
+import { displayedHealth } from './vitals.js';
 
 const storageKey = 'midnight-port.signal.v1';
 const forwardColor=new T.Color(TINT.planned).getHex();
@@ -164,10 +165,10 @@ export class SignalMatch {
     const g=this.game, hero=g.player, r=this.round;
     this.noticeT-=dt;
     if (!hero.alive) {
-      this.respawn-=dt;
+      this.respawn=advanceTimer(this.respawn,dt);
       if (this.respawn<=0) this.revive();
     } else {
-      hero.shield=Math.max(0,hero.shield-dt);
+      hero.shield=advanceTimer(hero.shield,dt);
       if (g.stats.shots!==this.shots || g.weapons.throwT>=0 || g.weapons.slashT>=0) hero.shield=0;
       this.shots=g.stats.shots;
     }
@@ -179,7 +180,7 @@ export class SignalMatch {
 
     for (let left=dt;left>1e-7 && !r.winner;) {
       const beacon=this.point;
-      const inside=e=>e.alive && e.body.onGround && e.shield<=0 && atBeacon(e.body.pos,beacon);
+      const inside=e=>occupiesBeacon(e,beacon);
       const leg=r.leg, overtime=r.overtime, personal=inside(hero);
       const home=personal||this.allies.some(inside), away=g.enemies.list.some(inside);
       const step=r.advance(left,home,away,personal);
@@ -244,15 +245,23 @@ export class SignalMatch {
       : g.zone(point);
     ui.text('target',ui.$('guide-name'),target);
     ui.text('party',ui.$('guide-party'),this.allies.filter(e=>e.alive).length+'/2');
+    for(const ally of this.allies) {
+      const {slot,alive}=ally, dial=ui.$('ally-'+slot);
+      const hp=displayedHealth(ally.hp), fraction=alive ? hp/ally.maxHp : 1-ally.respawn/SIGNAL.respawn;
+      ui.text('allySlot'+slot,dial,alive?String(slot):signalSeconds(ally.respawn)+'s');
+      ui.style('allyArc'+slot,dial,'--arc',fraction.toFixed(2)+'turn');
+      ui.cls('allyLow'+slot,dial,'low',alive && hp<=35);
+      ui.cls('allyDown'+slot,dial,'down',!alive);
+    }
     const button=ui.$('squad-order');
     ui.text('sOrder',button,(g.input.touch.enabled?'':g.keyLabel('KeyE')+' · ')+tr(this.follow?'signal.holdOrder':'signal.joinOrder'));
     ui.cls('sFollow',button,'following',this.follow);
     const call=ui.$('signal-call');
     ui.cls('sDown',call,'down',!p.alive);
     if (!p.alive) ui.style('sReturn',call,'--return',(100*(1-this.respawn/SIGNAL.respawn)).toFixed(1)+'%');
-    const message=!p.alive ? tr('signal.revive',{n:Math.max(1,Math.ceil(this.respawn)),by:g.deathBy})
+    const message=!p.alive ? tr('signal.revive',{n:signalSeconds(this.respawn),by:g.deathBy})
       : this.noticeT>0 ? tr(this.notice,{tag,site:g.zone(this.point)})
-      : p.shield>0 ? tr('signal.shield',{n:Math.ceil(p.shield)})
+      : p.shield>0 ? tr('signal.shield',{n:signalSeconds(p.shield)})
       : next && !this.ahead && r.left<=6 && r.left>3 ? tr('signal.next',{tag:nextTag,site:g.zone(next)}) : '';
     call.hidden=!message;
     ui.text('sCall',call,message);

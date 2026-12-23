@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { test } from 'node:test';
-import { atBeacon, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
+import { advanceTimer, atBeacon, occupiesBeacon, signalSeconds, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
 import { RANGE, rangeSpawn, RangeRound } from '../games/assets/cs/range-rules.js';
 import { shotGroup, pickShot, shotOffsets } from '../games/assets/cs/range-report.js';
 import { PlatePaint } from '../games/assets/cs/plate-paint.js';
@@ -366,6 +366,33 @@ test('low funds mark only a useful supply, including vertical distance',()=>{
   assert.equal(nearestSupply([armor,ammo,above,cash],p,150),cash);
   assert.equal(nearestSupply([armor,ammo,above,cash],{...p,y:6},150),above);
   assert.equal(nearestSupply([cash,{...ammo,x:6}],p,1).type,'ammo');
+});
+
+test('signal reinforcements and shield timers turn over on the displayed tick',()=>{
+  for(const hz of [20,24,25,30,40,50,60,75,90,120,144,165,240]) {
+    for(const duration of [SIGNAL.respawn,SIGNAL.grace]) {
+      let left=duration;
+      for(let tick=0;tick<=Math.ceil(duration*hz)+2;tick++) {
+        const remaining=Math.max(0,duration-tick/hz);
+        assert.equal(signalSeconds(left),Math.ceil(remaining-1e-7) || 0);
+        assert.equal(left===0,tick>=Math.ceil(duration*hz));
+        left=advanceTimer(left,1/hz);
+      }
+    }
+  }
+  assert.equal(signalSeconds(.0001),1);
+  assert.equal(advanceTimer(2,3),0);
+});
+
+test('a squad member must be able to contest the active beacon to show up on point',()=>{
+  const pos={x:2,y:3,z:4}, point={...pos};
+  const ally={body:{pos,onGround:true},alive:true,shield:0};
+  assert.equal(occupiesBeacon(ally,point),true);
+  assert.equal(occupiesBeacon({...ally,shield:.001},point),false);
+  assert.equal(occupiesBeacon({...ally,alive:false},point),false);
+  assert.equal(occupiesBeacon({...ally,body:{pos,onGround:false}},point),false);
+  assert.equal(occupiesBeacon(ally,{...point,y:0}),false);
+  assert.equal(occupiesBeacon(ally,{...point,z:7}),false);
 });
 
 test('signal resupply countdown and payouts agree at exact, interrupted scoring boundaries',()=>{

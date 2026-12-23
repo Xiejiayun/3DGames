@@ -30,6 +30,22 @@ export function atBeacon(p, target) {
   return Math.abs(p.y-target.y)<.85 && Math.hypot(p.x-target.x,p.z-target.z)<=SIGNAL.radius;
 }
 
+// Guidance may already point at the next station. Only grounded players
+// without a spawn shield can contest the active one.
+export function occupiesBeacon(actor,point) {
+  return actor.alive && actor.body.onGround && actor.shield<=0 && atBeacon(actor.body.pos,point);
+}
+
+// Step shields and respawns through the same boundaries as the HUD.
+// A 3 s countdown at 30 Hz can otherwise last an extra frame.
+export function advanceTimer(left,dt) {
+  return left-dt>EPS ? left-dt : 0;
+}
+
+export function signalSeconds(left) {
+  return Math.max(0,Math.ceil(left-EPS));
+}
+
 // Counts whole seconds of exclusive control, independent of team size.
 // Each team keeps its partial second through neutral and contested periods.
 export class SignalRound {
@@ -51,7 +67,7 @@ export class SignalRound {
   get away() { return Math.floor(this.held.away+EPS); }
   get rewards() { return Math.floor((this.personal+EPS)/SIGNAL.rewardEvery); }
   get rewardIn() { return Math.ceil((this.rewards+1)*SIGNAL.rewardEvery-this.personal-EPS); }
-  get seconds() { return Math.max(0,Math.ceil(this.left-EPS)); }
+  get seconds() { return signalSeconds(this.left); }
   // Never display a winning hold before the last tenth is complete.
   get tenths() { return Math.floor((this.streak+EPS)*10); }
 

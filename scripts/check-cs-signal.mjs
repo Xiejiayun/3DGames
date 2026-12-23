@@ -228,6 +228,11 @@ export async function checkSignal(page) {
           check(!document.querySelector('#route-sheet').hidden && document.querySelectorAll('#help-mission li').length===3,'missing signal itinerary');
           check(document.querySelectorAll('#help-board tbody tr').length===6,'missing team roster');
           check(!document.querySelector('#help-board button'),'live roster linked to a replay');
+          const badges=[...document.querySelectorAll('#help-board .ally-id')];
+          check(badges.length===2 && badges.every((el,k)=>el.textContent===String(k+1) &&
+            el.parentElement.textContent.includes(m.allies[k].name) &&
+            el.parentElement.querySelector('.ally-note').textContent.includes(g.translate('board.shield'))),'squad number or shield');
+          check(!document.querySelector('#help-board [data-team="away"] :is(.ally-id,.ally-note)'),'rival status revealed');
           const toggle=document.querySelector('#guide-switch');
           check(!toggle.hidden && g.rescue.sheetPins.length===2,'missing beacon navigation');
           press('KeyQ');g.ui.update(.016);
@@ -244,7 +249,10 @@ export async function checkSignal(page) {
           check(p.health===hp,'shield missing');
           p.shield=0; p.takeDamage(200,'bullet',null,'test');
           check(!p.alive && m.respawn>0 && g.state==='playing','death ended match');
-          for(let n=0;n<125;n++) g.step(1/30);
+          for(let n=1;n<=125;n++) {
+            g.step(1/30);
+            if(n===89 || n===90) check(p.alive===(n===90),'late reinforcement');
+          }
           check(p.alive && p.shield>0 && !i.fire && p.health===100 && m.deaths===1,'respawn failed');
           check(g.weapons.inv.ar.mag===30,'no magazine on return');
 
@@ -303,6 +311,7 @@ export async function checkSignal(page) {
           const review=g.replay, end=document.querySelector('#end-board');
           const jumps=end.querySelectorAll('button[data-opponent]');
           check(!end.querySelector('tbody[data-team="home"] button'),'ally shares opponent slot');
+          check(end.querySelectorAll('.ally-id').length===2 && !end.querySelector('.ally-note'),'live state in match summary');
           const before=seed;
           for(const slot of Array.from(jumps,button=>Number(button.dataset.opponent))) {
             const find=()=>end.querySelector('[data-opponent="'+slot+'"]');
@@ -323,6 +332,26 @@ export async function checkSignal(page) {
           check(g.state==='playing' && m.active && m.round.elapsed===0 && !m.deaths && m.allies.length===2,'bad rematch');
           check(Array.from(m.board.rows.values()).every(row=>!row.kills&&!row.assists&&!row.deaths&&!row.held),'stale roster');
           const actors=m.allies.slice();
+          const [one,two]=actors;
+          one.shield=0;one.hp=34.8;one.body.pos.copy(m.point);
+          two.shield=0;two.damage(130,{by:g.enemies.list[1].name,weapon:'test'});
+          g.ui.update(.02);
+          const dial=g.ui.$('ally-1'),down=g.ui.$('ally-2');
+          check(dial.textContent==='1' && dial.classList.contains('low') && dial.style.getPropertyValue('--arc')==='0.35turn','low ally health');
+          check(down.textContent==='3s' && down.classList.contains('down'),'reinforcement missing');
+          i.keyDown({code:'Tab',preventDefault(){}});press('KeyQ');g.ui.update(.016);
+          const notes=[...document.querySelectorAll('#help-board .ally-note')];
+          check(m.ahead && notes[0].textContent.includes(g.translate('board.here',{tag:'A'})) &&
+            notes[1].textContent===g.translate('board.back',{n:3}),'wrong beacon or timer on map');
+          press('KeyQ');i.keyUp({code:'Tab'});
+          for(let n=1;n<=90;n++) {
+            m.squad.tick(two,1/30);
+            if(n%30===0) {
+              m.showHud(g.ui);
+              check(down.textContent===(n===90?'2':(3-n/30)+'s') && two.alive===(n===90),'reinforcement timing');
+            }
+          }
+          check(!down.classList.contains('down') && down.style.getPropertyValue('--arc')==='1.00turn','ally dial after return');
           regroup();
           rotate();
           // Stand at the next beacon across the last 40 ms of this leg.

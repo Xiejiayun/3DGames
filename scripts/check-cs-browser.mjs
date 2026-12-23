@@ -399,13 +399,45 @@ try {
   assert.ok(report.narrow.projectionError < 1e-8); assert.equal(report.narrow.state, 'paused'); assert.equal(report.narrow.cleared, true);
   await page.screenshot({ path: join(output, 'narrow.png') });
 
+  await page.evaluate(() => {
+    const g = MIDNIGHT_PORT;
+    g.setQuality('med'); g.render();
+    g.ui.showcase.show('m4'); g.ui.showcase.render(0);
+  });
   for (const key of ['main', 'shop']) {
-    await page.evaluate(key => { const g = MIDNIGHT_PORT, r = key === 'main' ? g.renderer : g.ui.showcase.renderer; window.qaContext = r.getContext().getExtension('WEBGL_lose_context'); qaContext.loseContext(); }, key);
+    await page.evaluate(key => {
+      const g = MIDNIGHT_PORT, r = key === 'main' ? g.renderer : g.ui.showcase.renderer;
+      window.qaContext = r.getContext().getExtension('WEBGL_lose_context');
+      qaContext.loseContext();
+    }, key);
     await page.waitForFunction(key => key === 'main' ? MIDNIGHT_PORT.contextLost : !MIDNIGHT_PORT.ui.showcase.ok, key);
+    assert.equal(await page.evaluate(key => {
+      const g = MIDNIGHT_PORT;
+      if (key === 'shop') return !g.ui.showcase.envTex;
+      const stats = g.stats;
+      g.retryLevel(); g.resume();
+      return !g.envTex && !g.actorShadows.shadow.map && g.state === 'paused' && g.stats === stats &&
+        g.ui.$('btn-retry').disabled && g.ui.$('btn-resume').disabled &&
+        g.ui.$('pause-note').textContent.includes(g.translate('msg.graphicsLost'));
+    }, key), true);
     await page.evaluate(() => qaContext.restoreContext());
     await page.waitForFunction(key => key === 'main' ? !MIDNIGHT_PORT.contextLost : MIDNIGHT_PORT.ui.showcase.ok, key);
-    if (key === 'main') assert.equal(await page.evaluate(() => MIDNIGHT_PORT.warmed.size), 1);
+    if (key === 'main') assert.deepEqual(await page.evaluate(() => {
+      const g = MIDNIGHT_PORT;
+      return [g.warmed.size, g.state, g.ui.$('btn-retry').disabled, g.ui.$('btn-resume').disabled,
+        g.ui.$('pause-note').textContent.includes(g.translate('msg.graphicsReady'))];
+    }), [1, 'paused', false, false, true]);
+    assert.deepEqual(await page.evaluate(() => {
+      const g = MIDNIGHT_PORT, shop = g.ui.showcase;
+      g.render(); shop.render(0);
+      return [g.renderer.getContext().getError(), shop.renderer.getContext().getError()];
+    }), [0, 0], key);
   }
+  assert.deepEqual(await page.evaluate(() => {
+    const g = MIDNIGHT_PORT;
+    g.setQuality('low'); g.render();
+    return [g.renderer.getContext().getError(), g.ui.showcase.renderer.getContext().getError()];
+  }), [0, 0], 'release restored shadows');
   report.progress = await checkProgress(page);
   report.audio = await checkAudio(page);
   report.spatial = await checkSpatialSound(page);

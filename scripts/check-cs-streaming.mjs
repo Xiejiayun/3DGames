@@ -170,5 +170,70 @@ export async function checkStreaming(page) {
       flush();
     }
   });
-  return {initial,attempts,retries,requests,batches,packs,fallbacks,lobby};
+  // Delay program readiness independently of the download. Choosing the
+  // same site a second time must not accept the original request's result.
+  const previews=await page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT, r=g.renderer, compile=r.compileAsync, has=r.extensions.has;
+    const frame=()=>new Promise(requestAnimationFrame);
+    const check=(ok,message)=>{if(!ok) throw Error('Map preview · '+message);};
+    const deploy=document.getElementById('btn-deploy'), jobs=[];
+    const [pier,souk,summit]=g.maps;
+    try {
+      g.setQuality('med'); g.render();
+      r.extensions.has=function(key){return key==='KHR_parallel_shader_compile' || has.call(this,key);};
+      r.compileAsync=scene=>new Promise(resolve=>jobs.push({resolve,scene}));
+      // A cached next district can start warming while the result is open.
+      // It must not replace the scene or take control of the Next button.
+      g.beginLevel(1,'new'); g.beginPlay();
+      for (let i=0;i<20;i++) g.advancePlay(.035);
+      g.endWin=true; g.finish();
+      const pending=g.preview, cash=g.player.cash;
+      g.ui.showEnd(true,true);
+      check(pending?.map===souk && g.preview===pending,'duplicate intermission job');
+      g.replay.open();
+      await frame();
+      check(g.state==='replay' && !g.preview && !jobs.length,'compiled during replay');
+      g.replay.close();
+      check(g.preview?.map===souk && g.preview!==pending,'skipped after replay');
+      await frame();
+      check(g.state==='won' && g.map===pier && g.player.cash===cash &&
+        !document.getElementById('btn-next').disabled && jobs.length===1,'blocked intermission');
+      g.toMenu();
+      check(!g.preview && !souk.scene.parent,'left intermission job');
+      jobs.shift().resolve();
+      g.rescue.records={};
+      localStorage.removeItem('midnight-port.extractions.v2');
+
+      const first=g.setSite('souk');
+      await frame();
+      check(jobs.length===1 && jobs[0].scene.children.includes(souk.scene),'unprepared market');
+      check(!souk.scene.parent && pier.scene.parent===g.scene && g.map===pier,'changed active scene');
+      const away=g.setSite('summit'), last=g.setSite('souk'), again=g.setSite('souk');
+      await frame();
+      jobs[0].resolve();
+      await Promise.all([first,away]);
+      check(jobs.length===2 && g.pendingSite==='souk' && deploy.disabled && g.map===pier,'accepted stale request');
+      check(!summit.scene.parent && !souk.scene.parent && g.camera.parent===g.scene,'detached scene');
+      jobs[1].resolve();
+      await Promise.all([last,again]);
+      check(g.map===souk && !g.pendingSite && !deploy.disabled,'latest selection');
+      g.render();
+      check(!g.preview && r.getRenderTarget()===null,'unfinished preparation');
+      await g.setSite('pier');
+      check(jobs.length===2 && g.map===pier,'recompiled warm site');
+      r.compileAsync=()=>Promise.reject(Error('optional preview unavailable'));
+      await g.setSite('summit');
+      check(g.map===summit && !deploy.disabled && !g.failedSite,'failed on optional step');
+      g.setQuality('low');
+      check(!g.preview,'retained after quality change');
+      return jobs.length;
+    } finally {
+      r.compileAsync=compile;
+      r.extensions.has=has;
+      for(const job of jobs) job.resolve();
+      g.setQuality('low');
+      await g.setSite('pier');
+    }
+  });
+  return {initial,attempts,retries,requests,batches,packs,fallbacks,lobby,previews};
 }

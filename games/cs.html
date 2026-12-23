@@ -810,7 +810,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
     </header>
     <div id="pause-options">
       <div id="pause-identity"></div>
-      <p id="pause-note"></p>
+      <p id="pause-note" role="status"></p>
       <div id="free-look" hidden>
         <span id="look-help"></span>
         <button type="button" class="btn ghost" id="btn-capture" data-i18n="btn.capture">Retry mouse capture</button>
@@ -1156,6 +1156,7 @@ const bootUI=(()=>{
 import * as THREE from 'three';
 import { deployment, downloadStats } from './assets/cs/model-files.js';
 import { SITES, SUITS, blink, FittingRoom, loadScenes, loadSite, detailSurfaces, districtQuality, buildDistrict, placeStructures, populate, animateLocation } from './assets/cs/scenes.js';
+import { preparePreview } from './assets/cs/map-preview.js';
 import { Rescue, missionFor } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
 import { GamepadInput, PAD_LABELS, PAD_LEGEND, PAD_TEXT } from './assets/cs/gamepad.js';
@@ -2415,6 +2416,7 @@ const I18N = {
     'btn.capture': 'Retry mouse capture',
     'msg.released': 'Mouse released',
     'msg.graphicsLost': 'Graphics interrupted — waiting for WebGL to recover',
+    'msg.graphicsReady': 'Graphics restored. Resume when ready.',
     'loot.cash': '+{v} cash', 'loot.ammo': 'Reserve ammo {v}', 'loot.ammoSold': 'Ammo full — sold for {v}', 'loot.armor': 'Armor plates +{v} AP',
     'shop.eyebrow': 'Supply cache · the fight is paused',
     'shop.title': 'Tactical Buy Menu', 'shop.balance': 'Balance',
@@ -2779,6 +2781,7 @@ const I18N = {
     'btn.capture': '重试锁定鼠标',
     'msg.released': '鼠标已释放',
     'msg.graphicsLost': '图形渲染已中断 —— 等待 WebGL 恢复',
+    'msg.graphicsReady': '画面已恢复，可以继续游戏。',
     'loot.cash': '资金 +{v}', 'loot.ammo': '备用弹药 {v}', 'loot.ammoSold': '弹药已满 —— 折现 {v}', 'loot.armor': '护甲板 +{v}',
     'shop.eyebrow': '补给点 · 战斗已暂停',
     'shop.title': '战术购买菜单', 'shop.balance': '资金',
@@ -8394,10 +8397,13 @@ class Showcase {
       const rim = new THREE.DirectionalLight(0x9fc4ff, 2.0); rim.position.set(-1.6, 0.7, -1.4); this.scene.add(rim);
       this.pivot = new THREE.Group(); this.scene.add(this.pivot);
       this.envTex = q.env ? buildEnvMap(r) : null; this.scene.environment = this.envTex; this.ok = true;
-      this.canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); this.ok = false; });
+      this.canvas.addEventListener('webglcontextlost', (event) => {
+        event.preventDefault(); this.ok = false;
+        this.envTex?.userData.target.dispose();
+        this.scene.environment = this.envTex = null;
+      });
       this.canvas.addEventListener('webglcontextrestored', () => {
-        if (this.envTex) this.envTex.userData.target.dispose();
-        this.envTex = null; this.ok = true; this.setQuality(); this.thumbs();
+        this.ok = true; this.setQuality(); this.thumbs();
         if (game.state === 'shop') game.ui.refreshPreview();
       });
     } catch (err) { this.ok = false; this.canvas.classList.add('hidden'); }
@@ -8707,7 +8713,8 @@ class UIManager {
   }
 
   pauseNote(text) {
-    const {stage} = this.game;
+    const {stage,contextLost} = this.game;
+    if (contextLost) text = tr('msg.graphicsLost');
     this.$('pause-note').textContent = stage ? text + ' · ' + this.stageInfo('info') : text;
     const g=this.game, free=g.input.freeLook;
     this.$('free-look').hidden=!free;
@@ -8781,6 +8788,24 @@ class UIManager {
       let label=this.game.signalMode && key==='k.use' ? 'signal.command' : key;
       if(range && ['k.slots','k.fire','k.ads'].includes(key)) label='range.'+key.slice(2);
       row.append(k,document.createTextNode(tr(label))); el.appendChild(row);
+    }
+  }
+
+  graphicsStatus() {
+    const g = this.game;
+    this.siteStatus();
+    for (const id of ['btn-resume','btn-capture','btn-retry','btn-restart','btn-end-restart','btn-review']) {
+      this.$(id).disabled = g.contextLost;
+    }
+    if (g.state === 'paused') {
+      this.pauseNote(tr('msg.graphicsReady'));
+      if (!g.contextLost && !document.hidden && document.activeElement === document.body) {
+        this.$('btn-resume').focus({preventScroll:true});
+      }
+    } else if (g.state === 'won' || g.state === 'dead') {
+      this.showEnd(g.state === 'won', true);
+    } else if (g.state === 'shop') {
+      this.$('shop-note').textContent = tr(g.contextLost ? 'msg.graphicsLost' : 'msg.graphicsReady');
     }
   }
 
@@ -9197,14 +9222,25 @@ class UIManager {
       this.$('btn-next').textContent = win ? tr(finale ? 'btn.endless' : 'btn.next') : tr('btn.retryNow');
     }
     if (win && g.manifest.found) this.$('end-note').append(' ' + tr('manifest.bonus', { reward: money(MANIFEST_REWARD) }));
-    if (win && g.rescueMode && !finale && !g.maps[g.siteFor(next)]) {
-      const key = SITES[g.siteFor(next)], loading = g.loading.has(g.siteFor(next));
-      this.$('btn-next').disabled = loading;
-      this.$('btn-next').textContent = tr(loading ? 'btn.next' : 'boot.retry');
-      this.$('end-next').textContent = tr(loading ? 'boot.site' : 'boot.nextFail', {site:tr('site.'+key)});
+    if (win && g.rescueMode && !finale) {
+      const index = g.siteFor(next);
+      if (!g.maps[index]) {
+        const loading = g.loading.has(index);
+        this.$('btn-next').disabled = loading;
+        this.$('btn-next').textContent = tr(loading ? 'btn.next' : 'boot.retry');
+        this.$('end-next').textContent = tr(loading ? 'boot.site' : 'boot.nextFail', {site:tr('site.'+SITES[index])});
+      } else if (g.state === 'won') {
+        // This also runs after a download finishes during replay. Starting
+        // the next level never has to wait for the optional GPU work.
+        g.stagePreview(g.maps[index]);
+      }
+    }
+    if (g.contextLost) {
+      this.$('btn-next').disabled = true;
+      this.$('end-next').textContent = tr('msg.graphicsLost');
     }
     this.hide('hud'); this.hide('help'); this.show('end');
-    if(!document.hidden && !this.el.end.contains(document.activeElement)) {
+    if(!g.contextLost && !document.hidden && !this.el.end.contains(document.activeElement)) {
       const button=this.$('btn-next').disabled ? this.$('btn-end-menu') : this.$('btn-next');
       button.focus({preventScroll:true});
     }
@@ -9456,6 +9492,7 @@ class UIManager {
 
 function buildEnvMap(renderer) {
   let pm = null; const keepTone = renderer.toneMapping, keepClear = renderer.autoClear, ext = renderer.extensions;
+  if (renderer.getContext().isContextLost()) return null;
   if (!ext || typeof ext.has !== 'function' || !(ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float'))) return null;
   try {
     pm = new THREE.PMREMGenerator(renderer); const env = new THREE.Scene(), box = new THREE.BoxGeometry(1, 1, 1), mats = [];
@@ -9489,6 +9526,7 @@ class Game {
     this.state = 'menu'; this.faction = 'ct'; this.mode = 'rescue';
     this.startIndex = SITES.indexOf(assets.site.key);
     this.pendingSite = null; this.failedSite = assets.failedSite;
+    this.siteRequest = 0;
     this.loading = new Map();
     this.styles = { ct: SUITS.ct[0], t: SUITS.t[0] };
     if (['classic','signal','range'].includes(pref.mode)) this.mode = pref.mode;
@@ -9572,19 +9610,23 @@ class Game {
 
     this.contextLost = false;
     this.canvas.addEventListener('webglcontextlost', (event) => {
-      this.replay.close();
       event.preventDefault(); this.contextLost = true; this.pendingPlay = false;
-      this.input.release(); this.pause(tr('msg.graphicsLost'));
+      this.replay.close();
+      this.releasePreview();
+      // Discard old render targets while their context is lost. Releasing
+      // them after restoration would delete handles in a different context.
+      this.actorShadows.release();
+      this.envTex?.userData.target.dispose();
+      this.scene.environment = this.vmScene.environment = this.fitting.scene.environment = this.envTex = null;
+      this.input.release(); this.pause();
       if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
-      this.cancelContinue(); this.ui.siteStatus();
+      this.cancelContinue(); this.ui.graphicsStatus();
     });
     this.canvas.addEventListener('webglcontextrestored', () => {
-      // Render targets lose their pixels even though ordinary canvas textures recover.
-      if (this.envTex) this.envTex.userData.target.dispose();
-      this.envTex = null; this.contextLost = false; this.last = -1;
+      this.contextLost = false; this.last = -1;
       this.warmed.clear();
       this.setQuality(Quality.pref); this.warmUp(); this.dirty = true;
-      this.ui.siteStatus();
+      this.ui.graphicsStatus();
     });
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -9708,6 +9750,7 @@ class Game {
   }
 
   activateMap(index) {
+    if (this.preview && this.preview.map !== this.maps[index]) this.releasePreview();
     if (this.map !== this.maps[index]) {
       this.map?.scene.removeFromParent();
       this.map = this.maps[index];
@@ -9752,18 +9795,33 @@ class Game {
     this.dirty = true;
   }
 
+  stagePreview(map) {
+    if (this.preview?.map !== map) {
+      this.releasePreview();
+      this.preview = preparePreview(this, map);
+    }
+    return this.preview;
+  }
+
+  releasePreview() {
+    this.preview?.release();
+    this.preview = null;
+  }
+
   async setSite(site) {
     if (this.state !== 'menu' || !SITES.includes(site)) return;
     this.cancelContinue();
     this.sound.init();
     const index = SITES.indexOf(site);
     this.failedSite = null;
+    const request = ++this.siteRequest;
+    if (this.preview && this.preview.map.key !== site) this.releasePreview();
     this.pendingSite = site;
     if (!this.maps[index]) {
       this.ui.siteStatus();
       try { await this.loadMap(index); }
       catch {
-        if (this.pendingSite === site) {
+        if (this.siteRequest === request) {
           this.pendingSite = null; this.failedSite = site;
           this.ui.siteStatus();
         }
@@ -9771,7 +9829,13 @@ class Game {
       }
     }
     // A slow download finishing after a different selection only warms the cache.
-    if (this.pendingSite !== site || this.state !== 'menu') return;
+    if (this.siteRequest !== request || this.state !== 'menu') return;
+    const preview = this.stagePreview(this.maps[index]);
+    if (preview) {
+      this.ui.siteStatus();
+      await preview.ready;
+      if (this.siteRequest !== request || this.state !== 'menu') return;
+    }
     this.pendingSite = null;
     this.startIndex = index;
     this.activateMap(this.startIndex);
@@ -9920,6 +9984,7 @@ class Game {
 
   start() { if (this.state !== 'menu' || this.contextLost || this.pendingSite || this.pendingRun) return; this.sound.init(); this.beginLevel(1, 'new'); this.enterPlay(); }
   launch(n, mode) {
+    if (this.contextLost) return;
     this.sound.init(); this.beginLevel(n, mode); this.ui.hide('end'); this.ui.hide('pause'); this.ui.show('hud');
     this.state = 'resuming'; this.resumeT = 0; this.enterPlay();
   }
@@ -9949,6 +10014,7 @@ class Game {
 
   toMenu() {
     if (this.state !== 'paused' && this.state !== 'won' && this.state !== 'dead') return;
+    this.releasePreview();
     this.replay.tape.clear(true);
     this.combat=null;
     this.state = 'menu'; this.pendingPlay = false; this.input.release();
@@ -10022,7 +10088,9 @@ class Game {
     if (this.state !== 'shop') return;
     this.ui.hide('shop');
     this.canvas.focus({preventScroll:true});
-    this.state = 'resuming'; this.resumeT = 0; this.enterPlay();
+    this.state = 'resuming'; this.resumeT = 0;
+    if (this.contextLost) this.pause();
+    else this.enterPlay();
   }
 
   setSensitivity(v, quiet) {
@@ -10181,7 +10249,7 @@ class Game {
     this.grenades.smoke.update(this.grenades.clouds,Quality.resolve(),this.reduceMotion.matches,this.world);
     this.sceneQuality();
     r.shadowMap.enabled = r.shadowMap.needsUpdate = q.shadows;
-    if (!q.shadows) this.actorShadows.release();
+    if (!q.shadows) { this.releasePreview(); this.actorShadows.release(); }
     r.toneMapping = q.tone ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     if (q.env) {
       if (!this.envTex) this.envTex = buildEnvMap(r);
@@ -10276,6 +10344,7 @@ class Game {
     } finally {
       this.actorShadows.end();
       this.actorDetail.end();
+      if (this.preview?.map===this.map) this.releasePreview();
     }
     if (this.state === 'menu') this.fitting.render(r, this.reduceMotion.matches ? 0 : this.clock, this.dirty);
     else if (this.player.alive) { r.clearDepth(); r.render(this.vmScene, this.vmCamera); }

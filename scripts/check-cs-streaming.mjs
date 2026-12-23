@@ -177,6 +177,7 @@ export async function checkStreaming(page) {
     const frame=()=>new Promise(requestAnimationFrame);
     const check=(ok,message)=>{if(!ok) throw Error('Map preview · '+message);};
     const deploy=document.getElementById('btn-deploy'), jobs=[];
+    const {fallback}=g.input, resume=document.getElementById('btn-continue');
     const [pier,souk,summit]=g.maps;
     try {
       g.setQuality('med'); g.render();
@@ -212,15 +213,47 @@ export async function checkStreaming(page) {
       await frame();
       jobs[0].resolve();
       await Promise.all([first,away]);
-      check(jobs.length===2 && g.pendingSite==='souk' && deploy.disabled && g.map===pier,'accepted stale request');
+      check(jobs.length===2 && g.pendingSite==='souk' && g.readySite===souk && !deploy.disabled &&
+        g.map===pier && g.startIndex===1,'accepted stale request');
       check(!summit.scene.parent && !souk.scene.parent && g.camera.parent===g.scene,'detached scene');
+      // Accept one click before the first draw, with an opportunity to
+      // cancel while the driver is still linking. Do not run a blind round.
+      g.input.fallback=true;
+      deploy.click();
+      check(g.state==='menu' && deploy.disabled && g.queuedLaunch==='start','early input ignored');
+      g.input.keyDown({code:'Escape',preventDefault(){}});
+      g.input.keyUp({code:'Escape'});
+      check(!deploy.disabled && !g.queuedLaunch,'early input not cancelled');
+      deploy.click();
       jobs[1].resolve();
       await Promise.all([last,again]);
-      check(g.map===souk && !g.pendingSite && !deploy.disabled,'latest selection');
+      check(g.state==='playing' && g.map===souk && !g.queuedLaunch && !g.pendingSite &&
+        g.time===0 && g.elapsed===0,'late or duplicate start');
       g.render();
       check(!g.preview && r.getRenderTarget()===null,'unfinished preparation');
+      g.pause(); g.toMenu();
       await g.setSite('pier');
       check(jobs.length===2 && g.map===pier,'recompiled warm site');
+
+      const third=g.setSite('summit');
+      await frame();
+      const slot=g.progress.key;
+      check(g.startIndex===2 && g.map===pier && jobs.length===3,'wrong campaign base');
+      g.progress.memory.set(slot, JSON.stringify({
+        level:2, medals:[2], completed:1, resupply:true, stage:null,
+        checkpoint:{cash:4321, armor:57, weapons:g.weapons.snapshot()},
+      }));
+      g.ui.refreshStart();
+      check(!resume.hidden && !resume.disabled && document.getElementById('continue-site')
+        .textContent.startsWith(g.translate('site.pier')),'wrong save shown');
+      resume.click();
+      jobs[2].resolve();
+      await third;
+      check(g.state==='playing' && g.map===pier && g.level===2 && g.player.cash===4321 &&
+        g.player.armor===57 && !g.preview,'continued the wrong run');
+      g.progress.memory.delete(slot);
+      g.pause(); g.toMenu();
+      await g.setSite('pier');
       r.compileAsync=()=>Promise.reject(Error('optional preview unavailable'));
       await g.setSite('summit');
       check(g.map===summit && !deploy.disabled && !g.failedSite,'failed on optional step');
@@ -228,6 +261,7 @@ export async function checkStreaming(page) {
       check(!g.preview,'retained after quality change');
       return jobs.length;
     } finally {
+      g.input.fallback=fallback;
       r.compileAsync=compile;
       r.extensions.has=has;
       for(const job of jobs) job.resolve();

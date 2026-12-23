@@ -96,6 +96,7 @@ export class PadMenu {
       else if(scene==='result' && (hit&B.crouch)) g.toMenu();
       else if(scene==='menu' && (hit&B.menu)) controls(defaultFocus.menu)[0]?.click();
       else if(scene==='menu' && (hit&B.crouch)) {
+        g.cancelLaunch();
         document.querySelector('.start-keys').open=false;
         this.enter('menu');
       }

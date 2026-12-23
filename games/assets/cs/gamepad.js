@@ -118,6 +118,7 @@ export class GamepadInput {
     if(this.active) {
       const g=this.game;
       this.setActive(false);
+      g.cancelLaunch();
       if(g.state==='replay') g.replay.suspend();
       else if(g.state==='paused') g.ui.pauseNote(g.translate('pad.lost'));
       else g.pause(g.translate('pad.lost'));

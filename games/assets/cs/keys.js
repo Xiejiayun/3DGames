@@ -93,6 +93,7 @@ export class KeyEditor {
     for(const button of document.querySelectorAll('[data-edit-keys]')) {
       button.addEventListener('click',()=>{
         if(!['menu','paused'].includes(game.state)) return;
+        game.cancelLaunch();
         game.input.release();
         this.draft=new KeyBindings(bindings.values);
         this.active=null;

@@ -15,10 +15,7 @@ export class ShootingRange {
     } catch { /* Practice also works without browser storage. */ }
   }
 
-  get key() {
-    const g=this.game;
-    return [g.map.key,g.faction,g.difficulty].join('/');
-  }
+  get key() { return this.game.scoreKey; }
   get best() {
     const points=this.records[this.key];
     return Number.isSafeInteger(points) && points>0 ? points : 0;

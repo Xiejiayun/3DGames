@@ -217,7 +217,9 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 #btn-continue:not([hidden])~#btn-deploy::after{display:none}
 #btn-continue strong,#btn-continue span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #btn-continue span{font:12px var(--mono);color:#33301e}
-#btn-continue[aria-busy=true]{cursor:progress;opacity:.75}
+#btn-continue:disabled{cursor:default;opacity:.65}
+#btn-deploy[aria-busy=true],#btn-continue[aria-busy=true]{cursor:progress;opacity:.8}
+#btn-deploy[aria-busy=true]::after{display:none}
 @media(max-width:850px){
   #btn-continue{padding:6px 8px;font-size:12px}
   #btn-continue span{font-size:11px}

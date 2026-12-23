@@ -2310,6 +2310,8 @@ const I18N = {
     'k.use': 'Hold to interact',
     'boot.models': 'Loading scenes {n}/{total}…',
     'boot.site': 'Loading {site}…',
+    'boot.preview': 'Map ready · loading preview', 'boot.launch': 'Entering {site}…',
+    'boot.enter': 'Starting…',
     'boot.siteFail': 'Could not load {site}. Select it to retry.',
     'boot.nextFail': 'Could not load {site}. Your result is safe.',
     'boot.prepare': 'Preparing the scene…',
@@ -2675,6 +2677,8 @@ const I18N = {
     'k.use': '按住交互',
     'boot.models': '载入场景 {n}/{total}…',
     'boot.site': '正在载入{site}…',
+    'boot.preview': '地图已就绪 · 正在准备预览', 'boot.launch': '正在进入{site}…',
+    'boot.enter': '出发中…',
     'boot.siteFail': '{site}载入失败，点地图重试。',
     'boot.nextFail': '{site}载入失败，本关成绩已保留。',
     'boot.prepare': '正在准备场景…',
@@ -5853,7 +5857,7 @@ class Input {
     d.addEventListener('pointerlockerror', () => this.lockError());
     const suspend = () => {
       if (this.game.state==='replay') this.game.replay.suspend();
-      this.release(); this.game.pendingPlay = false; this.game.pause();
+      this.release(); this.game.cancelLaunch(); this.game.pendingPlay = false; this.game.pause();
       this.game.sound.setBackground(true);
     };
     const focus = () => {
@@ -5968,6 +5972,7 @@ class Input {
     const el = e.target, onControl = !!(el?.closest?.('button, input, a, summary') && el.getClientRects().length);
     if (g.state === 'paused') { if (!e.repeat && !onControl && (code === 'Enter' || code === 'Space')) { e.preventDefault(); g.resume(); } return; }
     if (g.state === 'menu') {
+      if (code === 'Escape' && g.queuedLaunch) { e.preventDefault(); g.cancelLaunch(); return; }
       if (!e.repeat && !onControl && code === 'Enter') {
         e.preventDefault();
         if (g.ui.$('btn-continue').hidden) g.start();
@@ -8814,26 +8819,31 @@ class UIManager {
     const name = g.pendingSite || g.failedSite;
     const info = name ? {site:tr('site.'+name)} : {};
     const error = !!g.failedSite || !!g.contextLost;
+    const waiting = !!g.pendingSite && !g.readySite;
     for (const button of document.querySelectorAll('[data-site]')) {
       button.setAttribute('aria-busy', String(button.dataset.site === g.pendingSite));
     }
     const run = g.rescueMode && g.progress.read();
     const resume = this.$('btn-continue');
-    resume.hidden = !run || !!g.pendingSite || error;
-    resume.disabled = !!g.pendingRun;
-    resume.setAttribute('aria-busy',String(!!g.pendingRun));
+    resume.hidden = !run || waiting || error;
+    resume.disabled = !!g.pendingRun || !!g.queuedLaunch;
+    resume.setAttribute('aria-busy', String(!!g.pendingRun || g.queuedLaunch === 'continue'));
     if (!resume.hidden) {
       const site = tr('site.' + SITES[g.siteFor(run.level)]);
       this.$('continue-label').textContent = g.pendingRun ? tr('boot.site',{site})
+        : g.queuedLaunch === 'continue' ? tr('boot.enter')
         : g.runError ? tr('run.retry') : tr('run.continue',{n:run.level});
       this.$('continue-site').textContent = site + (run.stage ? ' · ' + formatTime(run.stage.elapsed) : '') +
         (g.progress.temporary ? ' · '+tr('run.tab') : '');
     }
-    this.$('btn-deploy').textContent = tr(g.rangeMode ? 'range.start' : resume.hidden ? 'btn.deploy' : 'run.fromStart');
-    this.$('btn-deploy').disabled = !!g.pendingSite || !!g.contextLost || !!g.pendingRun;
+    const deploy = this.$('btn-deploy');
+    deploy.textContent = tr(g.queuedLaunch === 'start' ? 'boot.enter'
+      : g.rangeMode ? 'range.start' : resume.hidden ? 'btn.deploy' : 'run.fromStart');
+    deploy.disabled = waiting || !!g.contextLost || !!g.pendingRun || !!g.queuedLaunch;
+    deploy.setAttribute('aria-busy', String(g.queuedLaunch === 'start'));
     status.classList.toggle('err',error);
     status.textContent = tr(g.contextLost ? 'msg.graphicsLost'
-      : g.pendingSite ? 'boot.site' : g.failedSite ? 'boot.siteFail'
+      : g.queuedLaunch ? 'boot.launch' : waiting ? 'boot.site' : g.readySite ? 'boot.preview' : g.failedSite ? 'boot.siteFail'
       : g.input?.touch.enabled ? 'touch.ready' : 'boot.ready', info);
   }
 
@@ -8855,10 +8865,11 @@ class UIManager {
       this.$('mission-meta').textContent = tr(g.story + '.meta', {n: map.missions[g.faction].targets.length});
       brief.innerHTML = this.storyText(map.key);
       const best = g.rescue.best, badge = document.createElement('small');
-      const goals = tr(g.story + '.goals', {time: formatTime(g.rescue.par)});
+      const time = formatTime(map.missions[g.faction].seconds);
+      const goals = tr(g.story + '.goals', {time});
       badge.textContent = best ? tr('rescue.best', {
         stars: '★'.repeat(best.stars) + '☆'.repeat(3-best.stars), time: formatTime(best.seconds),
-      }) + '  ·  ' + tr(g.story + '.rating', {time: formatTime(g.rescue.par)}) : goals;
+      }) + '  ·  ' + tr(g.story + '.rating', {time}) : goals;
       brief.appendChild(badge);
     } else {
       if (g.signalMode) {
@@ -9524,7 +9535,7 @@ class Game {
     this.translate = tr;
     this.keyLabel = keyLabel;
     this.state = 'menu'; this.faction = 'ct'; this.mode = 'rescue';
-    this.startIndex = SITES.indexOf(assets.site.key);
+    this.baseIndex = SITES.indexOf(assets.site.key);
     this.pendingSite = null; this.failedSite = assets.failedSite;
     this.siteRequest = 0;
     this.loading = new Map();
@@ -9537,6 +9548,7 @@ class Game {
     this.medals = []; this.stage = null; this.completed = 0;
     this.progress = new CampaignProgress(this,WEAPONS);
     this.pendingRun = null; this.runError = false;
+    this.queuedLaunch = null;
     this.elapsed = 0;
     this.clock = 0; this.time = 0; this.last = -1; this.pendingPlay = false; this.resumeT = 0; this.endT = 0; this.endWin = false; this.dirty = true;
     this.stats = { shots: 0, hits: 0, headshots: 0, kills: 0, damageTaken: 0 }; this.hints = {};
@@ -9701,6 +9713,14 @@ class Game {
       ? levelName(this.level) : tr('classic.' + this.level);
   }
 
+  // The old scene can keep drawing while the new selection is playable.
+  // The briefing, best score and campaign slot must all follow the buttons.
+  get readySite() {
+    return this.pendingSite && this.preview?.map.key === this.pendingSite ? this.preview.map : null;
+  }
+  get startIndex() { return this.readySite ? SITES.indexOf(this.pendingSite) : this.baseIndex; }
+  get scoreKey() { return [(this.readySite || this.map).key, this.faction, this.difficulty].join('/'); }
+
   siteFor(n) {
     return (this.startIndex + (this.rescueMode ? n - 1 : 0)) % this.maps.length;
   }
@@ -9777,7 +9797,15 @@ class Game {
     if (this.fx) for (const entry of this.fx.lights) entry.light.visible = !low;
   }
 
+  cancelLaunch() {
+    if (!this.queuedLaunch) return;
+    this.queuedLaunch = null; this.pendingPlay = false;
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock?.();
+    this.ui.siteStatus();
+  }
+
   cancelContinue() {
+    this.cancelLaunch();
     this.pendingRun = null;
     this.runError = false;
   }
@@ -9818,7 +9846,7 @@ class Game {
     if (this.preview && this.preview.map.key !== site) this.releasePreview();
     this.pendingSite = site;
     if (!this.maps[index]) {
-      this.ui.siteStatus();
+      this.ui.refreshStart();
       try { await this.loadMap(index); }
       catch {
         if (this.siteRequest === request) {
@@ -9832,13 +9860,43 @@ class Game {
     if (this.siteRequest !== request || this.state !== 'menu') return;
     const preview = this.stagePreview(this.maps[index]);
     if (preview) {
-      this.ui.siteStatus();
+      this.ui.refreshStart();
       await preview.ready;
       if (this.siteRequest !== request || this.state !== 'menu') return;
     }
+    // A save can be removed in a second tab while the shaders link.
+    if (document.hidden || (this.queuedLaunch === 'continue' && !this.progress.read())) this.cancelLaunch();
+    const launch = this.queuedLaunch;
+    this.queuedLaunch = null;
+    this.selectSite(index);
+    if (launch === 'start') this.start();
+    if (launch === 'continue') this.continueRun();
+  }
+
+  // Accept the click now, including pointer lock while the gesture is live.
+  // The round starts after the pending preview, so the first draw won't
+  // force the driver to link unfinished shaders on the main thread.
+  deployReady(action) {
+    if (this.state !== 'menu' || this.contextLost || this.pendingRun || this.queuedLaunch ||
+        this.renderer.getContext().isContextLost()) return false;
+    if (!this.pendingSite) return true;
+    if (!this.readySite) return false;
+    if (action === 'continue' && this.progress.read()?.level > 1) {
+      // A later checkpoint is on a different map. Skip the lobby preview.
+      ++this.siteRequest;
+      this.selectSite(this.startIndex);
+      return true;
+    }
+    this.queuedLaunch = action;
+    this.ui.siteStatus();
+    if (this.needsLock) { this.pendingPlay = true; this.lock(); }
+    return false;
+  }
+
+  selectSite(index) {
     this.pendingSite = null;
-    this.startIndex = index;
-    this.activateMap(this.startIndex);
+    this.baseIndex = index;
+    this.activateMap(index);
     this.player.reset(false); this.enemies.reset(1);
     this.menuCamera();
     this.saveDeployment();
@@ -9906,7 +9964,7 @@ class Game {
   }
 
   async continueRun() {
-    if (this.state!=='menu' || !this.rescueMode || this.pendingRun || this.pendingSite || this.contextLost) return;
+    if (!this.rescueMode || !this.deployReady('continue')) return;
     const run = this.progress.read();
     if (!run) { this.ui.siteStatus(); return; }
     this.sound.init();
@@ -9982,7 +10040,10 @@ class Game {
     if (mode==='restart' && this.rescueMode) this.progress.save();
   }
 
-  start() { if (this.state !== 'menu' || this.contextLost || this.pendingSite || this.pendingRun) return; this.sound.init(); this.beginLevel(1, 'new'); this.enterPlay(); }
+  start() {
+    if (!this.deployReady('start')) return;
+    this.sound.init(); this.beginLevel(1, 'new'); this.enterPlay();
+  }
   launch(n, mode) {
     if (this.contextLost) return;
     this.sound.init(); this.beginLevel(n, mode); this.ui.hide('end'); this.ui.hide('pause'); this.ui.show('hud');
@@ -10035,7 +10096,14 @@ class Game {
     this.prepareLobby();
   }
 
-  enterPlay() { if (this.contextLost) return; if (this.input.pad.active || this.input.fallback || this.input.touch.enabled) { this.beginPlay(); return; } this.pendingPlay = true; this.lock(); }
+  get needsLock() {
+    return !this.input.locked && !this.input.pad.active && !this.input.fallback && !this.input.touch.enabled;
+  }
+  enterPlay() {
+    if (this.contextLost) return;
+    if (!this.needsLock) this.beginPlay();
+    else if (!this.pendingPlay) { this.pendingPlay = true; this.lock(); }
+  }
   beginPlay() {
     this.pendingPlay = false; this.state = 'playing'; this.last = -1; this.input.release(); this.ui.hideOverlays(); this.sound.resume();
     if (this.bannerDue) { this.bannerDue = false; this.ui.banner(); this.sound.ui(1); }
@@ -10046,10 +10114,11 @@ class Game {
   }
   onLocked() {
     this.ui.el.toasts.querySelector('.look')?.remove();
+    if (this.queuedLaunch && !this.contextLost && !document.hidden) return;
     if (this.pendingPlay && !this.contextLost && !document.hidden) this.beginPlay();
     else if (this.state !== 'playing' && document.exitPointerLock) document.exitPointerLock();
   }
-  onUnlocked() { if (this.state === 'playing') this.pause(); }
+  onUnlocked() { this.cancelLaunch(); if (this.state === 'playing') this.pause(); }
   onLockFailed() {
     if (this.input.locked || (!this.pendingPlay && this.state!=='playing')) return;
     // The API can both reject its promise and fire pointerlockerror.
@@ -10060,7 +10129,8 @@ class Game {
       return;
     }
     this.input.fallback=true;
-    if (this.pendingPlay) this.beginPlay();
+    if (this.queuedLaunch) this.pendingPlay = false;
+    else if (this.pendingPlay) this.beginPlay();
     if (this.input.freeLook) this.ui.toast(tr('msg.freelook',{keys:this.input.lookKeys}),'look');
   }
   pause(note) {
@@ -10308,7 +10378,9 @@ class Game {
     // Keep the final view under the scorecard. Poll the pad above even
     // while idle, and repaint on resize, focus, or return from replay.
     const result = this.state === 'dead' || this.state === 'won';
-    if (!this.dirty && (result || (this.state === 'menu' && this.still))) return;
+    // During precompilation keep the old district on screen. Drawing it
+    // again can stall the same GPU queue. Input and explicit redraws still run.
+    if (!this.dirty && (result || (this.state === 'menu' && (this.still || this.readySite)))) return;
     const cap = this.state === 'playing' ? Quality.cfg().fpsCap : 30;
     const raw = this.frameDelta(now, cap);
     if (raw < 0) return;

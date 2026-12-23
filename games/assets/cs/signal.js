@@ -21,10 +21,7 @@ export class SignalMatch {
     this.stop();
   }
 
-  get recordKey() {
-    const g=this.game;
-    return [g.map.key,g.faction,g.difficulty].join('/');
-  }
+  get recordKey() { return this.game.scoreKey; }
   get best() {
     const r=this.records[this.recordKey];
     return r && [r.wins,r.seconds].every(n=>Number.isSafeInteger(n) && n>=0) ? r : {wins:0,seconds:0};

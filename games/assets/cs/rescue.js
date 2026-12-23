@@ -347,7 +347,7 @@ export class Rescue {
   }
 
   get par() { return this.game.mission.seconds; }
-  get recordKey() { return [this.game.map.key,this.game.faction,this.game.difficulty].join('/'); }
+  get recordKey() { return this.game.scoreKey; }
   get best() {
     const v=this.records[this.recordKey];
     if([1,2,3].includes(v?.stars) && Number.isFinite(v.seconds) && v.seconds>0) return v;

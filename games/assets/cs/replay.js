@@ -2,7 +2,7 @@ import { ReplayTape, nearestShooter } from './replay-tape.js';
 import { ReplayWorld } from './replay-world.js';
 import { ReplayAudio } from './replay-audio.js';
 import { showHit } from './reticle.js';
-import { ThrowTrack } from './replay-flight.js';
+import { ThrowTrack, flightSeconds } from './replay-flight.js';
 import { DamageCues } from './damage-cues.js';
 import { BlastIndicators } from './blast-warnings.js';
 import { TINT, signalClock, signalControl } from './signal-field.js';
@@ -147,10 +147,10 @@ export class RoundReplay {
     } else this.throws.picked=current;
   }
 
-  watchThrow(item) {
+  watchThrow(item,at) {
     if(!item) return;
     this.throws.picked=item;
-    this.seek(item.from-this.track.startTime);
+    this.seek(Math.max(item.from,Math.min(item.until,at??item.from))-this.track.startTime);
   }
 
   attacker() {
@@ -209,6 +209,7 @@ export class RoundReplay {
     this.selected=target?.event;
     this.rosterSlot=target?.ally;
     this.split=target?.split;
+    this.flightMark=target?.flightMark;
     this.allyButton.hidden=!g.signalMode;
     this.world=new ReplayWorld(g,tape);
     g.state='replay';
@@ -235,7 +236,7 @@ export class RoundReplay {
     const flight=target?.flight && this.throws.entries.find(item=>item.flight.shot===target.event.shot);
     if(flight) {
       this.view(true,null,true);
-      this.watchThrow(flight);
+      this.watchThrow(flight,target.at);
     } else if(target?.event) this.seek(target.event.time-this.track.startTime);
     else if(this.split!=null) this.seek(target.at-this.track.startTime);
     this.play(!target && !g.reduceMotion.matches);
@@ -359,16 +360,18 @@ export class RoundReplay {
     }
     if(this.selected || this.rosterSlot) {
       g.ui.showBoard(true);
-      const selector=g.rangeMode ? '.shot-review' : this.rosterSlot ? '[data-ally="'+this.rosterSlot+'"]' :
+      const rangeButton=this.flightMark==null ? '.shot-review' : '[data-flight-mark="'+this.flightMark+'"]';
+      const selector=g.rangeMode ? rangeButton : this.rosterSlot ? '[data-ally="'+this.rosterSlot+'"]' :
         '[data-opponent="'+this.selected.opponent+'"]';
       this.selected=null;
       this.rosterSlot=null;
+      this.flightMark=null;
       button=$('end-board').querySelector(selector) || $('btn-board');
     }
     if(g.input.pad.active) g.input.pad.menu.enter('result',button);
     else {
       button.focus({preventScroll:true});
-      button.scrollIntoView({block:'nearest'});
+      button.scrollIntoView({block:'nearest',inline:'nearest'});
     }
   }
 
@@ -660,7 +663,7 @@ export class RoundReplay {
         } else if(shot && follow) {
           const age=Math.max(0,Math.min(time,shot.stop)-shot.launch);
           const n=shot.flight.bounces.findLastIndex(p=>p.age<=age+1e-9)+1;
-          text=tr('review.bounces',{n,time:age.toFixed(1)});
+          text=tr('review.bounces',{n,time:flightSeconds(age)});
         }
       } else if(recent) text=tr('group.shot',{n:recent.shot+1})+' · '+tr(recent.result)+range;
     } else {

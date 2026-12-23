@@ -1,6 +1,7 @@
 import { pickShot } from './range-report.js';
 import { reviewTargets } from './replay-tape.js';
 import { recordedThrows } from './replay-flight.js';
+import { renderProfile } from './flight-profile.js';
 
 function deviation(value,negative,positive,tr) {
   return (Math.abs(value)<.005 ? '' : tr(value<0?negative:positive)+' ')+Math.abs(value).toFixed(2)+' m';
@@ -92,10 +93,13 @@ export function renderLandings(board,samples,tr,replay,selection,round) {
   caption.textContent=tr('drill.plot');
   body.append(canvas,details);
   nav.append(prev,review,next);
-  panel.append(body,status,nav,caption);
+  const profile=make('div','flight-profile');
+  panel.append(body,status,nav,profile,caption);
   board.replaceChildren(panel);
   const targets=reviewTargets(replay.tape,'shot');
-  const plot=landingPlot(round,samples,recordedThrows(replay.tape));
+  const entries=recordedThrows(replay.tape);
+  const flights=new Map(entries.map(item=>[item.flight.shot,item]));
+  const plot=landingPlot(round,samples,entries);
   function inspect(shot) {
     selection.shot=shot;
     const s=samples[shot],n=shot+1;
@@ -122,6 +126,9 @@ export function renderLandings(board,samples,tr,replay,selection,round) {
     review.disabled=!targets.has(shot);
     review.dataset.shot=String(shot);
     review.textContent=tr(review.disabled?'group.noClip':'drill.watch',{n});
+    const target=targets.get(shot);
+    const item=target?.track===replay.tape ? flights.get(shot) : null;
+    renderProfile(profile,item,s,tr,mark=>replay.open({...target,flight:true,...mark}));
   }
   prev.addEventListener('click',()=>inspect((selection.shot+samples.length-1)%samples.length));
   next.addEventListener('click',()=>inspect((selection.shot+1)%samples.length));

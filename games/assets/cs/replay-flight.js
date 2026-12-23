@@ -1,6 +1,12 @@
 import * as T from 'three';
 import { SMOKE } from './smoke.js';
 
+// Adding the launch time then subtracting it can move a 120 Hz tick
+// just below the half-centisecond boundary (for example 0.725 s).
+export function flightSeconds(age) {
+  return (Math.round(age*100+1e-7)/100).toFixed(2);
+}
+
 // Index existing flight paths once per clip. A throw may have begun
 // before the oldest retained pose or finish outside the highlight.
 export function recordedThrows(track) {
@@ -12,7 +18,10 @@ export function recordedThrows(track) {
     for(const {flight,type,age} of frame.items) {
       if(seen.has(flight)) continue;
       seen.add(flight);
-      const launch=frame.time-age, from=Math.max(begin,frame.time);
+      const launch=frame.time-age;
+      // A downward practice toss can peak before the next recorded
+      // character pose. Its 120 Hz path starts at the release itself.
+      const from=Math.max(begin,flight.training ? launch : frame.time);
       const limit=type==='smoke' ? (flight.opened??SMOKE.timeout)+SMOKE.grow : Infinity;
       const stop=launch+Math.min(flight.end,limit);
       // A lingering cloud can live much longer than its throw.

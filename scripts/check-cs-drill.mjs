@@ -13,7 +13,7 @@ export async function checkThrowDrill(page) {
       souk:[[-14,7],[-20,0],[0,-5],[18,-13],[10,-11]],
       summit:[[-14,7],[-24,-11],[0,-5],[18,0],[14,-10]],
     };
-    let rounds=0,throws=0,links=0,worst=0,splitLinks=0;
+    let rounds=0,throws=0,links=0,worst=0,splitLinks=0,flightLinks=0;
     input.fallback=true;g.sound.init=()=>{};g.sound.ready=false;
     try {
       g.setMode('range');
@@ -107,8 +107,34 @@ export async function checkThrowDrill(page) {
               check(mark.visible && mark.position.distanceTo(s)<1e-4,'landing mark');
               replay.seek(item.from-replay.track.startTime);replay.update(performance.now(),'low');
               check(!mark.visible,'future mark');
+              const ball=()=>replay.world.items.frag.find(o=>o.visible);
+              check(item.from===item.launch && ball()?.position.distanceTo(item.flight.keys[0])<1e-6,'missed release pose');
               replay.close();
               check(review()===document.activeElement && Number(review().dataset.shot)===shot,'lost selection');
+              const {flight}=item,position=p.eye.clone();
+              let peak=0;
+              for(let i=0,y=-Infinity;i/120<flight.end-1e-9;i++) {
+                flight.position(position,i/120);
+                if(position.y>y) { peak=i/120;y=position.y; }
+              }
+              for(const [selector,age] of [
+                ['.flight-marks .peak',peak],['.flight-marks button:last-child',flight.bounces.at(-1).age],
+              ]) {
+                const jump=()=>board.querySelector(selector);
+                const stamp=(age+1e-9).toFixed(2);
+                check(jump()?.textContent.includes(stamp),'wrong flight time');
+                jump().click();
+                check(g.state==='replay' && replay.orbit.throws && !replay.playing &&
+                  replay.throws.picked?.flight===flight,'wrong practice camera');
+                check(Math.abs(replay.offset+replay.track.startTime-item.launch-age)<1e-7,'wrong flight stop');
+                replay.update(performance.now(),'low');
+                flight.position(position,age);
+                check($('replay-event').textContent.includes(stamp),'flight clock disagrees with chart');
+                check(replay.world.following && ball()?.position.distanceTo(position)<1e-6,'wrong practice position');
+                replay.close();
+                check(document.activeElement===jump() && Number(review().dataset.shot)===shot,'return to flight stop');
+                flightLinks++;
+              }
               board.querySelector('.shot-next').click();
               links++;
             }
@@ -134,11 +160,12 @@ export async function checkThrowDrill(page) {
       g.setFaction(faction);g.setDifficulty(difficulty);await g.setSite(site);
       input.fallback=fallback;g.sound.init=init;g.sound.ready=ready;
     }
-    return {rounds,throws,links,worst,splitLinks};
+    return {rounds,throws,links,worst,splitLinks,flightLinks};
   });
   assert.equal(report.rounds,18);
   assert.equal(report.throws,126);
   assert.equal(report.links,12);
   assert.equal(report.splitLinks,6);
+  assert.equal(report.flightLinks,24);
   return report;
 }

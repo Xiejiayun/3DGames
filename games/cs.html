@@ -2299,7 +2299,9 @@ const I18N = {
     'drill.offset': 'Offset', 'drill.bounces': 'Bounces', 'drill.side': 'Side', 'drill.depth': 'Depth',
     'drill.review': 'Throw replay', 'drill.highlight': 'Best series', 'drill.watch': 'Follow throw {n}',
     'drill.prev': 'Previous throw', 'drill.next': 'Next throw',
-    'drill.plot': 'Looking down the lane. The line follows your throw through each bounce. Tap a landing to inspect it.',
+    'drill.plot': 'Tap a landing on the overhead map to select a throw. Tap the curve or a time to pause at the peak or a bounce.',
+    'drill.height': 'Flight height', 'drill.peak': 'Peak', 'drill.bounce': 'Bounce {n}',
+    'drill.arc': 'Pause the follow camera at a point on the flight path',
     'drill.fire': 'Throw', 'drill.ads': 'Preview arc', 'drill.reload': 'Switch between short and long throws',
     'drill.keys': '<b>Left</b> Throw &nbsp;·&nbsp; <b>Right</b> Arc &nbsp;·&nbsp; <b>{bindR}</b> Strength',
     'drill.pad': '<b>RT</b> Throw &nbsp;·&nbsp; <b>LT</b> Arc &nbsp;·&nbsp; <b>X</b> Strength',
@@ -2739,7 +2741,9 @@ const I18N = {
     'drill.offset': '偏差', 'drill.bounces': '反弹', 'drill.side': '横向', 'drill.depth': '纵向',
     'drill.review': '投掷回放', 'drill.highlight': '最佳片段', 'drill.watch': '跟随第 {n} 投',
     'drill.prev': '上一投', 'drill.next': '下一投',
-    'drill.plot': '上方是投掷区前方，连线经过每次反弹的位置。点落点查看对应投掷。',
+    'drill.plot': '点俯视图上的落点切换投掷记录。点高度曲线或下方时间，可暂停在最高点或反弹瞬间。',
+    'drill.height': '飞行高度', 'drill.peak': '最高点', 'drill.bounce': '反弹 {n}',
+    'drill.arc': '选择飞行时刻，暂停跟随回放',
     'drill.fire': '投掷', 'drill.ads': '预览抛物线', 'drill.reload': '切换远投和轻抛',
     'drill.keys': '<b>左键</b> 投掷 &nbsp;·&nbsp; <b>右键</b> 预览 &nbsp;·&nbsp; <b>{bindR}</b> 切换力度',
     'drill.pad': '<b>RT</b> 投掷 &nbsp;·&nbsp; <b>LT</b> 预览 &nbsp;·&nbsp; <b>X</b> 切换力度',
@@ -6318,10 +6322,10 @@ class Input {
       }
       if (result && g.rangeMode && !e.altKey && !e.ctrlKey && !e.metaKey &&
           (raw==='ArrowLeft' || raw==='ArrowRight')) {
-        const split=document.activeElement.closest('#range-splits button');
-        if(split) {
+        const moment=document.activeElement.closest('#range-splits button,[data-flight-mark]');
+        if(moment) {
           e.preventDefault();
-          const next=raw==='ArrowLeft' ? split.previousElementSibling : split.nextElementSibling;
+          const next=raw==='ArrowLeft' ? moment.previousElementSibling : moment.nextElementSibling;
           if(next && !next.disabled) next.focus();
           return;
         }

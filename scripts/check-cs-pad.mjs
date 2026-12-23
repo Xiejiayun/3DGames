@@ -376,7 +376,16 @@ export async function checkGamepad(browser, origin) {
       g.finish();tick();tap(2);
       nextRow('.shot-review');tap(0);
       check(g.state==='replay' && g.replay.throws.picked?.flight.shot===0,'follow practice throw');
-      tap(1);tap(2);tap(1);
+      tap(1);tap(13);
+      check(document.activeElement.matches('[data-flight-mark]'),'focus flight time');
+      tap(15);
+      const stop=document.activeElement.dataset.flightMark;
+      tap(0);
+      check(g.state==='replay' && !g.replay.playing && g.replay.orbit.throws &&
+        g.replay.flightMark===Number(stop),'inspect practice bounce');
+      tap(1);
+      check(document.activeElement.dataset.flightMark===stop,'return to practice bounce');
+      tap(2);tap(1);
       check(g.state==='menu' && g.throwDrill,'leave throwing');
       check($('pad-feedback').hidden,'no motor controls on an unsupported device');
       controller.slots[2]=null;tick();

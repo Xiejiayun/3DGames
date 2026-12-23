@@ -230,15 +230,19 @@ export class ReplayWorld {
       this.burning.push(source);
     }
     for(const items of Object.values(this.items)) for(const mesh of items) mesh.visible=false;
-    if(a.items) {
+    // In follow view the practice ball can leave the hand between two
+    // poses. The flight already owns that first fraction of a frame.
+    const release=!a.items && this.following && this.projectile?.flight.training ? this.projectile : null;
+    const items=release ? [release] : a.items;
+    if(items) {
       const used={frag:0,smoke:0};
-      for(const item of a.items) {
+      for(const item of items) {
         const pool=this.items[item.type], i=used[item.type]++;
         if(!pool[i]) {
           this.scene.add(pool[i]=this.game.kit.flightMesh(item.type));
           if(item.type==='frag') this.lamps[i]=this.game.grenades.attachBlink(pool[i]);
         }
-        const age=item.age+Math.max(0,time-a.time);
+        const age=release ? Math.max(0,time-release.launch) : item.age+Math.max(0,time-a.time);
         const rest=item.flight.sample(pool[i],age,this.collision);
         if(!pool[i].visible) continue;
         if(item.type==='frag') {

@@ -7,6 +7,7 @@ import { RANGE, rangeSpawn, RangeRound, ThrowRound } from '../games/assets/cs/ra
 import { RangeRecords, scoreAt, rangeSplits } from '../games/assets/cs/range-pace.js';
 import { shotGroup, pickShot, shotOffsets, aimTrail } from '../games/assets/cs/range-report.js';
 import { landingLabel, landingPlot } from '../games/assets/cs/throw-report.js';
+import { flightProfile, closestFlightMark } from '../games/assets/cs/flight-profile.js';
 import { PlatePaint } from '../games/assets/cs/plate-paint.js';
 import { RangeRails } from '../games/assets/cs/range-rails.js';
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
@@ -61,7 +62,7 @@ import { replayGrips } from '../games/assets/cs/replay-grip.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
 import { passingPoint, tracerArrival, tracerHead, tracerSpan, sizeTracer, tracerGeometry, trackPass } from '../games/assets/cs/replay-tracer.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
-import { ThrowTrack, FlightTrace } from '../games/assets/cs/replay-flight.js';
+import { ThrowTrack, FlightTrace, flightSeconds } from '../games/assets/cs/replay-flight.js';
 import { movePlayer, Recoil, recoverSpread } from '../games/assets/cs/handling.js';
 import { slideBody } from '../games/assets/cs/fall.js';
 import { KeyBindings } from '../games/assets/cs/keys.js';
@@ -266,6 +267,48 @@ test('overhead landing plot includes the entire route and cycles coincident thro
     assert.equal(pickShot(marks,x,y,width,1,1),0);
     assert.equal(pickShot(marks,x+24,y,width,1,1),undefined);
   }
+});
+
+test('the practice height chart uses completed flight ticks and a single stop for a corner',()=>{
+  const gr={x:0,y:1,z:0,vx:5,vy:8,vz:0,mesh:new Object3D()};
+  const flight=new GrenadeFlight(gr);
+  gr.x=5;gr.y=.085;gr.vy=3;
+  flight.bounce(gr);flight.bounce(gr);flight.contact(gr,1);
+  flight.end=1.234;
+  const item={flight,launch:2,from:2,until:4};
+  const result={at:3.234,y:.125};
+  const profile=flightProfile(item,result);
+  assert.equal(profile.points.length,150);
+  assert.deepEqual(profile.peak,{age:.4,y:2.6});
+  assert.deepEqual(profile.marks,[{age:.4,y:2.6,peak:true},{age:1,y:.085,first:1,last:2}]);
+  assert.deepEqual(profile.points.at(-1),{age:flight.end,y:result.y});
+  assert.equal(flightSeconds(.725),'0.73');
+  assert.equal(flightSeconds(26.725-26),'0.73');
+  assert.equal(flightSeconds(.72499),'0.72');
+  assert.equal(closestFlightMark(profile,0),profile.marks[0]);
+  assert.equal(closestFlightMark(profile,.82),profile.marks[1]);
+  assert.equal(closestFlightMark(profile,1),profile.marks[1]);
+  assert.equal(flightProfile(null,result),null);
+  assert.equal(flightProfile({...item,from:2.1},result),null);
+  assert.equal(flightProfile({...item,until:3.1},result),null);
+  assert.equal(flight.bounces.length,2);
+});
+
+test('a downward practice throw can peak at release before its first 20 Hz pose',()=>{
+  const flight=new GrenadeFlight({x:0,y:1,z:0,vx:5,vy:-2,vz:0,mesh:new Object3D()});
+  flight.training=true;
+  flight.end=.3;
+  const pose={time:1.02,items:[{flight,type:'frag',age:.02}]};
+  const track=new ThrowTrack({startTime:0,end:2,count:1,at:()=>pose});
+  const shot=track.at(1);
+  assert.equal(shot.from,1);
+  assert.equal(track.at(.9999),undefined);
+  const profile=flightProfile(shot,{at:1.3,y:-.2});
+  assert.deepEqual(profile.peak,{age:0,y:1});
+  assert.equal(profile.marks.length,1);
+  assert.equal(profile.points.at(-1).y,-.2);
+  flight.training=false;
+  assert.equal(new ThrowTrack({startTime:0,end:2,count:1,at:()=>pose}).at(1),undefined);
 });
 
 test('range sequence covers every direction and never repeats a lane on a hit',()=>{

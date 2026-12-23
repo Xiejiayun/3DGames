@@ -14,7 +14,8 @@ const rows={
   ],
   shop:['.shop-item','#shop-close'],
   route:['#guide-options button','#guide-switch','#map-supplies button'],
-  result:['#btn-review','#range-splits button','#end-board .shot-filters button','#end-board .shot-nav button','#end-board :is([data-ally],[data-opponent])','#btn-next,#btn-board,#btn-end-restart,#btn-end-menu'],
+  result:['#btn-review','#range-splits button','#end-board .shot-filters button','#end-board .shot-nav button',
+    '#end-board [data-flight-mark]','#end-board :is([data-ally],[data-opponent])','#btn-next,#btn-board,#btn-end-restart,#btn-end-menu'],
 };
 const defaultFocus={
   menu:'#btn-continue:not([hidden]),#btn-deploy', paused:'#btn-resume', shop:'.shop-item.sel',
@@ -54,9 +55,13 @@ export class PadMenu {
   move(direction) {
     const lines=rows[this.scene].map(controls).filter(line=>line.length).flatMap(line=>{
       if(line[0].matches('[data-opponent],[data-ally]')) return line.map(button=>[button]);
-      if(line[0].hasAttribute('data-split')) {
-        const wrapAt=line.findIndex(el=>el.offsetTop!==line[0].offsetTop);
-        if(wrapAt>0) return [line.slice(0,wrapAt),line.slice(wrapAt)];
+      if(line[0].matches('[data-split],[data-flight-mark]')) {
+        const groups=[];
+        for(const button of line) {
+          if(button.offsetTop!==groups.at(-1)?.[0].offsetTop) groups.push([]);
+          groups.at(-1).push(button);
+        }
+        return groups;
       }
       return [line];
     });

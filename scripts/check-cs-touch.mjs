@@ -414,6 +414,11 @@ export async function checkTouch(page) {
     await tap('.shot-review');
     await page.waitForFunction(()=>MIDNIGHT_PORT.replay.throws?.picked?.flight.shot===0);
     await tap('#replay-back');
+    await tap('.flight-profile canvas');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.replay.flightMark!=null &&
+      !MIDNIGHT_PORT.replay.playing && MIDNIGHT_PORT.replay.throws?.picked?.flight.shot===0);
+    await tap('#replay-back');
+    await page.waitForFunction(()=>document.activeElement.matches('[data-flight-mark]'));
     await tap('#btn-end-menu');
     await tap('[data-drill="shoot"]');
     return {walk,quiet:true,multitouch:true,map:true,destinations:true,escort:true,orders:true,throwGuide:true,dragAim:true,roster:true,mirrored:true,rotation:true,throwDrill:true};

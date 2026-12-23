@@ -86,8 +86,8 @@ export async function checkRange(page) {
           check(g.stats.shots===4 && g.stats.hits===3 && round.bulls===2 && round.points===7,'shot accounting');
           const review=side==='ct' && difficulty==='normal';
           if(review) {
-            // A miss between the old exchange and the last 12 seconds
-            // belongs to the report, but must not link to either clip.
+            // Select an off-plate shot between the opening burst and the
+            // final twelve seconds, previously outside both replay clips.
             advance(210);
             const next=round.targets[round.active];
             shoot({...next,y:next.y+1.2});
@@ -102,6 +102,9 @@ export async function checkRange(page) {
           i.firePressed=true;g.step(.04,round.remaining+.002);
           check(g.state==='won' && g.elapsed===30 && g.stats.shots===shots,'deadline');
           check(!g.lastBonus && cash===p.cash && !g.stats.kills && !g.stats.headshots,'combat reward');
+          check(replay.tape.startTime===0 && replay.tape.duration===30,'incomplete practice timeline');
+          const markers=replay.tape.events.filter(e=>Number.isInteger(e.shot));
+          check(markers.length===shots && markers.every(e=>e.time===range.samples[e.shot].at),'shot timestamps');
           check(range.best===round.points && !ui.$('btn-board').hidden && ui.$('st-cash').textContent==='2','scorecard');
           ui.$('btn-board').click();
           const board=ui.$('end-board');
@@ -138,15 +141,22 @@ export async function checkRange(page) {
             find('[data-gun="sniper"]').click();
             check(!selected().disabled && selected().dataset.shot==='5','last shot');
             find('.shot-prev').click();
-            check(selected().disabled && selected().dataset.shot==='4','expired clip');
+            check(!selected().disabled && selected().dataset.shot==='4','missing middle shot');
             selected().click();
-            check(g.state==='won','linked unavailable shot');
+            check(g.state==='replay' && replay.track===replay.tape && !replay.playing &&
+              Math.abs(replay.offset-range.samples[4].at)<1e-7,'middle shot time');
+            replay.update(performance.now(),'low');
+            checkPose(replay.selected);
+            check(ui.$('replay-event').textContent.includes(g.translate('range.miss')),'miss label');
+            replay.close();
+            check(selected().dataset.shot==='4' && document.activeElement===selected(),'return to miss');
           }
           ui.$('btn-board').click();
           games.push([map.key,side,difficulty,round.points]);
           if(review) {
             replay.open();
             check(replay.tape.highlight && !replay.rival && replay.tape.roots.includes(range.field.root),'missing range clip');
+            check(ui.$('replay-end').textContent===g.translate('range.full'),'wrong run label');
             for(const earlier of [true,false]) {
               replay.switchTrack(earlier);
               const hits=replay.track.events.filter(e=>e.kind==='hit' && e.time>=replay.track.startTime);
@@ -179,6 +189,7 @@ export async function checkRange(page) {
       check(g.enemies.list.length && g.combat && w.frags===1 && !w.available('sniper'),'return to combat');
       g.finish();
       check(ui.$('st-cash').nextElementSibling.textContent===g.translate('st.cash'),'stale labels');
+      check(ui.$('replay-end').textContent===g.translate('review.end'),'stale practice clip label');
       g.toMenu();
     } finally {
       if(g.state==='replay') replay.close();

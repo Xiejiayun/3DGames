@@ -1,7 +1,8 @@
 import { Quaternion } from 'three';
 import { displayedHealth } from './vitals.js';
+import { RANGE } from './range-rules.js';
 
-const seconds=12, fps=20, capacity=seconds*fps+3;
+const seconds=12, fps=20;
 const lead=2, burst=4, tail=1.75;
 const width=11; // Position, quaternion, scale and visibility.
 const from=new Quaternion(), to=new Quaternion();
@@ -114,7 +115,8 @@ function pose(node,a,b,t,i) {
 // Both timelines sample the same transforms, events and sound cues. Keep
 // slot numbers aligned so recording can reuse everything except pinned poses.
 class ReplayTrack {
-  constructor() {
+  constructor(span=seconds) {
+    this.span=span;
     this.frames=[];
     this.head=this.count=0;
     this.events=[];
@@ -122,10 +124,11 @@ class ReplayTrack {
     this.surfaces={decals:[],scorches:[],prints:[]};
   }
 
-  index(i) { return (this.head-this.count+i+capacity)%capacity; }
+  get capacity() { return Math.ceil(this.span*fps)+3; }
+  index(i) { return (this.head-this.count+i+this.capacity)%this.capacity; }
   at(i) { return this.frames[this.index(i)]; }
   get end() { return this.count ? this.at(this.count-1).time : 0; }
-  get startTime() { return this.count ? Math.max(this.at(0).time,this.end-seconds) : 0; }
+  get startTime() { return this.count ? Math.max(this.at(0).time,this.end-this.span) : 0; }
   get duration() { return this.end-this.startTime; }
 
   sample(secondsIn,targets) {
@@ -171,8 +174,8 @@ class ReplayTrack {
   }
 }
 
-// Store only the most recent twelve seconds and at most one earlier
-// fight. No rendered pixels, user input, disk storage or network traffic.
+// Combat retains the last twelve seconds and one earlier fight.
+// Practice retains a single timed run. Its best burst shares the same poses.
 export class ReplayTape extends ReplayTrack {
   constructor() {
     super();
@@ -183,6 +186,7 @@ export class ReplayTape extends ReplayTrack {
     if(release) this.frames.length=0;
     this.recording=false;
     this.shotAt=-1;
+    this.practice=null;
     this.exchanges=[];
     this.drops=[];
     this.life=0;
@@ -203,6 +207,9 @@ export class ReplayTape extends ReplayTrack {
   start(g) {
     this.clear();
     this.recording=true;
+    this.practice=g.rangeMode ? g.range.round : null;
+    this.span=this.practice ? RANGE.seconds : seconds;
+    if(this.frames.length>this.capacity) this.frames.length=this.capacity;
     this.radius=g.player.body.radius;
     for(const item of g.loot?.items || []) this.drop(0,item);
     // Pose nodes in the same traversal order as their playback clones.
@@ -235,8 +242,18 @@ export class ReplayTape extends ReplayTrack {
     storePose(camera,this.lens??=new Float32Array(width),0);
   }
 
+  // A long frame caps physical catch-up but not the practice clock.
+  // Stamp every cue on the same clock as the report, starting with
+  // the trigger itself (wall impacts can precede the first score).
+  cueTime(time) {
+    if(!this.practice) return time;
+    return this.practice.started || time===this.shotAt ? this.practice.elapsed : null;
+  }
+
   event(time,kind,detail) {
     if(!this.recording) return;
+    time=this.cueTime(time);
+    if(time==null) return;
     const event={time,kind,...detail};
     this.events.push(event);
     if((kind==='hit' || kind==='kill') && event.value>0) {
@@ -251,6 +268,8 @@ export class ReplayTape extends ReplayTrack {
   sound(time,kind,pos,local,value,amount) {
     if(!this.recording) return;
     // Keep frequent footsteps out of the hit-marker and tracer budget.
+    time=this.cueTime(time);
+    if(time==null) return;
     const {x,y,z}=pos;
     this.sounds.push({time,kind,x,y,z,local,value,amount});
     if(this.sounds.length>2048) this.sounds.shift();
@@ -258,11 +277,14 @@ export class ReplayTape extends ReplayTrack {
 
   surface(time,kind,poly,capacity) {
     if(!this.recording) return;
+    time=this.cueTime(time);
+    if(time==null) return;
+    if(this.practice && kind==='prints') poly={...poly,time};
     const history=this.surfaces[kind];
     history.push({time,poly});
     // Retain enough marks to paint the first frame after the ring wraps.
     // Keep this separate from hit markers, even during sustained fire.
-    while(history.length>capacity && (history[capacity].time<time-seconds-.5 || history.length>2048)) history.shift();
+    while(history.length>capacity && (history[capacity].time<time-this.span-.5 || history.length>2048)) history.shift();
   }
 
   // A case can predate either clip. Its placement never changes and a
@@ -279,7 +301,7 @@ export class ReplayTape extends ReplayTrack {
   // Consider the encounter just before its approach would fall out of
   // the ring. This gives us the full burst and the aftermath, without
   // copying a model on every hit. Only the player's own hits qualify.
-  preserveExchange(time) {
+  preserveExchange(time,whole=false) {
     const queue=this.exchanges;
     // The newer encounter can replace a different, earlier clip only
     // once its first hit is no longer visible in the normal ending.
@@ -287,7 +309,7 @@ export class ReplayTape extends ReplayTrack {
       this.highlight=this.candidate;
       this.candidate=null;
     }
-    const ready=time-seconds+lead+.25;
+    const ready=whole ? time : time-seconds+lead+.25;
     while(queue.length && queue[0].time<=ready) {
       const first=queue[0];
       let kills=0, damage=0, last=first.time;
@@ -301,7 +323,7 @@ export class ReplayTape extends ReplayTrack {
       const best=this.candidate || this.highlight;
       if(best && (kills<best.kills || (kills===best.kills && damage<=best.damage))) continue;
 
-      const clip=new ReplayTrack();
+      const clip=new ReplayTrack(this.span);
       clip.poses=this.poses;
       const from=first.time-lead, until=last+tail;
       for(let i=0;i<this.count;i++) {
@@ -310,7 +332,7 @@ export class ReplayTape extends ReplayTrack {
         if(frame.time>until) break;
         const slot=this.index(i);
         clip.frames[slot]=frame;
-        clip.head=(slot+1)%capacity;
+        clip.head=(slot+1)%this.capacity;
         clip.count++;
       }
       if(clip.duration<.5 || clip.startTime>first.time || clip.end<last) continue;
@@ -342,7 +364,8 @@ export class ReplayTape extends ReplayTrack {
 
   record(g,final=false) {
     if(!this.recording) return;
-    const time=g.time,shot=this.shotAt===time,due=time+1e-7>=this.next;
+    if(this.practice && !this.practice.started && !final) return;
+    const time=this.practice?.elapsed ?? g.time, shot=this.shotAt===g.time, due=time+1e-7>=this.next;
     if(!due && !final && !shot) return;
     // Move the nearest 20 Hz sample onto the shot. Preserve the first
     // pose, earlier shots, mission completions and respawn boundaries.
@@ -352,7 +375,7 @@ export class ReplayTape extends ReplayTrack {
       !prev.pinned && prev.alive===g.player.alive && prev.life===life &&
       time-prev.time<=this.next-time+1e-7));
     if(!replace) this.next=Math.max(this.next+1/fps,time);
-    const slot=replace ? (this.head+capacity-1)%capacity : this.head;
+    const slot=replace ? (this.head+this.capacity-1)%this.capacity : this.head;
     // Replace a protected slot only when the regular recording wraps.
     // No synchronous deep copy or per-frame allocation on the common path.
     let frame=this.frames[slot];
@@ -360,8 +383,8 @@ export class ReplayTape extends ReplayTrack {
       frame=this.frames[slot]={};
     }
     if(slot===this.head) {
-      this.head=(this.head+1)%capacity;
-      this.count=Math.min(this.count+1,capacity);
+      this.head=(this.head+1)%this.capacity;
+      this.count=Math.min(this.count+1,this.capacity);
     }
     this.poses.record(frame,this.nodes,shot ? this.lens : null);
     // The actor root supplies heading and position. Capture the aim pitch
@@ -430,12 +453,17 @@ export class ReplayTape extends ReplayTrack {
       storePose(mesh,data,0);
       return {id:mesh.id,type,data,fuse,rest,blink:blink?.visible};
     }) : null;
-    this.preserveExchange(time);
+    if(!g.rangeMode) this.preserveExchange(time);
+    else if(final) {
+      // All scoring runs, including a late rally, can win the highlight.
+      this.preserveExchange(time,true);
+      if(this.candidate?.duration<this.duration-.5) this.highlight=this.candidate;
+    }
     if(final) {
       this.candidate=null;
       this.exchanges.length=0;
     }
-    while(this.events.length && this.events[0].time<time-seconds-.5) this.events.shift();
-    while(this.sounds.length && this.sounds[0].time<time-seconds-.5) this.sounds.shift();
+    while(this.events.length && this.events[0].time<time-this.span-.5) this.events.shift();
+    while(this.sounds.length && this.sounds[0].time<time-this.span-.5) this.sounds.shift();
   }
 }

@@ -2133,7 +2133,7 @@ const I18N = {
     'range.rules': 'Stay inside the firing line. Only the lit target scores. Misses and dark plates break your streak. Each map, side and difficulty has its own record.',
     'range.slots': 'Pistol · rifle · sniper', 'range.fire': 'Fire', 'range.ads': 'Aim · scope',
     'range.touch': 'Drag to aim or slide on Fire to track a moving plate. Hold Swap and slide to a gun. Tap Map to pause.',
-    'range.review': 'Range replay', 'range.highlight': 'Best run',
+    'range.review': 'Range replay', 'range.full': 'Full run', 'range.highlight': 'Best burst',
     'range.group': 'Shot plot', 'group.all': 'All', 'group.bulls': 'Bullseyes', 'group.outer': 'Outer hits',
     'group.miss': 'No score', 'group.mean': 'Avg. hit offset',
     'range.chart': '{hits} hits from {shots} shots. Mean hit distance from center {mean}.',
@@ -2492,7 +2492,7 @@ const I18N = {
     'range.rules': '在射击区内移动，只有亮靶计分。脱靶或击中暗靶会中断连中。每张地图、阵营和难度分别记录最高分。',
     'range.slots': '手枪 · 步枪 · 狙击枪', 'range.fire': '开火', 'range.ads': '瞄准 · 开镜',
     'range.touch': '滑动场景瞄准，也可以拖动开火键跟枪。长按「切换」，滑到要用的枪上松手。点地图暂停。',
-    'range.review': '试射回放', 'range.highlight': '最佳片段',
+    'range.review': '试射回放', 'range.full': '整轮试射', 'range.highlight': '最佳片段',
     'range.group': '弹着分布', 'group.all': '全部', 'group.bulls': '靶心', 'group.outer': '外圈',
     'group.miss': '未得分', 'group.mean': '命中平均偏差',
     'range.chart': '开火 {shots} 发，命中 {hits} 发，命中点到靶心的平均距离为 {mean}。',
@@ -8789,6 +8789,7 @@ class UIManager {
     this.$('range-cue').hidden=this.$('range-direction').hidden=true;
     for(const el of document.querySelectorAll('.touch-directions')) el.textContent=tr(g.rangeMode?'range.touch':'touch.play');
     this.$('btn-review').textContent=this.$('replay-title').textContent=tr(g.rangeMode?'range.review':'review.title');
+    this.$('replay-end').textContent=tr(g.rangeMode?'range.full':'review.end');
     this.$('replay-highlight').textContent=tr(g.rangeMode?'range.highlight':'review.highlight');
     this.el.timer.dataset.limit = g.rescueMode ? ' / ' + formatTime(g.rescue.par) : '';
     this.$('hint').innerHTML = tr(g.rangeMode ? padHints ? 'range.pad' : 'range.keys' : g.signalMode ? 'signal.hotkeys' : g.rescueMode ? 'rescue.hint' : 'hud.hint');

@@ -2931,6 +2931,67 @@ test('replay supply intervals distinguish overlapping drops and ignore inactive 
   assert.equal(tape.drops.length,0);
 });
 
+test('practice preserves every trigger on the scoring clock and reuses its poses for a late highlight',()=>{
+  const tape=new ReplayTape(), camera=new PerspectiveCamera(), hero=new Scene();
+  const round={started:false,elapsed:0,points:0};
+  const g={camera,time:0,rangeMode:true,range:{round,field:{root:new Scene(),paint:{marks:[]}}},
+    player:{alive:true,body:{height:1.8},health:100,avatar:{update:()=>({root:hero})}},
+    weapons:{root:new Scene(),vmFlash:{intensity:0}},signal:{allies:[]},enemies:{list:[]},
+    manifest:{group:new Scene()},map:{drums:[]},grenades:{list:[],clouds:[]}};
+  tape.start(g);
+  for(let i=0;i<901;i++) {
+    g.time=i/10;
+    tape.sound(g.time,'step',camera.position,true,'snow',1);
+    tape.record(g);
+  }
+  assert.equal(tape.count,0);
+  assert.deepEqual(tape.sounds,[]);
+  const shots=[];
+  for(let i=0;i<=3000;i++) {
+    // Physical steps deliberately run slower than the timer.
+    g.time+=.008;
+    round.elapsed=i/100;
+    camera.position.x=i;
+    if(i%11===0 && i<3000) {
+      tape.captureShot(g.time,camera);
+      const print={time:g.time};
+      tape.surface(g.time,'prints',print,4);
+      assert.equal(print.time,g.time,'live footprint changed');
+      round.started=true;
+      const value=i<50 ? Number(i>0) : i>=2750 ? 3 : 0;
+      round.points+=value;
+      tape.event(g.time,value?'hit':'miss',{shot:shots.length,value,points:round.points});
+      tape.sound(g.time,'shot',camera.position,true,'m4');
+      shots.push({time:round.elapsed,x:i,points:round.points});
+      camera.position.x=-1;
+    }
+    tape.record(g,i===3000);
+  }
+  assert.equal(tape.startTime,0);
+  assert.equal(tape.duration,30);
+  assert.ok(tape.count<=603 && tape.highlight.first>27);
+  assert.equal(tape.highlight.damage,round.points-4);
+  const links=reviewTargets(tape,'shot');
+  assert.equal(links.size,shots.length);
+  const clone=camera.clone();
+  for(const [slot,{time,x,points}] of shots.entries()) {
+    const {event,track}=links.get(slot);
+    assert.equal(track,tape);
+    assert.equal(event.time,time);
+    assert.equal(track.sample(time,[clone]).a.rangePoints,points);
+    assert.equal(clone.position.x,x);
+    assert.equal(tape.sounds[slot].time,time);
+    assert.equal(tape.surfaces.prints[slot].poly.time,time);
+  }
+  const poses=new Set(tape.frames);
+  for(let i=0;i<tape.highlight.count;i++) assert.ok(poses.has(tape.highlight.at(i)));
+  g.rangeMode=false;
+  tape.start(g);
+  assert.equal(tape.capacity,243);
+  assert.ok(tape.frames.length<=243 && !tape.highlight);
+  assert.equal(tape.practice,null);
+});
+
 test('the strongest exchange survives repeated wraps without pinning the whole match',()=>{
   const tape=new ReplayTape(), hero=new Scene(), camera=new Scene();
   const g={camera,weapons:{root:new Scene(),vmFlash:{intensity:0},scopeK:0},

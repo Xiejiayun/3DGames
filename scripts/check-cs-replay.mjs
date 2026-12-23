@@ -374,8 +374,17 @@ export async function checkBlastReplay(page) {
       // hides the second until the shoulder camera orbits past the edge.
       const w=g.world=map.world=new world.constructor();
       w.addBox(-1.2,0,-3,-1,3,1);
+      w.addBox(-10,-1,-10,10,0,10,{ground:true});
       p.body.pos.set(0,0,0);p.yaw=p.pitch=0;p.applyCamera();p.avatar.update(0);
-      for(let i=0;i<=22;i++){
+      const geometry=layer=>{
+        const count=layer.embers.geometry.instanceCount,points=layer.embers.geometry.attributes.center;
+        const data=[count,layer.front.count,layer.volumes.pool.filter(m=>m.visible).length];
+        for(let j=0;j<count;j++) data.push(points.getX(j),points.getY(j),points.getZ(j));
+        data.push(...layer.front.points.array.subarray(0,layer.front.count*3));
+        return data;
+      };
+      const frames=[];
+      for(let i=0;i<=84;i++){
         g.time=i/20;
         if(i===6) {
           g.fx.explosion(0,.1,-2);
@@ -383,17 +392,29 @@ export async function checkBlastReplay(page) {
         }
         if(i===8) g.grenades.clouds.push({x:0,cy:.9,z:-1,r:2,age:1});
         if(i===10) g.grenades.clouds.length=0;
+        g.fx.update(.05);
+        if(i%4===0 || i===6) frames.push([g.time,geometry(g.fx.detonations)]);
         tape.record(g);
       }
       g.finish();r.open();
+      const layer=r.world.surfaces.detonations;
       const sample=time=>{
         r.seek(time);r.update(performance.now(),'low');
-        return r.world.blasts.filter(m=>m.visible).map(m=>m.material.opacity);
+        return layer.volumes.pool.filter(m=>m.visible).map(m=>m.material.uniforms.burn.value.x).filter(v=>v>0);
       };
+      let sparks=0,puffs=0;
+      for(const [time,values] of frames.reverse()) {
+        sample(time);
+        const result=geometry(layer);
+        if(values.length!==result.length || !values.every((v,j)=>result[j]===v)) throw Error('Explosion changed at '+time);
+        sparks+=values[0];puffs+=values[2];
+      }
+      if(sparks<100 || puffs<30 || layer.embers.visible || layer.front.mesh.visible) throw Error('Incomplete blast replay');
       g.reduceMotion.mode='system';
       const normal=sample(.32);
       g.reduceMotion.mode='reduced';
-      const soft=sample(.32),smoke=sample(.42),expired=sample(.81),rewound=sample(.32);
+      const soft=sample(.32),smoke=sample(.42),expired=sample(1.04),rewound=sample(.32);
+      if(layer.front.mesh.visible || g.fx.detonations.embers.visible) throw Error('Reduced motion or live buffer');
       r.view(true);
       const behind=sample(.32);
       // Rotate left far enough to clear the wall's back corner.

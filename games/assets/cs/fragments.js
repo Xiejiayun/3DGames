@@ -1,13 +1,13 @@
 import * as T from 'three';
-import { movePuff, moveSpark, placePuff } from './particles.js';
-import { smokeDepth } from './smoke.js';
+import { movePuff, placePuff } from './particles.js';
+import { advanceSparks, sampleSpark, billboards, addSprite, upload, showSprites, Hz, step } from './particle-batch.js';
 
 // The simulation fills these short tracks only as far as the live clock
 // has advanced. Rewinding keeps the original rebounds even when a fuel
 // drum has since disappeared. The last event may follow a 420 m tracer.
-const Hz=60, step=1/Hz, capacity=48, longest=.9+420/340;
+const capacity=48, longest=.9+420/340;
 const tau=2*Math.PI;
-const contact={},clearance={};
+const clearance={};
 const ageAt=(time,birth)=>Math.round((time-birth)*1e7)/1e7;
 
 // Exit fragments use a local sequence. Adding them must not draw from
@@ -55,25 +55,11 @@ function strike(world,x,y,z,nx,ny,nz,mat,blade,delay,exit) {
 }
 
 function simulate(world,state,age) {
-  const {poly,pos,vel,dust}=state,{points,n,life,max,cloud,metal}=poly;
+  const {poly,pos,vel,dust}=state,{max,cloud,metal}=poly;
   const end=Math.ceil(Math.min(age,cloud?.duration??max)*Hz);
   while(state.tick<end) {
     const tick=state.tick++;
-    if(tick<Math.ceil(max*Hz)) {
-      for(let i=0;i<n;i++) {
-        if(tick*step>=life[i]) continue;
-        contact.fraction=-1;
-        moveSpark(world,pos,vel,3*i,metal?12:10,step,contact);
-        // Repeated contact on a resting chip needs no extra waypoint.
-        const k=(tick*n+i)*3;
-        if(contact.fraction>0 && contact.fraction<1 &&
-           (contact.x!==points[k] || contact.y!==points[k+1] || contact.z!==points[k+2])) {
-          const bends=poly.bends??=new Map();
-          bends.set(tick*n+i,{...contact});
-        }
-      }
-      points.set(pos,(tick+1)*n*3);
-    }
+    if(tick<Math.ceil(max*Hz)) advanceSparks(world,poly,pos,vel,tick,metal?12:10);
     if(dust && tick<Math.ceil(cloud.duration*Hz)) {
       const d=Math.exp(-2.5*step);
       dust.vx*=d;dust.vy*=d;dust.vz*=d;
@@ -83,25 +69,9 @@ function simulate(world,state,age) {
   }
 }
 
-const a=new T.Vector3(),b=new T.Vector3(),at=new T.Vector3(),tail=new T.Vector3();
+const b=new T.Vector3(),at=new T.Vector3(),tail=new T.Vector3();
 const spin=new T.Euler(),turn=new T.Quaternion(),size=new T.Vector3();
 const rgb=new T.Color(),matrix=new T.Matrix4(),axis=new T.Vector3(0,0,1);
-
-// On a rebound interpolate to the actual contact first. A straight chord
-// between ticks could cut across the corner of a crate or a narrow rail.
-function sample(poly,i,frame,out) {
-  const tick=Math.max(0,Math.ceil(frame)-1);
-  let k=frame-tick;
-  const index=tick*poly.n+i;
-  a.fromArray(poly.points,index*3);
-  b.fromArray(poly.points,(index+poly.n)*3);
-  const bend=poly.bends?.get(index);
-  if(bend) {
-    if(k<bend.fraction) {b.copy(bend);k/=bend.fraction;}
-    else {a.copy(bend);k=(k-bend.fraction)/(1-bend.fraction || 1);}
-  }
-  out.lerpVectors(a,b,k);
-}
 
 function shardGeometry() {
   const g=new T.OctahedronGeometry(1,0);
@@ -115,95 +85,6 @@ function shardGeometry() {
   }
   g.setAttribute('color',color);
   return g;
-}
-
-// One indexed quad per particle. Constrain all four corners so an
-// oblique view through a thin sheet cannot reveal the glow or dust.
-function billboards(scene,map,count,hot) {
-  const g=new T.InstancedBufferGeometry();
-  g.setAttribute('position',new T.Float32BufferAttribute([-.5,-.5,0, .5,-.5,0, .5,.5,0, -.5,.5,0],3));
-  g.setIndex([0,1,2,0,2,3]);
-  for(const [name,n] of [['center',3],['axis',2],['tint',4]]) {
-    const attr=new T.InstancedBufferAttribute(new Float32Array(count*n),n);
-    g.setAttribute(name,attr.setUsage(T.DynamicDrawUsage));
-  }
-  const material=new T.ShaderMaterial({
-    transparent:true,depthWrite:false,toneMapped:false,fog:!hot,
-    blending:hot?T.AdditiveBlending:T.NormalBlending,
-    uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),sheet:{value:map}},
-    vertexShader:`
-      #include <fog_pars_vertex>
-      attribute vec3 center;
-      attribute vec2 axis;
-      attribute vec4 tint;
-      varying vec2 tex;
-      varying vec4 color;
-      void main() {
-        tex=position.xy+.5;
-        color=tint;
-        vec4 mvPosition=modelViewMatrix*vec4(center,1.);
-        mvPosition.xy+=axis*position.x+vec2(-axis.y,axis.x)*position.y;
-        gl_Position=projectionMatrix*mvPosition;
-        #include <fog_vertex>
-      }`,
-    fragmentShader:`
-      #include <fog_pars_fragment>
-      uniform sampler2D sheet;
-      varying vec2 tex;
-      varying vec4 color;
-      void main() {
-        gl_FragColor=color*texture2D(sheet,tex);
-        #include <colorspace_fragment>
-        #include <fog_fragment>
-      }`,
-  });
-  const mesh=new T.Mesh(g,material);
-  mesh.visible=mesh.frustumCulled=false;
-  // A batch spans the scene. Draw after smoke, then account for the
-  // distance through fog from this camera to each individual sprite.
-  mesh.renderOrder=hot?2:1;
-  g.instanceCount=0;
-  scene.add(mesh);
-  return mesh;
-}
-
-// sphereContact measures vertical clearance on a ramp. Allow for a
-// 1:2 grade when converting this to a radius normal to the slope.
-const corner=Math.SQRT1_2*Math.hypot(1,.5);
-function addSprite(mesh,world,p,width,rotation,alpha) {
-  const radius=width*corner;
-  if(world.sphereContact(p.x,p.y,p.z,radius,clearance)) {
-    width=(radius-clearance.depth-.0001)/corner;
-    if(width<.001) return;
-  }
-  const {center,axis,tint}=mesh.geometry.attributes,j=mesh.geometry.instanceCount++;
-  center.setXYZ(j,p.x,p.y,p.z);
-  axis.setXY(j,Math.cos(rotation)*width,Math.sin(rotation)*width);
-  tint.setXYZW(j,rgb.r,rgb.g,rgb.b,alpha);
-}
-
-function upload(attr,n) {
-  attr.clearUpdateRanges();
-  attr.addUpdateRange(0,n*attr.itemSize);
-  attr.needsUpdate=true;
-}
-
-function showSprites(mesh,eye,clouds) {
-  const {instanceCount:n,attributes}=mesh.geometry;
-  mesh.visible=n>0;
-  if(!n) return;
-  if(clouds?.length) {
-    const {center,tint}=attributes;
-    for(let i=0;i<n;i++) {
-      const x=center.getX(i),y=center.getY(i),z=center.getZ(i);
-      let depth=0;
-      for(const cloud of clouds) depth+=smokeDepth(cloud,eye.x,eye.y,eye.z,x,y,z);
-      if(depth>0) tint.setW(i,tint.getW(i)*Math.exp(-depth));
-    }
-  }
-  upload(attributes.center,n);
-  upload(attributes.axis,n);
-  upload(attributes.tint,n);
 }
 
 export class ImpactFragments {
@@ -271,11 +152,11 @@ export class ImpactFragments {
     const {mesh,motion}=this,{cloud,wood,metal,life,tone}=poly;
     if(!motion.matches || metal) for(let i=0;i<poly.n;i++) {
       if(age>=life[i]) continue;
-      sample(poly,i,frame,at);
+      sampleSpark(poly,i,frame,at);
       const fade=1-age/life[i],v=tone[i];
       if(metal) {
         rgb.setRGB(fade,v*fade,.3*fade);
-        addSprite(this.glow,world,at,.085,0,motion.matches ? .26 : 1);
+        addSprite(this.glow,world,at,.085,0,motion.matches ? .26 : 1,rgb);
         if(motion.matches) continue;
         // A fixed shutter keeps streak length independent of the display
         // rate. Never pull a tail back around the last corner.
@@ -284,7 +165,7 @@ export class ImpactFragments {
           const bend=poly.bends?.get(t*poly.n+i);
           if(bend && t+bend.fraction<=frame) start=Math.max(start,t+bend.fraction);
         }
-        sample(poly,i,start,tail);
+        sampleSpark(poly,i,start,tail);
         const length=at.distanceTo(tail)*.5;
         if(length<.001) continue;
         turn.setFromUnitVectors(axis,b.subVectors(at,tail).normalize());
@@ -318,7 +199,7 @@ export class ImpactFragments {
     const width=.16+(cloud.size-.16)*(1-(1-u)**2);
     rgb.setHex(wood?0x8b7355:0x8a8f94);
     const alpha=(motion.matches ? .16 : .3)*Math.min(1,u/.08,(1-u)/.55);
-    addSprite(this.dust,world,at,width,cloud.rotation,alpha);
+    addSprite(this.dust,world,at,width,cloud.rotation,alpha,rgb);
   }
 
   seek(history,time,world,eye,clouds) {

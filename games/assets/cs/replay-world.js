@@ -5,10 +5,8 @@ import { FlightTrace } from './replay-flight.js';
 import { tracerHead } from './replay-tracer.js';
 import { SupplyCases } from './supply-cases.js';
 import { flashGain } from './weapon-pose.js';
-import { blastGlow } from './blast-warnings.js';
 import { grenadeBlink } from './grenade-flight.js';
-import { clearLights, lightBlast, lightMuzzle, MUZZLE_TIME, PLAYER_FLASH_TIME, playerFlash, transmission } from './combat-lights.js';
-import { riseFrom } from './particles.js';
+import { clearLights, lightMuzzle, MUZZLE_TIME, PLAYER_FLASH_TIME, playerFlash, transmission } from './combat-lights.js';
 import { CaseReplay } from './cases.js';
 import { allyScale, sizeBeacon } from './signal-field.js';
 
@@ -240,12 +238,12 @@ export class ReplayWorld {
   effects(frame,quality) {
     const still=this.game.reduceMotion.matches,eye=this.view.position;
     const {clouds}=frame.a;
-    for(const kind in this.surfaces)
-      this.surfaces[kind].seek(this.tape.surfaces[kind],frame.time,this.collision,eye,clouds);
-    this.showHazards(frame);
-    let n=0,b=0;
     clearLights(this.lights);
     for(const slot of this.lights) slot.light.visible=quality!=='low';
+    for(const kind in this.surfaces)
+      this.surfaces[kind].seek(this.tape.surfaces[kind],frame.time,this.collision,eye,clouds,quality,this.lights);
+    this.showHazards(frame);
+    let n=0,b=0;
     if(this.muzzle) this.muzzle.intensity=0;
     for(let i=this.tape.events.length-1;i>=0;i--) {
       const e=this.tape.events[i];
@@ -253,17 +251,6 @@ export class ReplayWorld {
       if(e.time>frame.time+1e-7) continue;
       const age=Math.max(0,frame.time-e.time);
       if(age>.5) break;
-      if(e.kind==='blast') {
-        const gain=blastGlow(this.collision,eye,e,clouds,still);
-        if(!gain) continue;
-        if(age<.42 && this.lights.length) lightBlast(this.lights,e,riseFrom(this.collision,e,.6),gain,age);
-        const glow=this.blast(b++);
-        glow.material.color.setHex(0xffb561);
-        glow.visible=true;
-        glow.position.set(e.x,riseFrom(this.collision,e,.5),e.z);
-        glow.scale.setScalar(2+14*Math.sqrt(age*gain));
-        glow.material.opacity=gain*(1-age*2);
-      }
       if(e.kind!=='line') continue;
       const barrel=this.following && e.barrel;
       const x=barrel ? barrel.x : e.ax, y=barrel ? barrel.y : e.ay, z=barrel ? barrel.z : e.az;

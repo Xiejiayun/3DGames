@@ -29,11 +29,12 @@ export async function checkBlasts(page) {
         const covered=marker.classList.contains('covered');
         check(marker.classList.contains('hot')!==covered,'warning emphasis');
         g.grenades.update(.02);
+        g.time+=.04;
         g.fx.update(.04);
         const lamp=g.fx.lights.find(l=>l.t>0 && l.burst);
-        const core=g.fx.puffs.find(p=>p.on && p.burst && p.s1===15);
-        const light=lamp?.light.intensity??0,glow=core.sprite.material.opacity;
-        const ring=g.fx.rings.some(r=>r.mesh.visible);
+        const effects=g.fx.detonations,core=effects.volumes.pool[0];
+        const light=lamp?.light.intensity??0,glow=core.material.uniforms.burn.value.x;
+        const ring=effects.front.mesh.visible;
         return {loss:100-p.health,bump:p.body.vel.length(),bot:300-actor.hp,
           botBump:actor.body.vel.length(),flash:g.ui.whiteK,covered,light,glow,ring};
       };
@@ -57,30 +58,31 @@ export async function checkBlasts(page) {
         g.fx.reset();
         g.fx.explosion(x,c.minY-.2,z);
         const inDeck=(x,y,z)=>x>c.minX && x<c.maxX && z>c.minZ && z<c.maxZ && y>=c.minY;
-        const fx=g.fx;
+        const fx=g.fx,field=fx.detonations;
+        fx.update(0);
         for(let i=0;i<18;i++) {
-          for(let j=0;j<fx.sparkN;j++) if(fx.sLife[j]>0) {
-            const k=3*j;
-            check(!inDeck(fx.sPos[k],fx.sPos[k+1],fx.sPos[k+2]),m.key+' spark crossed deck');
+          const {instanceCount,attributes:{center}}=field.embers.geometry;
+          if(i===0) check(instanceCount>0 && field.volumes.pool[0].visible,'missing explosion');
+          for(let j=0;j<instanceCount;j++) {
+            check(!inDeck(center.getX(j),center.getY(j),center.getZ(j)),m.key+' spark crossed deck');
           }
-          for(const puff of fx.puffs) if(puff.on) {
-            const p=puff.sprite.position;
-            check(!inDeck(p.x,p.y,p.z),m.key+' plume crossed deck');
-          }
+          check(field.volumes.pool[0].material.uniforms.grid.value.w>0,m.key+' unmasked plume');
           for(const l of fx.lights) if(l.t>0) check(l.light.position.y<c.minY,m.key+' light above deck');
+          g.time+=1/30;
           fx.update(1/30);
         }
       }
       check(decks.length===8,'all four decks');
       check(g.hints.blastCover && g.ui.el.tip.textContent===g.translate('hint.blastCover'),'cover hint');
       const scene=map.world=new world.constructor();
+      scene.addBox(-8,-1,-9,8,0,9,{ground:true});
       const test=stance=>probe(scene,[0,.11,-4],[0,0,0],stance);
       g.reduceMotion.mode='system';
       const open=test(),adjusted=g.reduceMotion.matches;
-      const burst=g.fx.bursts[0];
+      const field=g.fx.detonations;
       g.reduceMotion.mode='reduced';
       g.fx.update(0);
-      check(!g.fx.rings.some(r=>r.mesh.visible) && burst.gain<.15,'paused motion change');
+      check(!field.front.mesh.visible && field.volumes.pool[0].material.uniforms.burn.value.x<.15,'paused motion change');
       const reduced=test();
       check(reduced.loss===open.loss && reduced.bump===open.bump && reduced.bot===open.bot,'damage unchanged');
       check(reduced.light>0 && reduced.glow>0 && reduced.glow<.15 && !reduced.ring,'soft glow');
@@ -99,8 +101,11 @@ export async function checkBlasts(page) {
       wall.maxY=2.3;
       const solid=test();
       check(safe(solid) && !solid.light && !solid.glow && !solid.ring,'solid wall');
-      g.fx.update(.75);
-      check(!g.fx.bursts.length && !g.fx.lights.some(l=>l.light.intensity),'burst expired');
+      g.time+=.75;g.fx.update(.75);
+      check(!field.front.mesh.visible && !g.fx.lights.some(l=>l.light.intensity) &&
+        field.volumes.pool[0].visible,'lingering smoke after flash');
+      g.time+=3.2;g.fx.update(3.2);
+      check(!field.history.length && !field.embers.visible && !field.volumes.pool[0].visible,'burst expired');
       const col=scene.addBox(-.3,0,-.3,.3,.9,.3);
       const drum=col.drum={x:0,y:.45,z:0,col,hot:true,fuse:0,hp:60};
       map.drums.push(drum);

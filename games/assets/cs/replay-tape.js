@@ -9,7 +9,7 @@ const seconds=12, fps=20;
 const lead=2, burst=4, tail=1.75;
 const width=11; // Position, quaternion, scale and visibility.
 const from=new Quaternion(), to=new Quaternion();
-const surfaceHistory=()=>({decals:[],scratches:[],scorches:[],prints:[],splashes:[],fragments:[]});
+const surfaceHistory=()=>({decals:[],scratches:[],scorches:[],prints:[],splashes:[],fragments:[],detonations:[]});
 
 // Names can repeat. Only an actual incoming round identifies an actor
 // slot, and clip boundaries may exclude events held in the circular buffer.

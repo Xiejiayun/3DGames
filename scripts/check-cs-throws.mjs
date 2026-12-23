@@ -244,7 +244,8 @@ export async function checkFlightReplay(page) {
       const bounce=sample(.8);
       check(scene.trace.mesh.visible && bounce[2]>0 && bounce[3],'Missing flight path');
       sample(3.71);
-      check(!scene.items.frag[1]?.visible && scene.blasts.some(m=>m.visible),'Blast handoff');
+      const fx=scene.surfaces.detonations;
+      check(!scene.items.frag[1]?.visible && fx.volumes.pool.some(m=>m.visible) && fx.embers.visible,'Blast handoff');
       check(JSON.stringify(sample(.8))===JSON.stringify(bounce),'Flight changed on rewind');
       r.seek(6.34);update();
       check(!scene.following && !scene.trace.mesh.visible && !scene.projectile,'Idle flight camera');

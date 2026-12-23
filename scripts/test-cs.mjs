@@ -31,6 +31,8 @@ import { movePuff, moveSpark, placePuff, riseFrom } from '../games/assets/cs/par
 import { PierRain, rainStop } from '../games/assets/cs/weather.js';
 import { WaterImpacts, waterHit } from '../games/assets/cs/water-impacts.js';
 import { ImpactFragments } from '../games/assets/cs/fragments.js';
+import { Detonations } from '../games/assets/cs/detonations.js';
+import { PressureFront, pressureFootprint } from '../games/assets/cs/pressure-front.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from '../games/assets/cs/grenade-flight.js';
 import { Acoustics, SpatialLimiter } from '../games/assets/cs/acoustics.js';
 import { BLAST, actorBlast, blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
@@ -2192,7 +2194,7 @@ test('replay marks retain the start of a wrapped clip and use independent draw b
   copy.mesh.material.addEventListener('dispose',()=>released++);
   copy.dispose();assert.equal(released,2);
   tape.clear(true);
-  assert.deepEqual(tape.surfaces,{decals:[],scratches:[],scorches:[],prints:[],splashes:[],fragments:[]});
+  assert.deepEqual(tape.surfaces,{decals:[],scratches:[],scorches:[],prints:[],splashes:[],fragments:[],detonations:[]});
 });
 
 function fragmentBuffer(fx) {
@@ -2364,6 +2366,125 @@ test('impact batches bound dense fire, react to reduced motion and release only 
   layer.dispose();layer.dispose();
   assert.equal(disposals,6);
   assert.equal(scene.children.length,0);
+});
+
+test('ground pressure stops on its own deck and at thin cover between spoke samples',()=>{
+  const scene=new Scene(),front=new PressureFront(scene,1);
+  for(const axis of [0,2]) for(const sign of [-1,1]) {
+    const w=new PhysicsWorld(),floor=w.addRamp(-4,-3,5,4,0,0,3,axis,sign);
+    const height=w.hAt(floor,0,0);
+    w.addBox(.872,0,-3,.881,5,4);
+    w.addBox(-1.202,0,.011,-1.2,5,.019);
+    const path=pressureFootprint(w,0,height+.11,0);
+    assert.ok(path && !pressureFootprint(w,0,height+2,0));
+    let samples=0;
+    for(const t of [0,.015,.04,.06,.09,.15,.24,.35,.46,.49]) {
+      front.count=0;front.add(path,t,1);front.show();
+      const mesh=front.mesh,{drawRange,index}=mesh.geometry;
+      assert.equal(mesh.visible,front.count>0);
+      assert.equal(drawRange.count,front.count*2);
+      for(let i=0;i<drawRange.count;i++) {
+        const j=index.array[i];
+        assert.ok(j<front.count);
+        const x=front.points.getX(j),y=front.points.getY(j),z=front.points.getZ(j);
+        assert.ok(x<=.872 && x>=-4.0001 && z>=-3.0001 && z<=4.0001);
+        assert.ok(Math.abs(y-w.hAt(floor,x,z)-.03)<1e-5);
+        assert.ok(w.raycast(0,height+.03,0,x,y-height-.03,z,1,floor,{})<0);
+        samples++;
+      }
+    }
+    assert.ok(samples>1500 && !front.mesh.visible);
+    assert.ok(path.room.some(r=>r<.88));
+  }
+  front.dispose();
+  assert.equal(scene.children.length,0);
+});
+
+test('detonation tracks keep soot after the flash, seek with smoke and retain no live lights',()=>{
+  const w=new PhysicsWorld(),motion={matches:false},eye=new Vector3(0,1.6,5);
+  // The fastest embers can travel 28.6 m before burning out.
+  w.addBox(-32,-1,-32,32,0,32,{ground:true});
+  w.addBox(-5,1.9,-3,5,1.92,3);
+  const scene=new Scene(),fx=new Detonations(scene,motion,null),copy=fx.copyTo(new Scene());
+  const tape=new ReplayTape();tape.recording=true;
+  fx.onMark=poly=>tape.surface(4,'detonations',poly,fx.capacity);
+  const lights=[{light:new PointLight()}],history=tape.surfaces.detonations;
+  const read=layer=>{
+    const geo=layer.embers.geometry;
+    const values=[layer.front.count,geo.instanceCount];
+    for(const m of layer.volumes.pool) if(m.visible) {
+      const u=m.material.uniforms;
+      values.push(...m.position.toArray(),m.scale.x,...u.burn.value.toArray(),u.age.value,...u.grid.value.toArray());
+    }
+    for(let i=0;i<geo.instanceCount;i++) {
+      const {center,axis,tint}=geo.attributes;
+      const x=center.getX(i),y=center.getY(i),z=center.getZ(i);
+      assert.ok(y>=0 && !(y>=1.9 && y<=1.92 && Math.abs(x)<5 && Math.abs(z)<3));
+      values.push(x,y,z,axis.getX(i),tint.getX(i),tint.getW(i));
+    }
+    assert.ok(values.every(Number.isFinite));
+    return values;
+  };
+  fx.hit(w,4,0,.11,0);
+  assert.equal(history.length,1);
+  assert.ok(history[0].poly.space);
+  const frames=[];
+  for(const t of [4,4.032,4.107,4.25,4.73,5.25,6.1,7.85]) {
+    clearLights(lights);
+    fx.update(w,t,eye,[],'low',lights);
+    assert.equal(lights[0].light.intensity>0,t<4.42);
+    frames.push([t,read(fx)]);
+  }
+  assert.deepEqual(read(fx),[0,0]);
+  for(const [time,values] of frames.reverse()){
+    copy.seek(history,time,w,eye,[],'high');
+    assert.deepEqual(read(copy),values);
+  }
+  copy.seek(history,4.107,w,eye,[],'high');
+  const uniforms=copy.volumes.pool[0].material.uniforms;
+  assert.ok(copy.front.mesh.visible && uniforms.layers.value===12);
+  const gain=uniforms.burn.value.x;
+  const clouds=[{x:0,cy:1,z:3,r:3.5}];
+  copy.seek(history,4.107,w,eye,clouds,'low');
+  assert.ok(uniforms.burn.value.x<gain*.1 && uniforms.layers.value===6);
+  motion.matches=true;
+  copy.seek(history,4.107,w,eye,[],'med');
+  assert.ok(!copy.front.mesh.visible && uniforms.burn.value.x<gain*.2 && uniforms.burn.value.z===0);
+  copy.seek(history,3.99,w,eye,[],'med');
+  assert.deepEqual(read(copy),[0,0]);
+  for(let i=0;i<26;i++) fx.hit(w,9,0,.11,0);
+  fx.update(w,9.05,eye,[],'med');
+  assert.equal(fx.history.length,fx.capacity);
+  assert.ok(fx.embers.geometry.instanceCount<=fx.embers.geometry.attributes.center.count);
+  assert.equal(fx.volumes.pool.length,fx.capacity);
+  fx.reset();assert.deepEqual(read(fx),[0,0]);
+  copy.dispose();fx.dispose();fx.dispose();
+  assert.equal(scene.children.length,0);
+});
+
+test('chains share a layer budget only through open space, fixed at ignition for both clips',()=>{
+  const world=new PhysicsWorld(),scene=new Scene(),eye=new Vector3(0,1.65,5);
+  const layer=new Detonations(scene,{matches:false},null),review=layer.copyTo(new Scene());
+  const wall=world.addBox(-4,0,-.01,4,4,.01);
+  const history=[];let time=1;
+  layer.onMark=poly=>history.push({time,poly});
+  for(const [x,z] of [[0,.2],[0,-.2],[.15,.2],[.3,.2]]) {
+    layer.hit(world,time,x,.1,z);
+    layer.update(world,time,eye,[],'high');
+    time+=.1;
+  }
+  const counts=fx=>fx.volumes.pool.filter(m=>m.visible).map(m=>m.material.uniforms.layers.value);
+  assert.deepEqual(counts(layer),[4,6,12,12]);
+  wall.noRay=true;
+  review.seek(history,1.3,world,eye,[],'high');
+  assert.deepEqual(counts(review),counts(layer));
+  review.seek(history,1.1,world,eye,[],'high');
+  assert.deepEqual(counts(review),[12,12]);
+  time=2.9;
+  layer.hit(world,time,0,.1,.2);
+  layer.update(world,time,eye,[],'high');
+  assert.equal(counts(layer)[0],12);
+  layer.dispose();review.dispose();
 });
 
 test('water starts beyond the concrete quay face and only on the pier',()=>{

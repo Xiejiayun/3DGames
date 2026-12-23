@@ -107,3 +107,49 @@ export async function checkImpactPixels(page) {
   assert.ok(result.draws>0 && result.draws<=3,JSON.stringify(result));
   return result;
 }
+
+// Render a detonation within the first smoke grid cell. Looking at the
+// reverse side of a steel plate must give the same black as an empty slab.
+export async function checkBlastPixels(page) {
+  const result=await page.evaluate(async()=>{
+    const T=await import('three'),g=MIDNIGHT_PORT,r=g.renderer;
+    const w=new g.world.constructor(),scene=new T.Scene(),size=96;
+    const target=new T.WebGLRenderTarget(size,size),camera=new T.PerspectiveCamera(54,1,.02,200);
+    const panel=new T.Mesh(new T.BoxGeometry(100,100,.02),new T.MeshBasicMaterial({color:0}));
+    panel.position.z=-.01;
+    scene.add(panel);w.addBox(-50,-50,-.02,50,50,0);
+    const layer=g.fx.detonations.copyTo(scene);
+    const data=new Uint8Array(size*size*4);
+    const prev=r.getRenderTarget(),color=r.getClearColor(new T.Color()),alpha=r.getClearAlpha();
+    let back=0,fire=0,soot=0,draws=0;
+    try {
+      r.setRenderTarget(target);r.setClearColor(0,1);
+      layer.hit(w,0,0,0,.012);
+      for(const age of [.15,.76,1.9]) {
+        layer.advance(w,age);
+        for(const angle of [0,96,125,180]) {
+          const t=angle*Math.PI/180;
+          camera.position.set(7*Math.sin(t),0,7*Math.cos(t));
+          camera.lookAt(0,0,0);
+          layer.seek(layer.history,age,w,camera.position,[],'high',[]);
+          r.clear();r.render(scene,camera);
+          r.readRenderTargetPixels(target,0,0,size,size,data);
+          draws=Math.max(draws,r.info.render.calls-1);
+          for(let j=0;j<data.length;j+=4) {
+            if(Math.max(data[j],data[j+1],data[j+2])<=1) continue;
+            if(angle) back++;
+            else if(age>.7) soot++;
+            else if(data[j]>data[j+2]+20) fire++;
+          }
+        }
+      }
+      return {fire,soot,back,draws};
+    } finally {
+      r.setRenderTarget(prev);r.setClearColor(color,alpha);
+      layer.dispose();panel.geometry.dispose();panel.material.dispose();target.dispose();
+    }
+  });
+  assert.ok(result.fire>40 && result.soot>100 && result.back===0,JSON.stringify(result));
+  assert.ok(result.draws>0 && result.draws<=3,JSON.stringify(result));
+  return result;
+}

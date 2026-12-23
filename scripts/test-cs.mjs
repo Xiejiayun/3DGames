@@ -557,7 +557,7 @@ function signalRange() {
   const match={game,point:new Vector3(),active:true,round:new SignalRound()};
   const squad=new Squad(match);
   const actor=(team,z)=>({
-    team,alive:true,yaw:0,kneelK:0,shield:0,slot:1,goal:new Vector3(),rating:{reaction:.35},
+    team,alive:true,yaw:0,aimK:1,kneelK:0,shield:0,slot:1,goal:new Vector3(),rating:{reaction:.35},
     body:{pos:new Vector3(0,0,z),radius:.34,height:1.74,onGround:true},
   });
   const guard=actor('home',0), mate=actor('home',-2), rival=actor('away',-10);
@@ -978,6 +978,13 @@ test('signal wings close between bursts, slow for a shot and respect the order a
     squad.tick(e,1/hz);
     assert.ok(e.rushing);
     assert.equal(shots.length,3,'no sprinting shot on a long regroup');
+    match.follow=false;e.aimK=.55;
+    squad.tick(e,1/hz);
+    assert.ok(!e.rushing);
+    assert.equal(shots.length,3,'still raising the rifle');
+    e.aimK=1;
+    squad.tick(e,1/hz);
+    assert.equal(shots.length,4,'resume when shouldered');
   }
 });
 

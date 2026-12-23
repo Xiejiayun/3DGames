@@ -4,6 +4,32 @@ const {clamp,lerp,smoothstep}=T.MathUtils;
 const shoulder=new T.Vector3(), tip=new T.Vector3();
 const xAxis=new T.Vector3(1,0,0);
 
+// Lowest shoulder angle that clears the surface supporting the feet.
+// On a ledge the lip can limit the barrel before the muzzle does.
+function floorPitch(floor,length,sx,cz,offset) {
+  const x=shoulder.x+cz*offset, z=shoulder.z-sx*offset;
+  let height=floor.maxY, slope=0;
+  if(floor.kind===1) {
+    const along=floor.axis===0;
+    const low=along?floor.minX:floor.minZ, high=along?floor.maxX:floor.maxZ;
+    const grade=floor.dir*(floor.yHigh-floor.yLow)/(high-low);
+    height=(floor.dir>0?floor.yLow:floor.yHigh)+grade*((along?x:z)-low);
+    slope=-grade*(along?sx:cz);
+  }
+  const room=shoulder.y-height-.055;
+  const radius=length*Math.hypot(1,slope);
+  if(room>=radius) return -Infinity;
+  const edge=Math.min(
+    ((sx>0 ? x-floor.minX : floor.maxX-x)+.04)/Math.max(1e-8,Math.abs(sx)),
+    ((cz>0 ? z-floor.minZ : floor.maxZ-z)+.04)/Math.max(1e-8,Math.abs(cz)),
+  );
+  if(edge<=0) return -Infinity;
+  const muzzle=Math.atan(slope)-Math.asin(clamp(room/radius,-1,1));
+  // A folded bipod sits lower than the tip when straddling a lip.
+  const lip=Math.atan2(edge*slope-room+.09,edge);
+  return Math.min(muzzle,lip);
+}
+
 // Measure nearby faces once per pose. Read from the same spatial grid as
 // movement, without disturbing the last shot's hit or the supporting floor.
 export class CoverPose {
@@ -19,11 +45,15 @@ export class CoverPose {
     this.shiftX=this.shiftZ=0;
     this.lean=1;
     this.ceiling=Infinity;
+    this.floor=null;
     if(!world) return;
     const b=rig.gait.body, p=b.pos, size=rig.root.scale.x;
+    if(b.onGround) this.floor=b.groundCol;
     const radius=1.65;
     const cols=world._query(p.x-radius,p.z-radius,p.x+radius,p.z+radius);
     for(const c of cols) {
+      if(!this.floor && b.onGround && c.ground && Math.abs(c.maxY-p.y)<.01 &&
+          p.x>=c.minX && p.x<=c.maxX && p.z>=c.minZ && p.z<=c.maxZ) this.floor=c;
       if(c.ground || c===b.groundCol || c.maxY<p.y+.08 || c.minY>p.y+2.7) continue;
       const x=clamp(p.x,c.minX,c.maxX)-p.x, z=clamp(p.z,c.minZ,c.maxZ)-p.z;
       const distance=Math.hypot(x,z);
@@ -63,7 +93,9 @@ export class CoverPose {
   // about the shoulders. Short guns don't need to turn as early.
   hold(rig) {
     const {arms,spine,support,root}=rig, gun=support.gun;
-    if((!this.count && !Number.isFinite(this.ceiling)) || !gun.visible) {
+    const pitch=arms.rotation.x+spine.rotation.x;
+    const low=this.floor && support.magazine && pitch<-.1;
+    if(!gun.visible || (!this.count && !low && !Number.isFinite(this.ceiling))) {
       this.carry=0;
       return;
     }
@@ -74,8 +106,8 @@ export class CoverPose {
     shoulder.setFromMatrixPosition(arms.matrixWorld);
     const e=spine.matrixWorld.elements;
     const yaw=Math.atan2(e[8],e[10]), sx=Math.sin(yaw), cz=Math.cos(yaw);
-    const pitch=arms.rotation.x+spine.rotation.x;
-    let required=-Infinity, side=0;
+    let required=low ? floorPitch(this.floor,length,sx,cz,gun.position.x*root.scale.x) : -Infinity;
+    let side=0;
     for(let i=0;i<this.count;i++) {
       const f=this.faces[i], facing=-sx*f.x-cz*f.z;
       if(facing<.04) continue;

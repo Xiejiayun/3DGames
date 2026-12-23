@@ -4,9 +4,9 @@ export async function checkCoverPose(page) {
   const result=await page.evaluate(async()=>{
     const g=MIDNIGHT_PORT, T=await import('three'), p=g.player, w=g.weapons;
     const prev={mode:g.mode,faction:g.faction};
-    const out={poses:0,held:0,clear:0,frames:0,worst:0,step:0};
+    const out={ground:0,aimed:0,error:0,poses:0,held:0,clear:0,frames:0,worst:0,step:0};
     const check=(ok,label)=>{if(!ok) throw Error('cover: '+label);};
-    const v=new T.Vector3(), q=new T.Quaternion();
+    const v=new T.Vector3(), sight=new T.Vector3(), q=new T.Quaternion();
     g.setMode('classic'); g.setFaction('ct'); g.beginLevel(4,'new'); g.state='paused';
     const source=g.world, ai=g.enemies;
     const wall=(d,h,roof=0)=>{
@@ -38,15 +38,15 @@ export async function checkCoverPose(page) {
           b.pos.set(0,0,0); b.vel.set(0,0,0); b.onGround=true;
           world.moveBody(b,0);
         };
-        function pose(yaw,k,pitch=0,run=0) {
+        function pose(yaw,k,pitch=0,run=0,hip=0,phase=1.57) {
           e.yaw=yaw;
           if(local) {
             p.pitch=pitch; p.crouching=k>.5; p.speed=run;
-            p.avatar.phase=1.57; p.avatar.hip=0;
+            p.avatar.phase=phase; p.avatar.hip=hip;
             return p.avatar.update(0,k);
           }
           e.faceYaw=yaw; e.kneelK=k; e.speedNow=run; e.aimPitch=pitch;
-          e.walk=1.57; e.hipYaw=0; e.aimK=1; e.animate(0);
+          e.walk=phase; e.hipYaw=hip; e.aimK=1; e.animate(0);
           return e.rig;
         }
         if(local) {w.current='ar'; w.wall=0; w.drawK=1;}
@@ -79,14 +79,53 @@ export async function checkCoverPose(page) {
           if(i) out.step=Math.max(out.step,q.angleTo(arms.quaternion));
           q.copy(arms.quaternion); out.frames++;
         }
-        // The wall plane ends at the corner. A clear shot past the
-        // left end should retain the unobstructed weapon orientation.
         const world=wall(4,3);
         place(world);
+        // Compare the transformed gun axis with the intended sight line
+        // clear of cover, including a crouch and both halves of a stride.
+        const yaw=.62;
+        for(const pitch of [-.4,0,.4]) for(const hip of [-1,0,1]) for(const phase of [-1.57,1.57])
+          for(const [k,speed] of [[0,0],[1,0],[.5,2.7],[0,3.65],[0,5.75]]) {
+            const r=pose(yaw,k,pitch,speed,hip,phase);
+            const gun=r.support.gun;
+            gun.updateWorldMatrix(true,false);
+            v.set(0,0,-1).transformDirection(gun.matrixWorld);
+            sight.set(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch));
+            out.error=Math.max(out.error,v.angleTo(sight));
+            out.aimed++;
+          }
+        // The wall plane ends at the corner. A clear shot past the
+        // left end should retain the unobstructed weapon orientation.
         const aim=pose(0,0).arms.quaternion.clone();
         world.addBox(.47,0,-1.25,3,3,-.48);
         check(aim.angleTo(pose(0,0).arms.quaternion)<.001,'stowed beside open lane');
         out.clear++;
+        if(local) {
+          // Check vertices, including the folded bipod, not just the muzzle.
+          for(const [grade,edge] of [[0,3],[.43,3],[0,.39],[.31,.76]]) {
+            const terrain=g.world=new source.constructor();
+            const floor=grade ? terrain.addRamp(-3,-edge,3,3,-2,0,(3+edge)*grade,1,-1)
+              : terrain.addBox(-3,-1,-edge,3,0,3,{ground:true});
+            b.pos.set(0,terrain.topAt(floor,0,0,b.radius),0);
+            b.onGround=true;b.groundCol=floor;
+            for(const id of ['ar','sniper']) for(const angle of [0,Math.PI/3,Math.PI])
+              for(const pitch of [-.9,-.8,-.65,-.53,-.15]) {
+                w.current=id;
+                const r=pose(angle,1,pitch), gun=r.support.gun;
+                gun.updateWorldMatrix(true,false);
+                const pts=gun.geometry.attributes.position;
+                for(let j=0;j<pts.count;j++) {
+                  v.fromBufferAttribute(pts,j).applyMatrix4(gun.matrixWorld);
+                  if(v.z>=floor.minZ) check(v.y>=terrain.hAt(floor,v.x,v.z)-.001,'barrel below terrain');
+                }
+                if(edge===.39 && !angle) {
+                  v.set(0,0,-1).transformDirection(gun.matrixWorld);
+                  check(Math.abs(Math.asin(v.y)-pitch)<.002,'muzzle held over open edge');
+                }
+                out.ground++;
+              }
+          }
+        }
       }
     } finally {
       g.world=source; g.toMenu(); g.setFaction(prev.faction); g.setMode(prev.mode);
@@ -95,6 +134,9 @@ export async function checkCoverPose(page) {
   });
   assert.equal(result.poses,196);
   assert.equal(result.clear,4);
+  assert.equal(result.aimed,360);
+  assert.equal(result.ground,120);
+  assert.ok(result.error<2*Math.PI/180,JSON.stringify(result));
   assert.ok(result.held>30 && result.worst<.01 && result.step<.3,JSON.stringify(result));
   return result;
 }

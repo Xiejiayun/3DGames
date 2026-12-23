@@ -500,7 +500,10 @@ export class Squad {
       e.sightShift=shift+clamp((e.sightGoal??0)-shift,-1.5*dt,1.5*dt);
       const dy=q.y+targetHeight(e.target,e.sightShift)-(p.y+1.45-e.kneelK*.34);
       e.aimPitch=Math.atan2(dy,Math.max(.2,Math.hypot(q.x-p.x,q.z-p.z)));
-      if (!e.rushing && (!e.dodge?.goal || e.speedNow<.5) && e.react<=0 && e.shotT<=0 && e.reloadT<=0 && e.mag>0 &&
+      // A sudden stop (for example at a teammate) can beat the planned
+      // slowdown. Let the rifle come back to the shoulder before firing.
+      const ready=!e.rushing && e.aimK>=.9 && (!e.dodge?.goal || e.speedNow<.5);
+      if (ready && e.react<=0 && e.shotT<=0 && e.reloadT<=0 && e.mag>0 &&
           Math.abs(delta(e.faceYaw,e.yaw))<.23 && clearShot(this.game,e,e.target,p,e.sightShift)) {
         if (this.blocked(e,e.target)) { if(!e.dodge?.goal) this.reposition(e); }
         else {

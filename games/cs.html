@@ -4196,19 +4196,25 @@ function poseRig(R, p, world) {
   const breath = Math.sin((p.idle || 0)*1.85) * (1-st);
   R.spine.position.y = RIG.spineY + .004 * breath;
   blink(R.lids, p.idle || 0);
-  R.spine.rotation.set(pitch * 0.45 - p.lean * (0.16 + 0.12 * run) - p.flinch * 0.14 + p.kick * 0.03 + 0.1 * k - toss * 0.2,
-    -sn * 0.09 * st * stand - hip * 0.85 + toss * 0.55, 0);
+  const reload=p.reload || 0;
+  const tilt=smooth(reload/.14)*(1-smooth((reload-.75)/.25));
+  const steady=R.support.magazine ? smooth(p.aim)*(1-toss)*(1-tilt) : 0;
+  // Counter the hips while shouldering the rifle. Keep a little sway
+  // through each step without steering the barrel into a sideways stride.
+  const twist=-sn*.09*st*stand-hip*.85;
+  const lean=p.lean*(.16+.12*run)-.1*k;
+  R.spine.rotation.set(pitch*.45-lean-p.flinch*.14+p.kick*.03-toss*.2,
+    lerp(twist,-R.hips.rotation.y,steady*.9)+toss*.55,0);
   R.head.rotation.set(pitch * 0.3 + p.lean * 0.1 - 0.06 * p.aim, (p.look || 0) - toss * 0.4, 0);
   const brace=R.gait.lean*stand*R.cover.lean;
   R.spine.rotation.x=R.spine.rotation.x*R.cover.lean-brace;
   R.head.rotation.x+=.45*brace;
-  const armsX = lerp(-0.62, 0, p.aim) + pitch * 0.55 + p.kick * 0.05 + sn * (0.02 + 0.06 * run) * st + toss * 0.7;
-  R.arms.rotation.set(armsX+brace*p.aim,0,lerp(.1,0,p.aim));
+  // Lift the arms against the forward lean. Flinch and recoil remain
+  // additive, and the wall hold can still turn the weapon out of the way.
+  const swing=sn*st*lerp(.02+.06*run,.014,steady);
+  const armsX=lerp(-.62,0,p.aim)+pitch*.55+p.kick*.05+swing+toss*.7;
+  R.arms.rotation.set(armsX+brace*p.aim+lean*R.cover.lean*steady+.12*tilt,0,lerp(.1,0,p.aim)+.22*tilt);
   R.arms.position.z = p.kick * 0.025;
-  const reload=p.reload || 0;
-  const tilt=smooth(reload/.14)*(1-smooth((reload-.75)/.25));
-  R.arms.rotation.z+=.22*tilt;
-  R.arms.rotation.x+=.12*tilt;
   R.support.pose(reload);
   if(!R.gear) R.cover.hold(R);
 }
@@ -7899,7 +7905,8 @@ class Enemy {
     this.kick = Math.max(0, this.kick - dt * 9);
     const ready = this.sees || st === 'combat' || st === 'cover' || st === 'retreat' || (this.guard && this.alerted);
     const running = st === 'evade' || (v > 4.4 && !this.sees);
-    this.aimK = damp(this.aimK, running ? 0.15 : ready ? 1 : st === 'search' || st === 'investigate' ? 0.55 : 0, 7, dt);
+    const aim = running ? .15 : this.rushing ? .55 : ready ? 1 : st === 'search' || st === 'investigate' ? .55 : 0;
+    this.aimK = damp(this.aimK, aim, g.signalMode && this.sees ? 15 : 7, dt);
     this.kneelK = damp(this.kneelK, this.kneel ? 1 : 0, 7, dt);
     const calm = this.aimK < 0.5 && v < 0.3 && this.hearT <= 0;
     this.look = damp(this.look, calm ? Math.sin(this.scanPhase * 0.9 + this.idx) * 0.45 : clamp(angDiff(this.faceYaw, this.yaw), -0.9, 0.9), 9, dt);

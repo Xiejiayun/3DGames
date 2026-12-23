@@ -123,7 +123,7 @@ class ReplayTrack {
     this.head=this.count=0;
     this.events=[];
     this.sounds=[];
-    this.surfaces={decals:[],scorches:[],prints:[],splashes:[]};
+    this.surfaces={decals:[],scratches:[],scorches:[],prints:[],splashes:[]};
   }
 
   get capacity() { return Math.ceil(this.span*fps)+3; }
@@ -197,6 +197,7 @@ export class ReplayTape extends ReplayTrack {
     if(release) this.frames.length=0;
     this.recording=false;
     this.shotAt=-1;
+    this.slash=0;
     this.practice=null;
     this.exchanges=[];
     this.drops=[];
@@ -205,7 +206,7 @@ export class ReplayTape extends ReplayTrack {
     this.candidate=null;
     this.events=[];
     this.sounds=[];
-    this.surfaces={decals:[],scorches:[],prints:[],splashes:[]};
+    this.surfaces={decals:[],scratches:[],scorches:[],prints:[],splashes:[]};
     this.roots=[];
     this.fades=[];
     this.poses=null;
@@ -248,6 +249,7 @@ export class ReplayTape extends ReplayTrack {
       const arm=root===this.hero ? g.player.avatar.rig?.throwArm : g.enemies.list[i-2]?.rig?.throwArm;
       if(arm) {
         const joints={root:start,upper:this.nodes.indexOf(arm.upper,start),lower:this.nodes.indexOf(arm.forearm,start),
+          blade:arm.blade ? this.nodes.indexOf(arm.blade,start) : -1,
           a:arm.a,b:arm.b,upperAxis:arm.armAxis.clone(),grip:arm.grip.clone()};
         this.grips.push({arm,held:false,joints,range:{start,end:this.nodes.length}});
       }
@@ -422,13 +424,16 @@ export class ReplayTape extends ReplayTrack {
     if(this.practice && !this.practice.started && !final) return;
     const time=this.practice?.elapsed ?? g.time, shot=this.shotAt===g.time, due=time+1e-7>=this.next;
     // Capture a patrol drawing a grenade, or abandoning it to dodge,
-    // on the actual step. Only shots carry a pre-recoil camera sample.
-    let pin=shot || !!g.weapons.cases?.ejected || g.grenades.list.some(gr=>!gr.flight.saved);
+    // on the actual step. Pin the start, contact and end of a cut too.
+    const slash=g.weapons.slashT>=0 ? (g.weapons.slashHit ? 2 : 1) : 0;
+    let pin=slash!==this.slash || shot || !!g.weapons.cases?.ejected || g.grenades.list.some(gr=>!gr.flight.saved);
+    this.slash=slash;
     let cuts=null;
     for(const grip of this.grips) {
       const {items,forearm}=grip.arm;
-      const held=forearm.visible && (items.frag.visible || items.smoke.visible);
-      if(grip.held && !forearm.visible) (cuts??=[]).push(grip.range);
+      const held=forearm.visible && (grip.arm.blade?.visible ? 'knife' :
+        items.frag.visible ? 'frag' : items.smoke.visible && 'smoke');
+      if(grip.held && (!forearm.visible || (held && held!==grip.held))) (cuts??=[]).push(grip.range);
       if(held!==grip.held) { grip.held=held;pin=true; }
     }
     if(!due && !final && !pin) return;
@@ -456,7 +461,7 @@ export class ReplayTape extends ReplayTrack {
     for(const {arm,joints} of this.grips) {
       if(!arm.forearm.visible) continue;
       const point=arm.forearm.localToWorld(joints.grip.clone());
-      (frame.hands??=[]).push({joints,point});
+      (frame.hands??=[]).push({joints,point,blade:!!arm.blade?.visible});
     }
     this.poses.record(frame,this.nodes,shot ? this.lens : null);
     // The actor root supplies heading and position. Capture the aim pitch

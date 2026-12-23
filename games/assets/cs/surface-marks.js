@@ -23,11 +23,11 @@ function clip(vertices, distance) {
   return result;
 }
 
-function footprint(world,c,x,y,z,normal,size,angle) {
+function footprint(world,c,x,y,z,normal,size,angle,height) {
   const rotation=new T.Quaternion().setFromUnitVectors(forward,normal);
-  const cos=Math.cos(angle)*size, sin=Math.sin(angle)*size;
-  const right=new T.Vector3(cos,sin,0).applyQuaternion(rotation);
-  const up=new T.Vector3(-sin,cos,0).applyQuaternion(rotation);
+  const cos=Math.cos(angle), sin=Math.sin(angle);
+  const right=new T.Vector3(cos,sin,0).applyQuaternion(rotation).multiplyScalar(size);
+  const up=new T.Vector3(-sin,cos,0).applyQuaternion(rotation).multiplyScalar(height);
   const corner=(u,v)=>({
     x:x+(u-.5)*right.x+(v-.5)*up.x,
     y:y+(u-.5)*right.y+(v-.5)*up.y,
@@ -100,11 +100,11 @@ export class SurfaceMarks {
     this.upload();
   }
 
-  add(world,c,x,y,z,nx,ny,nz,size,angle) {
+  add(world,c,x,y,z,nx,ny,nz,size,angle,height=size) {
     // A box used for a round barrel is not a surface to paint on.
     if (!c || c.round || c.noRay) return;
     const normal=new T.Vector3(nx,ny,nz).normalize();
-    const poly=footprint(world,c,x,y,z,normal,size,angle);
+    const poly=footprint(world,c,x,y,z,normal,size,angle,height);
     if (poly.length<3) return;
     for (const p of poly) {
       p.x+=normal.x*.002; p.y+=normal.y*.002; p.z+=normal.z*.002;
@@ -130,6 +130,20 @@ export class SurfaceMarks {
     position.needsUpdate=uv.needsUpdate=true;
     geo.setDrawRange(0,n);
     this.mesh.visible=true;
+  }
+
+  scratch(world,{col,nx,ny,nz},point,orientation) {
+    const n=new T.Vector3(nx,ny,nz).normalize();
+    const sight=new T.Vector3(0,0,-1).applyQuaternion(orientation);
+    const sweep=new T.Vector3(-1,-.29,0).applyQuaternion(orientation);
+    // Carry the on-screen stroke onto the surface along the viewing
+    // direction. At grazing angles use a normal projection instead.
+    const dot=sight.dot(n);
+    if(Math.abs(dot)>.12) sweep.addScaledVector(sight,-sweep.dot(n)/dot);
+    else sweep.projectOnPlane(n);
+    sweep.applyQuaternion(new T.Quaternion().setFromUnitVectors(forward,n).invert());
+    const length=col?.mat==='metal' ? .23 : .31;
+    this.add(world,col,point.x,point.y,point.z,nx,ny,nz,length,Math.atan2(sweep.y,sweep.x),length*.19);
   }
 
   scorch(world,x,y,z,skip) {

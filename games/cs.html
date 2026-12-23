@@ -1181,6 +1181,7 @@ import { CampaignProgress, stageFits } from './assets/cs/progress.js';
 import { CombatReport } from './assets/cs/combat-report.js';
 import { ThrowGuide } from './assets/cs/throw-guide.js';
 import { THROW, attachDigits, bindDigits, clearReach, poseThrow, resetThrow } from './assets/cs/throw-pose.js';
+import { SLASH, poseBladeView } from './assets/cs/knife-pose.js';
 import { PatrolThrow, PATROL_THROW } from './assets/cs/patrol-throw.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from './assets/cs/grenade-flight.js';
 import { poseReload, resetReload } from './assets/cs/reload-pose.js';
@@ -1751,22 +1752,28 @@ class SoundManager {
     this._osc(bus, { t, dur: 0.025, type: 'square', f0: 1500, peak: 0.07 });
   }
 
-  knife(pos) {
-    this.capture?.('knife',pos);
+  knife(pos,local=!pos) {
+    this.capture?.('knife',pos,null,null,local);
     if (!this.ready) return;
-    const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null);
+    const t = this.ctx.currentTime, bus = this._bus(local ? null : this._sp(pos,8));
     this._nz(bus, { t, dur: 0.2, type: 'bandpass', f0: 700, f1: 3400, q: 2.2, peak: 0.42, attack: 0.05 });
     this._nz(bus, { t: t + 0.06, dur: 0.16, type: 'highpass', f0: 5200, q: 0.5, peak: 0.12, attack: 0.04 });
   }
 
-  knifeHit(metal,pos) {
-    this.capture?.('stab',pos,metal);
+  knifeHit(material,pos,local=!pos) {
+    this.capture?.('stab',pos,material,null,local);
     if (!this.ready) return;
-    const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null, 0.1);
-    if (metal) {
+    const t = this.ctx.currentTime, bus = this._bus(local ? null : this._sp(pos,8), 0.1);
+    if (material==='metal') {
       this._osc(bus, { t, dur: 0.22, type: 'triangle', f0: 2900, f1: 2500, peak: 0.22 });
       this._osc(bus, { t, dur: 0.18, type: 'sine', f0: 4370, peak: 0.12 });
       this._nz(bus, { t, dur: 0.04, type: 'highpass', f0: 3000, peak: 0.3 });
+    } else if(material==='wood') {
+      this._nz(bus,{t,dur:.14,type:'bandpass',f0:1700,f1:550,q:1.6,peak:.46});
+      this._osc(bus,{t,dur:.09,type:'triangle',f0:380,f1:175,peak:.25});
+    } else if(material!=='body') {
+      this._nz(bus,{t,dur:.13,type:'bandpass',f0:2900,f1:1050,q:1.2,peak:.48});
+      this._nz(bus,{t:t+.035,dur:.14,type:'highpass',f0:3100,peak:.13});
     } else {
       this._nz(bus, { t, dur: 0.11, type: 'lowpass', f0: 900, f1: 180, q: 0.8, peak: 0.6 });
       this._osc(bus, { t, dur: 0.09, type: 'sine', f0: 150, f1: 60, peak: 0.5 });
@@ -1797,10 +1804,10 @@ class SoundManager {
     this._nz(bus, { t: t + 0.1, dur: 0.03, type: 'bandpass', f0: 2900, q: 6, peak: 0.2 });
   }
 
-  pin(pos) {
-    this.capture?.('pin',pos);
+  pin(pos,local=!pos) {
+    this.capture?.('pin',pos,null,null,local);
     if (!this.ready) return;
-    const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null);
+    const t = this.ctx.currentTime, bus = this._bus(local ? null : this._sp(pos,8));
     this._osc(bus, { t, dur: 0.07, type: 'triangle', f0: 3900, f1: 5200, peak: 0.16 });
     this._nz(bus, { t, dur: 0.03, type: 'bandpass', f0: 4800, q: 8, peak: 0.26 });
     this._nz(bus, { t: t + 0.07, dur: 0.16, type: 'bandpass', f0: 600, f1: 1900, q: 1.4, peak: 0.2, attack: 0.05 });
@@ -2080,11 +2087,11 @@ class SoundManager {
     this._nz(bus, { t: t + 0.03, dur: 1.85, type: 'bandpass', f0: 1800, f1: 3400, q: 0.8, peak: 0.34, attack: 0.3 });
   }
 
-  throwFoe(pos) {
-    this.capture?.('throw',pos);
+  toss(pos,local=!pos) {
+    this.capture?.('throw',pos,null,null,local);
     if (!this.ready) return;
-    const sp = this._sp(pos, 10);
-    if (sp.vol < 0.04) return;
+    const sp=local ? null : this._sp(pos,10);
+    if(sp && sp.vol<.04) return;
     const t = this.ctx.currentTime, bus = this._bus(sp, 0.1);
     this._nz(bus, { t, dur: 0.18, type: 'bandpass', f0: 700, f1: 2600, q: 2, peak: 0.36, attack: 0.05 });
     this._osc(bus, { t: t + 0.02, dur: 0.06, type: 'triangle', f0: 3900, f1: 5000, peak: 0.1 });
@@ -3466,6 +3473,21 @@ class TextureFactory {
     g.fillStyle = gr; g.fillRect(0, 0, 64, 64); g.strokeStyle = 'rgba(8,8,9,0.7)'; g.lineWidth = 1;
     for (let i = 0; i < 7; i++) { const a = r() * TAU, l = 9 + r() * 15; g.beginPath(); g.moveTo(32, 32); g.lineTo(32 + Math.cos(a) * l, 32 + Math.sin(a) * l); g.stroke(); }
     return this.tex(c, { aniso: false });
+  }
+  scratch() {
+    const c=this.canvas(256,48),g=c.getContext('2d');
+    // A worn lip and a few chips around a tapered groove. The long
+    // axis is projected onto the struck face, including slanted floors.
+    const shape=(color,path)=>{
+      g.fillStyle=color;
+      g.fill(new Path2D(path));
+    };
+    shape('rgba(37,26,20,.34)','M3 23L90 16L161 17L253 26L153 33L38 30Z');
+    shape('rgba(245,228,183,.8)','M5 24L81 22L112 24L169 21L251 25L187 27L135 32L81 29Z');
+    shape('rgba(19,15,16,.96)','M4 23L53 21L91 18L112 20L130 17L154 21L219 23L252 26L167 25L101 28L72 24Z');
+    shape('#ffeec7','M58 25L78 25L115 28L73 27ZM154 27L190 25L159 29Z');
+    shape('rgba(36,27,19,.67)','M38 14L79 17L59 17ZM111 30L105 36L98 31ZM152 18L164 11L160 19ZM166 34L219 29L178 34Z');
+    return this.tex(c);
   }
   scorch() {
     const c = this.canvas(128, 128), g = c.getContext('2d'), r = this.rng;
@@ -5669,10 +5691,11 @@ class Effects {
     }
     this.puffI = 0;
     this.decals=new SurfaceMarks(scene,tf.bulletHole(),64);
+    this.scratches=new SurfaceMarks(scene,tf.scratch(),24);
     this.scorches=new SurfaceMarks(scene,tf.scorch(),6,.85);
     this.prints=new Footprints(scene,game.reduceMotion);
     this.splashes=new WaterImpacts(scene,game.reduceMotion);
-    for(const kind of ['decals','scorches','prints','splashes']) {
+    for(const kind of ['decals','scratches','scorches','prints','splashes']) {
       const layer=this[kind];
       layer.onMark=poly=>game.replay.tape.surface(game.time,kind,poly,layer.capacity);
     }
@@ -5694,6 +5717,7 @@ class Effects {
     for (const t of this.tracers) { t.on = false; t.mesh.visible = false; }
     for (const p of this.puffs) { p.on = false; p.sprite.visible = false; }
     this.decals.reset();
+    this.scratches.reset();
     this.flames.length = 0;
     this.scorches.reset();
     this.prints.reset();
@@ -5749,7 +5773,17 @@ class Effects {
   impact(x, y, z, nx, ny, nz, col, mark=true) {
     const mat=col?.mat || 'concrete';
     if(mark) this.decals.add(this.game.world,col,x,y,z,nx,ny,nz,rand(.13,.2),Math.random()*TAU);
-    const metal = mat === 'metal', n = metal ? 9 : 5;
+    this.chips(x,y,z,nx,ny,nz,mat,false);
+    this.game.sound.impact(_v4.set(x,y,z),mat);
+  }
+  scrape(point,hit,camera) {
+    const {x,y,z}=point,{nx,ny,nz,col}=hit,mat=col?.mat || 'concrete';
+    this.scratches.scratch(this.game.world,hit,point,camera.quaternion);
+    if(!this.game.reduceMotion.matches) this.chips(x,y,z,nx,ny,nz,mat,true);
+    this.game.sound.knifeHit(mat,point,true);
+  }
+  chips(x,y,z,nx,ny,nz,mat,blade) {
+    const metal=mat==='metal', n=blade ? (metal?5:3) : (metal?9:5);
     // Start just off the hit face so a tumbling chip can bounce back.
     const sx=x+nx*.004,sy=y+ny*.004,sz=z+nz*.004;
     for (let i = 0; i < n; i++) {
@@ -5758,8 +5792,8 @@ class Effects {
       else if (mat === 'wood') this.spark(sx, sy, sz, vx * 0.5, vy * 0.5, vz * 0.5, rand(0.2, 0.5), 0.34, 0.24, 0.13, 10);
       else this.spark(sx, sy, sz, vx * 0.5, vy * 0.5, vz * 0.5, rand(0.2, 0.45), 0.3, 0.3, 0.3, 10);
     }
+    if(blade) return;
     this.puff({ x: x + nx * 0.1, y: y + ny * 0.1, z: z + nz * 0.1, vx: nx * 0.9, vy: ny * 0.9 + 0.25, vz: nz * 0.9, life: rand(0.5, 0.9), s0: 0.16, s1: rand(0.7, 1.1), a: 0.3, color: mat === 'wood' ? 0x8b7355 : 0x8a8f94, drag: 2.5, fin: 0.08 });
-    this.game.sound.impact(_v4.set(x, y, z), mat);
   }
   blood(x, y, z, dx, dy, dz) {
     for (let i = 0; i < 9; i++) this.spark(x, y, z, -dx * rand(0.5, 2.5) + rand(-1.6, 1.6), rand(-0.5, 2.4), -dz * rand(0.5, 2.5) + rand(-1.6, 1.6), rand(0.25, 0.5), 0.55, 0.03, 0.03, 11);
@@ -6456,6 +6490,7 @@ class WeaponSystem {
     this.sprintBlend = 0; this.swayX = 0; this.swayY = 0; this.kickZ = 0; this.kickR = 0;
     if(this.throwType) resetThrow(this.models[this.throwType]);
     this.slashT = -1; this.slashHit = false; this.throwT = -1; this.throwType=null; this.pendingThrow = null; this.afterThrow = null;
+    this.slashCue=false;
     this.flashT = 0; this.wall = 0; this.spreadNow = 1; this.autoSelect = null; this.fireBuf = 0;
     this.resetBolt(); this.cycleT = -1; this.idleT = 0;
     this.cases.reset();
@@ -6536,6 +6571,7 @@ class WeaponSystem {
       const hold = GK.mat(H.hold[0], H.hold[1], H.hold[2], H.hold[3], H.hold[4], H.hold[5]);
       const B = H.basis, item = new THREE.Matrix4().makeBasis(new THREE.Vector3(...B[0]), new THREE.Vector3(...B[1]), new THREE.Vector3(...B[2])).setPosition(H.at[0], H.at[1], H.at[2]);
       const IM = new THREE.Matrix4().multiplyMatrices(hold, item);
+      if(id==='knife') mdl.tip=new THREE.Vector3(0,-.004,-.172).applyMatrix4(IM);
       for (const k of Object.keys(P.groups)) add(GK.xf(P.groups[k], IM), kit.mat[k] || kit.mat.steel);
       if(d.kind==='nade') {
         mdl.item=group.children.slice();
@@ -6693,7 +6729,7 @@ class WeaponSystem {
       (m.restPosition??=new THREE.Vector3()).copy(m.group.position);
       (m.restRotation??=new THREE.Quaternion()).copy(m.group.quaternion);
     }
-    this.throwCool = 0.8; this.throwT = 0; this.pendingThrow = { type, at: THROW.release }; g.sound.pin();
+    this.throwCool = 0.8; this.throwT = 0; this.pendingThrow = { type, at: THROW.release };
   }
   get bloom() {
     return recoverSpread(this.peakBloom,this.sinceShot,WEAPONS[this.current].rpm);
@@ -6800,7 +6836,35 @@ class WeaponSystem {
     this.cases.eject(origin,g.camera.quaternion,g.player.body.vel,this.current,audible);
   }
 
-  slash() { const g = this.game; this.cool = WEAPONS.knife.rate; this.slashT = 0; this.slashHit = false; g.sound.knife(); }
+  // The hit falls on the first simulation step reaching 100 ms.
+  // Sample the crossing on that step even at 25 Hz, then ease back
+  // within the original recovery interval.
+  get slashPose() {
+    if(!this.slashHit || this.slashT<0) return this.slashT;
+    const {hit,duration}=SLASH;
+    return hit+(this.slashT-this.struckAt)*(duration-hit)/(duration-this.struckAt);
+  }
+
+  slash() {
+    this.cool=WEAPONS.knife.rate;
+    this.slashT=0;this.slashHit=false;this.slashCue=true;
+  }
+
+  // Record the first visible gesture after movement and the final
+  // stance correction. Only the external cameras pan personal sounds.
+  handCues() {
+    const g=this.game,rig=g.player.avatar.rig;
+    if(this.slashCue) {
+      this.slashCue=false;
+      if(this.slashT>=0 && rig.throwArm.blade.visible)
+        g.sound.knife(rig.throwArm.blade.getWorldPosition(_v4),true);
+    }
+    const item=this.pendingThrow;
+    if(item && !item.pulled && this.showingThrow) {
+      item.pulled=true;
+      g.sound.pin(rig.gear[item.type].gun.getWorldPosition(_v4),true);
+    }
+  }
 
   knifeStrike() {
     const g = this.game, cam = g.camera, d = WEAPONS.knife, F = cam.getWorldDirection(_v1), o = cam.position;
@@ -6821,11 +6885,13 @@ class WeaponSystem {
       // Melee contributes to eliminations, never to firearm accuracy.
       g.fx.blood(best.body.pos.x, best.body.pos.y + 1.25, best.body.pos.z, F.x, F.y, F.z);
       const killed = best.damage(back ? 250 : d.dmg, { zone: 'body', weapon: tr(back ? 'feed.knifeSilent' : 'feed.knife'), dx: F.x, dz: F.z, silent });
-      g.ui.hitmarker(killed, back); g.sound.knifeHit(false); g.sound.hitmarker(killed, back);
+      g.ui.hitmarker(killed,back);
+      g.sound.knifeHit('body',_v4.set(q.x,q.y+1.25,q.z),true);
+      g.sound.hitmarker(killed,back);
       g.player.shake = Math.max(g.player.shake, 0.2); return;
     }
     const tw = g.world.raycast(o.x, o.y, o.z, F.x, F.y, F.z, 1.9);
-    if (tw >= 0) { const h = g.world.hit; g.fx.impact(o.x + F.x * tw, o.y + F.y * tw, o.z + F.z * tw, h.nx, h.ny, h.nz, h.col); g.sound.knifeHit(h.col && h.col.mat === 'metal'); }
+    if(tw>=0) g.fx.scrape(_v3.set(o.x+F.x*tw,o.y+F.y*tw,o.z+F.z*tw),g.world.hit,cam);
   }
 
   throwPath(soft=this.softThrow) {
@@ -6869,7 +6935,7 @@ class WeaponSystem {
     // Grenades update later in this step. Only the part after the
     // release counts towards the trajectory, spin and fuse.
     projectile.firstStep=Math.max(0,this.throwT-THROW.release);
-    g.sound.knife();
+    g.sound.toss(path,true);
     if (this.afterThrow && this.available(this.afterThrow)) this.select(this.afterThrow);
     else if (WEAPONS[this.current].kind === 'nade' && this.count(this.current) <= 0) this.select(this.inv[this.lastGun].owned ? this.lastGun : 'pistol');
     this.afterThrow = null;
@@ -6979,7 +7045,14 @@ class WeaponSystem {
       if (c >= 0.85) { this.cycleT = -1; this.boltK = 0; }
     }
     this.cases.update(dt,g.map,g.sound,g.reduceMotion.matches);
-    if (this.slashT >= 0) { this.slashT += dt; if (!this.slashHit && this.slashT >= 0.1) { this.slashHit = true; this.knifeStrike(); } if (this.slashT >= 0.36) this.slashT = -1; }
+    if(this.slashT>=0) {
+      this.slashT+=dt;
+      if(!this.slashHit && this.slashT+1e-9>=SLASH.hit) {
+        this.slashHit=true;this.struckAt=this.slashT;
+        this.knifeStrike();
+      }
+      if(this.slashT>=SLASH.duration) this.slashT=-1;
+    }
     if (this.throwT>=0) {
       this.throwT+=dt;
       if (this.pendingThrow && this.throwT+1e-9>=this.pendingThrow.at) this.releaseNade(dt);
@@ -7043,15 +7116,9 @@ class WeaponSystem {
     }
 
     if (mdl.bolt) mdl.bolt.position.z = mdl.def.boltTravel * this.boltK;
-    if (this.current === 'knife') {
-      if (this.slashT >= 0) {
-        const k = this.slashT / 0.36, wind = smooth(k / 0.2), swing = smooth((k - 0.16) / 0.3), back = 1 - smooth((k - 0.62) / 0.38);
-        px += (0.06 * wind * (1 - swing) - 0.36 * swing) * back; py += (0.05 * wind - 0.02 * swing) * back; pz -= 0.14 * swing * back;
-        ry += (-0.5 * wind * (1 - swing) + 1.15 * swing) * back; rz += (0.25 * wind + 0.95 * swing) * back; rx += (0.2 * wind - 0.55 * swing) * back;
-      }
-      rx += 0.12; ry += 0.38; rz += 0.3;
-    }
+    if(this.current==='knife') {px+=.025;rx+=.12;ry+=.22;rz+=.3;}
     grp.position.set(px, py, pz); grp.rotation.set(rx, ry, rz);
+    if(this.current==='knife' && this.slashT>=0) poseBladeView(mdl,this.slashPose,!motion);
     if (this.reloading && mdl.mag) poseReload(mdl,this.reloadT/d.reload,!motion);
     else if(this.interruptedReload) {
       const {at,progress}=this.interruptedReload;
@@ -7636,7 +7703,7 @@ class Enemy {
     g.grenades.spawn(type,start.x,start.y,start.z,vx,vy,vz,this);
     this.ai.nadeCool=rand(9,14);
     if(type==='frag') this.ai.say(this,'c.frag',true);
-    g.sound.throwFoe(start);
+    g.sound.toss(start);
   }
 
   pickEscape(th) {
@@ -10455,6 +10522,7 @@ class Game {
     const p=this.player;
     if(p.alive && Math.abs(p.crouchBlend-p.avatar.motion.kneel)>.001)
       p.avatar.update(0,p.crouchBlend);
+    if(p.alive) this.weapons.handCues();
     this.fx.prints.update(this);
     this.replay.tape.record(this);
     if (this.endT > 0) { this.endT -= dt; if (this.endT <= 0) this.finish(); }

@@ -1,5 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { clearGrip, clearSleeve } from './throw-arm.js';
+import { fitBlade } from './knife-pose.js';
 
 const point=new Vector3(),axis=new Vector3(),bend=new Vector3(),elbow=new Vector3();
 const from=new Vector3(),to=new Vector3(),turn=new Quaternion();
@@ -10,7 +11,7 @@ const from=new Vector3(),to=new Vector3(),turn=new Quaternion();
 export function replayGrips(targets,left,right,t,world) {
   for(const a of left) {
     const k=a.joints,b=right.find(next=>next.joints===k);
-    if(!b) continue;
+    if(!b || a.blade!==b.blade) continue;
     const lower=targets[k.lower],upper=targets[k.upper];
     if(!lower?.visible) continue;
     const root=upper.position;
@@ -37,5 +38,6 @@ export function replayGrips(targets,left,right,t,world) {
     from.copy(k.upperAxis).applyQuaternion(upper.quaternion).normalize();
     to.subVectors(lower.position,root).normalize();
     upper.quaternion.premultiply(turn.setFromUnitVectors(from,to));
+    if(world && a.blade) fitBlade(world,targets[k.blade]);
   }
 }

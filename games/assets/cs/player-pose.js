@@ -4,6 +4,7 @@ import { FallPose } from './fall.js';
 import { clipMuzzle } from './weapon-pose.js';
 import { THROW } from './throw-pose.js';
 import { ThrowArm } from './throw-arm.js';
+import { mountBlade, poseBlade, slashArc } from './knife-pose.js';
 
 const {clamp,damp,smoothstep}=T.MathUtils;
 
@@ -22,11 +23,8 @@ function equipment(rig,kit,rifle) {
       gun.position.set(.07,-.04,-.276);
       rest=new T.Vector3(.014,-.11,-.255);
     } else if(!mag) {
-      const knife=id==='knife';
-      if(knife) gun.position.set(.075,-.09,-.285);
-      else gun.position.set(.16,-.08,-.31);
-      gun.scale.setScalar(knife?1.08:THROW.scale);
-      if(knife) gun.rotation.x=.45;
+      if(id!=='knife') gun.position.set(.16,-.08,-.31);
+      gun.scale.setScalar(id==='knife'?1.08:THROW.scale);
       rest=new T.Vector3(-.19,-.27,-.35);
     }
     gun.visible=false;
@@ -75,6 +73,7 @@ export class PlayerPose {
       rig=g.chars.rig(g.actorName,rifle);
       equipment(rig,g.kit,rifle);
       rig.throwArm=new ThrowArm(rig,g.chars.cast,g.actorName);
+      mountBlade(rig);
       rig.gait.body=b;
       rig.gait.lowStance=true;
       this.rigs.set(g.actorName,rig);
@@ -111,15 +110,18 @@ export class PlayerPose {
     rig.root.position.copy(b.pos);
     rig.root.rotation.set(0,yaw,0);
     this.pose(rig,m,g.world);
+    const blade=p.alive && rig.held==='knife' ? slashArc(w.slashPose) : null;
     if(p.alive) {
       const lower=1-smoothstep(w.drawK,0,1);
       const tuck=w.wall*(1-lower)*(1-w.ads);
       rig.arms.rotation.x-=.56*lower+.18*tuck;
       rig.arms.rotation.y+=.55*tuck;
-      if(w.slashT>=0) {
-        const k=w.slashT/.36, swing=smoothstep(k,.16,.46), back=1-smoothstep(k,.62,1);
-        rig.arms.rotation.y+=(-.48*smoothstep(k,0,.2)+1.36*swing)*back;
-        rig.arms.rotation.z+=.65*swing*back;
+      if(blade) {
+        // Turn the torso into the cut without pulling the off hand
+        // through the target or turning the head away from the camera.
+        const turn=-.12*blade.wind+.19*blade.cut;
+        rig.spine.rotation.y+=turn;
+        rig.head.rotation.y-=turn;
       }
     }
     if(m.kneel) {
@@ -131,9 +133,16 @@ export class PlayerPose {
     if(rig.held==='frag' || rig.held==='smoke') {
       // Keep the ready hand ahead of the vest even while looking down.
       rig.arms.rotation.x=Math.max(-.09+.22*m.kneel,rig.arms.rotation.x);
-    } else rig.cover.hold(rig);
+    } else if(blade) {
+      // The chest leans over the knees when looking down. Keep the
+      // returning hand above the leading thigh, even on a side step.
+      const low=Math.max(-.28,-.54+.44*m.kneel-rig.spine.rotation.x);
+      rig.arms.rotation.x=clamp(rig.arms.rotation.x,low,.57+.17*m.kneel);
+    } else if(rig.held!=='knife') rig.cover.hold(rig);
     if(launch && previousSink!==rig.gait.sink) launch=w.throwPath(w.tossSoft);
-    rig.throwArm.pose(rig,g,launch);
+    rig.throwArm.blade.visible=!!blade;
+    if(blade) poseBlade(rig,g.world,blade);
+    else rig.throwArm.pose(rig,g,launch);
     if(!p.alive) {
       this.fall??=new FallPose(yaw);
       this.fall.apply(rig,g.world,p.deathT);

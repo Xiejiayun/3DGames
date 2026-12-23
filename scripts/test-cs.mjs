@@ -9,6 +9,7 @@ import { PlatePaint } from '../games/assets/cs/plate-paint.js';
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
 import { SMOKE, SmokeVolumes, smokeDepth, smokeDensity, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { ThrowGuide } from '../games/assets/cs/throw-guide.js';
+import { SLASH, poseBladeView } from '../games/assets/cs/knife-pose.js';
 import { clearReach, THROW } from '../games/assets/cs/throw-pose.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { CombatReport, reviewContacts } from '../games/assets/cs/combat-report.js';
@@ -1873,6 +1874,81 @@ test('case replay follows every physics tick through contacts, rest and a collap
   assert.equal(copy.mesh.count,0);
 });
 
+test('the viewmodel tip crosses the reticle once on the way into a cut',()=>{
+  const model={group:new Object3D(),tip:new Vector3(-.13,.105,-.21)};
+  const g=model.group;
+  for(const still of [false,true]) for(const yaw of [.1,.44,.78]) {
+    for(const time of [0,.055,.08,SLASH.hit,.12,.18,.24,SLASH.duration]) {
+      g.position.set(.19,-.17,-.38);
+      g.rotation.set(.14,yaw,.3);
+      poseBladeView(model,time,still);
+      const v=g.localToWorld(model.tip.clone());
+      if(time===SLASH.hit) assert.ok(Math.hypot(v.x,v.y)<1e-6);
+      if(time>=.055 && time<SLASH.hit) assert.ok(v.x>0);
+      if(time>SLASH.hit && time<=.18) assert.ok(v.x<0);
+      assert.ok(v.z<-.18 && Math.abs(v.x/v.z)<.7);
+    }
+  }
+});
+
+test('blade strikes retain their screen direction on slopes and clip on all six wall faces',()=>{
+  const w=new PhysicsWorld(),box=w.addBox(-1,-1,-1,1,1,1,{mat:'metal'});
+  const cuts=new SurfaceMarks(new Scene(),null,3);
+  const eye=new PerspectiveCamera(65,16/9,.02,100);
+  const verify=(col,center,n,length)=>{
+    const hit={col,nx:n.x,ny:n.y,nz:n.z};
+    eye.position.copy(center).addScaledVector(n,1.1);
+    eye.position.x+=.31;eye.position.z+=.23;
+    eye.lookAt(center);eye.updateMatrixWorld(true);
+    cuts.scratch(w,hit,center,eye.quaternion);
+    const poly=cuts.marks.at(-1),v=poly.map(p=>new Vector3().copy(p).addScaledVector(n,-.002));
+    for(const [i,p] of poly.entries()) {
+      assert.ok(v[i].x>=col.minX-.000002 && v[i].x<=col.maxX+.000002);
+      assert.ok(v[i].y>=col.minY-.000002 && v[i].y<=col.maxY+.000002);
+      assert.ok(v[i].z>=col.minZ-.000002 && v[i].z<=col.maxZ+.000002);
+      if(col.kind===1) assert.ok(Math.abs(v[i].y-w.hAt(col,v[i].x,v[i].z))<.000002);
+      assert.ok(Math.abs(v[i].distanceTo(center)-length*Math.hypot(p.u-.5,.19*(p.v-.5)))<1e-6);
+    }
+    if(poly.length===4 && poly.every(p=>(p.u===0||p.u===1)&&(p.v===0||p.v===1))) {
+      const dir=v[1].sub(v[0]).applyQuaternion(eye.quaternion.clone().invert());
+      assert.ok(dir.x<0 && Math.abs(dir.y/dir.x-.29)<1e-5);
+    }
+  };
+  for(const axis of [0,1,2]) for(const sign of [-1,1]) {
+    const n=new Vector3().setComponent(axis,sign);
+    verify(box,n.clone(),n,.23);
+    verify(box,new Vector3(.99,-.99,.99).setComponent(axis,sign),n,.23);
+  }
+  const ramp=w.addRamp(4,-2,8,2,0,0,2,0,1,{mat:'concrete'}),n=new Vector3(-.5,1,0).normalize();
+  verify(ramp,new Vector3(6,1,0),n,.31);
+  verify(ramp,new Vector3(7.99,1.995,-1.99),n,.31);
+  assert.equal(cuts.marks.length,3);
+  const prev=cuts.marks.at(-1);
+  box.round=true;
+  cuts.scratch(w,{col:box,nx:0,ny:0,nz:1},new Vector3(0,0,1),eye.quaternion);
+  assert.equal(cuts.marks.at(-1),prev);
+});
+
+test('hand sounds stay centred in first person and keep their contact point in a follow camera',()=>{
+  const hits=[],tape=new ReplayTape(),pos=new Vector3(2,1,3);
+  const hear=(kind,p,mat)=>hits.push([kind,p?.x,mat]);
+  const channel={setListener(){},master:{disconnect(){}},pin:p=>hear('pin',p),toss:p=>hear('throw',p),
+    knife:p=>hear('knife',p),knifeHit:(mat,p)=>hear('stab',p,mat)};
+  const sound={ready:true,ctx:{state:'running'},playback:()=>channel};
+  const audio=new ReplayAudio({time:1,sound},tape),view={position:new Vector3(),rotation:{y:0}};
+  tape.recording=true;
+  const kinds=['pin','throw','knife','stab'];
+  for(const [i,kind] of kinds.entries()) {
+    pos.x=i+1;
+    sound.capture(kind,pos,kind==='stab'?'wood':null,null,true);
+  }
+  pos.x=-10;tape.recording=false;
+  for(const follow of [false,true]) {
+    audio.seek(1);audio.advance(1,view,follow);
+    assert.deepEqual(hits.splice(0),kinds.map((kind,i)=>[kind,follow?i+1:undefined,kind==='stab'?'wood':undefined]));
+  }
+});
+
 test('impact cuts preserve texture scale, winding and the edge of every box face', () => {
   const w=new PhysicsWorld(), c=w.addBox(-1,-1,-1,1,1,1);
   const batch=new SurfaceMarks(new Scene(),null,4);
@@ -1934,7 +2010,7 @@ test('replay marks retain the start of a wrapped clip and use independent draw b
   copy.mesh.material.addEventListener('dispose',()=>released++);
   copy.dispose();assert.equal(released,2);
   tape.clear(true);
-  assert.deepEqual(tape.surfaces,{decals:[],scorches:[],prints:[],splashes:[]});
+  assert.deepEqual(tape.surfaces,{decals:[],scratches:[],scorches:[],prints:[],splashes:[]});
 });
 
 test('water starts beyond the concrete quay face and only on the pier',()=>{
@@ -3428,7 +3504,7 @@ test('replay distinguishes personal sounds, equipment height and world landings'
     bodyFall(pos){ events.push(['fall',0,pos.x,pos.y]); },
     shell(heavy,pos,mat,gain,frequency){events.push([mat,heavy,pos.x,gain,frequency]);},
     pin(pos){events.push(['pin',pos.x,pos.y,pos.z]);},
-    throwFoe(pos){events.push(['throw',pos.x,pos.y,pos.z]);},
+    toss(pos){events.push(['throw',pos.x,pos.y,pos.z]);},
     splash(pos,heavy){events.push(['splash',pos.x,pos.y,pos.z,heavy]);},
     hitmarker(kill,head){ events.push(['marker',kill,head]); },
   };

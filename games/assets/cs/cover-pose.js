@@ -48,6 +48,10 @@ export class CoverPose {
     this.floor=null;
     if(!world) return;
     const b=rig.gait.body, p=b.pos, size=rig.root.scale.x;
+    // A knife stroke can outlast a stance change. Keep nearby rails
+    // available to the wrist until the visible shoulders have settled.
+    const blade=rig.held==='knife', reach=blade ? 1.9 : b.height+.1;
+    const overhead=blade ? b.radius : .45;
     if(b.onGround) this.floor=b.groundCol;
     const radius=1.65;
     const cols=world._query(p.x-radius,p.z-radius,p.x+radius,p.z+radius);
@@ -57,7 +61,7 @@ export class CoverPose {
       if(c.ground || c===b.groundCol || c.maxY<p.y+.08 || c.minY>p.y+2.7) continue;
       const x=clamp(p.x,c.minX,c.maxX)-p.x, z=clamp(p.z,c.minZ,c.maxZ)-p.z;
       const distance=Math.hypot(x,z);
-      if(c.minY>=p.y+b.height-.01 && distance<.45) this.ceiling=Math.min(this.ceiling,c.minY);
+      if(c.minY>=p.y+b.height-.01 && distance<overhead) this.ceiling=Math.min(this.ceiling,c.minY);
       if(distance>radius || distance<.001) continue;
       const min=c.minY-p.y, max=world.hAt(c,p.x+x,p.z+z)-p.y;
       if(max<.08) continue;
@@ -69,7 +73,7 @@ export class CoverPose {
         this.back=Math.max(this.back,(1-smoothstep(distance/size,.39,.58))*smoothstep(ahead,.03,.63));
         this.tuck=Math.max(this.tuck,1-smoothstep(distance/size,.58,.67));
       }
-      if(max<.45 || min>b.height+.1) continue;
+      if(max<.45 || min>reach) continue;
       if(distance<.65) {
         const sy=Math.sin(rig.root.rotation.y), cy=Math.cos(rig.root.rotation.y);
         const ahead=-nx*sy-nz*cy;

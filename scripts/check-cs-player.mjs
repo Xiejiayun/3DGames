@@ -47,3 +47,88 @@ export async function checkPlayerPose(page) {
   assert.deepEqual(result,{poses:192,headroom:192,protected:192,ghosts:0,center:192,gaps:4,feet:16});
   return result;
 }
+
+// Use complete game steps so the sound cues follow the corrected stance.
+// At 25 Hz the third step crosses the nominal 100 ms strike instant.
+export async function checkBladeReplay(page) {
+  const result=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,p=g.player,w=g.weapons,r=g.replay,t=r.tape;
+    const {mode,world,map,sound,input,enemies}=g,{init,ready}=sound,{update}=enemies;
+    const check=(ok,message)=>{if(!ok) throw Error(message);};
+    try {
+      sound.init=()=>{};sound.ready=false;
+      g.setMode('classic');g.beginLevel(4,'new');g.state='playing';
+      const arena=g.world=map.world=new world.constructor();
+      const ground=arena.addBox(-60,-1,-60,60,0,60,{ground:true});
+      const face=arena.addBox(-3,0,-.49,3,3,-.46);
+      enemies.update=()=>{};
+      for(const e of enemies.list) e.body.pos.set(35,0,35);
+      p.body.pos.set(0,0,0);p.body.groundCol=ground;p.body.onGround=true;
+      p.shield=4;p.yaw=p.pitch=0;
+      input.release();p.applyCamera();w.current='knife';w.resetTransient();
+      const rig=p.avatar.update(0),arm=rig.throwArm,item=rig.gear.knife.gun,vm=w.models.knife;
+      const v=p.eye.clone(),tip=v.clone(),grip=v.clone();
+      const step=()=>{g.clock+=.04;g.step(.04);};
+      const materials=['metal','wood','concrete'];
+      const contacts=[];
+      for(const material of materials) {
+        face.mat=material;
+        input.firePressed=true;
+        for(let i=0;i<16;i++) {
+          step();
+          if(i===2) {
+            const projected=vm.group.localToWorld(v.copy(vm.tip)).project(g.vmCamera);
+            check(w.slashHit && Math.hypot(projected.x,projected.y)<1e-5,'Blade missed the lens centre');
+            check(arm.forearm.visible && arm.upper.visible && !arm.ready.visible && arm.blade.visible,'Missing knife grip');
+            contacts.push([g.time,item.localToWorld(tip.set(0,-.004,-.172)).clone()]);
+          }
+        }
+      }
+      check(!g.stats.shots && !g.stats.hits && !t.surfaces.decals.length && t.surfaces.scratches.length===3,
+        'Blade recorded a bullet');
+      w.frags=1;w.throwNade('frag');
+      for(let i=0;i<20;i++) step();
+      const flight=g.grenades.list[0]?.flight;
+      const sounds=t.sounds.filter(s=>['pin','throw','knife','stab','impact'].includes(s.kind));
+      check(sounds.every(s=>s.local) && sounds.map(s=>s.kind).join()==='knife,stab,knife,stab,knife,stab,pin,throw',
+        'Personal sound order');
+      check(flight && v.copy(flight.keys[0]).distanceTo(sounds.at(-1))<1e-6,'Wrong throw sound position');
+      g.finish();r.open();r.play(false);
+      const scene=r.world,copy=node=>scene.targets[t.nodes.indexOf(node)];
+      const lower=copy(arm.forearm),blade=copy(item),marks=scene.surfaces.scratches;
+      const seek=time=>{
+        const frame=t.sample(time-t.startTime,scene.targets,scene.chase);
+        marks.seek(t.surfaces.scratches,frame.time);
+        return frame;
+      };
+      for(const cue of sounds) if(cue.kind==='knife' || cue.kind==='pin') {
+        seek(cue.time);
+        check(lower.localToWorld(grip.copy(arm.grip)).distanceTo(cue)<1e-5,'Hand and sound detached');
+      }
+      let samples=0;
+      for(const [index,[time,position]] of contacts.entries()) {
+        const hit=sounds[index*2+1];
+        check(hit.value===materials[index] && hit.time===time && Math.abs(hit.z-face.maxZ)<1e-5,'Wrong impact');
+        seek(time);
+        check(marks.marks.length===index+1 && blade.localToWorld(tip.set(0,-.004,-.172)).distanceTo(position)<1e-5,
+          'Impact pose missing');
+        seek(time-.0001);check(marks.marks.length===index,'Future scratch');
+        for(let j=50;j>=-15;j--) {
+          seek(time+j*.005);
+          const palm=lower.localToWorld(grip.copy(arm.grip));
+          blade.localToWorld(tip.set(0,-.004,-.172));
+          check(blade.visible && copy(arm.blade).visible && lower.visible &&
+            blade.localToWorld(v.set(0,0,.061)).distanceTo(palm)<1e-5 && tip.z>face.maxZ,'Loose or clipped knife');
+          samples++;
+        }
+      }
+      return {samples,contacts:contacts.length,cues:sounds.length};
+    } finally {
+      r.close();g.world=map.world=world;enemies.update=update;
+      input.release();g.state='paused';g.toMenu();g.setMode(mode);
+      sound.init=init;sound.ready=ready;
+    }
+  });
+  assert.deepEqual(result,{samples:198,contacts:3,cues:8});
+  return result;
+}

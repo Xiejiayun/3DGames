@@ -6,13 +6,13 @@ export class ReplayAudio {
     this.tape=tape;
     this.index=0;
     this.channel=null;
-    this.sound.capture=(kind,pos,value,amount)=>{
+    this.sound.capture=(kind,pos,value,amount,local=!pos)=>{
       if(!tape.recording) return;
       // Steps and landings originate at the feet. Reload playback adds
       // the hand height to the supplied position, as it does for other actors.
       const base=kind==='step' || kind==='land' || kind==='reload';
       const origin=pos || (base ? game.player.body.pos : game.player.eye);
-      tape.sound(game.time,kind,origin,!pos,value,amount);
+      tape.sound(game.time,kind,origin,local,value,amount);
     };
   }
 
@@ -59,7 +59,7 @@ export class ReplayAudio {
         case 'splash': fx.splash(cue,cue.value); break;
         case 'bounce': fx.bounce(cue,cue.value,cue.amount); break;
         case 'pin': fx.pin(source); break;
-        case 'throw': fx.throwFoe(cue); break;
+        case 'throw': fx.toss(source); break;
         case 'knife': fx.knife(source); break;
         case 'stab': fx.knifeHit(cue.value,source); break;
         case 'bolt': fx.boltAction(source); break;

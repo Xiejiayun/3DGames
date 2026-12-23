@@ -2,7 +2,13 @@ import * as T from 'three';
 
 const {clamp,lerp,smoothstep}=T.MathUtils;
 const shoulder=new T.Vector3(), tip=new T.Vector3();
+const face=new T.Vector3(), down=new T.Vector3(), corner=new T.Vector3();
 const xAxis=new T.Vector3(1,0,0);
+
+function extension(axis,min,max,grip) {
+  corner.set(axis.x<0?min.x:max.x,axis.y<0?min.y:max.y,axis.z<0?min.z:max.z);
+  return Math.max(corner.dot(axis)+.012,grip.dot(axis)+.103);
+}
 
 // Lowest shoulder angle that clears the surface supporting the feet.
 // On a ledge the lip can limit the barrel before the muzzle does.
@@ -38,6 +44,10 @@ export class CoverPose {
   }
 
   measure(world,rig,yaw) {
+    this.measureAt(world,rig.root,rig.gait.body,yaw,rig.held==='knife');
+  }
+
+  measureAt(world,root,b,yaw,blade=false) {
     this.count=0;
     this.step=1;
     this.tuck=0;
@@ -47,10 +57,11 @@ export class CoverPose {
     this.ceiling=Infinity;
     this.floor=null;
     if(!world) return;
-    const b=rig.gait.body, p=b.pos, size=rig.root.scale.x;
+    const p=b.pos, size=root.scale.x;
+    this.origin=root.position;
     // A knife stroke can outlast a stance change. Keep nearby rails
     // available to the wrist until the visible shoulders have settled.
-    const blade=rig.held==='knife', reach=blade ? 1.9 : b.height+.1;
+    const reach=blade ? 1.9 : b.height+.1;
     const overhead=blade ? b.radius : .45;
     if(b.onGround) this.floor=b.groundCol;
     const radius=1.65;
@@ -75,7 +86,7 @@ export class CoverPose {
       }
       if(max<.45 || min>reach) continue;
       if(distance<.65) {
-        const sy=Math.sin(rig.root.rotation.y), cy=Math.cos(rig.root.rotation.y);
+        const sy=Math.sin(root.rotation.y), cy=Math.cos(root.rotation.y);
         const ahead=-nx*sy-nz*cy;
         const pressure=(1-smoothstep(distance/size,.35,.65))*smoothstep(ahead,-.01,.56);
         const sideways=nx*cy-nz*sy;
@@ -90,6 +101,35 @@ export class CoverPose {
     }
     this.shiftX=clamp(this.shiftX,-.11,.11);
     this.shiftZ=clamp(this.shiftZ,0,.11);
+  }
+
+  // Raising the muzzle against a wall points the magazine at the wall.
+  // Slide the exchange along that face towards the stock. Do this before
+  // solving the arm so the wrist and the magazine never separate.
+  fitMagazine(gun,magazine,grip) {
+    if(!this.count) return;
+    gun.updateWorldMatrix(true,false);
+    const m=gun.matrixWorld.elements, p=magazine.position;
+    if(!magazine.geometry.boundingBox) magazine.geometry.computeBoundingBox();
+    const {min,max}=magazine.geometry.boundingBox;
+    down.set(-m[1],-m[5],-m[9]);
+    const base=m[13]-extension(down,min,max,grip);
+    for(let i=0;i<this.count;i++) {
+      const f=this.faces[i];
+      if(base>f.box.maxY+.4 || m[13]<f.box.minY-.62) continue;
+      face.set(m[0]*f.x+m[2]*f.z,m[4]*f.x+m[6]*f.z,m[8]*f.x+m[10]*f.z);
+      const gap=f.d-(m[12]-this.origin.x)*f.x-(m[14]-this.origin.z)*f.z-extension(face,min,max,grip);
+      // Above low cover, the seated magazine can already be beyond
+      // the edge. Blend the face normal into the top at the corner.
+      const height=base-f.box.maxY;
+      const over=height>0 ? height/(height+Math.max(0,gap)) : 0;
+      face.lerp(down,over);
+      const blocked=p.dot(face)-Math.max(0,lerp(gap,height,over));
+      if(blocked<=0) continue;
+      const slide=.72*blocked;
+      p.z+=slide;
+      p.addScaledVector(face,-(blocked+slide*face.z)/face.lengthSq());
+    }
   }
 
   // Keep the sight line over low cover where possible. For full-height

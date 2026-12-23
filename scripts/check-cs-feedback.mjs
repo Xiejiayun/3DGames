@@ -144,9 +144,19 @@ export async function checkReloadCue(page) {
           const empty=ring(cross).clipPath;
           const model=w.models[id], palm=model.lh.children[0], point=p.eye.clone();
           const settled=()=>[model.lh,model.mag].every(node=>node.position.lengthSq()<1e-10 && Math.abs(node.quaternion.w)>.99999);
+          const tape=g.replay.tape, contacts=[];
           let last=0,checks=0,grip,travel=0;
           while(w.reloading && checks++<200) {
+            const before=tape.sounds.length;
             step(1);
+            for(const cue of tape.sounds.slice(before)) if(cue.kind==='reload') {
+              const stage=contacts.length,arm=p.avatar.rig.support;
+              const contact=stage===2 ? arm.gun.localToWorld(point.copy(arm.action))
+                : arm.forearm.localToWorld(point.copy(arm.hand).sub(arm.elbow));
+              check(cue.local && stage===cue.value && cue.time===g.time && contact.distanceTo(cue)<1e-5,id+' contact');
+              check(tape.at(tape.count-1).time===cue.time && tape.at(tape.count-1).pinned,id+' missing pose');
+              contacts.push(checks);
+            }
             if(!w.reloading) break;
             const at=progress(cross);
             check(at>last && at<1 && Math.abs(at-w.reloadProgress)<.0001,id+' progress at '+w.reloadT);
@@ -166,7 +176,8 @@ export async function checkReloadCue(page) {
           }
           check(st.mag>2 && st.mag+st.reserve===22 && !w.reloading && !active(cross) && !active(ammo),id+' finish');
           check(grip && travel>.35 && settled(),id+' exchange and return');
-          rows.push({side,id,start,checks,travel});
+          check(contacts.join()===[.15,.56,.78].map(k=>Math.ceil(k*checks)).join(),id+' sound timing');
+          rows.push({side,id,start,checks,travel,contacts});
         }
         if(side==='ct') {g.state='paused';g.toMenu();}
       }
@@ -189,10 +200,13 @@ export async function checkReloadCue(page) {
       step(24);
       check(active(cross) && progress(cross)>ready,'resume');
       const more=g.time;
+      const bullets=w.inv.ar.mag, sounds=g.replay.tape.sounds.filter(s=>s.kind==='reload').length;
       p.takeDamage(300,'fall',null,'');
       step(2);
       check(!active(cross) && !active(ammo),'death');
       step(100);g.replay.open();g.replay.play(false);
+      check(w.inv.ar.mag===bullets && g.replay.tape.sounds.filter(s=>s.kind==='reload').length===sounds,
+        'reload continued after death');
       const replay=ui.$('replay-aim');
       const seek=t=>{g.replay.seek(t-g.replay.track.startTime);g.replay.update(performance.now(),'low');};
       seek(at);check(active(replay) && Math.abs(progress(replay)-ready)<.025 &&

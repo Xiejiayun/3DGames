@@ -11,9 +11,9 @@ export class ReplayAudio {
     this.channel=null;
     this.sound.capture=(kind,pos,value,amount,local=!pos)=>{
       if(!tape.recording) return;
-      // Steps and landings originate at the feet. Reload playback adds
-      // the hand height to the supplied position, as it does for other actors.
-      const base=kind==='step' || kind==='land' || kind==='reload';
+      // Only steps and landings originate at the feet. Weapon cues
+      // provide their own contact point after the final stance update.
+      const base=kind==='step' || kind==='land';
       const origin=pos || (base ? game.player.body.pos : game.player.eye);
       tape.sound(game.time,kind,origin,local,value,amount);
     };

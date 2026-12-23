@@ -1,5 +1,10 @@
 import * as T from 'three';
 
+// Magazine release, seating and the action. Keep the same beats for a
+// sidearm, the player's rifles and the patrol reload.
+export const RELOAD_BEATS=[.15,.56,.78];
+const [release,insert,action]=RELOAD_BEATS;
+
 // Palm contacts are in the weapon's local coordinates. Each grip is
 // below the housing, on the side that faces down when the receiver rolls.
 const grips={
@@ -24,10 +29,10 @@ export function poseReload(m,k,still,weight=1) {
   const {group,mag,lh,palm,id}=m, grip=grips[id];
   // Return the receiver with the wrist. Rolling it back after the hand
   // has already reached the fore-end swings the sleeve across the lens.
-  const hold=weight*smooth(k,.012,.15)*(1-smooth(k,.586,.868));
+  const hold=weight*smooth(k,.012,release)*(1-smooth(k,.586,.868));
   const roll=still ? .53*hold : hold;
-  const seat=still ? 0 : weight*smooth(k,.52,.56)*(1-smooth(k,.56,.625));
-  const rack=still ? 0 : weight*smooth(k,.72,.78)*(1-smooth(k,.78,.86));
+  const seat=still ? 0 : weight*smooth(k,.52,insert)*(1-smooth(k,insert,.625));
+  const rack=still ? 0 : weight*smooth(k,.72,action)*(1-smooth(k,action,.86));
   const p=group.position,r=group.rotation;
   const side=id==='pistol',long=id==='sniper';
   p.lerp(temp.set(long ? .16 : .148,long ? -.105 : side ? -.074 : -.092,
@@ -40,9 +45,9 @@ export function poseReload(m,k,still,weight=1) {
 
   // Clear the well before reaching down and left. Reuse the magazine
   // mesh for the incoming one when both are below the camera.
-  const out=weight*smooth(k,.15,.271)*(1-smooth(k,.458,.56));
+  const out=weight*smooth(k,release,.271)*(1-smooth(k,.458,insert));
   const away=weight*smooth(k,.231,.362)*(1-smooth(k,.39,.487));
-  const rock=id==='ak' ? .25*weight*smooth(k,.15,.24)*(1-smooth(k,.49,.56)) : 0;
+  const rock=id==='ak' ? .25*weight*smooth(k,release,.24)*(1-smooth(k,.49,insert)) : 0;
   const turn=still ? 0 : away*(1-2*smooth(k,.34,.412));
   mag.rotation.set(rock-.2*away,.28*turn,.15*turn);
   pivot.set(0,-.035,grip.feed);
@@ -54,7 +59,7 @@ export function poseReload(m,k,still,weight=1) {
 
   // Rotate about the palm, not the model origin. Once it closes around
   // the magazine its contact point follows the magazine as one body.
-  const reach=weight*smooth(k,.012,.15)*(1-smooth(k,.584,.844));
+  const reach=weight*smooth(k,.012,release)*(1-smooth(k,.584,.844));
   const arc=4*reach*(1-reach);
   lh.rotation.set(0,0,reach*grip.twist);
   lh.quaternion.premultiply(mag.quaternion);

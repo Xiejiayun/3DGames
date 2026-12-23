@@ -20,7 +20,7 @@ import { Rescue, route } from '../games/assets/cs/rescue.js';
 import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
 import { exposedTorso, teammateBlocks } from '../games/assets/cs/perception.js';
 import { placeBars } from '../games/assets/cs/foe-bars.js';
-import { clipMuzzle, flashGain } from '../games/assets/cs/weapon-pose.js';
+import { clipMuzzle, flashGain, SupportArm } from '../games/assets/cs/weapon-pose.js';
 import { Object3D, PerspectiveCamera, PointLight, Quaternion, Scene, Vector3 } from 'three';
 import { Gait, stepLength } from '../games/assets/cs/gait.js';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
@@ -281,6 +281,37 @@ test('a reload is reversible and the lifted magazine clears the view during the 
       }
     }
   }
+});
+
+test('a holstered magazine returns to its well and cannot stay hidden across a quick throw',()=>{
+  const upper=new Object3D(),lower=new Object3D(),gun=new Object3D(),mag=new Object3D();
+  upper.position.set(-.192,0,-.059);
+  lower.position.set(-.126,-.15,-.266);
+  gun.position.set(.07,-.02,-.36);
+  gun.scale.setScalar(.95);
+  gun.add(mag);
+  const parts={id:'ak',magDrop:[0,-.3,-.06],eject:[.03,.01,-.02]};
+  const arm=new SupportArm(upper,lower,gun,mag,parts);
+  const reach=new Vector3(),contact=new Vector3(),axis=arm.hand.clone().sub(arm.elbow);
+  for(let i=0;i<=100;i++) {
+    const k=.15+.41*i/100;
+    arm.pose(k);
+    lower.localToWorld(reach.copy(axis));
+    assert.ok(reach.distanceTo(arm.soundPoint(0,contact))<1e-7);
+    assert.equal(arm.reloadTime,k);
+  }
+  arm.pose(.36);
+  assert.equal(mag.visible,false);
+  assert.ok(mag.position.length()>.25);
+  arm.equip(new Object3D(),null,{id:'smoke'},new Vector3(-.19,-.27,-.35));
+  assert.ok(mag.visible && !mag.position.lengthSq());
+  arm.pose(0);
+  arm.equip(gun,mag,parts);
+  arm.pose(.36);
+  assert.equal(mag.visible,false);
+  arm.pose(.36,0,0);
+  assert.ok(mag.visible && !mag.position.lengthSq());
+  assert.ok(lower.position.distanceTo(arm.elbow)<1e-7);
 });
 
 test('supply pickups respect walls, elevated walkways, low steps and actual reach',()=>{
@@ -3606,7 +3637,7 @@ test('replay distinguishes personal sounds, equipment height and world landings'
   const audio=new ReplayAudio(game,tape),view={position:new Vector3(),rotation:{y:0}};
   tape.recording=true;
   const play=game.sound.capture;
-  play('land',null,'wet',.35);play('reload',null,2);play('bolt');
+  play('land',null,'wet',.35);play('reload',new Vector3(5.1,4.2,-.4),2,undefined,true);play('bolt');
   play('land',{x:9,y:2,z:-1},'metal',.7);play('fall',{x:10,y:2,z:-1});
   play('marker',null,false,true);
   play('shell',{x:8,y:1,z:2},{heavy:false,mat:'wet',frequency:4310},.4);
@@ -3622,7 +3653,7 @@ test('replay distinguishes personal sounds, equipment height and world landings'
   audio.seek(1);audio.advance(1,view,false);
   assert.deepEqual(events.splice(0),[['wet',.35,undefined,undefined],['reload',2,undefined,undefined],['bolt',0,undefined,undefined],...world]);
   audio.seek(1);audio.advance(1,view,true);
-  assert.deepEqual(events,[['wet',.35,5,3],['reload',2,5,3],['bolt',0,5,4.6],...world]);
+  assert.deepEqual(events,[['wet',.35,5,3],['reload',2,5.1,4.2],['bolt',0,5,4.6],...world]);
 });
 
 test('a replay near miss crosses the camera once and respects muzzle, entry, exit and impact',()=>{

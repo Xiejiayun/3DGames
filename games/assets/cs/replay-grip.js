@@ -1,9 +1,35 @@
 import { Quaternion, Vector3 } from 'three';
 import { clearGrip, clearSleeve } from './throw-arm.js';
 import { fitBlade } from './knife-pose.js';
+import { SupportArm } from './weapon-pose.js';
+import { CoverPose } from './cover-pose.js';
 
 const point=new Vector3(),axis=new Vector3(),bend=new Vector3(),elbow=new Vector3();
 const from=new Vector3(),to=new Vector3(),turn=new Quaternion();
+
+const supports=new WeakMap(),cover=new CoverPose();
+const body={pos:null,height:0};
+
+// Interpolate the clock instead of two separate sleeve and magazine
+// transforms. Both remain defined while the magazine is out of view.
+export function replayReloads(targets,left,right,t,world) {
+  for(const a of left) {
+    const k=a.joints,b=right.find(next=>next.joints===k);
+    if(!b || b.time<a.time) continue;
+    const root=targets[k.root],mag=targets[k.mag];
+    if(!mag?.parent.visible || !root.visible) continue;
+    let arm=supports.get(mag);
+    if(!arm) {
+      arm=new SupportArm(targets[k.upper],targets[k.lower],mag.parent,mag,k.parts,k.elbow);
+      arm.rest=k.rest;
+      supports.set(mag,arm);
+    }
+    body.pos=root.position;
+    body.height=a.height;
+    cover.measureAt(world,root,body,root.rotation.y);
+    arm.pose(a.time+(b.time-a.time)*t,0,a.weight+(b.weight-a.weight)*t,cover);
+  }
+}
 
 // Interpolating two rotations independently can sweep the palm through
 // a rail, even when both recorded poses are clear. Follow the recorded

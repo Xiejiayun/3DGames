@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { RELOAD_BEATS } from './reload-pose.js';
 
 const fade=(x,a,b)=>T.MathUtils.smoothstep(x,a,b);
 
@@ -88,11 +89,11 @@ export function clipMuzzle(world,x,y,z,point,impact=Infinity) {
 // shoulder and elbow pivots as the rest pose. Solve the elbow on the same
 // side of the shoulder-wrist axis through pickup, release and insertion.
 export class SupportArm {
-  constructor(upper,forearm,gun,magazine,parts) {
+  constructor(upper,forearm,gun,magazine,parts,elbow=forearm.position) {
     this.upper=upper;
     this.forearm=forearm;
     this.hand=new T.Vector3(.068,-.069,-.516);
-    this.elbow=forearm.position.clone();
+    this.elbow=elbow.clone();
     this.armAxis=this.elbow.clone().sub(upper.position);
     this.foreAxis=this.hand.clone().sub(this.elbow);
     this.a=this.armAxis.length();
@@ -103,6 +104,7 @@ export class SupportArm {
     this.pole=this.armAxis.clone().addScaledVector(line,-line.dot(this.armAxis)).normalize();
     this.grip=new T.Vector3();
     this.travel=new T.Vector3();
+    this.action=new T.Vector3();
     this.axis=new T.Vector3();
     this.bend=new T.Vector3();
     this.wrist=new T.Vector3();
@@ -111,17 +113,32 @@ export class SupportArm {
   }
 
   equip(gun,magazine,parts,rest=null) {
+    // A quick throw can interrupt a reload with the magazine out of view.
+    // Leave the old weapon assembled for the next draw.
+    if(this.magazine) {
+      this.magazine.visible=true;
+      this.magazine.position.set(0,0,0);
+    }
     this.gun=gun;
     this.magazine=magazine;
+    this.parts=parts;
     this.rest=rest;
     if(!magazine) return;
     const {id}=parts;
-    this.grip.set(-.024,id==='sniper'?-.1:-.144,id==='ak'?-.11:id==='pistol' ? .06:-.072);
-    this.travel.fromArray(parts.magDrop).multiplyScalar(.7);
-    this.travel.x=-.11;
+    this.sidearm=id==='pistol';
+    this.grip.set(-.024,id==='sniper'?-.1:id==='pistol'?-.119:-.144,id==='ak'?-.11:id==='pistol' ? .06:-.072);
+    this.travel.fromArray(parts.magDrop).multiplyScalar(-.12/parts.magDrop[1]);
+    this.action.fromArray(parts.eject);
   }
 
-  pose(time,release=0) {
+  soundPoint(stage,out) {
+    if(stage===2) return this.gun.localToWorld(out.copy(this.action));
+    return this.magazine.localToWorld(out.copy(this.grip));
+  }
+
+  pose(time,release=0,weight=1,cover=null) {
+    this.reloadTime=time;
+    this.reloadWeight=weight;
     if((!this.rest || release>=1) && (time<=0 || time>=1)) {
       if(!this.moving) return;
       this.upper.quaternion.identity();
@@ -136,13 +153,27 @@ export class SupportArm {
     }
     this.moving=true;
     const {upper,forearm,gun,magazine,axis,bend,wrist,a,b}=this;
-    const reach=fade(time,0,.14)*(1-fade(time,.57,.8));
-    const drop=fade(time,.14,.32)*(1-fade(time,.39,.53));
     if(magazine) {
-      magazine.position.copy(this.travel).multiplyScalar(drop);
-      magazine.visible=drop<.98;
+      const [take,seat,action]=RELOAD_BEATS;
+      const reach=weight*fade(time,0,take)*(1-fade(time,.58,.75));
+      // Pull down clear of the well before folding the elbow towards
+      // the belt. The incoming magazine retraces the final straight run.
+      const drop=weight*fade(time,take,.24)*(1-fade(time,.47,seat));
+      const swap=weight*fade(time,.21,.35)*(1-fade(time,.37,.51));
+      const offset=magazine.position.copy(this.travel).multiplyScalar(drop);
+      offset.x-=.145*swap;
+      offset.y-=.15*swap;
+      if(!this.sidearm) offset.z+=.07*swap;
+      if(drop) cover?.fitMagazine(gun,magazine,this.grip);
+      magazine.visible=swap<.985;
       wrist.copy(this.grip).add(magazine.position).multiply(gun.scale).add(gun.position);
       wrist.lerp(this.rest||this.hand,1-reach);
+      const rack=weight*fade(time,.58,.71)*(1-fade(time,.82,.98));
+      if(rack) {
+        const pull=fade(time,.71,action)*(1-fade(time,action,.847));
+        bend.set(-.05,-.015,this.action.z+.052*pull).multiply(gun.scale).add(gun.position);
+        wrist.lerp(bend,rack);
+      }
     } else wrist.copy(this.rest);
     if(release) wrist.lerp(this.hand,release);
     axis.subVectors(wrist,upper.position);

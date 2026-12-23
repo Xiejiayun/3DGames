@@ -1,5 +1,5 @@
 import { Quaternion } from 'three';
-import { replayGrips } from './replay-grip.js';
+import { replayGrips, replayReloads } from './replay-grip.js';
 import { displayedHealth } from './vitals.js';
 import { RANGE } from './range-rules.js';
 import { BEACONS, SIGNAL } from './signal-rules.js';
@@ -162,6 +162,8 @@ class ReplayTrack {
     }
     for(;i<targets.length;i++) pose(targets[i],left,right,fraction,i*width);
     const held=this.afterBlasts(a,b,time);
+    if(a.reloads && b.reloads && fraction>0 && fraction<1)
+      replayReloads(targets,a.reloads,b.reloads,fraction,cover?.coverAt(held.drums));
     if(a.hands && b.hands && fraction>0 && fraction<1)
       replayGrips(targets,a.hands,b.hands,fraction,cover?.coverAt(held.drums));
     return {a:held,b,t,fraction,time,clock};
@@ -199,6 +201,7 @@ export class ReplayTape extends ReplayTrack {
     if(release) this.frames.length=0;
     this.recording=false;
     this.shotAt=-1;
+    this.reloadAt=-1;
     this.slash=0;
     this.practice=null;
     this.exchanges=[];
@@ -217,6 +220,7 @@ export class ReplayTape extends ReplayTrack {
     this.lastLead=0;
     this.nodes=[];
     this.grips=[];
+    this.supports=[];
     this.squad=[];
     this.playerRanges=[];
     this.head=this.count=this.next=0;
@@ -257,7 +261,9 @@ export class ReplayTape extends ReplayTrack {
       const actor=actors[i-2],range={start,end:this.nodes.length};
       if(g.signalMode && actor) this.squad.push({actor,range,alive:actor.alive});
       if(i<2 || root===this.hero) this.playerRanges.push(range);
-      const arm=root===this.hero ? g.player.avatar.rig?.throwArm : actor?.rig?.throwArm;
+      const rig=root===this.hero ? g.player.avatar.rig : actor?.rig;
+      if(rig?.support) this.supports.push({arm:rig.support,body:rig.gait.body,root:start});
+      const arm=rig?.throwArm;
       if(arm) {
         const joints={root:start,upper:this.nodes.indexOf(arm.upper,start),lower:this.nodes.indexOf(arm.forearm,start),
           blade:arm.blade ? this.nodes.indexOf(arm.blade,start) : -1,
@@ -302,6 +308,7 @@ export class ReplayTape extends ReplayTrack {
 
   sound(time,kind,pos,local,value,amount) {
     if(!this.recording) return;
+    if(kind==='reload' && local) this.reloadAt=time;
     // Keep frequent footsteps out of the hit-marker and tracer budget.
     time=this.cueTime(time);
     if(time==null) return;
@@ -437,7 +444,7 @@ export class ReplayTape extends ReplayTrack {
     // Capture a patrol drawing a grenade, or abandoning it to dodge,
     // on the actual step. Pin the start, contact and end of a cut too.
     const slash=g.weapons.slashT>=0 ? (g.weapons.slashHit ? 2 : 1) : 0;
-    let pin=slash!==this.slash || shot || !!g.weapons.cases?.ejected || g.grenades.list.some(gr=>!gr.flight.saved);
+    let pin=slash!==this.slash || shot || this.reloadAt===g.time || !!g.weapons.cases?.ejected || g.grenades.list.some(gr=>!gr.flight.saved);
     this.slash=slash;
     let cuts=null;
     for(const grip of this.grips) {
@@ -486,6 +493,17 @@ export class ReplayTape extends ReplayTrack {
     }
     frame.cuts=cuts || (prev?.time===time ? prev.cuts : null);
     frame.hands=null;
+    frame.reloads=null;
+    for(const slot of this.supports) {
+      const {arm,root}=slot;
+      if(!arm.reloadTime || !arm.magazine) continue;
+      if(slot.magazine!==arm.magazine) {
+        slot.magazine=arm.magazine;
+        slot.joints={root,upper:this.nodes.indexOf(arm.upper,root),lower:this.nodes.indexOf(arm.forearm,root),
+          mag:this.nodes.indexOf(arm.magazine,root),parts:arm.parts,elbow:arm.elbow,rest:arm.rest};
+      }
+      (frame.reloads??=[]).push({joints:slot.joints,time:arm.reloadTime,weight:arm.reloadWeight,height:slot.body.height});
+    }
     for(const {arm,joints} of this.grips) {
       if(!arm.forearm.visible) continue;
       const point=arm.forearm.localToWorld(joints.grip.clone());

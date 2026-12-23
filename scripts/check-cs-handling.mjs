@@ -53,6 +53,76 @@ export async function checkHandling(page) {
     e.reloadTick(1.5); e.animate(.01);
     const ready=s.magazine.visible && !s.moving && e.mag===e.magMax && !s.magazine.position.length();
 
+    // A search can finish mid-reload. The patrol must finish the same
+    // magazine on the same clock, even if it stops to investigate a noise.
+    const patrol=g.enemies.list.find(actor=>!actor.guard);
+    Object.assign(patrol,{sees:false,alerted:false,mag:0,waitT:10,hearT:10,state:'patrol'});
+    const tape=g.replay.tape, cues=tape.sounds;
+    const count=cues.length;
+    patrol.startReload();
+    if(cues.slice(count).some(c=>c.kind==='reload')) throw Error('Click before contact');
+    const contact=[],arm=patrol.rig.support;
+    for(let j=1;j<=84;j++) {
+      if(j===22) patrol.state='investigate';
+      if(j===52) patrol.state='patrol';
+      const before=cues.length;
+      g.time+=.025;
+      patrol.think(.025);patrol.animate(.025);
+      for(const cue of cues.slice(before)) if(cue.kind==='reload') {
+        const stage=contact.length;
+        if(cue.local || cue.value!==stage || j!==Math.ceil([.15,.56,.78][stage]*84)) throw Error('Patrol reload timing');
+        const pt=stage===2 ? arm.gun.localToWorld(target.copy(arm.action))
+          : arm.forearm.localToWorld(target.copy(arm.hand).sub(arm.elbow));
+        if(pt.distanceTo(cue)>1e-5) throw Error('Patrol sound left the weapon');
+        contact.push(j);
+      }
+      if((j<84)!==(patrol.mag===0)) throw Error('Patrol reload interrupted');
+    }
+    if(contact.length!==3 || patrol.mag!==patrol.magMax || patrol.reloadT!==0) throw Error('Patrol never finished');
+
+    // Stand close enough for a raised rifle to point its magazine into
+    // the panel. Sample between the recorded poses in reverse as well.
+    const scene=tape.roots.map(n=>n.clone()),targets=[];
+    for(const root of scene) root.traverse(n=>targets.push(n));
+    const copy=node=>targets[tape.nodes.indexOf(node)];
+    const wrist=arm.hand.clone().sub(arm.elbow);
+    let clearance=0;
+    for(const height of [.95,3]) {
+      const world=g.world=new old.constructor();
+      world.addBox(-4,-1,-4,4,0,4,{ground:true});
+      world.addBox(-3,0,-.39,3,height,-.35);
+      const cover={coverAt:()=>world};
+      patrol.body.pos.set(0,0,0);patrol.body.vel.set(0,0,0);
+      world.moveBody(patrol.body,0);
+      Object.assign(patrol,{speedNow:0,yaw:0,aimK:1,aimPitch:-.9,kneelK:height<1?1:0});
+      const inspect=(fore,mag)=>{
+        if(!mag.visible) return;
+        mag.localToWorld(pt.copy(arm.grip));
+        fore.localToWorld(target.copy(wrist));
+        if(pt.distanceTo(target)>.0001) throw Error('Magazine detached from hand');
+        for(const part of [mag,fore]) {
+          const a=part.geometry.attributes.position;
+          for(let i=0;i<a.count;i++) {
+            pt.fromBufferAttribute(a,i).applyMatrix4(part.matrixWorld);
+            if(pt.y<height && pt.z<-.36) throw Error('Reload through wall');
+          }
+        }
+        clearance++;
+      };
+      const start=g.time;
+      patrol.startReload();
+      for(let i=1;i<=84;i++) {
+        g.time+=.025;patrol.reloadTick(.025);patrol.animate(0);
+        tape.record(g);
+        if(i>=17 && i<=44) inspect(arm.forearm,arm.magazine);
+      }
+      for(let i=128;i>=51;i--) {
+        tape.sample(start+i/120-tape.startTime,targets,cover);
+        inspect(copy(arm.forearm),copy(arm.magazine));
+      }
+    }
+    if(clearance<170) throw Error('Magazine hidden for too long');
+
     g.world=old; g.toMenu(); g.setMode('signal'); g.beginLevel(1,'new'); g.state='paused';
     const ally=g.signal.allies[0], hand=ally.rig.support;
     ally.startReload(); ally.reloadTick(.73); ally.animate(.01);
@@ -60,7 +130,7 @@ export async function checkHandling(page) {
     g.signal.squad.respawn(ally);
     const revived=!hand.moving && hand.magazine.visible && !ally.glare.visible && !ally.beam.visible;
     g.toMenu(); g.setMode(mode);
-    return {poses,max,clear,beam,wall,hidden,detached,ready,revived};
+    return {poses,max,clear,beam,wall,hidden,detached,ready,revived,contact,clearance};
   });
   const {max}=result;
   assert.ok(max.wrist<.001 && max.elbow<.001 && max.grip<.034 && max.step<.006 && max.tip<.006,JSON.stringify(max));

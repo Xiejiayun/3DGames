@@ -103,7 +103,8 @@ export class PlayerPose {
     let launch=w.tossing ? w.throwPath(w.tossSoft) : null;
     // Shorten the wind-up with the available space in front of the chest.
     m.toss=launch ? (w.tossSoft ? .26 : 1)*launch.reach/THROW.reach*Math.sin(Math.PI*w.throwT/THROW.returnAt) : 0;
-    m.reload=p.alive ? w.reloadProgress : 0;
+    m.reload=p.alive && !w.showingThrow ? w.reloadPose : 0;
+    m.reloadWeight=w.reloadWeight;
     m.idle=g.reduceMotion.matches ? 0 : g.time;
     m.speed=speed;
     if(p.alive) rig.gait.advance(dt,speed,this.phase);
@@ -139,6 +140,7 @@ export class PlayerPose {
       const low=Math.max(-.28,-.54+.44*m.kneel-rig.spine.rotation.x);
       rig.arms.rotation.x=clamp(rig.arms.rotation.x,low,.57+.17*m.kneel);
     } else if(rig.held!=='knife') rig.cover.hold(rig);
+    rig.support.pose(m.reload,0,m.reloadWeight,rig.cover);
     if(launch && previousSink!==rig.gait.sink) launch=w.throwPath(w.tossSoft);
     rig.throwArm.blade.visible=!!blade;
     if(blade) poseBlade(rig,g.world,blade);

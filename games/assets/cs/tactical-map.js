@@ -83,8 +83,8 @@ export function drawHeight(ctx,x,y,r,delta,color,size=1,opacity=1) {
   ctx.restore();
 }
 
-// Only offset labels on the paused map. The live radar must keep exact
-// bearings and should not rearrange symbols as people pass each other.
+// The paused map can move the whole pin to provide a usable tap target.
+// The live signal radar keeps the dot fixed and leads to a separate label.
 export function placeLabel(canvas,occupied,anchor,r,delta,size) {
   const extra=Math.abs(delta)>1.8 ? 13*size : 0;
   const margin=r+2*size;
@@ -148,21 +148,26 @@ export class TacticalPlot {
     ctx.restore();
   }
 
+  radarPoint(point,padding) {
+    const {c,range}=this.clip;
+    const {x,y}=this.project(point.x,point.z), dx=x-c, dy=y-c;
+    const height=Math.abs(point.y-this.player.y)>1.8 ? 13 : 0;
+    const reach=Math.min(range,c-padding-height-2);
+    const ratio=Math.min(1,reach/(Math.hypot(dx,dy)||1));
+    return {x:c+dx*ratio,y:c+dy*ratio};
+  }
+
   pin(point,text,color,radius,selected=false,icon=null) {
     const {ctx,project,clip,size,player}=this;
-    const anchor=project(point.x,point.z);
-    const {x,y}=anchor;
-    const r=radius*size, delta=point.y-player.y;
-    const padding=r+(selected?5:0)*size;
-    const height=Math.abs(delta)>1.8 ? 13*size : 0;
+    const padding=(radius+(selected?5:0))*size, delta=point.y-player.y;
     const pin={radius,padding,delta,color,text,selected,icon};
     if(clip) {
-      const {c,range}=clip, dx=x-c, dy=y-c;
-      const reach=Math.min(range,c-padding-height-2);
-      const ratio=Math.min(1,reach/(Math.hypot(dx,dy)||1));
-      this.drawPin(c+dx*ratio,c+dy*ratio,pin);
+      const {x,y}=this.radarPoint(point,padding);
+      this.drawPin(x,y,pin);
       return;
     }
+    const anchor=project(point.x,point.z);
+    const {x,y}=anchor;
     const at=placeLabel(ctx.canvas,this.occupied,anchor,padding,delta,size);
     if(Math.hypot(at.x-x,at.y-y)>padding) {
       ctx.save();

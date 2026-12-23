@@ -40,17 +40,25 @@ export class FootstepCues {
     if (this.cues.length>2) this.cues.shift();
   }
 
-  draw(ctx,g,c,yaw) {
-    if (!this.enabled(g) || !g.player.alive) return this.reset();
+  project(g,c,yaw) {
+    if (!this.enabled(g) || !g.player.alive) this.reset();
     while (this.cues.length && g.time-this.cues[0].at>=life) this.cues.shift();
-    for (const cue of this.cues) {
-      const a=cue.bearing*sector+yaw;
+    return this.cues.map(({bearing,level,at})=>{
+      const a=bearing*sector+yaw;
+      return {a,level,alpha:Math.min(1,(life-g.time+at)*4),
+        x:c+Math.cos(a)*(c-46),y:c+Math.sin(a)*(c-46)};
+    });
+  }
+
+  draw(ctx,c,markers) {
+    for (const cue of markers) {
+      const {a}=cue;
       ctx.save();
-      ctx.globalAlpha=Math.min(1,(life-g.time+cue.at)*4);
+      ctx.globalAlpha=cue.alpha;
       ctx.strokeStyle='#ffdfa0';
       ctx.lineWidth=5;
       ctx.beginPath(); ctx.arc(c,c,c-6,a-.28,a+.28); ctx.stroke();
-      ctx.translate(c+Math.cos(a)*(c-46),c+Math.sin(a)*(c-46));
+      ctx.translate(cue.x,cue.y);
       ctx.fillStyle='#0e1824'; ctx.beginPath(); ctx.arc(0,0,17,0,2*Math.PI); ctx.fill();
       ctx.fillStyle='#ffdfa0';
       for (const side of [-1,1]) {

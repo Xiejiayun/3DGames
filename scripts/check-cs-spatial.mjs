@@ -179,7 +179,7 @@ export async function checkStepCues(page) {
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     const paint=yaw=>{
       ctx.clearRect(0,0,376,376);
-      steps.draw(ctx,g,188,yaw);
+      steps.draw(ctx,188,steps.project(g,188,yaw));
       const data=ctx.getImageData(0,0,376,376).data;
       let n=0,x=0,y=0;
       for(let i=0;i<data.length;i+=4) if(data[i+3]>80) {

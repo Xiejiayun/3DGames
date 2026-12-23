@@ -93,6 +93,37 @@ export async function checkSignal(page) {
     // from each reinforcement point, then check both lines of fire.
     const formations=[];
     const rotations=[];
+    const checkRadar=()=>{
+      const {ui,camera}=g,c=ui.el.radar.width/2;
+      const saved=m.allies.map(e=>e.body.pos.clone());
+      const yaw=camera.rotation.y, compact=ui.compactRadar, pos=p.body.pos;
+      for(const e of m.allies) e.body.pos.copy(m.point);
+      for(const small of [false,true]) for(let i=0;i<8;i++) {
+        ui.compactRadar=small;
+        const angle=camera.rotation.y=i*Math.PI/4;
+        ui.drawRadar();
+        const tags=[...m.radarLabels.values()];
+        check(tags.map(q=>q.text).join('')==='AB12' && tags[1].future,'missing radar tags');
+        check(tags[0].radius===(small?23:18) && tags[2].radius===(small?20:14),'radar scale');
+        const x=m.point.x-pos.x,z=m.point.z-pos.z;
+        const dx=x*Math.cos(angle)-z*Math.sin(angle),dy=x*Math.sin(angle)+z*Math.cos(angle);
+        for(const [i,q] of tags.entries()) {
+          if(!q.future) {
+            const rx=q.x-c,ry=q.y-c;
+            check(Math.abs(rx*dy-ry*dx)<1e-6 && rx*dx+ry*dy>0,'shifted signal bearing');
+          }
+          const bx=q.x+q.dx,by=q.y+q.dy;
+          check(Math.hypot(bx-c,by-c)+q.radius<c-2,'cropped radar tag');
+          check(tags.slice(0,i).every(t=>Math.hypot(t.x+t.dx-bx,t.y+t.dy-by)>t.radius+q.radius),'crowded beacon');
+        }
+      }
+      camera.rotation.y=yaw;ui.compactRadar=compact;
+      m.allies.forEach((e,k)=>e.body.pos.copy(saved[k]));
+      m.allies[0].alive=false;ui.drawRadar();
+      check(!m.radarLabels.has('1') && m.radarLabels.has('2'),'downed ally on radar');
+      m.allies[0].alive=true;ui.drawRadar();
+      check(m.radarLabels.has('1'),'missing ally after return');
+    };
     const rotate=()=>{
       const previous=seed,squad=m.squad,bots=squad.away;
       // Walk the three routes together. A clear lane for each individual
@@ -202,9 +233,12 @@ export async function checkSignal(page) {
           press('KeyQ');g.ui.update(.016);
           check(m.ahead && m.path.at(-1)===m.next && m.field.preview.visible && !m.follow &&
             toggle.getAttribute('aria-pressed')==='true' && m.field.sign.position.equals(m.point),'early rotation');
+          checkRadar();
           toggle.click();g.ui.update(.016);
           check(!m.ahead && m.path.at(-1)===m.point && !m.field.preview.visible,'return to active point');
           i.keyUp({code:'Tab'});
+          g.ui.drawRadar();
+          check(!m.radarLabels.has('B'),'cancelled beacon on radar');
           const hp=p.health;
           p.takeDamage(200,'bullet',null,'test');
           check(p.health===hp,'shield missing');
@@ -312,6 +346,7 @@ export async function checkSignal(page) {
           check(toggle.hidden && !m.ahead,'planned past the last beacon');
           g.pause(); g.toMenu();
           check(!m.field.root.visible && !m.allies.length && actors.every(e=>!e.group.parent),'squad leaked into lobby');
+          check(!m.radarLabels.size,'previous squad on radar');
         }
       }
       check(pushing.has('home') && pushing.has('away'),'no advance between bursts');

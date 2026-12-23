@@ -37,6 +37,7 @@ import { KeyBindings } from '../games/assets/cs/keys.js';
 import { touchTurn } from '../games/assets/cs/touch.js';
 import { PAD, PadState, standardDevice, DEFAULT_ZONES, RestSample, stickZones } from '../games/assets/cs/pad-state.js';
 import { drawHeight, placeLabel, TacticalPlot } from '../games/assets/cs/tactical-map.js';
+import { layoutRadar } from '../games/assets/cs/signal-radar.js';
 import { canCollect, nearestSupply } from '../games/assets/cs/supplies.js';
 import { supportPose, checkpointSupplies } from '../games/assets/cs/supply-cases.js';
 import { playerShot } from '../games/assets/cs/cover-shot.js';
@@ -410,6 +411,57 @@ test('tactical map separates teammates at a beacon without shifting live radar b
     beginPath(){},moveTo(){},lineTo(){},stroke(){}};
   for(const dy of [-4,-1.8,0,1.8,4]) drawHeight(ctx,10,10,15,dy,'blue');
   assert.deepEqual(seen,[1,-1]);
+});
+
+test('rotating radar keeps crowded squad labels, levels and sound cues apart at both scales',()=>{
+  const c=188, last=new Map(), degrees=Math.PI/180;
+  const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  for(const radii of [[18,17,14,14],[23,22,20,20]]) for(const range of [0,15,137,260]) {
+    last.clear();
+    for(let angle=0;angle<360;angle+=5) {
+      const dx=Math.sin(angle*degrees), dy=-Math.cos(angle*degrees);
+      const point=d=>({x:c+d*dx,y:c+d*dy});
+      const north=point(172), contacts=[{...point(142),r:17},{...point(75),r:8}];
+      const clip={c,range:164,north,contacts};
+      const plot=new TacticalPlot({},(x,z)=>({x,y:z}),{y:0},clip);
+      const pins=[...'AB12'].map((text,i)=>{
+        const {x,y}=point(range), delta=[4.5,-3,0,3][i];
+        const anchor=plot.radarPoint({x,z:y,y:delta},[18,17,12,12][i]);
+        return {...anchor,text,radius:radii[i],delta,future:i===1};
+      });
+      const dots=pins.map(p=>({...p,r:5.5}));
+      const occupied=[{x:c,y:c,r:15},{...north,r:12},...contacts,...dots];
+      layoutRadar(pins,clip,last);
+      for(const [i,p] of pins.entries()) {
+        const anchor=dots[i];
+        assert.equal(distance(p,anchor),0);
+        assert.equal(last.get(p.text),p);
+        const {radius:r,delta}=p, x=p.x+p.dx, y=p.y+p.dy;
+        const parts=[{x,y,r}];
+        if(delta) parts.push({x,y:y-Math.sign(delta)*(r+7),r:10});
+        for(const part of parts) {
+          assert.ok(distance(part,{x:c,y:c})+part.r<c-2);
+          assert.ok(occupied.every(q=>distance(part,q)>part.r+q.r+2));
+        }
+        occupied.push(...parts);
+      }
+    }
+  }
+});
+
+test('squad numbers stay on the same side through small movements and disappear on death',()=>{
+  const clip={c:188,north:{x:188,y:16}}, last=new Map();
+  const frame=x=>[...'12'].map(text=>({x,y:105,radius:14,delta:0,text}));
+  layoutRadar(frame(188),clip,last);
+  const {dx,dy}=last.get('1');
+  assert.ok(dx<0 && last.get('2').dx>0);
+  for(const x of [188,189,190,188]) {
+    layoutRadar(frame(x),clip,last);
+    assert.equal(last.get('1').dx,dx);
+    assert.equal(last.get('1').dy,dy);
+  }
+  layoutRadar(frame(188).slice(1),clip,last);
+  assert.deepEqual([...last.keys()],['2']);
 });
 
 test('player shots cross one crate or one thin panel and stop at the next contact',()=>{

@@ -45,6 +45,7 @@ export class SignalMatch {
     this.squad.actors.length=0;
     this.squad.home=[];
     this.board=null;
+    this.radarLabels=new Map();
     this.round=new SignalRound();
     this.path=[]; this.respawn=0; this.follow=false; this.ahead=false;
     this.deaths=0; this.shots=0; this.rewards=0;

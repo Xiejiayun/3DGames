@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { Trail } from './rescue.js';
 import { BEACONS, SIGNAL, atBeacon } from './signal-rules.js';
+import { drawSignalLabels } from './signal-radar.js';
 
 export const TINT = {neutral:'#ffd063',home:'#64e5ff',away:'#ff715c',contested:'#ffe9ac',planned:'#c7a8ff'};
 export const letter = leg => BEACONS[leg];
@@ -145,17 +146,28 @@ export class SignalField {
 export function plotSignal(match,plot,pins) {
   const {round,path,point,ahead,next}=match;
   plot.route(path,ahead?TINT.planned:TINT.neutral);
-  const active=plot.pin(point,letter(round.leg),TINT[round.owner],18,!plot.clip && !ahead);
-  if(next && pins) pins.push({...active,ahead:false});
-  if(next && (ahead || !plot.clip)) {
-    const planned=plot.pin(next,letter(round.leg+1),ahead?TINT.planned:'#e5dfb6',ahead?17:14,!plot.clip && ahead);
-    if(pins) pins.push({...planned,ahead:true});
-  }
-  if(!plot.clip) {
-    for(const [i,target] of match.beacons.entries()) {
-      if(target===point || target===next) continue;
-      plot.pin(target,letter(i),i<round.leg?'#798891':'#e5dfb6',14);
+  if(plot.clip) {
+    const labels=[], small=plot.clip.compact;
+    // Keep the original clipping radius even when the lettering grows.
+    const add=(target,padding,tag)=>{
+      labels.push({...plot.radarPoint(target,padding),delta:target.y-plot.player.y,...tag});
+    };
+    add(point,18,{text:letter(round.leg),color:TINT[round.owner],radius:small?23:18});
+    if(next && ahead) add(next,17,{text:letter(round.leg+1),color:TINT.planned,radius:small?22:17,future:true});
+    for(const e of match.allies) if(e.alive) {
+      add(e.body.pos,12,{text:String(e.slot),color:TINT.home,radius:small?20:14,ally:true});
     }
+    drawSignalLabels(plot,labels,match.radarLabels);
+    return;
+  }
+  const active=plot.pin(point,letter(round.leg),TINT[round.owner],18,!ahead);
+  if(next) {
+    const planned=plot.pin(next,letter(round.leg+1),ahead?TINT.planned:'#e5dfb6',ahead?17:14,ahead);
+    if(pins) pins.push({...active,ahead:false},{...planned,ahead:true});
+  }
+  for(const [i,target] of match.beacons.entries()) {
+    if(target===point || target===next) continue;
+    plot.pin(target,letter(i),i<round.leg?'#798891':'#e5dfb6',14);
   }
   for (const e of match.allies) if (e.alive) plot.pin(e.body.pos,String(e.slot),TINT.home,12);
 }

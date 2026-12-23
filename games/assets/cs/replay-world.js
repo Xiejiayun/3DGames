@@ -238,11 +238,12 @@ export class ReplayWorld {
   }
 
   effects(frame,quality) {
-    for(const kind in this.surfaces) this.surfaces[kind].seek(this.tape.surfaces[kind],frame.time);
-    this.showHazards(frame);
-    let n=0,b=0;
     const still=this.game.reduceMotion.matches,eye=this.view.position;
     const {clouds}=frame.a;
+    for(const kind in this.surfaces)
+      this.surfaces[kind].seek(this.tape.surfaces[kind],frame.time,this.collision,eye,clouds);
+    this.showHazards(frame);
+    let n=0,b=0;
     clearLights(this.lights);
     for(const slot of this.lights) slot.light.visible=quality!=='low';
     if(this.muzzle) this.muzzle.intensity=0;

@@ -151,6 +151,12 @@ export async function checkCoverShots(page) {
       check(lines.length===2 && lines[0].bz===-3 && lines[0].barrel &&
         lines[1].az===-4.3 && !lines[1].barrel && lines[1].travel===4.3,'two segments');
       check(marks[0]===-2.998 && marks[1]===-4.302,'entry and exit marks');
+      const debris=tape.surfaces.fragments;
+      const entry=debris[0]?.poly,exit=debris[1]?.poly;
+      // A drum sheds sparks but can't keep a floating decal when it collapses.
+      check(debris.length===(back==='actor'?2:3) && entry.wood && entry.cloud && exit.wood && !exit.cloud &&
+        exit.delay>.001 && exit.delay<.04 && exit.points[2]<-4.3 && exit.n<entry.n,'outgoing splinters');
+      if(back!=='actor') check(debris[2].poly.delay>exit.delay,'second contact before exit');
       check(g.stats.shots===1 && g.stats.hits===Number(back==='actor'),'one trigger press');
       const hit=tape.events.find(e=>e.kind==='hit');
       check(!!hit?.through===(back==='actor') &&
@@ -183,6 +189,7 @@ export async function checkCoverShots(page) {
       check(scorches.mesh.visible && scorches.marks[0]===g.fx.scorches.marks[0],'replay scorch');
       seek(.099);
       check(!decals.mesh.visible && !scorches.mesh.visible,'scrub before impact');
+      check(!view.surfaces.fragments.mesh.visible && !view.surfaces.fragments.dust.visible,'premature splinters');
       g.replay.close();
       check(g.fx.decals.mesh.visible && g.fx.scorches.mesh.visible,'preserve live marks');
       g.toMenu();

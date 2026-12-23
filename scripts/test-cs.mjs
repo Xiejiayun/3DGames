@@ -30,6 +30,7 @@ import { CaseReplay, Cases } from '../games/assets/cs/cases.js';
 import { movePuff, moveSpark, placePuff, riseFrom } from '../games/assets/cs/particles.js';
 import { PierRain, rainStop } from '../games/assets/cs/weather.js';
 import { WaterImpacts, waterHit } from '../games/assets/cs/water-impacts.js';
+import { ImpactFragments } from '../games/assets/cs/fragments.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from '../games/assets/cs/grenade-flight.js';
 import { Acoustics, SpatialLimiter } from '../games/assets/cs/acoustics.js';
 import { BLAST, actorBlast, blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
@@ -40,7 +41,7 @@ import { ReplayTape, reviewTargets, nearestShooter } from '../games/assets/cs/re
 import { allyTarget, allyVitals, bookmark, recordAllies } from '../games/assets/cs/replay-team.js';
 import { replayGrips } from '../games/assets/cs/replay-grip.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
-import { passingPoint, tracerHead } from '../games/assets/cs/replay-tracer.js';
+import { passingPoint, tracerArrival, tracerHead } from '../games/assets/cs/replay-tracer.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
 import { ThrowTrack, FlightTrace } from '../games/assets/cs/replay-flight.js';
 import { movePlayer, Recoil, recoverSpread } from '../games/assets/cs/handling.js';
@@ -2191,7 +2192,178 @@ test('replay marks retain the start of a wrapped clip and use independent draw b
   copy.mesh.material.addEventListener('dispose',()=>released++);
   copy.dispose();assert.equal(released,2);
   tape.clear(true);
-  assert.deepEqual(tape.surfaces,{decals:[],scratches:[],scorches:[],prints:[],splashes:[]});
+  assert.deepEqual(tape.surfaces,{decals:[],scratches:[],scorches:[],prints:[],splashes:[],fragments:[]});
+});
+
+function fragmentBuffer(fx) {
+  const {mesh}=fx, n=mesh.count, data=[n];
+  assert.equal(mesh.visible,n>0);
+  assert.ok(n<=mesh.instanceMatrix.count);
+  data.push(...mesh.instanceMatrix.array.subarray(0,n*16),...mesh.instanceColor.array.subarray(0,n*3));
+  for(const layer of [fx.glow,fx.dust]) {
+    const {instanceCount:count,attributes:a}=layer.geometry;
+    assert.equal(layer.visible,count>0);
+    assert.ok(count<=a.center.count);
+    data.push(count);
+    for(const attr of [a.center,a.axis,a.tint]) data.push(...attr.array.subarray(0,count*attr.itemSize));
+  }
+  assert.ok(data.every(Number.isFinite));
+  return data;
+}
+
+test('impact tracks preserve thin-panel rebounds, facets and dust while seeking backwards',t=>{
+  const w=new PhysicsWorld(),motion={matches:false},tape=new ReplayTape();
+  w.addBox(-2,-1,-.02,2,2,0);
+  w.addBox(-2,-1,.15,2,2,.17);
+  w.addBox(.13,-1,-1,.15,2,1);
+  const layer=new ImpactFragments(new Scene(),motion,null,null),copy=layer.copyTo(new Scene());
+  let seed=32752,time=4;
+  t.mock.method(Math,'random',()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296));
+  layer.onMark=poly=>tape.surface(time,'fragments',poly,layer.capacity);
+  tape.recording=true;
+  const history=tape.surfaces.fragments;
+  const frames=[];
+  for(const mat of ['wood','concrete','metal']) for(const blade of [false,true]) {
+    time+=1;
+    layer.hit(w,time,.04,1,0,0,0,1,mat,blade);
+    const {poly}=history.at(-1);
+    assert.equal(!!poly.cloud,!blade);
+    assert.equal(poly.metal,mat==='metal');
+    assert.equal(poly.wood,mat==='wood');
+    for(const dt of [.01,.04,.09,.127,.21,.27,.45,.73,.91]) {
+      const now=time+dt;
+      layer.update(w,now);
+      frames.push([now,fragmentBuffer(layer)]);
+      if(dt===.04) {
+        assert.ok(layer.mesh.visible);
+        assert.equal(layer.glow.visible,poly.metal);
+        assert.equal(layer.dust.visible,!blade);
+      }
+      if(dt===.91) assert.deepEqual(fragmentBuffer(layer),[0,0,0]);
+      for(const sprite of [layer.glow,layer.dust]) {
+        const {instanceCount,attributes:{center,axis}}=sprite.geometry;
+        for(let i=0;i<instanceCount;i++) {
+          const r=Math.hypot(axis.getX(i),axis.getY(i))/Math.SQRT2;
+          assert.ok(center.getZ(i)>=r && center.getZ(i)+r<=.15 && center.getX(i)+r<=.13);
+        }
+      }
+    }
+  }
+  assert.ok(history.length===6 && history.some(e=>e.poly.bends?.size>0));
+  const before=seed;
+  for(const [at,values] of frames.reverse()) {
+    copy.seek(history,at-1e-14,w);
+    assert.deepEqual(fragmentBuffer(copy),values);
+  }
+  assert.equal(before,seed);
+  copy.seek(history,4.99,w);
+  assert.deepEqual(fragmentBuffer(copy),[0,0,0]);
+  assert.notEqual(copy.mesh.instanceMatrix,layer.mesh.instanceMatrix);
+  assert.notEqual(copy.glow.geometry,layer.glow.geometry);
+  copy.dispose();layer.dispose();
+});
+
+test('impact sprites clear an inclined deck and retain the frame before a burst evicts them',()=>{
+  const w=new PhysicsWorld(),layer=new ImpactFragments(new Scene(),{matches:false},null,null);
+  const ramp=w.addRamp(-5,-5,5,5,0,0,5,0,1);
+  const normal=new Vector3(-.5,1,0).normalize(),history=[];
+  let time=2;
+  layer.onMark=poly=>history.push({time,poly});
+  layer.hit(w,time,0,2.5,0,normal.x,normal.y,0,'metal',false);
+  layer.update(w,time);
+  time+=.1;
+  for(let i=0;i<layer.capacity;i++) layer.hit(w,time,2,3.5,0,normal.x,normal.y,0,'wood',true);
+  const copy=layer.copyTo(new Scene());
+  for(const dt of [.09,.05,.01]) {
+    copy.seek(history,2+dt,w);
+    assert.ok(copy.dust.visible);
+    for(const {geometry} of [copy.glow,copy.dust]) {
+      const {center,axis}=geometry.attributes;
+      for(let i=0;i<geometry.instanceCount;i++) {
+        const x=center.getX(i),y=center.getY(i),z=center.getZ(i);
+        const gap=(y-w.hAt(ramp,x,z))*normal.y;
+        const radius=Math.hypot(axis.getX(i),axis.getY(i))/Math.SQRT2;
+        assert.ok(gap>=radius && gap<1.2);
+      }
+    }
+  }
+  copy.seek(history,time,w);
+  assert.ok(!copy.dust.visible && !copy.glow.visible);
+  layer.dispose();copy.dispose();
+});
+
+test('dust and spark attenuation follows the eye through smoke and resets on the next seek',()=>{
+  const world=new PhysicsWorld(),fx=new ImpactFragments(new Scene(),{matches:false},null,null);
+  const near=new Vector3(0,1,-7),far=new Vector3(0,1,8);
+  const clouds=[{x:0,cy:1,z:0,r:5.8,age:6}];
+  fx.hit(world,0,0,1,-8,0,0,1,'metal',false);
+  fx.update(world,.05,near,clouds);
+  const sample=layer=>[layer.glow,layer.dust].map(mesh=>mesh.geometry.attributes.tint.getW(0));
+  const clear=sample(fx);
+  assert.ok(clear.every(x=>x>.1));
+  const copy=fx.copyTo(new Scene());
+  copy.seek(fx.history,.05,world,far,clouds);
+  assert.ok(sample(copy).every(x=>x<.001));
+  assert.deepEqual(sample(fx),clear);
+  copy.seek(fx.history,.05,world,near,clouds);
+  assert.deepEqual(sample(copy),clear);
+  copy.seek(fx.history,.05,world,far,[]);
+  assert.deepEqual(sample(copy),clear);
+  fx.dispose();copy.dispose();
+});
+
+test('a penetrated face sheds a small forward spray at tracer arrival without advancing recoil randomness',t=>{
+  const w=new PhysicsWorld(),layer=new ImpactFragments(new Scene(),{matches:false},null,null);
+  t.mock.method(Math,'random',()=>assert.fail('exit touched the shot random stream'));
+  const t0=17, distance=4.3,end=8,delay=tracerArrival(distance,end);
+  assert.ok(delay>0 && Math.abs(tracerHead(end-distance,distance,delay))<1e-6);
+  const face={nx:0,ny:0,nz:-1,col:w.addBox(-2,0,-distance,2,2,-4.1,{mat:'metal'})};
+  const emit=()=>layer.exit(w,t0,0,1,-distance,face,.6,0,-.8,delay);
+  emit();
+  const [{poly,vel}]=layer.history;
+  assert.equal(poly.n,5);
+  assert.ok(!poly.cloud && poly.metal);
+  for(let i=0;i<poly.n;i++) assert.ok(vel[3*i+2]<0);
+  layer.update(w,t0+delay-1e-4);
+  assert.deepEqual(fragmentBuffer(layer),[0,0,0]);
+  layer.update(w,t0+delay+.033);
+  const sparks=layer.glow.geometry;
+  assert.ok(layer.mesh.count>0 && sparks.instanceCount===5);
+  for(let i=0;i<5;i++) assert.ok(sparks.attributes.center.getZ(i)<-distance);
+  layer.reset();
+  w.addBox(-2,0,-5,2,2,-distance);
+  emit();
+  assert.ok(!layer.history.length);
+  layer.dispose();
+});
+
+test('impact batches bound dense fire, react to reduced motion and release only their own buffers',()=>{
+  const w=new PhysicsWorld(),scene=new Scene(),motion={matches:false};
+  const layer=new ImpactFragments(scene,motion,null,null);
+  for(let i=0;i<70;i++) layer.hit(w,1,i,1,0,0,0,1,i%2?'wood':'metal',false);
+  assert.equal(layer.history.length,layer.capacity);
+  layer.update(w,1.05);
+  const full=fragmentBuffer(layer);
+  assert.ok(layer.mesh.visible && layer.glow.visible && layer.dust.geometry.instanceCount===layer.capacity);
+  const alpha=layer.dust.geometry.attributes.tint.getW(0);
+  motion.matches=true;
+  layer.update(w,1.05);
+  assert.ok(!layer.mesh.visible && layer.glow.visible);
+  assert.ok(layer.dust.geometry.attributes.tint.getW(0)<alpha);
+  assert.ok(layer.glow.geometry.attributes.tint.getW(0)<.27);
+  motion.matches=false;
+  layer.update(w,1.05);
+  assert.deepEqual(fragmentBuffer(layer),full);
+  let disposals=0;
+  for(const mesh of [layer.mesh,layer.glow,layer.dust]) {
+    for(const r of [mesh.geometry,mesh.material]) r.addEventListener('dispose',()=>disposals++);
+  }
+  layer.reset();
+  assert.deepEqual(fragmentBuffer(layer),[0,0,0]);
+  assert.equal(layer.history.length,0);
+  layer.dispose();layer.dispose();
+  assert.equal(disposals,6);
+  assert.equal(scene.children.length,0);
 });
 
 test('water starts beyond the concrete quay face and only on the pier',()=>{

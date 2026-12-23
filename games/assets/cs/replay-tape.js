@@ -9,6 +9,7 @@ const seconds=12, fps=20;
 const lead=2, burst=4, tail=1.75;
 const width=11; // Position, quaternion, scale and visibility.
 const from=new Quaternion(), to=new Quaternion();
+const surfaceHistory=()=>({decals:[],scratches:[],scorches:[],prints:[],splashes:[],fragments:[]});
 
 // Names can repeat. Only an actual incoming round identifies an actor
 // slot, and clip boundaries may exclude events held in the circular buffer.
@@ -127,7 +128,7 @@ class ReplayTrack {
     this.head=this.count=0;
     this.events=[];
     this.sounds=[];
-    this.surfaces={decals:[],scratches:[],scorches:[],prints:[],splashes:[]};
+    this.surfaces=surfaceHistory();
   }
 
   get capacity() { return Math.ceil(this.span*fps)+3+this.extra; }
@@ -214,7 +215,7 @@ export class ReplayTape extends ReplayTrack {
     this.candidate=null;
     this.events=[];
     this.sounds=[];
-    this.surfaces={decals:[],scratches:[],scorches:[],prints:[],splashes:[]};
+    this.surfaces=surfaceHistory();
     this.roots=[];
     this.fades=[];
     this.poses=null;

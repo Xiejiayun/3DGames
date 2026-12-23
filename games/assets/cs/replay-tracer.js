@@ -1,7 +1,13 @@
 // Keep short trails readable for two 30 Hz replay frames. Both the
 // approach to cover and the exit use the distance already travelled.
+const tracerSpeed=distance=>Math.min(340,(distance+8.5)/.075);
+
 export function tracerHead(length,travel,age) {
-  return 2.5+age*Math.min(340,(length+travel+8.5)/.075)-travel;
+  return 2.5+age*tracerSpeed(length+travel)-travel;
+}
+
+export function tracerArrival(distance,end) {
+  return Math.max(0,distance-2.5)/tracerSpeed(end);
 }
 
 // Following a body or a grenade changes the ear position. Check only the

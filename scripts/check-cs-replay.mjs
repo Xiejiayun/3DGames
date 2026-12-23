@@ -437,12 +437,19 @@ export async function checkFuseReplay(page) {
       const smoke=g.grenades.spawn('smoke',x-5,.1,z+3,0,0,0);
       smoke.rest=true;
       map.hitDrum(d,1);
+      const dust=layer=>{
+        const {instanceCount,attributes:{axis}}=layer.dust.geometry;
+        return instanceCount ? Math.hypot(axis.getX(0),axis.getY(0)) : 0;
+      };
+      const widths=[];
       for(let n=0;n<=44;n++){
         g.time=n/40;
         if(n===6) p.crouch();
+        if(n===10) g.fx.impact(x,.78,z+.3,0,0,1,{mat:'metal'},false);
         if(n===12) map.hitDrum(d,90);
         p.applyCamera();p.avatar.update(0);
         if(n) { g.grenades.update(.025);map.tick(.025);g.fx.update(.025); }
+        widths.push(dust(g.fx.fragments));
         tape.record(g);
       }
       g.finish();
@@ -453,6 +460,7 @@ export async function checkFuseReplay(page) {
         const slots=[...document.querySelectorAll('#replay-inds .ni.on')];
         const flags=cls=>slots.find(e=>e.classList.contains('drum')===cls)?.classList;
         const frag=flags(false),drum=flags(true),rw=r.world;
+        if(dust(rw.surfaces.fragments)!==widths[Math.round(time*40)]) throw Error('Wrong drum clearance at '+time);
         return {n:slots.length,shield:frag?.contains('covered'),open:drum && !drum.contains('covered'),
           hot:drum?.contains('hot'),burn:rw.flames.some(m=>m.visible),lamp:rw.lamps[0]?.visible,
           frag:!!rw.items.frag[0]?.visible,smoke:!!rw.items.smoke[0]?.visible,mask:rw.drums};
@@ -823,6 +831,7 @@ export async function checkReplayHighlights(page) {
       const brief=t.drops.at(-1);
       const earlier=p.yaw;
       g.input.firePressed=true;step(1);
+      g.fx.impact(x,y+1,z,0,0,1,{mat:'metal'},false);
       target.damage(30,{zone:'body'});
       step(12);
       target.damage(200,{zone:'head'});
@@ -855,6 +864,10 @@ export async function checkReplayHighlights(page) {
       checks.window=clip.duration>=4 && clip.duration<=7.75 && clip.end<t.startTime && clip.kills===1 &&
         clip.sounds.some(e=>e.kind==='shot') && t.sounds.every(e=>e.time>clip.end);
       const before=r.offset;
+      const fragments=world.surfaces.fragments;
+      const sparkTime=clip.surfaces.fragments.find(e=>e.poly.metal).time;
+      r.seek(sparkTime+.04-clip.startTime);r.update(performance.now(),'low');
+      checks.sparks=fragments.glow.visible && fragments.dust.visible && !g.fx.fragments.glow.visible;
       // The first case is collected between two recorded poses. The other
       // predates the ending, but must remain on the ground in both clips.
       const suppliesAt=time=>{
@@ -878,6 +891,7 @@ export async function checkReplayHighlights(page) {
       checks.supplies=world.supplies!==g.loot.models && world.supplies.assets===g.loot.models.assets &&
         world.onField.length===1 && world.onField[0]===g.loot.items[0];
       checks.casingsExpired=!world.brass.mesh.visible && !world.brass.mesh.count;
+      checks.impactExpired=!fragments.mesh.visible && !fragments.glow.visible && !fragments.dust.visible;
       select(true);r.update(performance.now(),'low');
       checks.resume=r.offset===before && !r.playing && r.orbit.enabled && r.speed===.5 && !r.audio.channel;
       r.play(true);select(false);

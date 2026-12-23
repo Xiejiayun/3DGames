@@ -25,19 +25,25 @@ export async function checkRange(page) {
           const poses=[];
           const paint=range.field.paint;
           const readMarks=layer=>layer.lanes.map(s=>s.value.toString()).join('/');
+          const sparks=layer=>{
+            const geom=layer.glow.geometry;
+            return geom.attributes.center.array.subarray(0,geom.instanceCount*3).toString();
+          };
           const checkPose=event=>{
             const {aim,active,marks}=poses[event.shot],world=replay.world;
             const lamp=range.field.units[active].on;
             check(world.targets[replay.tape.nodes.indexOf(lamp)].visible,'wrong plate at trigger');
             check(world.camera.getWorldDirection(p.eye.clone()).angleTo(aim)<1e-5,'wrong aim at trigger');
             check(readMarks(world.plates)===marks && world.plates!==paint,'wrong impact history');
+            check(sparks(world.surfaces.fragments)===poses[event.shot].sparks,'wrong impact time');
           };
           const shoot=(plate,offset=0)=>{
             const x=plate.x-dz*offset-p.eye.x, z=plate.z+dx*offset-p.eye.z;
             p.yaw=Math.atan2(-x,-z); p.pitch=Math.atan2(plate.y-p.eye.y,Math.hypot(x,z));
             i.firePressed=true;
             g.step(.005);ui.update(.005);
-            poses.push({aim:g.camera.getWorldDirection(p.eye.clone()),active:round.active,marks:readMarks(paint)});
+            poses.push({aim:g.camera.getWorldDirection(p.eye.clone()),active:round.active,marks:readMarks(paint),
+              sparks:sparks(g.fx.fragments)});
           };
           check(!g.enemies.list.length && !g.signal.allies.length && !g.manifest.target && !g.combat,'combat in practice');
           w.select('knife');w.throwNade('frag');g.openShop();
@@ -56,6 +62,7 @@ export async function checkRange(page) {
             }
           shoot(round.targets[round.active]);
           check(round.points===3 && round.bulls===1 && round.active===1,'opening shot');
+          check(poses[0].sparks && replay.tape.surfaces.fragments[0]?.time===0,'pre-round time counted');
           const marker=ui.el.hit,arm=marker.querySelector('i');
           check(marker.classList.contains('precise') && Number(marker.style.opacity)>0,'center marker');
           for(const side of ['::before','::after']) {
@@ -184,6 +191,7 @@ export async function checkRange(page) {
           g.endPrimary();advance(1);
           check(range.round!==round && !range.round.started && !range.round.points && !g.stats.shots && !g.elapsed,'retry');
           check(paint.lanes.every(row=>row.value.every(v=>!v)),'stale marks on retry');
+          check(!g.fx.fragments.history.length && !g.fx.fragments.dust.visible,'stale particles on retry');
           w.select('sniper');advance(12);i.ads=true;advance(9);
           const t=range.round.targets[range.round.active];
           shoot({x:t.x+dx*.13,y:.6,z:t.z+dz*.13});
@@ -191,6 +199,7 @@ export async function checkRange(page) {
           check(!range.samples[0].point && !paint.count,'mark through steel frame');
           g.pause();g.toMenu();
           check(!range.field.root.visible && !range.round && !replay.tape.nodes.length,'range leaked');
+          g.fx.update(0); // Motion preferences can change back in the lobby.
         }
       }
       check(JSON.stringify(g.best)===best && campaign()===records,'overwrote combat records');

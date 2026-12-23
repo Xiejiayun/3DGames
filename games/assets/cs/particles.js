@@ -39,7 +39,7 @@ export function movePuff(world,point,p,dt) {
 
 // A short second sweep spends the remaining time after a bounce. At a
 // tight corner stop after two contacts instead of taking unchecked steps.
-export function moveSpark(world,position,velocity,k,gravity,dt) {
+export function moveSpark(world,position,velocity,k,gravity,dt,contact=null) {
   let x=position[k], y=position[k+1], z=position[k+2];
   let vx=velocity[k], vy=velocity[k+1], vz=velocity[k+2];
   for(let pass=0;dt>0 && pass<2;pass++) {
@@ -53,6 +53,10 @@ export function moveSpark(world,position,velocity,k,gravity,dt) {
     if(t===1) {vy-=gravity*dt;break;}
     const {nx,ny,nz}=hit;
     const used=Math.min(1,hit.t)*dt;
+    if(contact && pass===0) {
+      contact.fraction=used/dt;
+      contact.x=x;contact.y=y;contact.z=z;
+    }
     vy-=gravity*used;
     dt-=used;
     const normal=Math.min(0,vx*nx+vy*ny+vz*nz);

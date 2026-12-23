@@ -1223,6 +1223,8 @@ import { PierRain } from './assets/cs/weather.js';
 import { SurfaceMarks } from './assets/cs/surface-marks.js';
 import { Footprints } from './assets/cs/footprints.js';
 import { WaterImpacts, waterHit } from './assets/cs/water-impacts.js';
+import { ImpactFragments } from './assets/cs/fragments.js';
+import { tracerArrival } from './assets/cs/replay-tracer.js';
 import { movePuff, moveSpark, placePuff, riseFrom } from './assets/cs/particles.js';
 import { Cases } from './assets/cs/cases.js';
 import { Acoustics, SpatialLimiter } from './assets/cs/acoustics.js';
@@ -5741,7 +5743,8 @@ class Effects {
     this.scorches=new SurfaceMarks(scene,tf.scorch(),6,.85);
     this.prints=new Footprints(scene,game.reduceMotion);
     this.splashes=new WaterImpacts(scene,game.reduceMotion);
-    for(const kind of ['decals','scratches','scorches','prints','splashes']) {
+    this.fragments=new ImpactFragments(scene,game.reduceMotion,this.sparkPts.material.map,this.smokeTex);
+    for(const kind of ['decals','scratches','scorches','prints','splashes','fragments']) {
       const layer=this[kind];
       layer.onMark=poly=>game.replay.tape.surface(game.time,kind,poly,layer.capacity);
     }
@@ -5768,6 +5771,7 @@ class Effects {
     this.scorches.reset();
     this.prints.reset();
     this.splashes.reset();
+    this.fragments.reset();
     this.bursts.length = 0;
     for (const r of this.rings) { r.t = 0; r.mesh.visible = false; }
     clearLights(this.lights);
@@ -5816,30 +5820,26 @@ class Effects {
     if (source) placePuff(this.game.world,source,p.sprite.position);
     return p;
   }
-  impact(x, y, z, nx, ny, nz, col, mark=true) {
+  get surfaceTime() {
+    const g=this.game;
+    return g.rangeMode && g.range.round ? g.range.round.elapsed : g.time;
+  }
+  impact(x, y, z, nx, ny, nz, col, mark=true, delay=0) {
     const mat=col?.mat || 'concrete';
     if(mark) this.decals.add(this.game.world,col,x,y,z,nx,ny,nz,rand(.13,.2),Math.random()*TAU);
-    this.chips(x,y,z,nx,ny,nz,mat,false);
+    this.fragments.hit(this.game.world,this.surfaceTime,x,y,z,nx,ny,nz,mat,false,delay);
     this.game.sound.impact(_v4.set(x,y,z),mat);
   }
   scrape(point,hit,camera) {
     const {x,y,z}=point,{nx,ny,nz,col}=hit,mat=col?.mat || 'concrete';
     this.scratches.scratch(this.game.world,hit,point,camera.quaternion);
-    if(!this.game.reduceMotion.matches) this.chips(x,y,z,nx,ny,nz,mat,true);
+    if(!this.game.reduceMotion.matches) this.fragments.hit(this.game.world,this.surfaceTime,x,y,z,nx,ny,nz,mat,true);
     this.game.sound.knifeHit(mat,point,true);
   }
-  chips(x,y,z,nx,ny,nz,mat,blade) {
-    const metal=mat==='metal', n=blade ? (metal?5:3) : (metal?9:5);
-    // Start just off the hit face so a tumbling chip can bounce back.
-    const sx=x+nx*.004,sy=y+ny*.004,sz=z+nz*.004;
-    for (let i = 0; i < n; i++) {
-      const sp = rand(1.5, metal ? 8 : 4), vx = nx * sp + rand(-1, 1) * 2.6, vy = ny * sp + rand(-0.4, 1) * 2.6, vz = nz * sp + rand(-1, 1) * 2.6;
-      if (metal) this.spark(sx, sy, sz, vx, vy, vz, rand(0.12, 0.34), 1, rand(0.6, 0.85), 0.3, 12);
-      else if (mat === 'wood') this.spark(sx, sy, sz, vx * 0.5, vy * 0.5, vz * 0.5, rand(0.2, 0.5), 0.34, 0.24, 0.13, 10);
-      else this.spark(sx, sy, sz, vx * 0.5, vy * 0.5, vz * 0.5, rand(0.2, 0.45), 0.3, 0.3, 0.3, 10);
-    }
-    if(blade) return;
-    this.puff({ x: x + nx * 0.1, y: y + ny * 0.1, z: z + nz * 0.1, vx: nx * 0.9, vy: ny * 0.9 + 0.25, vz: nz * 0.9, life: rand(0.5, 0.9), s0: 0.16, s1: rand(0.7, 1.1), a: 0.3, color: mat === 'wood' ? 0x8b7355 : 0x8a8f94, drag: 2.5, fin: 0.08 });
+  exit(x,y,z,face,dx,dy,dz,end) {
+    const w=this.game.world;
+    this.decals.add(w,face.col,x,y,z,face.nx,face.ny,face.nz,.17,Math.atan2(dx,dz));
+    this.fragments.exit(w,this.surfaceTime,x,y,z,face,dx,dy,dz,tracerArrival(face.t,end));
   }
   blood(x, y, z, dx, dy, dz) {
     for (let i = 0; i < 9; i++) this.spark(x, y, z, -dx * rand(0.5, 2.5) + rand(-1.6, 1.6), rand(-0.5, 2.4), -dz * rand(0.5, 2.5) + rand(-1.6, 1.6), rand(0.25, 0.5), 0.55, 0.03, 0.03, 11);
@@ -5848,7 +5848,7 @@ class Effects {
   splash(x,z,dx,dy,dz,heavy=false) {
     const g=this.game,shore=g.map.bounds.maxZ+1;
     if(g.map.key!=='pier' || z<=shore) return;
-    this.splashes.hit(g.rangeMode ? g.range.round.elapsed : g.time,x,CFG.waterY,z,shore,dx,dy,dz,heavy);
+    this.splashes.hit(this.surfaceTime,x,CFG.waterY,z,shore,dx,dy,dz,heavy);
     g.sound.splash(_v4.set(x,CFG.waterY,z),heavy);
   }
   waterShot(x,y,z,dx,dy,dz,limit) {
@@ -5885,7 +5885,9 @@ class Effects {
   }
   update(dt) {
     const g=this.game, still=g.reduceMotion.matches;
-    this.splashes.update(g.rangeMode ? g.range.round.elapsed : g.time);
+    const time=this.surfaceTime;
+    this.splashes.update(time);
+    this.fragments.update(g.world,time,g.camera.position,g.grenades.clouds);
     clearLights(this.lights);
     // Test each explosion once for all its flames, ring and point light.
     for (let i=this.bursts.length-1;i>=0;i--) {
@@ -6828,13 +6830,12 @@ class WeaponSystem {
     let endT=eh?.t ?? surface?.t ?? 160;
     if (entry) {
       g.fx.impact(ox+dx*entry.t,oy+dy*entry.t,oz+dz*entry.t,entry.nx,entry.ny,entry.nz,entry.col);
-      // The exit leaves a mark but does not play a second sound for the crate.
-      g.fx.decals.add(W,exit.col,ox+dx*exit.t,oy+dy*exit.t,oz+dz*exit.t,
-        exit.nx,exit.ny,exit.nz,.17,Math.atan2(dx,dz));
+      // Exit debris follows the outgoing tracer. Only the entry makes a sound.
+      g.fx.exit(ox+dx*exit.t,oy+dy*exit.t,oz+dz*exit.t,exit,dx,dy,dz,endT);
     }
     if (surface) {
       const {t,nx,ny,nz,col}=surface;
-      g.fx.impact(ox+dx*t,oy+dy*t,oz+dz*t,nx,ny,nz,col);
+      g.fx.impact(ox+dx*t,oy+dy*t,oz+dz*t,nx,ny,nz,col,true,exit ? tracerArrival(t,endT) : 0);
       if (col.drum && !g.rangeMode) g.map.hitDrum(col.drum,d.dmg*penMult);
     } else if(!eh) endT=g.fx.waterShot(ox,oy,oz,dx,dy,dz,maxD)??endT;
 
@@ -10544,6 +10545,8 @@ class Game {
 
   finish() {
     if (this.state !== 'playing') return;
+    // The practice clock can stop between the last two physical steps.
+    this.fx.fragments.update(this.world,this.fx.surfaceTime,this.camera.position,this.grenades.clouds);
     this.replay.tape.record(this,true);
     const win = this.signalMode ? this.signal.round.winner === 'home' : this.rangeMode || (this.endWin && this.player.alive);
     this.state = win ? 'won' : 'dead'; this.input.release();

@@ -59,3 +59,51 @@ export async function checkMarks(page) {
   assert.ok(result.ramps>=10 && !result.bad,JSON.stringify(result));
   return result;
 }
+
+// A black panel blocks the complete viewport even at a very shallow
+// angle. Count light on the wrong side as well as the lit front view.
+export async function checkImpactPixels(page) {
+  const result=await page.evaluate(async()=>{
+    const T=await import('three'),g=MIDNIGHT_PORT,r=g.renderer;
+    const world=new g.world.constructor(),scene=new T.Scene(),size=128;
+    const target=new T.WebGLRenderTarget(size,size);
+    const camera=new T.PerspectiveCamera(40,1,.015,150);
+    const panel=new T.Mesh(new T.BoxGeometry(100,100,.02),new T.MeshBasicMaterial({color:0}));
+    world.addBox(-50,-50,-.02,50,50,0);
+    panel.position.z=-.01;
+    scene.add(panel);
+    const layer=g.fx.fragments.copyTo(scene);
+    const prev=r.getRenderTarget(),color=r.getClearColor(new T.Color()),alpha=r.getClearAlpha();
+    const data=new Uint8Array(size*size*4);
+    const pixels=angle=>{
+      const t=angle*Math.PI/180;
+      camera.position.set(2*Math.sin(t),0,2*Math.cos(t));camera.lookAt(0,0,0);
+      r.clear();r.render(scene,camera);
+      r.readRenderTargetPixels(target,0,0,size,size,data);
+      let count=0;
+      for(let i=0;i<data.length;i+=4) if(Math.max(data[i],data[i+1],data[i+2])>1) count++;
+      return count;
+    };
+    const random=Math.random;
+    let seed=415,front=0,behind=0,draws=0;
+    try {
+      r.setRenderTarget(target);r.setClearColor(0,1);
+      Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+      for(let i=0;i<24;i++) layer.hit(world,0,0,0,0,0,0,1,['metal','wood','concrete'][i%3],false);
+      for(const time of [.02,.07,.24,.41]) {
+        layer.update(world,time);
+        front+=pixels(0);
+        draws=Math.max(draws,r.info.render.calls-1);
+        for(const angle of [91.3,106,123,180]) behind+=pixels(angle);
+      }
+      return {front,behind,draws};
+    } finally {
+      Math.random=random;
+      r.setRenderTarget(prev);r.setClearColor(color,alpha);
+      target.dispose();panel.geometry.dispose();panel.material.dispose();layer.dispose();
+    }
+  });
+  assert.ok(result.front>500 && result.behind===0,JSON.stringify(result));
+  assert.ok(result.draws>0 && result.draws<=3,JSON.stringify(result));
+  return result;
+}

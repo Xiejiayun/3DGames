@@ -182,6 +182,8 @@ export class Footprints {
     const mesh=this.mesh=new T.InstancedMesh(geometry,material,this.capacity);
     mesh.frustumCulled=false;
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    mesh.visible=false;
+    mesh.count=0;
     this.scene.add(mesh);
   }
 

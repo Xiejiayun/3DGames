@@ -123,5 +123,52 @@ export async function checkStreaming(page) {
     return batches;
   });
   assert.deepEqual(batches,[['pier','world'],['pier','gear'],['pier','lobby']]);
-  return {initial,attempts,retries,requests,batches,packs,fallbacks};
+  // Capture idle jobs to switch modes and enter a round before they run.
+  // A queued job must never hide the active field or reset the timer.
+  await page.waitForFunction(()=>!MIDNIGHT_PORT.preparing && !MIDNIGHT_PORT.needsWarmUp);
+  const lobby=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT, {mode}=g, {fallback}=g.input;
+    const pending=[],idle=window.requestIdleCallback;
+    const check=(ok,label)=>{if(!ok) throw Error('Lobby preparation · '+label);};
+    const flush=()=>{
+      for(let i=0;i<12 && pending.length;i++) pending.shift()();
+      check(!pending.length && !g.preparing,'queue did not drain');
+    };
+    try {
+      check(!g.signal.field && !g.range.field,'unselected field');
+      check(g.fx.prints.mesh?.count===0 && !g.fx.prints.mesh.visible,'visible footprint');
+      const geometry=g.kit.cache['w:sniper'];
+      check(geometry && g.kit.worldMesh('sniper').geometry===geometry,'cached weapon');
+      window.requestIdleCallback=fn=>pending.push(fn);
+      g.input.fallback=true;
+      g.setMode('range');g.setMode('signal');
+      check(pending.length===1,'duplicate job');
+      pending.shift()({didTimeout:false,timeRemaining:()=>1});
+      check(!g.signal.field && pending.length===1 && g.preparing,'short idle slot');
+      pending.shift()({didTimeout:true,timeRemaining:()=>0});
+      check(g.signal.field,'idle timeout');
+      flush();
+      const field=g.signal.field;
+      check(!field.root.visible && !g.signal.active && !g.range.field,'cancelled selection');
+      g.setMode('range');
+      pending.shift()({didTimeout:false,timeRemaining:()=>1});
+      g.start();
+      const live=g.range.field,round=g.range.round;
+      flush();
+      check(g.state==='playing' && live.root.visible && g.range.round===round && !round.started,'late job');
+      g.pause();g.toMenu();flush();
+      check(!live.root.visible && live===g.range.field,'field reuse');
+      g.setMode('signal');g.start();flush();
+      check(g.signal.field===field && field.root.visible && g.signal.allies.length===2,'signal reuse');
+      return {materials:g.renderer.info.programs.length,weapon:geometry.attributes.position.count};
+    } finally {
+      if(g.state==='playing') g.pause();
+      if(g.state==='paused') g.toMenu();
+      g.setMode(mode);
+      g.input.fallback=fallback;
+      window.requestIdleCallback=idle;
+      flush();
+    }
+  });
+  return {initial,attempts,retries,requests,batches,packs,fallbacks,lobby};
 }

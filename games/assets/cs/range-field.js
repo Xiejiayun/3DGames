@@ -45,6 +45,7 @@ export class RangeField {
   constructor(game) {
     const root=this.root=new T.Group();
     root.name='Firing line';
+    root.visible=false;
     const steel=game.shared.darkSteel, box=new T.BoxGeometry();
     const stands=this.stands=new T.InstancedMesh(box,steel,64);
     stands.receiveShadow=true;

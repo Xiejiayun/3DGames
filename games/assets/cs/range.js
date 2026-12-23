@@ -24,13 +24,14 @@ export class ShootingRange {
     return Number.isSafeInteger(points) && points>0 ? points : 0;
   }
 
+  ensureField() { return this.field??=new RangeField(this.game); }
+
   start() {
     const g=this.game;
     this.round=new RangeRound(g.map.key,g.difficulty);
     this.samples=[];
     this.selection={slot:'',shot:null};
-    this.field??=new RangeField(g);
-    this.field.reset(g.map.key,this.round);
+    this.ensureField().reset(g.map.key,this.round);
     this.record=false;
     this.noticeUntil=0;
   }

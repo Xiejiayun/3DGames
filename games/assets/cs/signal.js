@@ -55,11 +55,13 @@ export class SignalMatch {
     this.heard='neutral'; this.cueAt=0; this.counted=0;
   }
 
+  ensureField() { return this.field??=new SignalField(this.game); }
+
   start(create) {
     const g=this.game;
     this.beacons=SIGNAL_ROUTES[g.map.key].map(([[x,z,y]])=>new T.Vector3(x,y,z));
-    this.field??=new SignalField(g);
-    this.active=this.field.root.visible=true;
+    this.ensureField().root.visible=true;
+    this.active=true;
     this.field.place(this.point,0);
     this.squad.deploy(create);
     this.board=new SignalBoard(g.player,this.allies,g.enemies.list);

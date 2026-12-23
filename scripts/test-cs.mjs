@@ -3208,6 +3208,26 @@ test('replay buffer wraps at twelve seconds, interpolates a pose and cuts respaw
   assert.equal(poseBytes(tape),bytes);
 });
 
+test('weapon merging follows shared indices and mirrored faces without expanding a part',async()=>{
+  const THREE=await import('three');
+  const data=html.slice(html.indexOf('const GK = {'),html.indexOf('function partList()'));
+  const kit=vm.runInNewContext(data+'; GK;', {THREE});
+  const shell=new THREE.BoxGeometry(.2,.3,.6);
+  const original=shell.index.array.slice(),flat=shell.toNonIndexed();
+  const mirrored=kit.mat(.13,.06,-.4,.25,-.3,.1,-1,1.4,.8);
+  const trim=new THREE.IcosahedronGeometry(.25);
+  const parts=g=>[{g,c:0x29497e},{g:trim},{g,m:mirrored,c:0xcaa535}];
+  shell.toNonIndexed=()=>assert.fail('avoidable triangle buffer');
+  for(const uvScale of [0,10]) {
+    const actual=kit.merge(parts(shell),uvScale),expected=kit.merge(parts(flat),uvScale);
+    assert.equal(actual.attributes.position.count,original.length*2+trim.attributes.position.count);
+    for(const field of ['position','normal','uv','color'])
+      assert.deepEqual(actual.attributes[field].array,expected.attributes[field].array,field);
+    assert.deepEqual(actual.boundingSphere,expected.boundingSphere);
+  }
+  assert.deepEqual(shell.index.array,original);
+});
+
 test('narrow viewmodel FOV preserves horizontal framing', () => {
   const expression = html.match(/const viewmodelFov = (.*);/)[1];
   const fov = vm.runInNewContext(expression, { CFG: { vmFov: 58 }, DEG: Math.PI / 180 });

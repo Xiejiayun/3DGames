@@ -15,7 +15,8 @@ function smokeSlice(cloud,eyeY) {
   if(!layer) {
     const canvas=document.createElement('canvas');
     canvas.width=canvas.height=pixels;
-    const ctx=canvas.getContext('2d'), image=ctx.createImageData(pixels,pixels);
+    // Copying a GPU-backed slice into the software radar forces a readback.
+    const ctx=canvas.getContext('2d',{willReadFrequently:true}), image=ctx.createImageData(pixels,pixels);
     for(let i=0;i<image.data.length;i+=4) {
       image.data[i]=196; image.data[i+1]=207; image.data[i+2]=220;
     }

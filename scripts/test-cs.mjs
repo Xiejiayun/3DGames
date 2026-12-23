@@ -49,6 +49,7 @@ import { clearLights, lightBlast, lightMuzzle } from '../games/assets/cs/combat-
 import { recentDamage } from '../games/assets/cs/damage-cues.js';
 import { displayedHealth, recover, recoverActor } from '../games/assets/cs/vitals.js';
 import { ReplayTape, reviewTargets, nearestShooter } from '../games/assets/cs/replay-tape.js';
+import { PatrolNotes, nearestObserver, observerSlot } from '../games/assets/cs/replay-patrol.js';
 import { recordShot, recordedShots, nearestShot, shotLabel, shotDetails, markShot } from '../games/assets/cs/replay-shots.js';
 import { ShotPath } from '../games/assets/cs/shot-path.js';
 import { allyTarget, allyVitals, bookmark, recordAllies } from '../games/assets/cs/replay-team.js';
@@ -2479,6 +2480,38 @@ test('entering and leaving a beam holds just the body, without shortening the tw
   assert.equal(tape.count,tape.capacity);
   assert.equal(tape.duration,12);
   assert.ok(tape.end>15.94);
+});
+
+test('a sound or shot cannot displace the ignition or shorter deadline of a burning drum',()=>{
+  const tape=new ReplayTape(),camera=new Scene(),hero=new Scene(),drum={i:0,fuse:0};
+  const g={camera,weapons:{root:new Scene(),vmFlash:{intensity:0},scopeK:0},
+    player:{alive:true,body:{height:1.8},avatar:{update:()=>({root:hero})},health:100},
+    signal:{allies:[]},enemies:{list:[]},manifest:{group:new Scene()},map:{drums:[drum]},
+    grenades:{clouds:[],list:[]}};
+  for(const hz of [40,60,90,144,240]) {
+    const ignition=5,shorten=Math.floor(.3*hz);
+    tape.start(g);
+    for(let i=0;i<=hz;i++){
+      const time=g.time=i/hz;
+      if(i===ignition) drum.fuse=2.3;
+      if(i===shorten) drum.fuse=.14;
+      if(i===ignition+1 || i===shorten+1) tape.captureShot(time,camera);
+      drum.fuse=Math.max(0,drum.fuse-1/hz);
+      if(i>shorten && !drum.fuse && !drum.done) {
+        drum.done=true;
+        tape.event(time,'blast',{drum:0});
+      }
+      tape.record(g,i===hz);
+    }
+    const at=i=>tape.sample(i/hz,[]).a;
+    assert.ok(!at(ignition-.01).burning);
+    assert.ok(at(ignition).pinned && at(ignition).burning[0].fuse>2);
+    assert.ok(at(shorten).pinned && at(shorten).burning[0].fuse<.15);
+    assert.ok(at(shorten-.01).burning[0].fuse>1);
+    assert.equal(at(hz).burning,null);
+    assert.ok(tape.count<=24);
+    drum.done=false;
+  }
 });
 
 test('seeking over simultaneous explosions removes only their sources at the hit time',()=>{
@@ -6122,6 +6155,116 @@ test('clustered return ticks keep twelve seconds of shots and a highlight across
       for(const t of shots) if(t>=track.startTime && t<=track.end) assert.ok(times.has(t),hz+' Hz lost shot at '+t);
     }
   }
+});
+
+test('patrol notes use the clearest listener, then search and actual line of sight',()=>{
+  const patrol=new PatrolNotes(),player={alive:true,crouching:true,body:{pos:new Vector3(),onGround:true}};
+  const guard=(idx,x)=>({idx,name:'E'+idx,alive:true,state:'patrol',body:{pos:new Vector3(x,0,0)}});
+  const a=guard(0,4),b=guard(1,7),dead=guard(2,1);
+  const sample=t=>patrol.sample(t,[a,b,dead],player);
+  assert.equal(sample(0),null);
+  for(const [actor,k] of [[b,.3],[a,.5],[dead,.9]])patrol.listen(actor,0,0,0,k,'metal');
+  dead.alive=false;
+  const event=sample(1.03);
+  assert.deepEqual(event,{action:'heard',observer:0,name:'E0',cue:'metal',range:4});
+  a.body.pos.x=6;
+  assert.equal(event.range,4);
+  patrol.listen(a,0,0,0,.4,'step');
+  assert.equal(sample(1.4),null);
+  patrol.listen(b,0,0,0,.3,'click');
+  b.state='investigate';
+  patrol.listen(a,0,0,0,.5,'click');
+  assert.deepEqual(sample(1.9),{action:'search',observer:1,name:'E1',cue:'click',range:7});
+  a.sees=b.sees=true;
+  assert.deepEqual(sample(2),{action:'spotted',observer:0,name:'E0',cue:'crouched',range:6});
+  a.sees=b.sees=false;
+  assert.equal(sample(3),null);
+  b.sees=true;
+  assert.equal(sample(4),null);
+  b.sees=false;
+  assert.equal(sample(5),null);
+  player.body.onGround=false;
+  b.sees=true;
+  assert.equal(sample(7).cue,'airborne');
+  assert.equal(patrol.first,1.03);
+  player.alive=false;
+  patrol.listen(a,0,0,0,.5,'shot');
+  assert.equal(sample(12),null);
+  assert.equal(patrol.reactions.length,0);
+  b.sees=false;
+  player.alive=true;
+  patrol.listen(b,0,0,0,.5,'step');
+  assert.equal(sample(13).action,'heard','already searching');
+  patrol.witness(a,dead);
+  assert.deepEqual(sample(13.5),{action:'witness',observer:0,name:'E0',fallen:'E2',range:5});
+  a.sees=true;
+  assert.equal(sample(14).action,'spotted');
+});
+
+test('patrol markers share a tick with damage without replacing an explicitly selected attacker',()=>{
+  const sight={kind:'notice',time:1,action:'spotted',observer:2,range:8,cue:'standing'};
+  const hit={kind:'hurt',time:1,shooter:0};
+  const foot={...sight,time:2,action:'heard',observer:3,cue:'step'};
+  const track={startTime:1,end:3,events:[{...sight,time:.5},hit,sight,foot,{...foot,time:4}]};
+  assert.deepEqual(groupEvents(track,0).get(1),[hit,sight]);
+  assert.equal(bookmark(foot,0),'heard');
+  assert.equal(bookmark(foot,1),null);
+  assert.equal(hitDetails(foot,x=>x),'cue.step · 8 m');
+  assert.equal(nearestObserver(track,1,sight,hit),sight);
+  assert.equal(nearestObserver(track,1,hit,hit),hit);
+  assert.equal(nearestObserver(track,1.7,null,hit),hit);
+  assert.equal(nearestObserver(track,2,null,hit),foot);
+  assert.equal(nearestObserver(track,3,null,null),foot);
+  assert.equal(observerSlot(hit),0);
+  assert.equal(observerSlot(foot),3);
+  assert.equal(observerSlot({kind:'kill',opponent:2}),-1);
+});
+
+test('first contact survives the circular buffer and shares already covered moments',()=>{
+  const tape=new ReplayTape(),camera=new PerspectiveCamera(),hero=new Scene();
+  const actor={name:'WATCH',alive:true,group:new Scene(),idx:0,body:{pos:new Vector3(4,0,0)},kneelK:0,aimPitch:0};
+  const g={mode:'classic',camera,weapons:{root:new Scene(),vmFlash:{intensity:0},scopeK:0},
+    signal:{allies:[]},player:{alive:true,body:{pos:new Vector3(),onGround:true,height:1.8},avatar:{update:()=>({root:hero})},health:100},
+    enemies:{list:[actor]},manifest:{group:new Scene()},map:{drums:[]},grenades:{clouds:[],list:[]}};
+  const run=(time,first,hit)=>{
+    tape.start(g);
+    for(let i=0;i<=time*60;i++){
+      g.time=camera.position.x=i/60;
+      actor.sees=i===first;
+      if(i===first) {
+        tape.sound(g.time,'step',camera.position,true,'metal');
+        tape.surface(g.time,'prints',{time:g.time},64);
+        tape.event(g.time,'hurt',{opponent:0,hp:96,shooter:0});
+      }
+      if(i===hit)tape.event(g.time,'kill',{value:70,opponent:1});
+      tape.record(g,i===time*60);
+    }
+  };
+  for(const at of [1,131,365,661,774,2123]) {
+    run(85,at,at+800);
+    const c=tape.contact, t=at/60;
+    assert.ok(c && c.duration<=5.25 && c.count<=107);
+    assert.ok(tape.highlight && tape.highlight.startTime>c.end && tape.startTime>tape.highlight.end);
+    const target=reviewTargets(tape,'opponent').get(0);
+    assert.equal(target.track,c);
+    assert.equal(c.events.find(e=>e.kind==='notice').time,t);
+    assert.equal(c.sounds[0].value,'metal');
+    assert.equal(c.surfaces.prints[0].time,t);
+    const lens=camera.clone();
+    const {a}=c.sample(t-c.startTime,[lens]);
+    assert.ok(a.pinned && a.time===t && Math.abs(lens.position.x-t)<.00001);
+    assert.equal(tape.duration,12);
+    assert.ok(tape.count<=243);
+  }
+  run(12,300);
+  assert.equal(tape.contact,null);
+  run(40,300,360);
+  assert.equal(tape.contact,null);
+  assert.ok(tape.highlight.events.some(e=>e.kind==='notice'));
+  run(25,-1);
+  assert.ok(!tape.contact && !tape.highlight);
+  tape.clear(true);
+  assert.ok(!tape.patrol && !tape.contact && !tape.frames.length);
 });
 
 test('one replay time can hold several attacks, a squad call and a shared objective',()=>{

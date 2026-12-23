@@ -7,6 +7,7 @@ import { DamageCues } from './damage-cues.js';
 import { BlastIndicators } from './blast-warnings.js';
 import { TINT, signalClock, signalControl } from './signal-field.js';
 import { allyVitals, bookmark } from './replay-team.js';
+import { nearestObserver, observerSlot } from './replay-patrol.js';
 import { groupEvents, nextEvent, hitDetails, bindMarkerTaps, closestMarker } from './replay-moments.js';
 import { recordedShots, nearestShot, shotLabel, shotDetails, markShot } from './replay-shots.js';
 
@@ -28,6 +29,7 @@ export class RoundReplay {
     this.setupView();
     $('replay-end').addEventListener('click',()=>this.switchTrack(false));
     $('replay-highlight').addEventListener('click',()=>this.switchTrack(true));
+    $('replay-contact').addEventListener('click',()=>this.switchTrack('contact'));
     $('btn-review').addEventListener('click',()=>this.open());
     $('replay-back').addEventListener('click',()=>this.close());
     $('replay-play').addEventListener('click',()=>this.toggle());
@@ -150,7 +152,10 @@ export class RoundReplay {
   }
 
   attacker() {
-    return nearestShooter(this.track,this.track.startTime+this.offset,this.pick?.kind==='hurt' ? this.pick : this.selected);
+    const time=this.track.startTime+this.offset;
+    const preferred=this.pick || this.selected;
+    const hit=nearestShooter(this.track,time,preferred);
+    return nearestObserver(this.track,time,preferred,hit);
   }
 
   toggleRival() {
@@ -166,7 +171,7 @@ export class RoundReplay {
     this.release();
     this.rival=rival;
     const changed=ally!==this.orbit.ally;
-    const shooter=ally ? this.game.enemies.list.length+ally-1 : rival?.shooter??-1;
+    const shooter=ally ? this.game.enemies.list.length+ally-1 : observerSlot(rival);
     Object.assign(this.orbit,{enabled,yaw:0,pitch:0,shooter,ally,throws:flight ? this.throws : null});
     if(changed) {
       this.allyButton.setAttribute('aria-pressed',String(!!ally));
@@ -212,9 +217,12 @@ export class RoundReplay {
     this.view(false);
     this.syncControls();
     this.setSpeed(1);
-    $('replay-clips').hidden=!tape.highlight;
+    $('replay-contact').hidden=!tape.contact;
+    $('replay-contact').title=tr('review.contactHint');
+    $('replay-highlight').hidden=!tape.highlight;
+    $('replay-clips').hidden=!tape.highlight && !tape.contact;
     $('replay-clips').setAttribute('aria-label',tr('review.clips'));
-    this.positions=[0,0];
+    this.positions=[0,0,0];
     // A late rotation or overtime finish still tells the story of a
     // beacon round without a final exchange of fire.
     const quiet=tape.highlight && !tape.events.some(e=>e.time>=tape.startTime &&
@@ -231,12 +239,20 @@ export class RoundReplay {
     $('replay-play').focus({preventScroll:true});
   }
 
-  switchTrack(highlight=this.track===this.tape) {
-    if(!this.world || !this.tape.highlight) return;
-    const next=highlight ? this.tape.highlight : this.tape;
-    if(this.track===next) return;
+  clipIndex(track) {
+    return track===this.tape ? 0 : track===this.tape.highlight ? 1 : 2;
+  }
+
+  switchTrack(choice) {
+    if(!this.world) return;
+    const tracks=[this.tape,this.tape.highlight,this.tape.contact];
+    const current=this.clipIndex(this.track);
+    let next;
+    if(choice===undefined) next=tracks[(current+1)%3] || tracks[(current+2)%3];
+    else next=tracks[choice==='contact'?2:Number(choice)];
+    if(!next || this.track===next) return;
     const resume=this.playing;
-    this.positions[Number(!highlight)]=this.offset>=this.track.duration ? 0 : this.offset;
+    this.positions[current]=this.offset>=this.track.duration ? 0 : this.offset;
     this.release();
     this.selectTrack(next);
     if(resume) this.play(true);
@@ -246,9 +262,10 @@ export class RoundReplay {
     // The same world and actor clones can sample either clip. Keep
     // independent playheads and discard pending sound from the old one.
     this.track=this.world.tape=this.audio.tape=tape;
-    const highlight=tape!==this.tape;
-    $('replay-end').setAttribute('aria-pressed',String(!highlight));
-    $('replay-highlight').setAttribute('aria-pressed',String(highlight));
+    const index=this.clipIndex(tape);
+    $('replay-end').setAttribute('aria-pressed',String(index===0));
+    $('replay-highlight').setAttribute('aria-pressed',String(index===1));
+    $('replay-contact').setAttribute('aria-pressed',String(index===2));
     this.scrub.max=String(tape.duration);
     const throws=this.throws=new ThrowTrack(tape);
     this.shots=recordedShots(tape);
@@ -258,10 +275,10 @@ export class RoundReplay {
     else this.timeline();
     this.flightButton.hidden=!throws.entries.length;
     if(this.orbit.throws) this.view(!!throws.entries.length,null,!!throws.entries.length);
-    this.seek(this.positions[Number(highlight)]);
+    this.seek(this.positions[index]);
     const hit=this.attacker();
     this.rivalButton.hidden=!hit;
-    $('replay-tools').hidden=this.allyButton.hidden && !hit && !throws.entries.length && !this.tape.highlight;
+    $('replay-tools').hidden=this.allyButton.hidden && !hit && !throws.entries.length && $('replay-clips').hidden;
     if(this.rival) this.view(!!hit,hit);
   }
 
@@ -437,13 +454,19 @@ export class RoundReplay {
       : this.points.findLast(t=>t<this.offset-.001);
     if(i==null) return;
     this.seek(i);
-    // Free scrubbing stays with the same person. Only an explicit jump
-    // to a different shooter's hit can move the camera to that shooter.
+    // Free scrubbing stays with the same person. Explicit jumps can
+    // switch the camera to another observer or attacker.
     if(this.rival) {
       const hit=this.attacker();
-      if(hit && Math.abs(hit.time-this.track.startTime-i)<.001 && hit.shooter!==this.rival.shooter)
-        this.view(true,hit);
+      if(hit && Math.abs(hit.time-this.track.startTime-i)<.001) this.followRival(hit);
     }
+  }
+
+  followRival(item) {
+    const slot=observerSlot(item);
+    if(slot<0) return;
+    if(this.orbit.shooter!==slot) this.view(true,item);
+    else this.rival=item;
   }
 
   // A report link owns the focus to restore on exit. Browsing other
@@ -457,10 +480,7 @@ export class RoundReplay {
     if(!item) return false;
     this.seek(item.time-this.track.startTime);
     this.pick=this.recent=item;
-    if(this.rival && item.kind==='hurt' && item.shooter>=0) {
-      if(this.rival.shooter!==item.shooter) this.view(true,item);
-      else this.rival=item;
-    }
+    if(this.rival) this.followRival(item);
     return true;
   }
 
@@ -476,7 +496,7 @@ export class RoundReplay {
       this.mark?.classList.add('current');
     }
     const detail=this.orbit.inspect && event ? shotDetails(event,tr) :
-      this.playing || g.rangeMode ? '' : hitDetails(event,tr);
+      (this.playing && event?.kind!=='notice') || g.rangeMode ? '' : hitDetails(event,tr);
     g.ui.text('reviewDetail',$('replay-detail'),detail);
     const shared=index>=0 && group.length>1 && !this.orbit.throws;
     if(!shared && document.activeElement===btn) $('replay-play').focus({preventScroll:true});
@@ -604,7 +624,8 @@ export class RoundReplay {
       if(e.time<this.track.startTime || time-e.time>1.15) break;
       if(e.kind==='hurt' && e.time>a.time && hp===null) hp=e.hp;
       if(slot && e.ally===slot && e.action==='hurt' && e.time>a.time && !wound) wound=e;
-      if(bookmark(e,slot) && (!recent || (e===this.selected && time-e.time<1e-6))) recent=e;
+      if(bookmark(e,slot) && (!recent || (e===this.selected && time-e.time<1e-6) ||
+          (recent.kind==='notice' && e.kind!=='notice' && e.time===recent.time))) recent=e;
     }
     if(this.pick && this.pick.time===recent?.time && bookmark(this.pick,slot)) recent=this.pick;
     if(this.orbit.inspect) recent=trigger;
@@ -612,9 +633,10 @@ export class RoundReplay {
     const note=$('replay-event');
     const event=recent && bookmark(recent,slot);
     const flag=event==='objective';
+    note.dataset.notice=recent?.kind==='notice' ? event : '';
     note.dataset.objective=String(flag);
     note.dataset.incoming=String(g.rangeMode ? event==='miss' : event==='hurt');
-    const range=recent?.range!=null ? ' · '+recent.range+' m' : '';
+    const range=recent?.range!=null && recent.kind!=='notice' ? ' · '+recent.range+' m' : '';
     let text='';
     if(g.rangeMode) {
       // Score the exact shot even if its bookmark falls between poses.

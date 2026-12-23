@@ -60,6 +60,7 @@ export function allyTarget(tape,slot) {
 export function bookmark(event,slot) {
   if(event.kind==='objective') return 'objective';
   if(slot) return event.kind==='ally' && event.ally===slot ? event.action : null;
+  if(event.kind==='notice') return event.action;
   const k=event.kind;
   return k==='hit'||k==='kill'||k==='hurt'||k==='miss' ? k : null;
 }

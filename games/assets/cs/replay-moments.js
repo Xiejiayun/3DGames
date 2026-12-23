@@ -21,6 +21,7 @@ const amount=value=>Math.round(value)||'<1';
 
 export function hitDetails(event,translate) {
   if(!event) return '';
+  if(event.kind==='notice') return (event.fallen || translate('cue.'+event.cue))+' · '+event.range+' m';
   const kind=event.kind==='ally'?event.action:event.kind;
   if(!['hit','kill','hurt'].includes(kind) || event.result) return '';
   const labels=[];

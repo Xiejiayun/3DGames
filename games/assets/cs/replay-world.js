@@ -58,7 +58,8 @@ export class ReplayWorld {
     this.disposables.push(this.brass.mesh);
     this.surfaces={};
     for(const kind of Object.keys(tape.surfaces)) {
-      if(!tape.surfaces[kind].length && !tape.highlight?.surfaces[kind].length) continue;
+      if(!tape.surfaces[kind].length && !tape.highlight?.surfaces[kind].length &&
+          !tape.contact?.surfaces[kind].length) continue;
       const layer=this.surfaces[kind]=game.fx[kind].copyTo(world);
       this.disposables.push(layer);
     }

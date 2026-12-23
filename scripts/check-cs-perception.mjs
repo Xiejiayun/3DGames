@@ -48,14 +48,20 @@ export async function checkPerception(page) {
 
       reset(); p.crouch(); p.eyeH=1; place(0,2.1);
       watch.body.pos.set(0,0,8); other.body.pos.set(0,0,-8);
+      const notes=g.replay.tape.patrol;
+      notes.sample(g.time,enemies.list,p);
       clouds.push({x:0,cy:1.2,z:4,r:2.4});
       out.approach=!sees(); e.hp=100;
       g.weapons.knifeStrike();
       out.silent=!e.alive && !watch.alerted && !other.alerted;
+      out.noWitness=!notes.sample(g.time,enemies.list,p);
       out.meleeOnly=g.stats.kills===1 && !g.stats.shots && !g.stats.hits;
       g.stats.shots=4;g.stats.hits=1;
       clouds.length=0; enemies.witness(e);
       out.witness=watch.alerted && watch.hasLast && !other.alerted;
+      const sight=notes.sample(g.time,enemies.list,p);
+      out.witnessNote=sight?.action==='witness' && sight.observer===watch.idx &&
+        sight.fallen===e.name && sight.range===8 && !watch.sees;
       watch.body.pos.set(0,0,0); watch.hp=100; watch.alerted=false;
       place(2,0,Math.PI/4);
       g.weapons.knifeStrike();

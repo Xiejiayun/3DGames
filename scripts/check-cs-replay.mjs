@@ -443,12 +443,15 @@ export async function checkFuseReplay(page) {
     const {mode}=g,site=g.map.key,motion=g.reduceMotion.mode;
     g.setMode('classic');
     await g.setSite('pier');
-    const map=g.map,d=map.drums[0],{x,z,col}=d,world=g.world;
+    const map=g.map,drums=map.drums,d=drums[0],{x,z,col}=d,world=g.world;
     try {
       g.beginLevel(1,'new');g.state='playing';g.ui.hide('start');g.ui.show('hud');
       const w=g.world=map.world=new world.constructor();
       d.col=w.addBox(x-.3,0,z-.3,x+.3,.9,z+.3);
       d.col.drum=d;
+      // This isolated collision world has a single barrel. The real
+      // district has a second one within the chain reaction radius.
+      map.drums=[d];
       // A low wall covers the crouched body against the frag. The drum
       // itself must not count as cover, including after it has collapsed.
       w.addBox(x+2.7,0,z+2,x+2.8,.72,z+4);
@@ -498,7 +501,7 @@ export async function checkFuseReplay(page) {
         after:[d.done,d.col.maxY,d.fuse,smoke.mesh.position.toArray()],
         leftover:document.querySelectorAll('#replay-inds .ni.on').length};
     } finally {
-      g.reduceMotion.mode=motion;r.close();d.col=col;
+      g.reduceMotion.mode=motion;r.close();d.col=col;map.drums=drums;
       g.world=map.world=world;g.pause();g.toMenu();g.setMode(mode);await g.setSite(site);
     }
   });
@@ -511,7 +514,57 @@ export async function checkFuseReplay(page) {
   assert.ok(dim.lamp && result.following && !follow.n && follow.burn);
   assert.deepEqual(result.live,result.after);
   assert.equal(result.leftover,0);
+  result.chain=await checkDrumChain(page);
   return result;
+}
+
+// Run both directions on the actual pier. Use the clock from the map tick
+// so the second fuse cannot lose time because of its order in the array.
+async function checkDrumChain(page) {
+  const rows=await page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT,p=g.player,r=g.replay,t=r.tape,mode=g.mode,site=g.map.key;
+    const rows=[];
+    try {
+      g.setMode('classic');await g.setSite('pier');
+      for(const source of [0,1]){
+        g.beginLevel(1,'new');g.state='playing';g.ui.hide('start');g.ui.show('hud');
+        const d=g.map.drums[source],other=g.map.drums[1-source];
+        p.body.pos.set(-12,0,-22.5);p.shield=10;p.applyCamera();p.avatar.update(0);
+        let first,second,armed;
+        for(let i=0;i<=40;i++){
+          if(i===8) g.map.hitDrum(d,100);
+          g.time=i*.025;
+          if(i) {g.map.tick(.025);g.fx.update(.025);}
+          if(d.done && !first){first=g.time;armed=other.fuse;}
+          if(other.done && !second)second=g.time;
+          t.record(g);
+        }
+        g.finish();r.open();r.play(false);
+        const read=time=>{
+          r.seek(time-t.startTime);r.update(performance.now(),'low');
+          return [r.world.drums,r.world.burning[0]?.fuse??0,
+            !!document.querySelector('#replay-inds .ni.on.drum.hot')];
+        };
+        const live=read(first),clear=read(second),rewind=read(first);
+        rows.push({first,second,armed,live,clear,rewind});
+        r.close();g.toMenu();
+      }
+      return rows;
+    } finally {
+      if(g.state==='replay') r.close();
+      if(g.state==='playing') g.pause();
+      if(g.state!=='menu') g.toMenu();
+      g.setMode(mode);await g.setSite(site);
+    }
+  });
+  for(const [i,row] of rows.entries()){
+    assert.equal(row.armed,.14);
+    assert.ok(Math.abs(row.second-row.first-.15)<1e-6);
+    assert.deepEqual(row.live,[1<<i,.14,true]);
+    assert.deepEqual(row.clear,[3,0,false]);
+    assert.deepEqual(row.rewind,row.live);
+  }
+  return rows;
 }
 
 export async function checkSignalReplay(page) {
@@ -845,6 +898,83 @@ export async function checkMissionReplay(page) {
   return result;
 }
 
+// Walk the player past two guards. The nearer one hears the approach,
+// the farther one turns to see it. The opening must survive a later fight.
+export async function checkFirstContactReplay(page) {
+  const result=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,p=g.player,r=g.replay,t=r.tape,ai=g.enemies,i=g.input;
+    const saved={down:i.down,update:ai.update,mode:g.mode};
+    const $=id=>document.getElementById(id);
+    const press=code=>document.dispatchEvent(new KeyboardEvent('keydown',{code}));
+    const tick=n=>{for(let j=0;j<n;j++)g.advancePlay(1/60);};
+    const draw=()=>r.update(performance.now(),'low');
+    const checks=[];
+    const check=(valid,reason)=>{if(!valid)throw Error('patrol replay: '+reason);checks.push(reason);};
+    try {
+      g.setMode('rescue');g.beginLevel(1,'new');g.state='playing';
+      g.ui.hide('start');g.ui.show('hud');
+      const w=g.world;
+      const start=g.map.nav.nodes.find(q=>q.y===0 && Array.from({length:27},(_,j)=>q.z-j*.4)
+        .every(z=>w.bodyFree(q.x,0,z,.63,2) && [-.55,0,.55].every(dx=>w.skySurface(q.x+dx,z)===0)));
+      const floor=w.cols.find(c=>c.ground);
+      const place=(b,d)=>{
+        b.pos.copy(start);b.pos.z-=d;b.vel.setScalar(0);
+        b.onGround=true;b.landed=0;b.groundCol=floor;
+      };
+      p.reset(false);p.shield=60;place(p.body,0);p.yaw=p.pitch=0;p.applyCamera();
+      const [far,near,other]=ai.list;
+      let move=false;
+      ai.update=()=>{};i.down=k=>move && k==='KeyW';
+      for(const [n,e] of ai.list.entries()){
+        e.alerted=e.sees=e.guard=false;e.susp=e.hearT=0;e.state='patrol';e.yaw=0;
+        if(n<2) place(e.body,n?7.65:9.8);
+        else e.body.pos.set(40,0,40);
+        e.animate(.01);
+      }
+      tick(135);move=true;tick(47);move=false;tick(20);
+      check(!near.alerted && !near.sees && near.state==='investigate','heard without seeing');
+      far.yaw=Math.PI;far.senseT=0;far.sense(.01);far.animate(0);tick(240);
+      const clip=t.contact;
+      check(clip && clip.duration<=5.25,'opening captured');
+      const events=clip.events.filter(e=>e.kind==='notice');
+      check(events.map(e=>e.action).join()==='heard,search,spotted','ordered stages');
+      check(events[0].observer===near.idx && events[1].observer===near.idx && events[2].observer===far.idx,'observers');
+      check(events.slice(0,2).every(e=>e.cue==='step' && clip.sounds.some(s=>s.kind==='step' && s.time===e.time)),
+        'precise footstep time');
+      tick(420);other.damage(15,{zone:'body'});tick(12);other.damage(200,{zone:'head'});
+      tick(1260);g.finish();
+      check(clip===t.contact && clip.end<t.highlight.startTime && t.highlight.end<t.startTime,'separate tracks');
+      r.open();r.play(false);
+      $('replay-contact').click();draw();
+      check(r.track===clip && $('replay-contact').getAttribute('aria-pressed')==='true','contact button');
+      for(const [n,e] of events.entries()) {
+        r.jump(1);draw();
+        if(!n){press('KeyR');draw();}
+        check(r.recent===e && r.world.following && r.orbit.shooter===e.observer &&
+          $('replay-event').textContent.includes(e.name) && $('replay-detail').textContent.includes(g.translate('cue.'+e.cue)) &&
+          r.mark.classList.contains(e.action),e.action);
+      }
+      const time=r.offset;
+      r.seek(0);draw();
+      check(r.orbit.shooter===far.idx,'free scrub retains guard');
+      r.seek(time);
+      press('KeyH');check(r.track===t && !r.rival,'ending');
+      press('KeyH');check(r.track===t.highlight,'later fight');
+      press('KeyH');check(r.track===clip && r.offset===time,'resume opening');
+      r.close();g.toMenu();
+      check(!t.contact && !t.patrol && !t.count,'release');
+      return checks;
+    } finally {
+      i.down=saved.down;ai.update=saved.update;
+      if(g.state==='replay')r.close();
+      if(g.state==='playing')g.pause();
+      if(g.state!=='menu')g.toMenu();
+      g.setMode(saved.mode);
+    }
+  });
+  return result;
+}
+
 export async function checkReplayHighlights(page) {
   const result=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT,r=g.replay,t=r.tape,$=id=>document.getElementById(id);
@@ -882,7 +1012,7 @@ export async function checkReplayHighlights(page) {
       r.play(false);
       const world=r.world, clip=t.highlight;
       if(!clip) throw Error('missing earlier engagement');
-      checks.rivalOption=$('replay-rival').hidden===quiet && !r.rival;
+      checks.rivalOption=!$('replay-rival').hidden && !r.rival && r.attacker()?.kind===(quiet?'notice':'hurt');
       checks.noScore=$('replay-score').hidden;
       const select=flag=>$(flag?'replay-highlight':'replay-end').click();
       if(!quiet) {
@@ -891,8 +1021,15 @@ export async function checkReplayHighlights(page) {
         select(true);
       } else checks.quiet=r.track===clip;
       r.jump(1);r.update(performance.now(),'low');
-      checks.marker=r.points.length===2 && !r.playing && world.tape===clip && r.audio.tape===clip &&
-        +$('replay-scrub').max===clip.duration && $('replay-marks').children.length===2 &&
+      const heard=r.recent;
+      checks.patrol=heard?.kind==='notice' && heard.action==='heard' && heard.cue==='shot' &&
+        $('replay-detail').textContent.includes(g.translate('cue.shot')) &&
+        !!$('replay-marks').querySelector('.heard.current') && !t.contact && $('replay-contact').hidden;
+      r.toggleRival();r.update(performance.now(),'low');
+      checks.observer=world.following && r.rival===heard && r.orbit.shooter===heard.observer;
+      r.toggleRival();r.jump(1);r.update(performance.now(),'low');
+      checks.marker=r.points.length===3 && r.recent.kind==='hit' && !r.playing && world.tape===clip && r.audio.tape===clip &&
+        +$('replay-scrub').max===clip.duration && $('replay-marks').children.length===3 &&
         $('replay-event').textContent.includes(target.name) && Math.cos(world.camera.rotation.y-earlier)>.996;
       checks.window=clip.duration>=4 && clip.duration<=7.75 && clip.end<t.startTime && clip.kills===1 &&
         clip.sounds.some(e=>e.kind==='shot') && t.sounds.every(e=>e.time>clip.end);
@@ -920,7 +1057,7 @@ export async function checkReplayHighlights(page) {
       r.seek(2.75); r.update(performance.now(),'low');
       checks.end=r.track===t && r.world===world && world.tape===t && r.audio.tape===t &&
         +$('replay-scrub').max===12 && Math.cos(world.camera.rotation.y-p.yaw)>.999 &&
-        $('replay-marks').children.length===(quiet?0:2);
+        $('replay-marks').children.length===(quiet?0:2) && $('replay-rival').hidden===quiet;
       checks.supplies=world.supplies!==g.loot.models && world.supplies.assets===g.loot.models.assets &&
         world.onField.length===1 && world.onField[0]===g.loot.items[0];
       checks.casingsExpired=!world.brass.mesh.visible && !world.brass.mesh.count;
@@ -939,7 +1076,7 @@ export async function checkReplayHighlights(page) {
       checks.quietEnding=!world.shot && !r.orbit.inspect && r.shotButton.hidden &&
         r.points.length===(quiet?0:1) && document.activeElement!==r.shotButton;
       select(true);r.update(performance.now(),'low');
-      checks.returnToClip=!r.orbit.inspect && !r.shotButton.hidden && r.points.length===2;
+      checks.returnToClip=!r.orbit.inspect && !r.shotButton.hidden && r.points.length===3;
       r.close();
       checks.stable=r.audio.tape===t && r.track===t && !r.world && g.map.scene.parent===g.scene &&
         !r.audio.channel && t.end===end && JSON.stringify(g.stats)===stats && p.body.pos.equals(position) && saved===inventory();

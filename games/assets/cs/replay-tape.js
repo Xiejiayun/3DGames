@@ -4,6 +4,7 @@ import { replayGrips, replayReloads } from './replay-grip.js';
 import { HitSamples, replayHits } from './replay-hits.js';
 import { watchFeet, recordFeet, replayFeet } from './replay-feet.js';
 import { recordAllies } from './replay-team.js';
+import { PatrolNotes } from './replay-patrol.js';
 import { displayedHealth } from './vitals.js';
 import { RANGE } from './range-rules.js';
 import { BEACONS, SIGNAL } from './signal-rules.js';
@@ -35,7 +36,7 @@ export function nearestShooter(track,time,preferred=null) {
 export function reviewTargets(tape,key) {
   const targets=new Map();
   if(tape.recording || tape.duration<.5) return targets;
-  for(const track of [tape.highlight,tape]) {
+  for(const track of [tape.contact,tape.highlight,tape]) {
     if(!track) continue;
     for(const event of track.events) {
       const id=event[key];
@@ -122,7 +123,7 @@ function pose(node,a,b,t,i) {
   s.x=a[i+7]+(b[i+7]-a[i+7])*t; s.y=a[i+8]+(b[i+8]-a[i+8])*t; s.z=a[i+9]+(b[i+9]-a[i+9])*t;
 }
 
-// Both timelines sample the same transforms, events and sound cues. Keep
+// All timelines sample the same transforms, events and sound cues. Keep
 // slot numbers aligned so recording can reuse everything except pinned poses.
 class ReplayTrack {
   constructor(span=seconds,extra=0) {
@@ -199,7 +200,8 @@ class ReplayTrack {
   }
 }
 
-// Combat retains the last twelve seconds and one earlier fight.
+// Combat retains the last twelve seconds, a highlight and, for patrol
+// modes, the first contact if neither of those clips contains it.
 // Practice retains a single timed run. Its best burst shares the same poses.
 export class ReplayTape extends ReplayTrack {
   constructor() {
@@ -220,6 +222,7 @@ export class ReplayTape extends ReplayTrack {
     this.life=0;
     this.highlight=null;
     this.candidate=null;
+    this.patrol=this.contact=null;
     this.events=[];
     this.sounds=[];
     this.surfaces=surfaceHistory();
@@ -242,6 +245,7 @@ export class ReplayTape extends ReplayTrack {
   start(g) {
     this.clear();
     this.recording=true;
+    if(g.rescueMode || g.mode==='classic') this.patrol=new PatrolNotes();
     this.practice=g.rangeMode ? g.range.round : null;
     // A final training throw can still be in the hand at 30 s. Keep the
     // wind-up, entire fuse and scoring cue without evicting the first one.
@@ -363,6 +367,40 @@ export class ReplayTape extends ReplayTrack {
     if(drop) drop.end=time;
   }
 
+  // A saved clip borrows the ring slots. Subsequent recordings replace
+  // those slots on write, so all clips can share the same pose storage.
+  clip(from,until) {
+    const clip=new ReplayTrack(this.span,this.extra);
+    clip.poses=this.poses;
+    for(let i=0;i<this.count;i++) {
+      const frame=this.at(i);
+      if(frame.time<from) continue;
+      if(frame.time>until) break;
+      const slot=this.index(i);
+      clip.frames[slot]=frame;
+      clip.head=(slot+1)%this.capacity;
+      clip.count++;
+    }
+    const inRange=e=>e.time>=clip.startTime && e.time<=clip.end;
+    clip.events=this.events.filter(inRange);
+    clip.sounds=this.sounds.filter(inRange);
+    for(const kind of Object.keys(clip.surfaces))
+      clip.surfaces[kind]=this.surfaces[kind].filter(mark=>mark.time<=clip.end);
+    return clip;
+  }
+
+  preserveContact(time,final) {
+    const first=this.patrol.first;
+    if(first==null) return;
+    // Save at most one approach, after its aftermath is in the buffer.
+    if(!this.contact && time>=first+3.25) this.contact=this.clip(first-2,first+3.25);
+    if(!final) return;
+    const alreadyShown=this.startTime<=first || this.highlight &&
+      this.highlight.startTime<=first && this.highlight.end>=first;
+    if(alreadyShown || !this.contact?.events.some(e=>e.kind==='notice' && e.time===first))
+      this.contact=null;
+  }
+
   // Consider the encounter just before its approach would fall out of
   // the ring. This gives us the full burst and the aftermath, without
   // copying a model on every hit. Only the player's own hits qualify.
@@ -388,24 +426,8 @@ export class ReplayTape extends ReplayTrack {
       const best=this.candidate || this.highlight;
       if(best && (kills<best.kills || (kills===best.kills && damage<=best.damage))) continue;
 
-      const clip=new ReplayTrack(this.span,this.extra);
-      clip.poses=this.poses;
-      const from=Math.min(first.time-lead,first.windup??Infinity), until=last+tail;
-      for(let i=0;i<this.count;i++) {
-        const frame=this.at(i);
-        if(frame.time<from) continue;
-        if(frame.time>until) break;
-        const slot=this.index(i);
-        clip.frames[slot]=frame;
-        clip.head=(slot+1)%this.capacity;
-        clip.count++;
-      }
+      const clip=this.clip(Math.min(first.time-lead,first.windup??Infinity),last+tail);
       if(clip.duration<.5 || clip.startTime>first.time || clip.end<last) continue;
-      const inRange=e=>e.time>=clip.startTime && e.time<=clip.end;
-      clip.events=this.events.filter(inRange);
-      clip.sounds=this.sounds.filter(inRange);
-      for(const kind of Object.keys(clip.surfaces))
-        clip.surfaces[kind]=this.surfaces[kind].filter(mark=>mark.time<=clip.end);
       this.candidate=Object.assign(clip,{kills,damage,first:first.time});
     }
   }
@@ -464,11 +486,13 @@ export class ReplayTape extends ReplayTrack {
     if(!this.recording) return;
     if(this.practice && !this.practice.started && !final) return;
     const time=this.practice?.elapsed ?? g.time, shot=this.shotAt===g.time;
+    const notice=this.patrol?.sample(time,g.enemies.list,g.player);
+    if(notice) this.event(time,'notice',notice);
     // Capture a patrol drawing a grenade, or abandoning it to dodge,
     // on the actual step. Pin the start, contact and end of a cut too.
     const slash=g.weapons.slashT>=0 ? (g.weapons.slashHit ? 2 : 1) : 0;
     const confirmation=g.ui?.confirmation;
-    let pin=slash!==this.slash || shot || confirmation?.time===time || this.practice?.last?.at===time ||
+    let pin=!!notice || slash!==this.slash || shot || confirmation?.time===time || this.practice?.last?.at===time ||
       this.reloadAt===g.time || !!g.weapons.cases?.ejected || g.grenades.list.some(gr=>!gr.flight.saved);
     this.slash=slash;
     let cuts=null;
@@ -488,6 +512,16 @@ export class ReplayTape extends ReplayTrack {
       pin=true;
     }
     const prev=this.count ? this.at(this.count-1) : null;
+    // A chain reaction can light or shorten a fuse just before another
+    // protected pose. Keep that first warning if the deadline moved up.
+    if(prev && !pin) for(const d of g.map.drums) {
+      if(d.done || !(d.fuse>0)) continue;
+      const old=prev.burning?.find(source=>source.i===d.i);
+      if(!old || time+d.fuse<prev.time+old.fuse-1e-7) {
+        pin=true;
+        break;
+      }
+    }
     const life=g.signalMode ? g.signal.deaths : 0;
     const lowRoof=g.player.headroom?.kneel>0 || !!g.player.headroom?.tight;
     if(prev && (prev.alive!==g.player.alive || prev.life!==life)) {
@@ -517,7 +551,8 @@ export class ReplayTape extends ReplayTrack {
     // Replace a protected slot only when the regular recording wraps.
     // No synchronous deep copy or per-frame allocation on the common path.
     let frame=this.frames[slot];
-    if(!frame || frame===this.highlight?.frames[slot] || frame===this.candidate?.frames[slot]) {
+    if(!frame || frame===this.highlight?.frames[slot] || frame===this.candidate?.frames[slot] ||
+        frame===this.contact?.frames[slot]) {
       frame=this.frames[slot]={};
     }
     if(slot===this.head) {
@@ -622,6 +657,7 @@ export class ReplayTape extends ReplayTrack {
       this.preserveExchange(time,true);
       if(this.candidate?.duration<this.duration-.5) this.highlight=this.candidate;
     }
+    if(this.patrol) this.preserveContact(time,final);
     if(final) {
       this.candidate=null;
       this.exchanges.length=0;

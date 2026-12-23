@@ -1008,6 +1008,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
       <section id="replay-clips" role="group" hidden>
         <button type="button" id="replay-end" data-i18n="review.end" aria-pressed="true">Last 12 s</button>
         <button type="button" id="replay-highlight" data-i18n="review.highlight" aria-pressed="false">Highlight</button>
+        <button type="button" id="replay-contact" data-i18n="review.contact" aria-pressed="false" hidden>Contact</button>
         <span id="replay-swap" aria-hidden="true">H</span>
       </section>
       <button type="button" id="replay-ally" aria-pressed="false" aria-keyshortcuts="Q" hidden>
@@ -1020,7 +1021,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
         <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
           <circle cx="10" cy="10" r="7"/><path d="M1 10h5m8 0h5M10 1v5m0 8v5"/>
         </svg>
-        <span data-i18n="review.rival">Attacker</span>
+        <span data-i18n="review.rival">Opponent</span>
       </button>
       <button type="button" id="replay-flight" aria-pressed="false" aria-keyshortcuts="G" hidden>
         <svg width="23" height="20" viewBox="0 0 24 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
@@ -2634,7 +2635,13 @@ const I18N = {
     'review.title': 'Combat replay', 'review.play': 'Play', 'review.pause': 'Pause', 'review.back': 'Results',
     'review.clips': 'Replay segment', 'review.end': 'Last 12 s', 'review.highlight': 'Highlight',
     'review.slow': 'Half speed', 'review.seek': 'Replay position',
-    'review.rival': 'Attacker', 'review.rivalHint': 'Follow the shooter of the nearest hit', 'review.self': 'Your view',
+    'review.rival': 'Opponent', 'review.rivalHint': 'Follow a marked patrol or the shooter of the nearest hit', 'review.self': 'Your view',
+    'review.contact': 'Contact', 'review.contactHint': 'First patrol contact',
+    'review.heard': '{name} heard a noise', 'review.search': '{name} began searching', 'review.spotted': '{name} spotted you',
+    'review.witness': '{name} saw a teammate fall',
+    'cue.step': 'Footsteps', 'cue.sprint': 'Running', 'cue.metal': 'Metal footsteps', 'cue.rush': 'Running on metal',
+    'cue.jump': 'Jump', 'cue.thud': 'Landing', 'cue.click': 'Reload', 'cue.clink': 'Grenade bounce',
+    'cue.shot': 'Gunfire', 'cue.blast': 'Blast', 'cue.standing': 'Standing', 'cue.crouched': 'Crouched', 'cue.airborne': 'Airborne',
     'review.follow': 'Follow', 'review.orbit': 'Drag to orbit · Double-tap to reset', 'review.tight': 'Close to cover · Drag to rotate',
     'review.prev': 'Previous event', 'review.next': 'Next event',
     'review.flight': 'Throws', 'review.flyHint': 'Follow a grenade or smoke canister',
@@ -3067,7 +3074,13 @@ const I18N = {
     'review.title': '交火回放', 'review.play': '播放', 'review.pause': '暂停', 'review.back': '返回结算',
     'review.clips': '回放片段', 'review.end': '最后 12 秒', 'review.highlight': '关键交火',
     'review.slow': '半速播放', 'review.seek': '回放进度',
-    'review.rival': '对手视角', 'review.rivalHint': '跟随离当前时刻最近一次开枪击中你的对手', 'review.self': '你的视角',
+    'review.rival': '对手视角', 'review.rivalHint': '跟随警觉标记中的巡逻员，或最近一次开枪击中你的对手', 'review.self': '你的视角',
+    'review.contact': '初次接触', 'review.contactHint': '第一次引起巡逻员注意',
+    'review.heard': '{name} 听见动静', 'review.search': '{name} 开始搜索', 'review.spotted': '{name} 看见你',
+    'review.witness': '{name} 看见队友倒下',
+    'cue.step': '脚步声', 'cue.sprint': '冲刺声', 'cue.metal': '金属脚步声', 'cue.rush': '金属面冲刺',
+    'cue.jump': '起跳声', 'cue.thud': '落地声', 'cue.click': '换弹声', 'cue.clink': '投掷物碰撞声',
+    'cue.shot': '枪声', 'cue.blast': '爆炸声', 'cue.standing': '站立', 'cue.crouched': '蹲姿', 'cue.airborne': '腾空',
     'review.follow': '跟随视角', 'review.orbit': '拖动旋转 · 双击复位', 'review.tight': '贴近掩体 · 拖动换角度',
     'review.prev': '上一个标记', 'review.next': '下一个标记',
     'review.flight': '投掷视角', 'review.flyHint': '跟随手雷或烟雾弹查看落点',
@@ -5727,17 +5740,23 @@ class MapBuilder {
   }
   tick(dt) {
     const fx = this.game.fx;
+    // Advance every existing fuse before the blasts ignite any neighbours.
+    // Leave an expiring fuse armed until its turn so another simultaneous
+    // explosion cannot light it twice or change who started the fire.
+    let due=null;
     for (const d of this.drums) {
       if (d.done || d.fuse <= 0) continue;
-      d.fuse -= dt; d.fxT -= dt;
+      if(d.fuse<=dt+1e-9) (due??=[]).push(d);
+      else d.fuse-=dt;
+      d.fxT -= dt;
       if (d.fxT <= 0) {
         d.fxT = 0.045;
         fx.puff({ x: d.x + rand(-0.12, 0.12), y: 0.95, z: d.z + rand(-0.12, 0.12), vy: rand(1.6, 3.2), life: rand(0.25, 0.45), s0: 0.3, s1: rand(0.7, 1.1),
           a: 0.9, add: true, flame: true, color: Math.random() < 0.5 ? 0xff8a2a : 0xffc04a, drag: 1, fin: 0.05, fout: 0.5 });
         if (Math.random() < 0.3) fx.spark(d.x, 1.0, d.z, rand(-2, 2), rand(2, 5), rand(-2, 2), rand(0.3, 0.6), 1, 0.7, 0.3, 9);
       }
-      if (d.fuse <= 0) this.explodeDrum(d);
     }
+    if(due) for(const d of due) this.explodeDrum(d);
   }
   resetProps() {
     for (const d of this.barrels) { d.hp = 60; d.fuse = 0; d.fxT = 0; d.done = false; d.foe = null; d.col.maxY = 0.9; }
@@ -6488,13 +6507,14 @@ class Player {
       // A shorter stride gives more contacts per metre. Keep the patrol's
       // suspicion per metre comparable while letting it hear each boot.
       const weight=stepLength(this.speed)/(this.sprinting?2.5:2.05);
-      this.noise(stepRadius(mat,this.sprinting),'step',step.point,weight);
+      const cue=mat==='metal' ? this.sprinting?'rush':'metal' : this.sprinting?'sprint':'step';
+      this.noise(stepRadius(mat,this.sprinting),'step',step.point,weight,cue);
     }
   }
-  noise(radius, kind, source=this.body.pos, weight=1) {
+  noise(radius, kind, source=this.body.pos, weight=1, cue=kind) {
     const g = this.game;
     this.meter.note(g.time,radius);
-    g.enemies.hearNoise(source,radius,kind,weight);
+    g.enemies.hearNoise(source,radius,kind,weight,cue);
   }
   noiseLevel() { return this.meter.level(this.game.time); }
 
@@ -6566,7 +6586,8 @@ class Player {
     if (inp.jumpBuf > 0 && this.coyote > 0) {
       if (!this.crouching || this.stand()) {
         b.vel.y = P.jumpV; b.onGround = false; this.coyote = 0; inp.jumpBuf = 0;
-        g.sound.footstep({ mat: g.map.footMaterial(b), k: 0.75 }); this.noise(CFG.noise.jump, 'step');
+        g.sound.footstep({ mat: g.map.footMaterial(b), k: 0.75 });
+        this.noise(CFG.noise.jump,'step',b.pos,1,'jump');
       }
     }
 
@@ -7845,7 +7866,7 @@ class Enemy {
     }
   }
 
-  hear(x, y, z, loud, kind, weight=1) {
+  hear(x, y, z, loud, kind, weight=1, cue=kind) {
     if (this.sees || (this.state === 'evade' && kind !== 'blast')) return;
     // The bang can prompt a search but does not supersede a fresh sighting.
     if (kind === 'blast' && this.hasLast && this.lostT < 6) return;
@@ -7857,6 +7878,8 @@ class Enemy {
       }
       return;
     }
+    const tape=this.game.replay.tape;
+    if(tape.recording) tape.patrol?.listen(this,x,y,z,loud,cue);
     if (kind === 'shot' || kind === 'blast') {
       this.alerted = true; this.last.set(x, y, z); this.hasLast = true; this.lostT = Math.min(this.lostT, 2);
       A.say(this, 'c.shots'); return;
@@ -8666,14 +8689,14 @@ class EnemyAI {
     return this._hit;
   }
 
-  hearNoise(pos, radius, kind = 'step', weight=1) {
+  hearNoise(pos, radius, kind = 'step', weight=1, cue=kind) {
     if (this.game.signalMode) return this.game.signal.squad.hear('home',pos,radius,kind);
     const range=radius*this.tune.hear;
     for (const e of this.list) {
       if (!e.alive || e.sees) continue;
       const height=kind==='step'||kind==='thud' ? 1.5-e.kneelK*.4 : 1.6;
       const heard=this.hearing.audibility(this.game.world,e.body.pos,height,pos,range,kind);
-      if(heard>=0) e.hear(pos.x,pos.y,pos.z,heard,kind,weight);
+      if(heard>=0) e.hear(pos.x,pos.y,pos.z,heard,kind,weight,cue);
     }
   }
   hearShot(pos, radius) { this.hearNoise(pos, radius, 'shot'); }
@@ -8693,6 +8716,8 @@ class EnemyAI {
       if (d > 26 || d < 0.01) continue;
       if ((dx * -Math.sin(e.yaw) + dz * -Math.cos(e.yaw)) / d < 0.25) continue;
       if (!clearView(this.game, p.x, p.y + 1.62 - e.kneelK * .42, p.z, v.x, v.y + .9, v.z)) continue;
+      const tape=this.game.replay.tape;
+      if(tape.recording) tape.patrol?.witness(e,victim);
       e.alerted = true; e.last.copy(v); e.hasLast = true; e.lostT = Math.min(e.lostT, 2.5); this.say(e, 'c.down', true);
     }
   }

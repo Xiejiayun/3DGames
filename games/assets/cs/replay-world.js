@@ -10,6 +10,7 @@ import { grenadeBlink } from './grenade-flight.js';
 import { clearLights, lightBlast, lightMuzzle, MUZZLE_TIME, PLAYER_FLASH_TIME, playerFlash, transmission } from './combat-lights.js';
 import { riseFrom } from './particles.js';
 import { CaseReplay } from './cases.js';
+import { allyScale, sizeBeacon } from './signal-field.js';
 
 const axis=new T.Vector3(0,0,1), delta=new T.Vector3();
 const origin=new T.Vector3();
@@ -71,7 +72,10 @@ export class ReplayWorld {
       if(i===0) this.camera=root;
       else if(i===1) view.add(root);
       else world.add(root);
-      if(i>=2 && i<2+actors) this.actors.push(root);
+      if(i>=2 && i<2+actors) {
+        if(i>=2+game.enemies.list.length) root.userData.replayAlly=true;
+        this.actors.push(root);
+      }
       if(src===tape.hero) {
         this.hero=root;
         this.actors.push(root);
@@ -106,6 +110,14 @@ export class ReplayWorld {
           if(field && original.material===field.glow) this.glow=node.material;
         }
       });
+    }
+    if(field) {
+      const copy=node=>this.targets[tape.nodes.indexOf(node)];
+      this.letters=field.letters.map(copy);
+      this.squad=game.signal.squad.actors.map((actor,i)=>({
+        body:copy(actor.group),shield:copy(field.shields[i]),
+        badge:actor.team==='home' ? copy(field.allies[actor.slot-1]) : null,
+      }));
     }
     if(game.rangeMode) {
       this.plates=game.range.field.paint.copyTo(tape.nodes,this.targets);
@@ -340,13 +352,30 @@ export class ReplayWorld {
     }
   }
 
-  // At release the camera sits behind the thrower. Hide a replay
-  // body only if it blocks the line between the lens and the canister.
-  hideObstructions() {
+  // Size markers for the current lens. A teammate far from the original
+  // player can be directly under a shoulder or flight camera.
+  squadMarkers(subject) {
+    const eye=this.view.position;
+    for(const tag of this.letters) if(tag.visible) sizeBeacon(tag,eye.distanceTo(tag.parent.position));
+    for(const {body,badge,shield} of this.squad) {
+      if(badge?.visible) {
+        const distance=eye.distanceTo(body.position);
+        badge.visible=body.visible && body!==subject && distance>1;
+        badge.scale.setScalar(allyScale(distance));
+      }
+      if(shield.visible) {
+        const p=shield.position;
+        shield.visible=body.visible && (Math.abs(p.y-eye.y)>1.05 || Math.hypot(p.x-eye.x,p.z-eye.z)>.65);
+      }
+    }
+  }
+
+  // Hide bodies between the camera and its subject.
+  hideObstructions(subject=null) {
     const eye=this.view.position,p=this.chase.anchor;
     const x=p.x-eye.x,z=p.z-eye.z,span=Math.max(1e-8,x*x+z*z);
     for(const actor of this.actors) {
-      if(!actor.visible) continue;
+      if(actor===subject || !actor.visible) continue;
       const at=actor.getWorldPosition(origin);
       const dx=at.x-eye.x,dz=at.z-eye.z;
       const t=T.MathUtils.clamp((dx*x+dz*z)/span,0,1);
@@ -364,15 +393,19 @@ export class ReplayWorld {
     camera.fov=T.MathUtils.lerp(a.fov,b.fov,t);
     camera.updateProjectionMatrix();
     const foe=orbit?.enabled && orbit.shooter>=0 ? this.actors[orbit.shooter] : null;
+    const nearHero=foe?.userData.replayAlly && !foe.visible;
+    if(nearHero) foe.visible=true;
     this.projectile=orbit?.throws?.at(time);
     if(this.projectile) this.view=this.chase.projectile(camera,frame,{...orbit,projectile:this.projectile});
     else if(orbit?.throws) this.view=camera;
     else if(foe) this.view=this.chase.shoulder(camera,foe,frame,orbit);
     else this.view=orbit?.enabled ? this.chase.follow(camera,this.hero,frame,orbit) : camera;
     this.following=this.view!==camera;
+    if(nearHero && !this.following) foe.visible=false;
     this.hero.visible=this.following;
     // All actor transforms (including visibility) are restored on each sample.
     if(foe && this.following && this.chase.atEye) foe.visible=false;
+    if(foe && this.following) this.hideObstructions(foe);
     if(this.projectile && this.following) {
       this.hideObstructions();
       if(!this.trace) {
@@ -391,6 +424,7 @@ export class ReplayWorld {
     for(const trail of this.trails) trail.visible=false;
     for(const color of this.colors) color.setHex(a.color);
     for(let i=0;i<this.fades.length;i++) this.fades[i].opacity=a.fades[i];
+    if(this.following && this.squad) this.squadMarkers(foe);
     if(this.glow && g.reduceMotion.matches && a.score.owner==='contested') this.glow.opacity=.7;
     if(a.drums!==this.drums) g.map.paintDrums(this.drums=a.drums);
     g.map.animateAt(frame.clock,this.view,this.collision,quality);

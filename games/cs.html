@@ -976,7 +976,18 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
         <button type="button" id="replay-highlight" data-i18n="review.highlight" aria-pressed="false">Highlight</button>
         <span id="replay-swap" aria-hidden="true">H</span>
       </section>
-      <button type="button" id="replay-rival" data-i18n="review.rival" aria-pressed="false" aria-keyshortcuts="R" hidden>Attacker</button>
+      <button type="button" id="replay-ally" aria-pressed="false" aria-keyshortcuts="Q" hidden>
+        <svg width="22" height="19" viewBox="0 0 22 19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+          <circle cx="8" cy="5" r="3.5"/><path d="M1 17v-1c0-7 14-7 14 0v1M15 2a3.5 3.5 0 0 1 0 6.8M17 11.5c3 1 4 2.5 4 5.5"/>
+        </svg>
+        <span data-i18n="review.ally">Squad</span><b hidden></b><kbd></kbd>
+      </button>
+      <button type="button" id="replay-rival" aria-pressed="false" aria-keyshortcuts="R" hidden>
+        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+          <circle cx="10" cy="10" r="7"/><path d="M1 10h5m8 0h5M10 1v5m0 8v5"/>
+        </svg>
+        <span data-i18n="review.rival">Attacker</span>
+      </button>
       <button type="button" id="replay-flight" aria-pressed="false" aria-keyshortcuts="G" hidden>
         <svg width="23" height="20" viewBox="0 0 24 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
           <path d="M2 15 Q8 -5 15 11 L18 8" stroke-dasharray="1.5 3"/>
@@ -2218,7 +2229,7 @@ const I18N = {
     'combat.legend': 'HP lost after armor · × hits', 'combat.partial': 'HP × hits · Earlier records unavailable',
     'combat.jump': 'Review the latest recorded hit · {name}',
     'board.squad': 'Player', 'board.kills': 'Kills', 'board.assists': 'Ast', 'board.deaths': 'Deaths', 'board.held': 'Held',
-    'board.review': 'Select a highlighted rival to replay your last recorded exchange.',
+    'board.review': 'Choose a teammate to follow or a rival to review your exchange.',
     'board.home': 'Your squad', 'board.away': 'Rivals',
     'board.hp': '{n} HP', 'board.shield': 'Shield', 'board.here': 'At {tag}', 'board.back': 'Back in {n}s',
     'signal.dials': 'The rings above the radar show your teammates’ health or how soon they return.',
@@ -2494,6 +2505,9 @@ const I18N = {
     'review.follow': 'Follow', 'review.orbit': 'Drag to orbit · Double-tap to reset', 'review.tight': 'Close to cover · Drag to rotate',
     'review.prev': 'Previous event', 'review.next': 'Next event',
     'review.flight': 'Throws', 'review.flyHint': 'Follow a grenade or smoke canister',
+    'review.ally': 'Squad', 'review.watchAlly': 'Follow teammate {n} · {name}',
+    'review.allyHint': 'Switch between teammates 1 and 2 and your view',
+    'review.screen': 'Smoke thrown', 'review.arrive': 'Entered {tag}', 'review.backIn': 'Back in play',
     'review.bounces': 'Bounces ×{n} · {time}s',
     'review.prevThrow': 'Previous throw', 'review.nextThrow': 'Next throw',
     'review.linked': 'Relay online', 'review.joined': 'Passengers joined · {n}/{total}',
@@ -2592,7 +2606,7 @@ const I18N = {
     'combat.legend': '护甲减伤后实际扣除的 HP · × 次数', 'combat.partial': 'HP × 次数 · 缺少早期记录',
     'combat.jump': '回看最近有记录的交手 · {name}',
     'board.squad': '队员', 'board.kills': '击倒', 'board.assists': '助攻', 'board.deaths': '阵亡', 'board.held': '守点',
-    'board.review': '选择带播放标记的对手，回看最近一次有录像的交手。',
+    'board.review': '选队友查看他的视角，选对手回看你们的交火。',
     'board.home': '我方', 'board.away': '对方',
     'board.hp': '{n} 生命', 'board.shield': '保护中', 'board.here': '在 {tag} 点', 'board.back': '{n} 秒后返场',
     'signal.dials': '雷达上方的圆环显示队友生命值。队友倒下后，编号会变成返场倒计时。',
@@ -2868,6 +2882,9 @@ const I18N = {
     'review.follow': '跟随视角', 'review.orbit': '拖动旋转 · 双击复位', 'review.tight': '贴近掩体 · 拖动换角度',
     'review.prev': '上一个标记', 'review.next': '下一个标记',
     'review.flight': '投掷视角', 'review.flyHint': '跟随手雷或烟雾弹查看落点',
+    'review.ally': '队友视角', 'review.watchAlly': '跟随 {n} 号队友 · {name}',
+    'review.allyHint': '依次切换至 1 号、2 号队友和自己的视角',
+    'review.screen': '投出掩护烟雾弹', 'review.arrive': '进入 {tag} 点', 'review.backIn': '已返场',
     'review.bounces': '反弹 {n} 次 · {time} 秒',
     'review.prevThrow': '上一次投掷', 'review.nextThrow': '下一次投掷',
     'review.linked': '中继已恢复', 'review.joined': '已接应 {n}/{total} 人',
@@ -8078,7 +8095,7 @@ class Enemy {
         name:this.name,opponent:this.idx,value:Math.round(lost),through:!!info.through,
       });
     }
-    if (g.signalMode) g.signal.board.hit(this,info.by,lost,g.signal.round.elapsed,info.self);
+    if (g.signalMode) g.signal.hit(this,info,lost);
     this.hp -= amount; this.sinceHit = 0; this.regen=false; this.flinch = Math.min(1, this.flinch + 0.55);
     if (mine) this.hpShow = 3.2;
     if (g.signalMode) {

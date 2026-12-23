@@ -36,6 +36,7 @@ import { clearLights, lightBlast, lightMuzzle } from '../games/assets/cs/combat-
 import { recentDamage } from '../games/assets/cs/damage-cues.js';
 import { displayedHealth, recover, recoverActor } from '../games/assets/cs/vitals.js';
 import { ReplayTape, reviewTargets, nearestShooter } from '../games/assets/cs/replay-tape.js';
+import { allyTarget, allyVitals, bookmark, recordAllies } from '../games/assets/cs/replay-team.js';
 import { replayGrips } from '../games/assets/cs/replay-grip.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
 import { passingPoint, tracerHead } from '../games/assets/cs/replay-tracer.js';
@@ -3497,6 +3498,75 @@ test('a flight camera keeps the projectile centred in both directions below a ca
     const positions=Array.from({length:361},(_,i)=>sample(i/120));
     for(let i=360;i>=0;i--) assert.ok(positions[i].distanceTo(sample(i/120))<1e-6);
   }
+});
+
+test('ally reviews isolate blue slots, share the score flags and prefer retained contributions',()=>{
+  const cue=(time,ally,action)=>({time,ally,kind:'ally',action});
+  const shot=cue(2,1,'hit'), last=cue(56,2,'screen');
+  const damage={kind:'hurt',opponent:1,shooter:1,time:56};
+  const flag={kind:'objective',time:56};
+  const highlight={startTime:1,end:5,events:[cue(.2,2,'kill'),shot,cue(5.1,1,'arrive')]};
+  const tape={highlight,startTime:50,end:62,duration:12,
+    events:[cue(49.9,1,'kill'),damage,last,flag,cue(57,1,'hurt'),cue(58,2,'back')]};
+  assert.equal(allyTarget(tape,1).track,highlight);
+  assert.equal(allyTarget(tape,1).event,shot);
+  assert.equal(allyTarget(tape,2).event,last);
+  assert.equal(allyTarget({...tape,recording:true},1),null);
+  assert.equal(allyTarget({...tape,duration:.4},1),null);
+  const quiet={events:[],startTime:1,end:6,duration:5};
+  assert.deepEqual(allyTarget(quiet,2),{track:quiet,ally:2});
+  for(const [slot,kinds] of [[0,['hurt','objective']],[1,['objective','hurt']],[2,['screen','objective','back']]]) {
+    const owned=tape.events.slice(1).map(event=>bookmark(event,slot)).filter(Boolean);
+    assert.deepEqual(owned,kinds);
+  }
+  assert.deepEqual([...reviewTargets(tape,'opponent').keys()],[1]);
+});
+
+test('ally markers track grounded entry, protection, return, and wounds before the next pose',()=>{
+  const tape=new ReplayTape(),point=new Vector3(2,0,5);
+  const ally={body:{pos:point.clone(),onGround:true},hp:71.1,alive:true,shield:.3,respawn:0,yaw:.7};
+  const m={allies:[ally],point,round:{leg:0}};
+  tape.recording=true;
+  let frame;
+  const step=time=>{
+    const prev=frame;
+    frame={time};
+    recordAllies(tape,m,frame,prev);
+    return frame.allies[0];
+  };
+  const tr=(key,params)=>params?String(params.n):key;
+  const first=step(0);
+  assert.equal(allyVitals(first,0,null,tr),'board.shield · 72 HP');
+  assert.equal(allyVitals(first,.3,{hp:18},tr),'18 HP');
+  ally.shield=0;ally.body.onGround=false;
+  assert.equal(step(.4).here,'');
+  ally.body.onGround=true;
+  assert.equal(step(.5).here,'A');
+  assert.equal(frame.pinned,true);
+  step(.55);
+  ally.alive=false;ally.respawn=3;
+  const down=step(.6);
+  assert.equal(allyVitals(down,.99,null,tr),'3');
+  assert.equal(allyVitals(down,2.99999,null,tr),'1');
+  ally.alive=true;ally.respawn=0;ally.shield=2.4;
+  step(3.6);
+  assert.deepEqual(tape.events.map(e=>[e.ally,e.action,e.time]),[[1,'arrive',.5],[1,'back',3.6]]);
+  assert.equal(down.hp,0);
+  assert.equal(first.hp,72);
+});
+
+test('a fallen teammate keeps the same heading without moving towards the coming respawn',()=>{
+  const world=new PhysicsWorld(),chase=new ReplayCamera({world,drums:[]});
+  const camera=new PerspectiveCamera(75,16/9),actor=new Object3D();
+  const a={time:5,sights:[0,0],drums:0,allies:[{back:1,yaw:.4}]};
+  const b={time:5.05,sights:[1.45,-.5]},orbit={shooter:0,ally:1,yaw:.3,pitch:0};
+  const follow=()=>chase.shoulder(camera,actor,{a,b,time:5.049,t:.98},orbit);
+  const position=follow().position.clone();
+  assert.equal(chase.anchor.y,.5);
+  actor.rotation.set(-1.4,-2,-.8);
+  assert.ok(follow().position.distanceTo(position)<1e-7);
+  orbit.ally=0;
+  assert.equal(follow(),camera);
 });
 
 test('attacker camera follows recorded aim, moves to eye level at a wall and skips missing actors',()=>{

@@ -5,11 +5,11 @@ import { ThrowTrack } from './replay-flight.js';
 import { DamageCues } from './damage-cues.js';
 import { BlastIndicators } from './blast-warnings.js';
 import { TINT, signalClock, signalControl } from './signal-field.js';
+import { allyVitals, bookmark } from './replay-team.js';
 
 const $=id=>document.getElementById(id);
 const label=t=>t.toFixed(1)+'s';
 const isContact=e=>e.kind==='hit' || e.kind==='kill' || e.kind==='hurt';
-const isBookmark=e=>isContact(e) || e.kind==='miss' || e.kind==='objective';
 
 export class RoundReplay {
   constructor(game) {
@@ -40,6 +40,8 @@ export class RoundReplay {
   setupView() {
     const panel=this.panel;
     this.orbit={yaw:0,pitch:0,enabled:false,shooter:-1};
+    this.allyButton=$('replay-ally');
+    this.allyButton.addEventListener('click',()=>this.cycleAlly());
     this.rivalButton=$('replay-rival');
     this.rivalButton.addEventListener('click',()=>this.toggleRival());
     this.flightButton=$('replay-flight');
@@ -84,9 +86,15 @@ export class RoundReplay {
     this.play(false);
   }
 
-  resetView() { this.view(true,this.rival,!!this.orbit.throws); }
+  resetView() { this.view(true,this.rival,!!this.orbit.throws,this.orbit.ally); }
 
-  toggleFollow() { this.view(!!this.rival || !!this.orbit.throws || !this.orbit.enabled); }
+  toggleFollow() { this.view(!!this.orbit.ally || !!this.rival || !!this.orbit.throws || !this.orbit.enabled); }
+
+  cycleAlly() {
+    if(!this.world || !this.game.signalMode) return;
+    const next=(this.orbit.ally+1)%(this.game.signal.allies.length+1);
+    this.view(!!next,null,false,next);
+  }
 
   toggleFlight() {
     if(this.orbit.throws) return this.view(false);
@@ -121,15 +129,25 @@ export class RoundReplay {
     this.view(true,hit);
   }
 
-  view(enabled,rival=null,flight=false) {
+  view(enabled,rival=null,flight=false,ally=0) {
     this.audio.cut();
     this.release();
     this.rival=rival;
-    Object.assign(this.orbit,{enabled,yaw:0,pitch:0,shooter:rival?.shooter??-1,throws:flight ? this.throws : null});
+    const changed=ally!==this.orbit.ally;
+    const shooter=ally ? this.game.enemies.list.length+ally-1 : rival?.shooter??-1;
+    Object.assign(this.orbit,{enabled,yaw:0,pitch:0,shooter,ally,throws:flight ? this.throws : null});
+    if(changed) {
+      this.allyButton.setAttribute('aria-pressed',String(!!ally));
+      const number=this.allyButton.querySelector('b');
+      number.hidden=!ally;
+      number.textContent=ally?String(ally):'';
+      this.allyLabel();
+      if(this.world && this.throws) this.timeline();
+    }
     if(!flight && this.throws) this.throws.picked=null;
     this.panel.classList.toggle('flight',flight);
     this.flightButton.setAttribute('aria-pressed',String(flight));
-    $('replay-view').setAttribute('aria-pressed',String(enabled && !rival && !flight));
+    $('replay-view').setAttribute('aria-pressed',String(enabled && !rival && !flight && !ally));
     this.jumpLabels();
     if(this.points) this.nav();
     this.rivalButton.setAttribute('aria-pressed',String(!!rival));
@@ -148,6 +166,8 @@ export class RoundReplay {
     if(!['dead','won'].includes(g.state) || g.contextLost || tape.duration<.5 || tape.recording) return;
     this.state=g.state;
     this.selected=target?.event;
+    this.rosterSlot=target?.ally;
+    this.allyButton.hidden=!g.signalMode;
     this.world=new ReplayWorld(g,tape);
     g.state='replay';
     g.ui.hide('end');
@@ -166,7 +186,8 @@ export class RoundReplay {
     const quiet=tape.highlight && !tape.events.some(e=>e.time>=tape.startTime &&
       (isContact(e) || (g.signalMode && e.kind==='objective')));
     this.selectTrack(target?.track || (quiet ? tape.highlight : tape));
-    if(target) this.seek(target.event.time-this.track.startTime);
+    if(this.rosterSlot) this.view(true,null,false,this.rosterSlot);
+    if(target?.event) this.seek(target.event.time-this.track.startTime);
     this.play(!target && !g.reduceMotion.matches);
     $('replay-play').focus({preventScroll:true});
   }
@@ -190,32 +211,38 @@ export class RoundReplay {
     $('replay-end').setAttribute('aria-pressed',String(!highlight));
     $('replay-highlight').setAttribute('aria-pressed',String(highlight));
     this.scrub.max=String(tape.duration);
-    const marks=$('replay-marks');
-    marks.replaceChildren();
-    this.points=[];
-    for(const event of tape.events) {
-      if(event.time<tape.startTime || !isBookmark(event)) continue;
-      const point=event.time-tape.startTime;
-      if(point!==this.points.at(-1)) this.points.push(point);
-      const mark=document.createElement('i');
-      mark.className=event.kind;
-      mark.style.left=(100*point/tape.duration)+'%';
-      marks.appendChild(mark);
-    }
     const throws=this.throws=new ThrowTrack(tape);
-    for(const item of throws.entries) {
-      const mark=item.mark=document.createElement('i');
-      mark.className='flight '+item.type;
-      mark.style.left=(100*(item.from-tape.startTime)/tape.duration)+'%';
-      marks.appendChild(mark);
-    }
+    this.timeline();
     this.flightButton.hidden=!throws.entries.length;
     if(this.orbit.throws) this.view(!!throws.entries.length,null,!!throws.entries.length);
     this.seek(this.positions[Number(highlight)]);
     const hit=this.attacker();
     this.rivalButton.hidden=!hit;
-    $('replay-tools').hidden=!hit && !throws.entries.length && !this.tape.highlight;
+    $('replay-tools').hidden=this.allyButton.hidden && !hit && !throws.entries.length && !this.tape.highlight;
     if(this.rival) this.view(!!hit,hit);
+  }
+
+  timeline() {
+    const tape=this.track;
+    const marks=$('replay-marks');
+    marks.replaceChildren();
+    this.points=[];
+    for(const event of tape.events) {
+      const kind=bookmark(event,this.orbit.ally);
+      if(event.time<tape.startTime || !kind) continue;
+      const point=event.time-tape.startTime;
+      if(point!==this.points.at(-1)) this.points.push(point);
+      const mark=document.createElement('i');
+      mark.className=kind;
+      mark.style.left=(100*point/tape.duration)+'%';
+      marks.appendChild(mark);
+    }
+    for(const item of this.throws.entries) {
+      const mark=item.mark=document.createElement('i');
+      mark.className='flight '+item.type;
+      mark.style.left=(100*(item.from-tape.startTime)/tape.duration)+'%';
+      marks.appendChild(mark);
+    }
   }
 
   close() {
@@ -239,10 +266,12 @@ export class RoundReplay {
     g.last=-1; g.dirty=true;
     g.ui.showEnd(g.state==='won');
     let button=$('btn-review');
-    if(this.selected) {
+    if(this.selected || this.rosterSlot) {
       g.ui.showBoard(true);
-      const selector=g.rangeMode ? '.shot-review' : '[data-opponent="'+this.selected.opponent+'"]';
+      const selector=g.rangeMode ? '.shot-review' : this.rosterSlot ? '[data-ally="'+this.rosterSlot+'"]' :
+        '[data-opponent="'+this.selected.opponent+'"]';
       this.selected=null;
+      this.rosterSlot=null;
       button=$('end-board').querySelector(selector) || $('btn-board');
     }
     if(g.input.pad.active) g.input.pad.menu.enter('result',button);
@@ -252,10 +281,21 @@ export class RoundReplay {
     }
   }
 
+  allyLabel() {
+    const g=this.game,slot=this.orbit.ally;
+    const key=g.input.pad.active?'L3':'Q';
+    const status=slot ? g.translate('review.watchAlly',{n:slot,name:g.signal.allies[slot-1].name})+'. ' : '';
+    this.allyButton.title=status+g.translate('review.allyHint')+' ('+key+')';
+    this.allyButton.setAttribute('aria-label',this.allyButton.title);
+    this.allyButton.querySelector('kbd').textContent=key;
+  }
+
   syncControls() {
     const g=this.game, tr=g.translate, pad=g.input.pad.active;
     $('replay-view').title=tr('review.follow')+(pad?'':' (V)');
     this.rivalButton.title=tr('review.rivalHint')+(pad?'':' (R)');
+    this.rivalButton.setAttribute('aria-label',this.rivalButton.title);
+    this.allyLabel();
     const shortcut=pad?'RT':'G';
     this.flightButton.title=tr('review.flyHint')+' ('+shortcut+')';
     this.flightButton.setAttribute('aria-label',this.flightButton.title);
@@ -329,6 +369,7 @@ export class RoundReplay {
     else if(code==='KeyV') { if(!e.repeat) this.toggleFollow(); }
     else if(code==='KeyR') { if(!e.repeat) this.toggleRival(); }
     else if(code==='KeyG') { if(!e.repeat) this.toggleFlight(); }
+    else if(code==='KeyQ' && this.game.signalMode) { if(!e.repeat) this.cycleAlly(); }
     else if(code==='ArrowUp' || code==='ArrowDown') this.jump(code==='ArrowUp'?-1:1);
     else if(code==='ArrowLeft' || code==='ArrowRight') this.seek(this.offset+(code==='ArrowLeft'?-1:1)*(e.shiftKey ? .05 : .5));
     else if(code==='Home') this.seek(0);
@@ -385,6 +426,12 @@ export class RoundReplay {
     let hint=this.orbit.enabled ? tr(follow?'review.orbit':'review.tight') :
       a.score ? g.zone(g.signal.beacons[a.score.leg]) : g.levelTitle;
     if(this.rival) hint=follow ? [this.rival.name,this.rival.weapon].filter(Boolean).join(' · ') : tr('review.self');
+    const slot=follow ? this.orbit.ally : 0,ally=a.allies?.[slot-1];
+    if(this.orbit.ally && !follow) hint=tr('review.self');
+    if(ally) {
+      hint=slot+' · '+g.signal.allies[slot-1].name;
+      status+=', '+hint;
+    }
     const shot=this.world.projectile;
     if(this.orbit.throws) {
       if(shot && follow) {
@@ -406,18 +453,21 @@ export class RoundReplay {
     const clock=label(this.offset)+' / '+label(this.track.duration);
     this.scrub.value=String(this.offset);
     $('replay-time').textContent=clock;
-    let recent=null,hp=null;
+    let recent=null,hp=null,wound=null;
     for(let i=this.track.events.length-1;i>=0;i--) {
       const e=this.track.events[i];
       if(e.time>time+1e-7) continue;
       if(e.time<this.track.startTime || time-e.time>1.15) break;
       if(e.kind==='hurt' && e.time>a.time && hp===null) hp=e.hp;
-      if((!recent && isBookmark(e)) || (e===this.selected && time-e.time<1e-6)) recent=e;
+      if(slot && e.ally===slot && e.action==='hurt' && e.time>a.time && !wound) wound=e;
+      if(bookmark(e,slot) && (!recent || (e===this.selected && time-e.time<1e-6))) recent=e;
     }
     const note=$('replay-event');
     const objective=recent?.kind==='objective' ? tr(recent.key,recent) : '';
     note.dataset.objective=String(!!objective);
-    this.scrub.setAttribute('aria-valuetext',clock+status+(objective?', '+objective:''));
+    const event=recent && bookmark(recent,slot);
+    const action=ally && event && !objective ? tr(event==='back'?'review.backIn':'review.'+event,recent) : '';
+    this.scrub.setAttribute('aria-valuetext',clock+status+(objective||action?', '+(objective||action):''));
     if(g.rangeMode) {
       // Score the exact shot even if its bookmark falls between poses.
       const points=recent && recent.time>a.time ? recent.points : a.rangePoints;
@@ -425,6 +475,14 @@ export class RoundReplay {
       note.dataset.incoming=String(recent?.kind==='miss');
       note.textContent=recent ? tr('group.shot',{n:recent.shot+1})+' · '+tr(recent.result)+
         (recent.range!=null?' · '+recent.range+' m':'') : '';
+      return;
+    }
+    if(ally) {
+      $('replay-vitals').textContent=allyVitals(ally,time-a.time,wound,tr);
+      note.dataset.incoming=String(event==='hurt');
+      note.textContent=objective || action || (ally.here?tr('board.here',{tag:ally.here}):'');
+      this.blasts.clear();
+      if(!this.incoming.root.hidden) this.incoming.reset();
       return;
     }
     $('replay-vitals').textContent=((this.rival || shot) && follow ? tr('you')+' · ' : '')+(hp??a.hp)+' HP';

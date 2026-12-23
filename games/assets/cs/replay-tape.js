@@ -1,5 +1,6 @@
 import { Quaternion } from 'three';
 import { replayGrips, replayReloads } from './replay-grip.js';
+import { recordAllies } from './replay-team.js';
 import { displayedHealth } from './vitals.js';
 import { RANGE } from './range-rules.js';
 import { BEACONS, SIGNAL } from './signal-rules.js';
@@ -105,9 +106,11 @@ class PoseStorage {
 function pose(node,a,b,t,i) {
   const j=i+10;
   node.visible=!!a[j];
-  if(!node.visible) return;
+  // An ally may have been hidden only to keep the player's own lens
+  // clear. Other cameras still need that body's current position.
+  if(!node.visible && !node.userData.replayAlly) return;
   // Never slide across the level when a squad member respawns.
-  if(!b[j] || Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>3) t=0;
+  if((!b[j] && !node.userData.replayAlly) || Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>3) t=0;
   const p=node.position, s=node.scale;
   p.x=a[i]+(b[i]-a[i])*t; p.y=a[i+1]+(b[i+1]-a[i+1])*t; p.z=a[i+2]+(b[i+2]-a[i+2])*t;
   node.quaternion.slerpQuaternions(from.fromArray(a,i+3),to.fromArray(b,i+3),t);
@@ -512,10 +515,10 @@ export class ReplayTape extends ReplayTrack {
     this.poses.record(frame,this.nodes,shot ? this.lens : null);
     // The actor root supplies heading and position. Capture the aim pitch
     // separately from the swaying weapon. A zero eye height marks a fallen actor.
-    const foes=g.enemies.list;
-    if(!frame.sights || frame.sights.length!==2*foes.length) frame.sights=new Float32Array(2*foes.length);
-    for(let i=0;i<foes.length;i++) {
-      const e=foes[i];
+    const foes=g.enemies.list, count=foes.length+g.signal.allies.length;
+    if(!frame.sights || frame.sights.length!==2*count) frame.sights=new Float32Array(2*count);
+    for(let i=0;i<count;i++) {
+      const e=foes[i]??g.signal.allies[i-foes.length];
       frame.sights[2*i]=e.alive ? (g.signalMode ? 1.45-e.kneelK*.34 : 1.5-e.kneelK*.4) : 0;
       frame.sights[2*i+1]=e.alive ? e.aimPitch : 0;
     }
@@ -554,8 +557,10 @@ export class ReplayTape extends ReplayTrack {
     if(this.mission) this.recordMission(g,frame);
     else frame.mission=undefined;
     if(g.signalMode) {
+      recordAllies(this,g.signal,frame,prev);
       this.recordSignal(g,frame,prev?.score,final);
     } else {
+      frame.allies=undefined;
       frame.color=g.rescueMode ? g.rescue.screen.material.color.getHex() : undefined;
       frame.score=undefined;
     }

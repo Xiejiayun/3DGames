@@ -14,7 +14,7 @@ const rows={
   ],
   shop:['.shop-item','#shop-close'],
   route:['#guide-options button','#guide-switch'],
-  result:['#btn-review','#end-board .shot-filters button','#end-board .shot-nav button','#end-board [data-opponent]','#btn-next,#btn-board,#btn-end-restart,#btn-end-menu'],
+  result:['#btn-review','#end-board .shot-filters button','#end-board .shot-nav button','#end-board :is([data-ally],[data-opponent])','#btn-next,#btn-board,#btn-end-restart,#btn-end-menu'],
 };
 const defaultFocus={
   menu:'#btn-continue:not([hidden]),#btn-deploy', paused:'#btn-resume', shop:'.shop-item.sel',
@@ -53,7 +53,7 @@ export class PadMenu {
 
   move(direction) {
     const lines=rows[this.scene].map(controls).filter(line=>line.length)
-      .flatMap(line=>line[0].hasAttribute('data-opponent') ? line.map(button=>[button]) : [line]);
+      .flatMap(line=>line[0].matches('[data-opponent],[data-ally]') ? line.map(button=>[button]) : [line]);
     const current=this.current;
     const i=lines.findIndex(line=>line.includes(current));
     if(i<0) { this.enter(this.scene); return; }

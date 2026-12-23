@@ -114,6 +114,19 @@ export class SignalMatch {
     for (const e of this.allies) e.repathT=0;
   }
 
+  hit(victim,info,lost) {
+    const attacker=this.board.hit(victim,info.by,lost,this.round.elapsed,info.self);
+    const g=this.game, away=victim.team==='away';
+    if(away && (!attacker || attacker===g.player)) return;
+    // These marks never count towards the player's highlight or hit rate.
+    const action=away ? (lost>=victim.hp ? 'kill' : 'hit') : 'hurt';
+    g.replay.tape.event(g.time,'ally',{
+      ally:(away?attacker:victim).slot,action,value:Math.round(lost),
+      name:away ? victim.name : info.by || info.weapon || g.translate('feed.fall'),
+      hp:away ? undefined : displayedHealth(victim.hp-lost),
+    });
+  }
+
   down(e,info) {
     const g=this.game;
     const killer=this.board.down(e,info.by,this.round.elapsed,info.self);

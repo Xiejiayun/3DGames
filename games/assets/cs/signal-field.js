@@ -5,6 +5,12 @@ import { drawSignalLabels } from './signal-radar.js';
 
 export const TINT = {neutral:'#ffd063',home:'#64e5ff',away:'#ff715c',contested:'#ffe9ac',planned:'#c7a8ff'};
 export const letter = leg => BEACONS[leg];
+export const allyScale = distance => Math.min(.95,.32+distance*.024);
+
+export function sizeBeacon(tag,distance) {
+  tag.scale.setScalar(Math.min(2.1,.77+distance*.022));
+  tag.material.opacity=distance<4 ? .35 : 1;
+}
 
 export function signalClock(round,tr) {
   return (round.overtime?tr('signal.extra'):letter(round.leg))+' · '+round.seconds+'s';
@@ -113,8 +119,7 @@ export class SignalField {
     this.glow.opacity=round.owner==='contested'?.7+.26*Math.sin(time*7):.91;
     const d=point.distanceTo(player.body.pos);
     this.tag.position.y=2.9+.085*Math.sin(time*2);
-    this.tag.scale.setScalar(Math.min(2.1,.77+d*.022));
-    this.tag.material.opacity=d<4 ? .35 : 1;
+    sizeBeacon(this.tag,d);
     this.trail.mesh.visible=player.alive && !atBeacon(player.body.pos,match.destination);
     this.preview.visible=match.ahead;
     if(match.ahead) {
@@ -138,7 +143,7 @@ export class SignalField {
       const e=match.allies[i], p=e.body.pos;
       pin.visible=e.alive && e.group.visible;
       pin.position.copy(p); pin.position.y+=2.12-.36*e.kneelK;
-      pin.scale.setScalar(Math.min(.95,.32+p.distanceTo(player.eye)*.024));
+      pin.scale.setScalar(allyScale(p.distanceTo(player.eye)));
     });
   }
 }

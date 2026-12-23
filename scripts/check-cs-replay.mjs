@@ -617,6 +617,126 @@ export async function checkSignalReplay(page) {
   return result;
 }
 
+// At a shared timestamp the roster must select the blue number, never
+// the rival with the same index. Keep both cameras through a death and
+// a respawn, including a brief pass through the original first-person lens.
+export async function checkAllyReplay(page) {
+  const result=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,r=g.replay,t=r.tape,m=g.signal,p=g.player,tr=g.translate;
+    const $=id=>document.getElementById(id),saved={mode:g.mode,init:g.sound.init,ready:g.sound.ready};
+    const check=(ok,key)=>{if(!ok) throw Error('Squad camera · '+key);};
+    const press=(code,repeat=false)=>r.key({preventDefault(){},repeat},code);
+    const seen=[];
+    let map,original;
+    try {
+      g.sound.init=()=>{};g.sound.ready=false;g.setMode('signal');
+      g.beginLevel(1,'new');g.state='playing';g.ui.hide('start');g.ui.show('hud');
+      map=g.map;original=map.world;
+      const world=g.world=map.world=new original.constructor();
+      world.addBox(-80,-1,-80,80,0,80,{ground:true});
+      world.addBox(-3,0,-6.8,3,3,-6.74);
+      m.point.set(5,0,1);
+      p.body.pos.set(10,0,10);p.shield=0;p.applyCamera();
+      const [one,two]=m.allies,[foe,other]=g.enemies.list;
+      for(const a of m.squad.actors) {
+        a.shield=0;a.aimPitch=0;a.yaw=0;a.body.onGround=true;a.speedNow=0;
+        a.body.pos.set(-12+a.slot*3,0,-18);
+      }
+      one.body.pos.set(2,0,-7);two.body.pos.set(5,0,7);
+      for(let i=0;i<=400;i++) {
+        const time=g.time=i/20;
+        m.round.advance(.05,false,false,false);
+        if(i===40) t.event(time,'kill',{name:'OLD',value:77});
+        if(i===44) foe.damage(13,{by:one.name,weapon:'M4A1'});
+        if(i===175) two.body.pos.copy(m.point);
+        if(i===182) {
+          foe.damage(18,{by:one.name,weapon:'M4A1'});
+          other.damage(120,{by:two.name,weapon:'M4A1'});
+          p.takeDamage(9,'bullet',foe.body.pos,foe.name,'AK-47',foe);
+        }
+        if(i===185) one.damage(35,{by:foe.name,weapon:'AK-47'});
+        if(i===188) one.damage(150,{by:foe.name,weapon:'AK-47'});
+        if(!one.alive) {
+          one.respawn=(248-i)/20;
+          if(i===248) {
+            m.squad.respawn(one);
+            one.body.pos.set(-6,0,1);one.yaw=Math.PI*.85;
+          } else one.update(.05);
+        } else if(i>248) one.shield=Math.max(0,one.shield-.05);
+        for(const a of m.squad.actors) if(a.alive) a.animate(0);
+        if(i>=285 && i<=300) {
+          two.group.visible=false;
+          two.group.position.copy(p.body.pos);
+          two.group.position.x+=(i-285)/40;
+        } else two.group.visible=true;
+        m.field.update(m);t.record(g);
+      }
+      m.round.winner='draw';g.finish();g.ui.showBoard(true);
+      const button=n=>$('end-board').querySelector('[data-ally="'+n+'"]');
+      const update=()=>r.update(performance.now(),'low');
+      const seek=time=>{r.seek(time-r.track.startTime);update();};
+      check(button(1)&&button(2)&&!button(1).hasAttribute('data-opponent'),'links');
+      button(1).click();update();
+      check(g.state==='replay' && !r.playing && r.orbit.ally===1 && r.world.following,'open');
+      check(r.selected.action==='hit' && $('replay-event').textContent===tr('review.hit',r.selected),'shared hit');
+      check(r.world.chase.atEye && r.world.view.position.distanceTo(one.group.position)>3,'wall or live position');
+      check(!r.world.actors[3].visible && $('replay-site').textContent.includes(one.name),'close camera');
+      const badges=m.field.allies.map(pin=>r.world.targets[t.nodes.indexOf(pin)]);
+      check(!badges[0].visible,'number in the lens');
+      const at=r.offset;
+      press('KeyQ',true);check(r.orbit.ally===1,'key repeat');
+      press('KeyQ');update();
+      check(r.orbit.ally===2 && r.offset===at && r.world.following && $('replay-site').textContent.includes(two.name),'cycle');
+      check(!badges[1].visible && badges[0].visible,'wrong number hidden');
+      check($('replay-event').textContent.includes(other.name) && $('replay-marks').querySelector('.kill'),'other marker');
+      check(!$('replay-marks').querySelector('.hurt') && r.points.length===2,'foreign marker');
+      r.jump(-1);update();
+      check($('replay-event').textContent===tr('review.arrive',{tag:'A'}),'arrival');
+      seek(14.78);
+      const focus=r.world.actors[4];
+      check(r.world.following && focus.visible && Math.abs(focus.position.x-10.265)<1e-4,'hidden teammate skipped');
+      $('replay-ally').click();update();
+      check(!r.orbit.enabled && !focus.visible && $('replay-marks').querySelector('.hurt'),'personal markers');
+      seek(9.1);
+      check(badges.every(tag=>tag.visible),'personal view lost ally signs');
+      press('KeyQ');
+      for(const time of [9.25,9.4,10.75,12.399,12.4,17,12.4,10.75,9.25]) {
+        seek(time);
+        check(r.world.following && r.orbit.ally===1,'lost camera');
+        const status=$('replay-vitals').textContent;
+        if(time===9.25) check(status==='65 HP','health');
+        else if(time<12.4) check(status===tr('board.back',{n:Math.ceil(12.4-time-1e-7)}),'return timer');
+        else if(time===12.4) check(status.includes(tr('board.shield')) && $('replay-event').textContent===tr('review.backIn'),'shield');
+        const pos=r.world.view.position,old=seen.find(x=>x.time===time);
+        if(old) check(old.pos.distanceTo(pos)<1e-6,'reverse drift');
+        seen.push({time,pos:pos.clone()});
+      }
+      r.switchTrack(true);update();
+      check(r.track===t.highlight && r.orbit.ally===1 && r.points.length===1,'highlight');
+      press('KeyR');check(r.orbit.ally===1,'missing attacker');
+      r.switchTrack(false);update();
+      press('KeyR');check(r.rival && !r.orbit.ally,'attacker');
+      press('KeyQ');update();
+      check(!r.rival && r.orbit.ally===1 && !$('replay-ally').hidden,'back to squad');
+      press('KeyV');check(!r.orbit.ally && r.orbit.enabled,'follow own');
+      r.close();
+      check(document.activeElement===button(1) && !$('end-board').hidden,'row focus');
+      button(2).click();update();
+      check(r.orbit.ally===2 && r.selected.action==='kill' && r.selected.name===other.name,'second row');
+      r.close();
+      check(document.activeElement===button(2),'second focus');
+      return {steps:seen.length,players:2};
+    } finally {
+      if(g.state==='replay') r.close();
+      if(map) g.world=map.world=original;
+      g.state='paused';g.toMenu();g.setMode(saved.mode);
+      g.sound.init=saved.init;g.sound.ready=saved.ready;
+    }
+  });
+  assert.equal(result.steps,9);
+  return result;
+}
+
 // Keep the relay in an early highlight. The remaining objectives are in
 // the rolling clip, where reversing a pickup should restore the case.
 export async function checkMissionReplay(page) {

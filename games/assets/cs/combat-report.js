@@ -29,8 +29,9 @@ export function reviewContacts(tape) {
 export function reviewButton(replay,target,name,tr) {
   const button=document.createElement('button');
   button.type='button';
-  button.dataset.opponent=target.event.opponent;
-  button.title=tr('combat.jump',{name});
+  if(target.ally) button.dataset.ally=target.ally;
+  else button.dataset.opponent=target.event.opponent;
+  button.title=tr(target.ally?'review.watchAlly':'combat.jump',{name,n:target.ally});
   button.setAttribute('aria-label',button.title);
   button.setAttribute('aria-controls','replay');
   button.addEventListener('click',()=>replay.open(target));

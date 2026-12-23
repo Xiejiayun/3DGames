@@ -220,6 +220,7 @@ export class GamepadInput {
     if(pressed&(B.jump|B.menu)) r.toggle();
     if(pressed&B.use) r.toggleFollow();
     if(pressed&B.knife) r.toggleRival();
+    if(pressed&B.sprint) r.cycleAlly();
     if(pressed&B.fire) r.toggleFlight();
     if(pressed&B.shop) r.switchTrack();
     if(pressed&B.reload) r.setSpeed(r.speed===1?.5:1);

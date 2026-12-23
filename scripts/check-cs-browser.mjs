@@ -22,7 +22,7 @@ import { checkAudio } from './check-cs-audio.mjs';
 import { checkSpatialSound, checkStepCues, checkLandingAudio } from './check-cs-spatial.mjs';
 import { checkActorDetail } from './check-cs-detail.mjs';
 import { checkActorShadows } from './check-cs-shadows.mjs';
-import { checkRoundReplay, checkCloseShot, checkMuzzleReplay, checkBlastReplay, checkFuseReplay, checkSignalReplay, checkMissionReplay, checkReplayHighlights } from './check-cs-replay.mjs';
+import { checkRoundReplay, checkCloseShot, checkMuzzleReplay, checkBlastReplay, checkFuseReplay, checkSignalReplay, checkAllyReplay, checkMissionReplay, checkReplayHighlights } from './check-cs-replay.mjs';
 import { checkFullscreen, checkFreeLook } from './check-cs-screen.mjs';
 import { checkMotion, checkTurnSway, checkContact, checkIdleRendering } from './check-cs-motion.mjs';
 import { checkKeys } from './check-cs-keys.mjs';
@@ -75,6 +75,7 @@ try {
   report.blastReplay = await checkBlastReplay(page);
   report.fuseReplay = await checkFuseReplay(page);
   report.signalReplay = await checkSignalReplay(page);
+  report.allyReplay = await checkAllyReplay(page);
   report.missionReplay = await checkMissionReplay(page);
   report.highlights = await checkReplayHighlights(page);
   report.fullscreen = await checkFullscreen(page);

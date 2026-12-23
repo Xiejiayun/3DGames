@@ -1,4 +1,5 @@
 import { reviewButton, reviewContacts } from './combat-report.js';
+import { allyTarget } from './replay-team.js';
 import { BEACONS, occupiesBeacon, signalSeconds } from './signal-rules.js';
 import { displayedHealth } from './vitals.js';
 
@@ -42,6 +43,7 @@ export class SignalBoard {
     const {hits}=this.rows.get(victim);
     while(hits.length && now-hits[0].time>6) hits.shift();
     hits.push({attacker,damage,time:now});
+    return attacker.actor;
   }
 
   down(victim,by,now,self=false) {
@@ -95,7 +97,8 @@ export class SignalBoard {
           badge.textContent=String(who.slot);
         } else badge.textContent=(mine?this.side:who.faction).toUpperCase();
         // During play the map shows the same table without replay controls.
-        const target=team==='away' && targets?.get(who.idx);
+        const target=ally && replay ? allyTarget(replay.tape,who.slot)
+          : team==='away' && targets?.get(who.idx);
         if(target) {
           const button=reviewButton(replay,target,who.name,tr);
           button.className='duel-review';

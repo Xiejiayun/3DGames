@@ -142,6 +142,9 @@ export async function checkSignalCover(page) {
           const scene=r.world,copy=scene.targets[tape.nodes.indexOf(item)];
           const sounds=kind=>tape.sounds.filter(x=>x.kind===kind);
           const pins=sounds('pin'),releases=sounds('throw');
+          const screens=tape.events.filter(e=>e.kind==='ally' && e.action==='screen');
+          check(screens.length===Number(ok && team==='home') && screens.every(event=>
+            event.ally===2 && event.time===releases[0].time),'wrong squad smoke bookmark');
           check(pins.length===1 && !pins[0].local && releases.length===Number(ok) &&
             sounds('smoke').length===Number(ok),'audio mismatch');
           const seek=time=>{
@@ -304,6 +307,7 @@ export async function checkSignal(page) {
       check(cues.join(',')==='home,contested,away,count','beacon cues and cooldown');
       m.stop();
       document.querySelector('[data-mode="signal"]').click();
+      await Promise.all(g.maps.map((_,index)=>g.loadMap(index)));
       for (const map of g.maps) {
         await g.setSite(map.key);
         for (const faction of ['ct','t']) {
@@ -422,7 +426,8 @@ export async function checkSignal(page) {
           check(+document.querySelector('#end-board tr.local td').textContent===g.stats.kills,'wrong player');
           const review=g.replay, end=document.querySelector('#end-board');
           const jumps=end.querySelectorAll('button[data-opponent]');
-          check(!end.querySelector('tbody[data-team="home"] button'),'ally shares opponent slot');
+          check(!end.querySelector('tbody[data-team="home"] [data-opponent]'),'ally shares opponent slot');
+          check(end.querySelectorAll('tbody[data-team="home"] [data-ally]').length===2,'missing ally reviews');
           check(end.querySelectorAll('.ally-id').length===2 && !end.querySelector('.ally-note'),'live state in match summary');
           const before=seed;
           for(const slot of Array.from(jumps,button=>Number(button.dataset.opponent))) {

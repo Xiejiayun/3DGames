@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { FlightCamera } from './flight-camera.js';
+import { SIGNAL } from './signal-rules.js';
 
 // A deterministic camera path also works when the time slider jumps backwards.
 // Sweep a sphere larger than the near plane, including the recorded height
@@ -65,18 +66,22 @@ export class ReplayCamera {
     return view;
   }
 
-  shoulder(camera,foe,{a,b,t,fraction=t},orbit) {
+  shoulder(camera,foe,{a,b,t,fraction=t,time=a.time},orbit) {
     const i=orbit.shooter*2;
     this.atEye=false;
-    if(!foe?.visible || !(a.sights[i]>0)) return camera;
+    const down=!(a.sights[i]>0) && a.allies?.[orbit.ally-1];
+    if(!foe?.visible || (!down && !(a.sights[i]>0))) return camera;
     const {anchor,arm,view,focus}=this;
-    const blend=b.sights[i] ? fraction : 0;
+    // Stay by the fallen teammate until their actual return. Don't use
+    // the tumbling body's orientation or blend towards a distant spawn.
+    const blend=!down && b.sights[i] ? fraction : 0;
+    const fall=down ? T.MathUtils.smoothstep(SIGNAL.respawn-down.back+time-a.time,0,.55) : 0;
     anchor.copy(foe.position);
-    anchor.y+=T.MathUtils.lerp(a.sights[i],b.sights[i],blend);
+    anchor.y+=down ? 1.28-.78*fall : T.MathUtils.lerp(a.sights[i],b.sights[i],blend);
     // Use the recorded aim, including misses and time spent looking away.
     // Keeping the offset smaller on portrait phones leaves the rifle in frame.
-    const yaw=foe.rotation.y+orbit.yaw;
-    const pitch=T.MathUtils.clamp(orbit.pitch-T.MathUtils.lerp(a.sights[i+1],b.sights[i+1],blend),-1,1.18);
+    const yaw=(down?down.yaw:foe.rotation.y)+orbit.yaw;
+    const pitch=T.MathUtils.clamp(orbit.pitch+(down ? .23*fall : -T.MathUtils.lerp(a.sights[i+1],b.sights[i+1],blend)),-1,1.18);
     const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
     arm.set(sy*cp,sp,cy*cp);
     focus.copy(anchor).addScaledVector(arm,-8);

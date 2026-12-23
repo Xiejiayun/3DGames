@@ -134,6 +134,7 @@ export class SmokeSupport {
         // Keep the approach open for the next push. Player canisters
         // and patrols in other modes keep the full smoke duration.
         gr.smokeLife=11;
+        if(actor.team==='home') g.replay.tape.event(g.time,'ally',{ally:actor.slot,action:'screen'});
         if(actor.team==='home' && m.noticeT<=0 && g.player.alive && !g.player.shield) {
           m.notice='signal.cover';m.noticeT=1.45;
         }

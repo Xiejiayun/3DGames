@@ -401,12 +401,15 @@ export class ReplayTape extends ReplayTrack {
     if(!this.recording) return;
     if(this.practice && !this.practice.started && !final) return;
     const time=this.practice?.elapsed ?? g.time, shot=this.shotAt===g.time, due=time+1e-7>=this.next;
-    if(!due && !final && !shot) return;
-    // Move the nearest 20 Hz sample onto the shot. Preserve the first
-    // pose, earlier shots, objective changes and respawn boundaries.
+    // A bolt action ejects well after the trigger. Pin the actual
+    // ejection pose without reusing the shot's pre-recoil camera.
+    const pin=shot || !!g.weapons.cases?.ejected;
+    if(!due && !final && !pin) return;
+    // Move the nearest 20 Hz sample without replacing earlier shots,
+    // the first pose, objective changes or respawn boundaries.
     const prev=this.count ? this.at(this.count-1) : null;
     const life=g.signalMode ? g.signal.deaths : 0;
-    const replace=prev && (prev.time===time || (!due && shot && this.count>1 &&
+    const replace=prev && (prev.time===time || (!due && pin && this.count>1 &&
       !prev.pinned && prev.alive===g.player.alive && prev.life===life &&
       time-prev.time<=this.next-time+1e-7));
     if(!replace) this.next=Math.max(this.next+1/fps,time);
@@ -432,7 +435,7 @@ export class ReplayTape extends ReplayTrack {
       frame.sights[2*i+1]=e.alive ? e.aimPitch : 0;
     }
     frame.time=time;
-    frame.pinned=shot || !!prev && (prev.alive!==g.player.alive || prev.life!==life);
+    frame.pinned=pin || !!prev && (prev.alive!==g.player.alive || prev.life!==life);
     frame.fov=shot ? this.shotFov : g.camera.fov;
     frame.alive=g.player.alive;
     frame.height=g.player.body.height;
@@ -447,6 +450,8 @@ export class ReplayTape extends ReplayTrack {
     frame.zooming=g.weapons.ads>.1;
     frame.reload=g.weapons.reloadCue??-1;
     frame.gap=g.ui?.reticle?.gap??8;
+    const brass=g.weapons.cases;
+    brass?.capture(frame,brass.ejected && frame.alive ? g.player.avatar.ejectionPort() : null);
     frame.flash=g.weapons.vmFlash.intensity;
     if(frame.flash>0) {
       g.weapons.vmFlash.position.toArray(frame.flashPos??=[]);

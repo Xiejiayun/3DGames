@@ -5,6 +5,7 @@ import { SupplyCases } from './supply-cases.js';
 import { flashGain, STILL_FLASH } from './weapon-pose.js';
 import { blastGlow } from './blast-warnings.js';
 import { riseFrom } from './particles.js';
+import { CaseReplay } from './cases.js';
 
 const axis=new T.Vector3(0,0,1), delta=new T.Vector3();
 const lens=new T.Vector3(), observer=new T.Vector3(), forward=new T.Vector3();
@@ -44,6 +45,8 @@ export class ReplayWorld {
       this.drumSources[i]={x,y,z,col};
     }
     this.smoke=new SmokeVolumes(world);
+    this.brass=new CaseReplay(world,game.weapons.cases.mesh);
+    this.disposables.push(this.brass.mesh);
     this.surfaces={};
     for(const kind of Object.keys(tape.surfaces)) {
       if(!tape.surfaces[kind].length && !tape.highlight?.surfaces[kind].length) continue;
@@ -333,6 +336,7 @@ export class ReplayWorld {
     if(this.glow && g.reduceMotion.matches && a.score.owner==='contested') this.glow.opacity=.7;
     if(a.drums!==this.drums) g.map.paintDrums(this.drums=a.drums);
     this.showSupplies(frame,quality);
+    this.brass.seek(frame,g.reduceMotion.matches,this.following ? this.collision : null);
     if(this.following) this.adjustOptics(a.clouds);
     this.effects(frame);
     this.smoke.update(a.clouds||[],quality,g.reduceMotion.matches);

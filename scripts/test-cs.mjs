@@ -22,7 +22,7 @@ import { Object3D, PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
 import { Gait, stepLength } from '../games/assets/cs/gait.js';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Footprints } from '../games/assets/cs/footprints.js';
-import { Cases } from '../games/assets/cs/cases.js';
+import { CaseReplay, Cases } from '../games/assets/cs/cases.js';
 import { movePuff, moveSpark, placePuff, riseFrom } from '../games/assets/cs/particles.js';
 import { Acoustics } from '../games/assets/cs/acoustics.js';
 import { blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
@@ -1707,6 +1707,87 @@ test('brass settles across a slope, loses support when a drum collapses, and exp
   assert.equal(cases.mesh.visible,false);
 });
 
+test('shoulder-view brass leaves the world weapon only if it can reach the original contact',()=>{
+  const {world,cases,map,sound,emit}=caseRange();
+  world.addBox(-4,-1,-4,4,0,4,{mat:'wood'});
+  const port=new Vector3(.21,1.45,0), c=emit(0,1.6,0);
+  c.velocity.set(0,1,3);
+  const frames=[];
+  for(let i=0;i<=135;i++) {
+    const f={drums:0};
+    cases.update(i?1/120:0,map,sound,false);
+    cases.capture(f,i===0?port:null);
+    frames.push(f);
+  }
+  const key=frames[0].brass[0].keys[1], copy=new CaseReplay(new Scene(),cases.mesh);
+  const pos=(i,mask=0,view=world)=>{
+    const a={...frames[i],drums:mask};
+    copy.seek({a,b:frames[i+1],t:0},false,view);
+    return new Vector3().fromArray(copy.mesh.instanceMatrix.array,12);
+  };
+  assert.ok(pos(0).distanceTo(port)<1e-6);
+  assert.ok(pos(0,0,null).distanceTo(new Vector3(0,1.6,0))<1e-6);
+  for(const tick of [key.tick,key.tick+1,120]) {
+    assert.ok(pos(tick).equals(pos(tick,0,null)));
+  }
+  // This thin sheet stands in the alternative flight path only. Seeking
+  // across a change of cover must invalidate the cached launch.
+  const sheet=world.addBox(.1,0,.45,.23,2,.454,{mat:'metal'});
+  const oldHit={...world.hit}, oldContact={...world.contact};
+  assert.ok(pos(0,1).equals(pos(0,1,null)));
+  assert.ok(pos(45,1).equals(pos(45,1,null)));
+  sheet.maxY=.12;
+  assert.ok(pos(0,0).distanceTo(port)<1e-6);
+  assert.deepEqual({...world.hit},oldHit);
+  assert.deepEqual({...world.contact},oldContact);
+});
+
+test('case replay follows every physics tick through contacts, rest and a collapsed support',()=>{
+  const {world,cases,map,sound,emit}=caseRange();
+  world.addBox(-6,-1,-6,6,0,6,{mat:'wood'});
+  world.addBox(.45,0,-1,.454,4,1,{mat:'metal'});
+  world.addRamp(-4,2,4,4,0,0,2,0,1,{mat:'snow'});
+  const drum=world.addBox(2,0,-4,3,.9,-3,{mat:'metal'});
+  emit(0,1.5,0).velocity.set(3,1,0);
+  emit(2.5,1.1,-3.5).velocity.set(0,0,0);
+  emit(-1,2,3).velocity.set(0,0,0);
+  emit(12,2,0).velocity.set(0,0,0);
+  const copy=new CaseReplay(new Scene(),cases.mesh);
+  const poses=[], frames=[];
+  for(let tick=0;tick<=616;tick++) {
+    if(tick===229) drum.maxY=.42;
+    cases.update(tick?1/120:0,map,sound,false);
+    const mesh=cases.mesh;
+    poses.push(mesh.instanceMatrix.array.slice(0,16*mesh.count));
+    if(tick%7===0) {
+      const frame={};
+      cases.capture(frame);
+      frames.push(frame);
+    }
+  }
+  assert.equal(frames[0].brass[1],frames[60].brass[1]);
+  assert.ok(frames[0].brass.every(path=>path.keys.length<12));
+  // Reuse every slot. The earlier clip must still be independently seekable.
+  cases.reset();
+  for(let i=0;i<40;i++) emit(20,30,i);
+  const next={};
+  cases.capture(next);
+  assert.equal(next.brass.length,32);
+  assert.notEqual(next.brass[0],frames[0].brass[0]);
+  const actual=copy.mesh.instanceMatrix.array;
+  assert.notEqual(actual,cases.mesh.instanceMatrix.array);
+  for(let tick=615;tick>=0;tick--) {
+    const i=Math.floor(tick/7), want=poses[tick];
+    copy.seek({a:frames[i],b:frames[i+1],t:(tick%7)/7},false);
+    assert.equal(copy.mesh.count*16,want.length);
+    assert.equal(copy.mesh.visible,want.length>0);
+    assert.ok(want.every((v,k)=>Math.abs(v-actual[k])<1e-6),'case pose at '+tick);
+  }
+  copy.seek({a:frames[0],b:frames[1],t:.5},true);
+  assert.equal(copy.mesh.visible,false);
+  assert.equal(copy.mesh.count,0);
+});
+
 test('impact cuts preserve texture scale, winding and the edge of every box face', () => {
   const w=new PhysicsWorld(), c=w.addBox(-1,-1,-1,1,1,1);
   const batch=new SurfaceMarks(new Scene(),null,4);
@@ -2906,6 +2987,7 @@ test('replay distinguishes personal sounds, equipment height and world landings'
     reloadClick(stage,pos){ events.push(['reload',stage,pos?.x,pos?.y]); },
     boltAction(pos){ events.push(['bolt',0,pos?.x,pos?.y]); },
     bodyFall(pos){ events.push(['fall',0,pos.x,pos.y]); },
+    shell(heavy,pos,mat,gain,frequency){events.push([mat,heavy,pos.x,gain,frequency]);},
     hitmarker(kill,head){ events.push(['marker',kill,head]); },
   };
   const game={time:1,player:{eye:new Vector3(5,4.6,0),body:{pos:new Vector3(5,3,0)}},
@@ -2916,9 +2998,10 @@ test('replay distinguishes personal sounds, equipment height and world landings'
   play('land',null,'wet',.35);play('reload',null,2);play('bolt');
   play('land',{x:9,y:2,z:-1},'metal',.7);play('fall',{x:10,y:2,z:-1});
   play('marker',null,false,true);
+  play('shell',{x:8,y:1,z:2},{heavy:false,mat:'wet',frequency:4310},.4);
   game.player.eye.x=game.player.body.pos.x=-4;
   tape.recording=false;
-  const world=[['metal',.7,9,2],['fall',0,10,2],['marker',false,true]];
+  const world=[['metal',.7,9,2],['fall',0,10,2],['marker',false,true],['wet',false,8,.4,4310]];
   audio.seek(1);audio.advance(1,view,false);
   assert.deepEqual(events.splice(0),[['wet',.35,undefined,undefined],['reload',2,undefined,undefined],['bolt',0,undefined,undefined],...world]);
   audio.seek(1);audio.advance(1,view,true);

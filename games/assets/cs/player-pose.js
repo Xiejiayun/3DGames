@@ -130,6 +130,11 @@ export class PlayerPose {
     return rig;
   }
 
+  ejectionPort() {
+    const {gun,parts}=this.rig.gear[this.player.game.weapons.current];
+    return parts.eject ? gun.localToWorld(new T.Vector3(...parts.eject)) : null;
+  }
+
   muzzle(impact) {
     // First-person hands have their own projection. Store the world barrel
     // at the instant of firing so the follow view can use the same impact.

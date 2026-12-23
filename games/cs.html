@@ -1665,10 +1665,11 @@ class SoundManager {
     this._nz(bus, { t: t + 0.015, dur: 0.5, type: 'lowpass', f0: 900, f1: 180, q: 0.5, peak: 0.3 * k, buffer: this.brown });
   }
 
-  shell(heavy,pos,mat,strength) {
+  shell(heavy,pos,mat,strength,frequency=heavy?2600:this.ready?rand(4200,5400):4800) {
+    this.capture?.('shell',pos,{heavy,mat,frequency},strength);
     if (!this.ready) return;
     const t=this.ctx.currentTime, bus=this._bus(this._sp(pos,5),.08);
-    const f=heavy?2600:rand(4200,5400), gain=strength*(heavy?.11:.07);
+    const f=frequency, gain=strength*(heavy?.11:.07);
     if (mat==='snow' || mat==='wood') {
       this._nz(bus,{t,dur:.055,type:'bandpass',f0:mat==='snow'?1500:950,q:1.5,peak:gain*.65});
       return;

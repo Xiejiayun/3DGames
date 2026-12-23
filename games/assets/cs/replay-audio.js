@@ -50,6 +50,7 @@ export class ReplayAudio {
         case 'drum': fx.drumFire(cue); break;
         case 'step': fx.footstep({pos:source,mat:cue.value,k:cue.amount}); break;
         case 'land': fx.land(cue.amount,cue.value,source); break;
+        case 'shell': fx.shell(cue.value.heavy,cue,cue.value.mat,cue.amount,cue.value.frequency); break;
         case 'fall': fx.bodyFall(cue); break;
         case 'crunch': fx.crunch(source); break;
         case 'reload': fx.reloadClick(cue.value,source); break;

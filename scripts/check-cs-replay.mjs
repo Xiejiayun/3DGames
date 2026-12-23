@@ -12,11 +12,12 @@ export async function checkRoundReplay(page) {
     g.ui.hide('start'); g.ui.show('hud');
     const w=g.weapons, p=g.player, foe=ai.list[0];
     const steps=n=>{ for(let i=0;i<n;i++) g.advancePlay(.025); };
-    let scoped,hurt,throwAt;
+    let scoped,hurt,throwAt,brassAtShot;
     try {
       ai.update=()=>{};
       steps(4);
       g.input.firePressed=true; steps(1);
+      brassAtShot=w.cases.mesh.instanceMatrix.array.slice(0,16);
       g.input.fire=false; steps(8);
       foe.damage(20,{zone:'body'});
       throwAt=g.time;
@@ -106,6 +107,14 @@ export async function checkRoundReplay(page) {
     const shot=tape.events.find(e=>e.kind==='line');
     const cue=tape.sounds.find(e=>e.kind==='shot' && e.local);
     const synced=cue?.time===shot.time && tape.sounds.some(e=>e.kind==='hurt');
+    const brass=world.brass.mesh;
+    seek(shot.time);
+    const ejected=brass.count===1 && brass.geometry===w.cases.mesh.geometry &&
+      brass.instanceMatrix!==w.cases.mesh.instanceMatrix &&
+      brassAtShot.every((v,k)=>Math.abs(v-brass.instanceMatrix.array[k])<1e-6) &&
+      tape.sounds.some(e=>e.kind==='shell' && !e.local && e.time>shot.time);
+    seek(shot.time-.001);
+    const cleared=!brass.visible && !brass.count;
     seek(shot.time+.001);
     const tracer=world.lines.some(m=>m.visible);
     pressV();
@@ -169,7 +178,7 @@ export async function checkRoundReplay(page) {
     g.toMenu(); g.setMode(prev);
     const reset=!tape.count && !tape.sounds.length && !replay.audio.channel && !tape.events.length && !tape.roots.length && !tape.frames.length;
     return {entered,death,scope,follow,firstPerson,relative,fallen,resetView,damage,direction,tracer,muzzle,copied,
-      synced,playingSound,muted,restored,half,suspended,step,jumps,final,unchanged,marks,returned,dialog,repeated,reset,feed};
+      ejected,cleared,synced,playingSound,muted,restored,half,suspended,step,jumps,final,unchanged,marks,returned,dialog,repeated,reset,feed};
   });
   assert.equal(result.death,'dead');
   assert.ok(result.dialog,'Tab navigation stays in results on return from replay');
@@ -181,7 +190,7 @@ export async function checkRoundReplay(page) {
   assert.ok(result.jumps);
   assert.ok(result.marks>=3);
   for(const key of ['entered','scope','follow','firstPerson','relative','fallen','resetView','direction',
-      'synced','playingSound','muted','restored','tracer','muzzle','copied','suspended','unchanged','returned','repeated','reset'])
+      'ejected','cleared','synced','playingSound','muted','restored','tracer','muzzle','copied','suspended','unchanged','returned','repeated','reset'])
     assert.ok(result[key],key+': '+JSON.stringify(result));
   return result;
 }
@@ -618,6 +627,8 @@ export async function checkReplayHighlights(page) {
         clip.sounds.some(e=>e.kind==='pickup' && e.time===brief.end) &&
         !suppliesAt(brief.start-.001) && suppliesAt(brief.start)===brief.item &&
         !suppliesAt(brief.end) && suppliesAt(clip.end)===g.loot.items[0];
+      checks.brass=world.brass.mesh.visible && world.brass.mesh.count>0 &&
+        clip.sounds.some(e=>e.kind==='shell');
       r.seek(before);
       r.view(true);r.setSpeed(.5);
       document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyH'}));
@@ -627,6 +638,7 @@ export async function checkReplayHighlights(page) {
         $('replay-marks').children.length===(quiet?0:2);
       checks.supplies=world.supplies!==g.loot.models && world.supplies.assets===g.loot.models.assets &&
         world.onField.length===1 && world.onField[0]===g.loot.items[0];
+      checks.casingsExpired=!world.brass.mesh.visible && !world.brass.mesh.count;
       select(true);r.update(performance.now(),'low');
       checks.resume=r.offset===before && !r.playing && r.orbit.enabled && r.speed===.5 && !r.audio.channel;
       r.play(true);select(false);

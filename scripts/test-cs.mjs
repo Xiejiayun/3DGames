@@ -4186,6 +4186,15 @@ test('rain and ripples can seek backwards without sampling random numbers or lea
   const sample=(time,world=w)=>{
     rain.sample(time,eye,world,bounds,true);
     const points=rain.streaks.geometry.drawRange.count;
+    const {position,rise}=rain.streaks.geometry.attributes;
+    for(let i=0;i<points;i+=2) {
+      const h=rise.getX(i+1);
+      assert.equal(rise.getX(i),0);
+      assert.ok(h>0 && h<=1.150001);
+      assert.ok(Math.abs(position.getY(i+1)-position.getY(i)-h)<4e-6);
+      assert.ok(Math.abs(position.getX(i+1)-position.getX(i)-3.4*h/25)<4e-6);
+      assert.ok(Math.abs(position.getZ(i+1)-position.getZ(i)-1.9*h/25)<4e-6);
+    }
     return [rain.coords.slice(0,points*3),rain.circles.instanceMatrix.array.slice(0,rain.circles.count*16),
       rain.circles.instanceColor.array.slice(0,rain.circles.count*3)];
   };

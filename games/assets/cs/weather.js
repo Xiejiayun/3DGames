@@ -40,6 +40,57 @@ export function rainStop(world,x,z) {
   return stop;
 }
 
+// Fade flakes, pollen and streaks in front of the focus range. The
+// projection belongs to the active view, including scopes and replays.
+function fadeWeather(shader) {
+  const varying='varying float weatherAlpha;\n';
+  shader.vertexShader=varying+shader.vertexShader;
+  shader.fragmentShader=varying+shader.fragmentShader.replace('#include <color_fragment>',`
+    #include <color_fragment>
+    diffuseColor.a *= weatherAlpha;
+  `);
+}
+
+function streakShader(shader) {
+  fadeWeather(shader);
+  shader.vertexShader='attribute float rise;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    vec3 drift = rise * vec3(${dx},1.,${dz});
+    vec3 head = (modelViewMatrix * vec4(position-drift,1.)).xyz;
+    vec3 delta = mat3(modelViewMatrix)*drift;
+    float depth = max(.001,-head.z);
+    float lens = max(projectionMatrix[0].x,projectionMatrix[1].y);
+    // Trim from the tail only, along the recorded path. Solve for
+    // the projected length even when the drop falls toward the eye.
+    float slope = lens * length(delta.xy + delta.z*head.xy/depth);
+    float visible = min(1.,.21*depth / max(.0001,slope+.21*delta.z));
+    transformed -= drift * (1.-visible);
+    float zoom = sqrt(max(1.,.9*projectionMatrix[1].y));
+    weatherAlpha = smoothstep(.6,2.65,depth/zoom) * (rise>0. ? .34 : 1.32);
+  `);
+}
+
+function softenMotes(material) {
+  const viewport=new T.Vector4();
+  const pixels={value:new T.Vector2()};
+  material.onBeforeRender=renderer=>{
+    renderer.getCurrentViewport(viewport);
+    pixels.value.set(viewport.w*material.size*.5,Math.max(1,Math.min(viewport.z,viewport.w)*.018));
+  };
+  material.onBeforeCompile=shader=>{
+    fadeWeather(shader);
+    shader.uniforms.weatherPixels=pixels;
+    shader.vertexShader='uniform vec2 weatherPixels;\n'+shader.vertexShader.replace('#include <fog_vertex>',`
+      #include <fog_vertex>
+      float depth=max(.001,-mvPosition.z);
+      float zoom=sqrt(max(1.,.9*projectionMatrix[1].y));
+      float diameter=weatherPixels.x * min(1.4,zoom)/depth;
+      gl_PointSize=clamp(diameter,1.,weatherPixels.y);
+      weatherAlpha=smoothstep(.78,3.2,depth/zoom)*min(1.,diameter*diameter);
+    `);
+  };
+}
+
 export class PierRain {
   constructor(scene,random) {
     this.phase=Float64Array.from({length:count},()=>random()*period);
@@ -48,9 +99,12 @@ export class PierRain {
     this.coords=new Float32Array(count*6);
     const geo=new T.BufferGeometry();
     geo.setAttribute('position',new T.BufferAttribute(this.coords,3).setUsage(T.DynamicDrawUsage));
+    this.rise=new T.BufferAttribute(new Float32Array(count*2),1).setUsage(T.DynamicDrawUsage);
+    geo.setAttribute('rise',this.rise);
     const streaks=this.streaks=new T.LineSegments(geo,new T.LineBasicMaterial({
       color:0x9cb8d4, transparent:true,opacity:.28,depthWrite:false,
     }));
+    streaks.material.onBeforeCompile=streakShader;
     const circles=this.circles=new T.InstancedMesh(
       new T.RingGeometry(.81,1,16).rotateX(-Math.PI/2),
       new T.MeshBasicMaterial({color:0xb6e1ff,transparent:true,opacity:.34,depthWrite:false,
@@ -96,6 +150,9 @@ export class PierRain {
       const stop=this.stop(slot,x,z);
       if(y+tail>stop+.001) {
         const bottom=Math.max(y,stop+.001);
+        // Only the tail moves. A drop touching a roof can be shorter
+        // than a full streak, even at the far end of the map.
+        this.rise.array[k/3+1]=y+tail-bottom;
         a[k++]=x+dx*bottom; a[k++]=bottom; a[k++]=z+dz*bottom;
         a[k++]=x+dx*(y+tail); a[k++]=y+tail; a[k++]=z+dz*(y+tail);
       }
@@ -112,6 +169,7 @@ export class PierRain {
     }
     streaks.geometry.setDrawRange(0,k/3);
     streaks.geometry.attributes.position.needsUpdate=true;
+    this.rise.needsUpdate=true;
     circles.visible=circles.count>0;
     if(circles.visible) {
       circles.instanceMatrix.needsUpdate=true;
@@ -156,6 +214,7 @@ export function airParticles(map,texture) {
   const weather=map.weather=new T.Points(geo,new T.PointsMaterial({
     size:winter?.11:.05,color:winter?0xe1f6ff:0xffe3a2,map:texture,opacity:.85,transparent:true,depthWrite:false
   }));
+  softenMotes(weather.material);
   map.scene.add(weather);
   return (time,world,on)=>{
     weather.visible=on;

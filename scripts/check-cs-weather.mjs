@@ -73,6 +73,48 @@ export async function checkWeatherReplay(page) {
     const {mode,clock,baseIndex,renderer}=g,quality=localStorage.getItem('midnight-port.qual')||'auto';
     const motion=g.reduceMotion.mode,previous=renderer.getRenderTarget(),target=new T.WebGLRenderTarget(128,72);
     const results=[];
+    // Use one of the actual particles and the same material as the live
+    // scene. Count its footprint in a viewport smaller than the canvas.
+    const sight=new T.WebGLRenderTarget(384,216),pixels=new Uint8Array(384*216*4);
+    const measure=field=>{
+      const rain=field.isLineSegments,scene=new T.Scene();
+      const camera=new T.PerspectiveCamera(84,16/9,.025,150);
+      const object=field.clone(false);
+      object.geometry=field.geometry.clone();
+      const pos=object.geometry.attributes.position;
+      let i=0;
+      if(rain) while(i<field.geometry.drawRange.count && pos.getY(i+1)-pos.getY(i)<1) i+=2;
+      if(i>=field.geometry.drawRange.count) throw Error('no weather sample');
+      object.geometry.setDrawRange(i,rain?2:1);
+      object.frustumCulled=false;
+      scene.add(object);
+      const alpha=renderer.getClearAlpha();
+      try {
+        renderer.setRenderTarget(sight);
+        renderer.setClearAlpha(0);
+        const span=(distance,fov)=>{
+          camera.fov=fov;camera.updateProjectionMatrix();
+          object.position.set(-pos.getX(i),-pos.getY(i),-pos.getZ(i)-distance);
+          renderer.clear();renderer.render(scene,camera);
+          renderer.readRenderTargetPixels(sight,0,0,384,216,pixels);
+          let top=216,bottom=-1;
+          for(let k=3;k<pixels.length;k+=4) if(pixels[k]>=10) {
+            const y=Math.floor(k/(384*4));
+            top=Math.min(top,y);bottom=Math.max(bottom,y);
+          }
+          return Math.max(0,bottom-top+1);
+        };
+        for(const fov of [84,18]) {
+          const near=span(.4,fov),mid=span(3,fov),far=span(7,fov);
+          if(near || !far || Math.max(mid,far)>(rain?24:5))
+            throw Error('weather in sights '+[rain,fov,near,mid,far]);
+        }
+      } finally {
+        renderer.setClearAlpha(alpha);
+        renderer.setRenderTarget(target);
+        object.geometry.dispose();
+      }
+    };
     try {
       g.setMode('classic');
       g.setQuality('med');
@@ -102,6 +144,7 @@ export async function checkWeatherReplay(page) {
           live.push(sample(g.scene));
           r.tape.record(g);
         }
+        measure(field);
         g.finish();r.open();r.play(false);
         const show=(j,quality='med')=>{
           r.world.render(j/20,quality,r.orbit);
@@ -118,7 +161,7 @@ export async function checkWeatherReplay(page) {
         g.toMenu();
       }
     } finally {
-      renderer.setRenderTarget(previous);target.dispose();
+      renderer.setRenderTarget(previous);target.dispose();sight.dispose();
       r.close();g.pause();g.toMenu();g.clock=clock;
       g.reduceMotion.mode=motion;g.setQuality(quality);g.selectSite(baseIndex);g.setMode(mode);
     }

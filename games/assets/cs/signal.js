@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { lengthFrom, route } from './rescue.js';
-import { advanceLife, atBeacon, occupiesBeacon, signalSeconds, SIGNAL, SIGNAL_ROUTES, SignalRound } from './signal-rules.js';
+import { advanceLife, atBeacon, occupiesBeacon, reinforcementLeg, signalSeconds, SIGNAL, SIGNAL_ROUTES, SignalRound } from './signal-rules.js';
 import { SignalField, TINT, letter, plotSignal, signalClock, signalControl, showSignalPoints } from './signal-field.js';
 import { Squad, signalSpawn } from './squad.js';
 import { SignalBoard } from './signal-board.js';
@@ -29,6 +29,14 @@ export class SignalMatch {
   get next() { return this.beacons?.[this.round.leg+1]; }
   get destination() { return this.ahead ? this.next : this.point; }
   get waiting() { return !!this.scout && !!this.next && occupiesBeacon(this.scout,this.next); }
+
+  // A rotation recalls all orders. A runner still waiting at that
+  // boundary cannot take a detour to the new station beforehand.
+  returnsNext(actor=this.game.player) {
+    if(actor.alive) return false;
+    const wait=actor===this.game.player ? this.respawn : actor.respawn;
+    return reinforcementLeg(this.round,wait)!==this.round.leg;
+  }
 
   stop() {
     this.squad.smoke.reset();
@@ -151,7 +159,7 @@ export class SignalMatch {
     const g=this.game;
     if(!this.active || g.state!=='playing' || !this.next || !g.input.down('Tab')) return;
     const actor=this.allies.find(e=>e.slot===slot);
-    if(!actor) return;
+    if(!actor || this.returnsNext(actor)) return;
     this.squad.sendAhead(actor===this.scout ? null : actor);
     this.notice=this.scout ? 'signal.sent' : 'signal.recalled';
     this.noticeT=1.7;
@@ -193,7 +201,7 @@ export class SignalMatch {
 
   setRoute(ahead,cover) {
     const g=this.game;
-    if(!this.active || !this.next || !g.input.down('Tab') || g.state!=='playing') return;
+    if(!this.active || !this.next || this.returnsNext() || !g.input.down('Tab') || g.state!=='playing') return;
     this.ahead=ahead;
     this.viaCover=!!cover;
     this.pathStart=cover ? g.player.guidePosition.clone() : null;
@@ -205,6 +213,7 @@ export class SignalMatch {
   }
 
   guide() {
+    if(!this.game.player.alive) return;
     const g=this.game,from=g.player.guidePosition,body=g.player.body;
     // A fresh search from the middle of an edge can choose a junction
     // behind the player. Retain the planned turns while still on course.
@@ -253,7 +262,8 @@ export class SignalMatch {
     const g=this.game, hero=g.player, r=this.round;
     if (!this.stepping) this.beginStep(dt);
     this.noticeT-=dt;
-    if (!hero.alive && !this.respawn && this.returnLeg===r.leg) this.revive();
+    const returning=!hero.alive && !this.respawn;
+    if (returning && this.returnLeg===r.leg) this.revive();
     this.squad.update(dt);
     this.stepping=false;
     if(!this.reported && this.waiting) {
@@ -292,10 +302,12 @@ export class SignalMatch {
         this.notice=r.overtime?'signal.overtime':'signal.moved';
         this.noticeT=2.35;
         this.heard='neutral'; this.counted=0; this.cueAt=r.elapsed+.55;
-        g.sound.pickup();
+        // A return on this step already plays the same three notes.
+        if (!returning) g.sound.pickup();
       }
     }
     this.cues();
+    if (this.scout && this.returnsNext(this.scout)) this.squad.sendAhead(null);
     if (r.rewards>this.rewards) {
       hero.addCash((r.rewards-this.rewards)*SIGNAL.rewardCash);
       this.rewards=r.rewards;
@@ -314,7 +326,17 @@ export class SignalMatch {
     if(!plot.clip && e?.alive && !this.waiting) {
       plot.route(this.squad.approach(e),TINT.home,e.body.pos);
     }
-    plotSignal(this,plot,pins);
+    const moving=this.returnsNext();
+    // Keep the small radar centred on the downed player. The full map
+    // can show the route from the actual reinforcement point instead.
+    if(!plot.clip && !this.game.player.alive) {
+      const g=this.game, leg=this.round.leg+Number(moving);
+      const from=signalSpawn(g.map,g.faction,leg);
+      const target=moving ? this.next : this.destination;
+      plot.route(playerRoute(g.map,from,target,g.player.body),TINT.home,from,false);
+      plot.pin(from,'↻',TINT.home,16);
+    }
+    plotSignal(this,plot,moving?null:pins,this.ahead||moving);
   }
 
   showHud(ui) {
@@ -327,21 +349,23 @@ export class SignalMatch {
     const onPoint=atBeacon(p.body.pos,point);
     const length=lengthFrom(pos,this.path);
     ui.style('signalColor',ui.$('objective'),'--signal-color',TINT[r.owner]);
-    ui.style('signalGuide',ui.$('objective'),'--signal-guide',this.ahead?TINT.planned:TINT[r.owner]);
+    ui.style('signalGuide',ui.$('objective'),'--signal-guide',!p.alive?TINT.home:this.ahead?TINT.planned:TINT[r.owner]);
     showSignalPoints(ui,r,'signal');
     ui.text('sTimer',ui.$('signal-time'),signalClock(r,tr));
     ui.cls('sWarn',ui.$('signal-time'),'urgent',r.left<=6 || r.overtime);
     ui.text('task',ui.$('obj-task'),signalControl(r,tr));
     const metres=height+Math.ceil(length||point.distanceTo(pos))+' m';
-    ui.text('objc',ui.el.objCount,onPoint ? '◎ '+(this.ahead?nextTag:tag) : metres);
+    ui.text('objc',ui.el.objCount,!p.alive ? '↻ '+signalSeconds(this.respawn)+'s' : onPoint ? '◎ '+(this.ahead?nextTag:tag) : metres);
     const portion=r.overtime ? r.streak/SIGNAL.decider : r.left/SIGNAL.interval;
     ui.style('objf',ui.el.objFill,'transform','scaleX('+portion.toFixed(3)+')');
     ui.$('obj-guide').hidden=false;
-    ui.$('guide-turn').hidden=onPoint;
+    ui.$('guide-turn').hidden=!p.alive || onPoint;
     ui.style('bearing',ui.$('guide-turn'),'transform','rotate('+turn.toFixed(2)+'rad)');
-    const target=this.ahead
-      ? onPoint ? tr('signal.wait',{n:r.seconds}) : tr(this.viaCover?'signal.via':'signal.next',{tag:nextTag,site:g.zone(next)})
-      : g.zone(point);
+    let target;
+    if(!p.alive) target=tr('signal.spawnAt',{tag:this.returnsNext()?nextTag:tag});
+    else if(!this.ahead) target=g.zone(point);
+    else if(onPoint) target=tr('signal.wait',{n:r.seconds});
+    else target=tr(this.viaCover?'signal.via':'signal.next',{tag:nextTag,site:g.zone(next)});
     ui.text('target',ui.$('guide-name'),target);
     const eta=this.ahead && !onPoint ? this.estimate(this.path) : null;
     const late=eta!=null && eta>r.left;

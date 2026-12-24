@@ -91,6 +91,10 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
   box-shadow:inset 0 0 0 2px #536170;
   background:linear-gradient(currentColor,currentColor) center/6px 2px no-repeat,
     linear-gradient(currentColor,currentColor) center/2px 6px no-repeat,#091422}
+#hp-wait.protected{color:var(--c-cool)}
+#hp-wait.protected i{background:#091422}
+#hp-wait.protected i::after{content:"";position:absolute;inset:3px;background:currentColor;
+  clip-path:polygon(50% 0,98% 16%,88% 70%,50% 100%,12% 70%,2% 16%)}
 /* Clip a circular border at the current time. Four points spaced at
    most a quarter-turn apart put every outer chord beyond the ring. */
 #hp-wait i::before,.reticle.loading::after,.ni .ic::after,.ally-dial::before{
@@ -2426,6 +2430,7 @@ const I18N = {
     'signal.cover': '2 · Covering with smoke',
     'signal.holdOrder': 'Attack', 'signal.joinOrder': 'Regroup',
     'signal.revive': 'Downed by {by} · Back in {n}s', 'signal.shield': 'Spawn shield · {n}s',
+    'signal.spawnAt': '{tag} spawn', 'signal.baseTime': '{tag} spawn · {n}s',
     'signal.moved': '{tag} online · {site}', 'signal.next': 'Next · {tag} · {site}',
     'signal.route': 'Route to {tag}', 'signal.back': 'Back to {tag}', 'signal.wait': 'Opens in {n}s',
     'signal.plan': 'Violet guides you. Blue dots show your teammate’s route. Select them again or issue a squad order to recall. Only the active beacon scores.',
@@ -2455,7 +2460,7 @@ const I18N = {
     'board.review': 'Choose a teammate to follow or a rival to review your exchange.',
     'board.home': 'Your squad', 'board.away': 'Rivals',
     'board.hp': '{n} HP', 'board.shield': 'Shield', 'board.here': 'At {tag}', 'board.back': 'Back in {n}s',
-    'signal.dials': 'The rings above the radar show your teammates’ health or how soon they return.',
+    'signal.dials': 'The rings above the radar show your teammates’ health or how soon they return. A cyan shield by your health bar counts down protection. On the map, ↻ marks your return point.',
     'board.rule': 'Assist with 20 damage in the 6s before a teammate scores a kill.',
     'signal.stats': 'On point {seconds}s · {deaths} deaths · ${cash} earned on point',
     'signal.replay': 'Play again',
@@ -2906,6 +2911,7 @@ const I18N = {
     'signal.cover': '2 号 · 烟幕掩护',
     'signal.holdOrder': '前往抢点', 'signal.joinOrder': '向我集结',
     'signal.revive': '被 {by} 击倒 · {n} 秒后返场', 'signal.shield': '返场保护 · {n} 秒',
+    'signal.spawnAt': '{tag} 站返场', 'signal.baseTime': '{tag} 站返场 · {n}s',
     'signal.moved': '信标 {tag} 已启用 · {site}', 'signal.next': '下一站 {tag} · {site}',
     'signal.route': '导航至 {tag}', 'signal.back': '返回 {tag} 点', 'signal.wait': '{n} 秒后启用',
     'signal.plan': '紫线给你指路，蓝色点线是队友路线。再选一次或下达全队指令即可召回。只有当前信标计分。',
@@ -2935,7 +2941,7 @@ const I18N = {
     'board.review': '选队友查看他的视角，选对手回看你们的交火。',
     'board.home': '我方', 'board.away': '对方',
     'board.hp': '{n} 生命', 'board.shield': '保护中', 'board.here': '在 {tag} 点', 'board.back': '{n} 秒后返场',
-    'signal.dials': '雷达上方的圆环显示队友生命值。队友倒下后，编号会变成返场倒计时。',
+    'signal.dials': '雷达上方的圆环显示队友生命值。队友倒下后，编号会变成返场倒计时。生命条旁的青色盾牌显示保护剩余时间。地图上的 ↻ 表示你的返场位置。',
     'board.rule': '队友击倒对手前 6 秒内，累计造成至少 20 点伤害记一次助攻。',
     'signal.stats': '个人守点 {seconds} 秒 · 阵亡 {deaths} 次 · 守点奖励 ${cash}',
     'signal.replay': '再来一局',
@@ -10108,14 +10114,18 @@ class UIManager {
         const {slot}=actor, button=options.children[slot-1], assigned=match.scout===actor;
         const number=document.createElement('b');
         number.textContent=String(slot);
-        const key=padHints ? (slot===1?'LB':'RB')+' ' : '';
-        const action=tr(assigned?'signal.recall':'signal.send',{tag});
+        const returning=match.returnsNext(actor);
+        button.disabled=returning;
+        const key=padHints && !returning ? (slot===1?'LB':'RB')+' ' : '';
+        const action=tr(returning?'signal.spawnAt':assigned?'signal.recall':'signal.send',{tag});
         const label=document.createElement('span'), eta=document.createElement('small');
-        const time=match.squad.estimate(actor), n=signalSeconds(time);
+        const regroup=returning && match.follow;
+        const time=regroup ? Infinity : match.squad.estimate(actor), n=signalSeconds(time);
         const late=Number.isFinite(time) && time>match.round.left;
-        const timing=!Number.isFinite(time) ? '' : n ? tr('signal.estimate',{n}) : tr('signal.onSite');
+        const timing=regroup ? tr('signal.joinOrder')
+          : !Number.isFinite(time) ? '' : n ? tr('signal.estimate',{n}) : tr('signal.onSite');
         eta.classList.toggle('late',late);
-        eta.textContent=key+(timing ? n ? '≈'+n+'s' : '✓' : '–')+(late?'!':'');
+        eta.textContent=regroup ? timing : key+(timing ? n ? '≈'+n+'s' : '✓' : '–')+(late?'!':'');
         label.append(action,eta);
         button.setAttribute('aria-pressed',String(assigned));
         button.setAttribute('aria-label',[slot,key+action,actor.name,timing,late&&tr('signal.late')].filter(Boolean).join(' · '));
@@ -10213,7 +10223,7 @@ class UIManager {
       value.textContent=line(eta);
       button.append(' ',value);
     };
-    toggle.hidden=!m.next;
+    toggle.hidden=!m.next || m.returnsNext();
     draw(toggle,toggle.hidden?'':key+tr(m.ahead?'signal.back':'signal.route',{tag:m.ahead?active:tag}),
       m.ahead ? null : time(options?.direct));
     alt.hidden=!options?.cover;
@@ -10223,8 +10233,12 @@ class UIManager {
         time(m.viaCover?options.direct:options.cover));
     }
     const eta=m.ahead ? time(m.path) : null;
-    self.hidden=eta==null;
-    if(!self.hidden) {
+    self.hidden=eta==null && g.player.alive;
+    self.classList.toggle('returning',!g.player.alive);
+    if(!g.player.alive) {
+      self.textContent='↻ '+tr('signal.baseTime',{tag:m.returnsNext()?tag:active,n:signalSeconds(m.respawn)});
+      self.classList.remove('late');
+    } else if(!self.hidden) {
       self.textContent=tr(m.viaCover?'signal.myCover':'signal.myRoute',{tag})+' · '+line(eta);
       self.classList.toggle('late',eta>m.round.left);
     }
@@ -10287,7 +10301,7 @@ class UIManager {
     if (g.signalMode) {
       const match=g.signal, round=match.round;
       const stops=match.beacons.map((pos,i)=>{
-        const state=i<round.leg?'done':i===round.leg?'active':(match.ahead || match.scout) && pos===match.next?'planned':'';
+        const state=i<round.leg?'done':i===round.leg?'active':(match.ahead || match.scout || match.returnsNext()) && pos===match.next?'planned':'';
         return '<li class="'+state+'">'+'ABC'[i]+' · '+g.zone(pos)+'</li>';
       }).join('');
       this.$('help-mission').innerHTML =
@@ -10761,15 +10775,20 @@ class UIManager {
     this.ghost = hpK >= this.ghost ? hpK : Math.max(hpK, this.ghost - (P.sinceHit > 0.7 ? dt * 0.6 : 0));
     this.style('hpg', E.hpGhost, 'transform', `scaleX(${this.ghost.toFixed(3)})`);
     this.cls('regen', E.vitals, 'regen', P.regen && P.alive);
-    const delay=Difficulty.def.regen, wait=P.alive && hp<CFG.player.maxHp ? delay-P.sinceHit : 0;
+    // Recovery and protection share the label beside HP. Orders and
+    // station changes can use the radio for the entire shield interval.
+    const shield=g.signalMode && P.alive && P.shield>0;
+    const delay=shield ? SIGNAL.grace : Difficulty.def.regen;
+    const wait=shield ? P.shield : P.alive && hp<CFG.player.maxHp ? delay-P.sinceHit : 0;
     const waiting=wait>1e-7;
     if(E.wait.hidden===waiting) E.wait.hidden=!waiting;
     if(waiting) {
-      const n=Math.ceil(wait-1e-7);
-      if(this.cache.waitSeconds!==n) {
+      const n=signalSeconds(wait);
+      if(this.cache.waitSeconds!==n || this.cache.waitShield!==shield) {
         this.cache.waitSeconds=n;
+        this.cls('waitShield',E.wait,'protected',shield);
         E.waitTime.textContent=n+'s';
-        E.wait.setAttribute('aria-label',tr('hud.recoverIn',{n}));
+        E.wait.setAttribute('aria-label',tr(shield?'signal.shield':'hud.recoverIn',{n}));
       }
       this.style('waitFraction',E.wait,'--wait',(wait/delay).toFixed(2)+'turn');
     }

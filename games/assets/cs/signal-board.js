@@ -7,6 +7,9 @@ function allyStatus(ally,match,tr) {
   const scout=ally===match.scout;
   const target=scout ? BEACONS[match.round.leg+1] : '';
   const order=scout ? ' → '+target : '';
+  if(match.returnsNext(ally)) {
+    return tr('signal.baseTime',{tag:BEACONS[match.round.leg+1],n:signalSeconds(ally.respawn)});
+  }
   if(!ally.alive) return tr('board.back',{n:signalSeconds(ally.respawn)})+order;
   const health=tr('board.hp',{n:displayedHealth(ally.hp)});
   if(ally.shield>0) return health+' · '+tr('board.shield')+order;

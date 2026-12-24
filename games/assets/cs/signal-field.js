@@ -181,9 +181,9 @@ export class SignalField {
   }
 }
 
-export function plotSignal(match,plot,pins) {
-  const {round,path,point,ahead,next}=match;
-  plot.route(path,ahead?TINT.planned:TINT.neutral);
+export function plotSignal(match,plot,pins,ahead) {
+  const {round,path,point,next}=match;
+  if(match.game.player.alive) plot.route(path,ahead?TINT.planned:TINT.neutral);
   if(plot.clip) {
     const labels=[], small=plot.clip.compact;
     // Keep the original clipping radius even when the lettering grows.

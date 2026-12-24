@@ -416,6 +416,9 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 #guide-options:has([data-dispatch]):not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 #guide-options button[data-dispatch]{--accent:#83dfec;justify-content:center;min-width:0;padding-inline:4px}
 #guide-options button[data-dispatch][aria-pressed=true]{background:#163f50}
+#guide-options button[data-dispatch]:disabled{
+  cursor:default;color:#ffe2ac;background:#30291d;border-color:#f6d08980;--accent:#ffe2ac
+}
 #guide-options [data-dispatch] small{display:block;color:var(--accent);font:700 11px/1.12 var(--mono);white-space:nowrap}
 #guide-options [data-dispatch] small.late{color:#ffbb79}
 .touch-mode #guide-options button{min-height:42px}
@@ -465,6 +468,7 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
   pointer-events:auto;cursor:pointer;font:700 12px/1.2 var(--font);margin-bottom:10px;padding:7px 4px}
 #guide-flank:hover{background:#393054;color:white}
 #guide-self{font-weight:700;color:#dfcbff;overflow-wrap:anywhere}
+#guide-self.returning{color:#64e5ff}
 .signaling #guide-party.timing{display:block;color:#dfcbff;font-family:var(--mono)}
 #guide-switch.signal-route small,#guide-flank small{font:700 11px/1.2 var(--mono);white-space:nowrap}
 #guide-flank .late,#guide-self.late,#guide-switch.signal-route .late,.signaling #guide-party.timing.late{color:#ffc47d}

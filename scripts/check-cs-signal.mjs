@@ -380,7 +380,33 @@ export async function checkSignal(page) {
       const players=[p,...m.squad.actors];
       for(let j=0;j<89;j++) g.step(dt);
       check(players.every(e=>!e.alive) && !m.round.leg,'early return');
-      g.step(dt);
+      const ui=g.ui, dial=ui.el.wait;
+      ui.update(0);
+      check(dial.hidden && ui.$('guide-turn').hidden &&
+        ui.$('guide-name').textContent===g.translate('signal.spawnAt',{tag:'B'}),'stale death guidance');
+      i.keyDown({code:'Tab',preventDefault(){}});
+      ui.update(0);
+      const buttons=[...document.querySelectorAll('#guide-options [data-dispatch]')];
+      const base=g.translate('signal.baseTime',{tag:'B',n:1});
+      check(ui.$('guide-self').textContent.includes(base) && !ui.$('guide-self').hidden &&
+        ui.$('guide-switch').hidden && !m.scout && buttons.length===2 && buttons.every(el=>el.disabled) &&
+        [...document.querySelectorAll('#help-board .ally-note')].every(el=>el.textContent===base),'missing return station');
+      const spawn=signalSpawn(g.map,g.faction,1);
+      let pathFound=false,pinFound=false;
+      const fromBase=at=>at && Math.hypot(spawn.x-at.x,spawn.z-at.z)<.001;
+      m.plot({
+        route(path,color,from) { if(fromBase(from) && path.at(-1)===m.next) pathFound=true; },
+        pin(point,text) { if(fromBase(point) && text==='↻') pinFound=true; },
+      });
+      press('Digit1');press('KeyQ');buttons[1].click();
+      check(!m.scout && !m.ahead && pathFound && pinFound,'bad route during wait');
+      i.keyUp({code:'Tab'});ui.update(0);
+      const pickup=g.sound.pickup;
+      let chimes=0;
+      g.sound.pickup=pos=>{ if(!pos) chimes++; };
+      try { g.step(dt); }
+      finally { g.sound.pickup=pickup; }
+      check(chimes===1,'duplicate return and rotation sound');
       check(m.round.leg===1 && !m.scout,'stale station order');
       for(const e of players) {
         const spawn=signalSpawn(g.map,e===p?g.faction:e.faction,1,e===p?0:e.slot);
@@ -393,6 +419,21 @@ export async function checkSignal(page) {
         p.body.pos.distanceTo(p.avatar.rig.root.position)<1e-5,'stale return pose');
       g.step(dt);
       check(Math.abs(p.shield-(SIGNAL.grace-dt))<1e-6,'last shot cancelled new shield');
+      ui.update(0);
+      check(!dial.hidden && dial.classList.contains('protected') &&
+        dial.getAttribute('aria-label')===g.translate('signal.shield',{n:3}) &&
+        ui.$('signal-call').textContent===g.translate('signal.moved',{tag:'B',site:g.zone(m.point)}),
+        'station change hid the shield');
+      const seconds=dial.textContent;
+      i.firePressed=i.fire=true;
+      g.step(dt);i.firePressed=i.fire=false;ui.update(0);
+      check(!p.shield && dial.hidden,'shot left shield visible');
+      p.takeDamage(20,'bullet',null,'test');
+      p.sinceHit=({easy:4,normal:5,hard:6.5})[g.difficulty]-SIGNAL.grace;
+      ui.update(0);
+      check(!dial.hidden && !dial.classList.contains('protected') &&
+        dial.getAttribute('aria-label')===g.translate('hud.recoverIn',{n:3}) &&
+        dial.textContent===seconds,'shield remained on the recovery timer');
       g.pause();g.toMenu();
       g.random=random;
     };

@@ -16,17 +16,31 @@ export class ReplayAudio {
       // provide their own contact point after the final stance update.
       const base=kind==='step' || kind==='land';
       const origin=pos || (base ? game.player.body.pos : game.player.eye);
-      if(kind==='shot' && amount?.yaw!=null) {
-        // Listener is reused every tick. Freeze the ear and the cover
-        // together, including shots recorded with sound switched off.
-        amount={...amount};
-        if(game.map?.drums?.length) {
-          amount.drums=0;
-          for(const d of game.map.drums) if(d.done) amount.drums|=1<<d.i;
-        }
+      // Shots and near misses supply an ear at the exact trigger or
+      // pass. Other spatial effects use the listener at emission, even
+      // while muted. A distant step only plays on a following camera.
+      let ear;
+      if(kind==='shot' || kind==='whiz') {
+        if(amount?.yaw!=null) amount=this.rememberEar(amount,game.map);
+      } else if(!local && kind!=='distantStep' && this.sound.listener) {
+        ear=this.rememberEar(this.sound.listener,game.map);
       }
-      tape.sound(game.time,kind,origin,local,value,amount,foot,lag);
+      tape.sound(game.time,kind,origin,local,value,amount,foot,lag,ear);
     };
+  }
+
+  rememberEar({x,y,z,yaw},map) {
+    let drums;
+    if(map?.drums?.length) {
+      drums=0;
+      for(const d of map.drums) if(d.done) drums|=1<<d.i;
+    }
+    // The live listener is mutable. Share a snapshot only as long as
+    // the pose and the set of intact barrels both remain unchanged.
+    const prev=this.lastEar;
+    if(prev && prev.x===x && prev.y===y && prev.z===z &&
+      prev.yaw===yaw && prev.drums===drums) return prev;
+    return this.lastEar={x,y,z,yaw,drums};
   }
 
   cut() {
@@ -46,13 +60,16 @@ export class ReplayAudio {
     while(this.index<cues.length && cues[this.index].time<time-1e-7) this.index++;
   }
 
-  listen(view,world) {
+  listen(view,world,ear) {
     if(this.channel && this.outputContext!==this.sound.ctx) this.cut();
     this.outputContext=this.sound.ctx;
     const fx=this.channel??=this.sound.playback();
     fx.world=world;
-    const {x,y,z}=view.position;
-    fx.setListener(x,y,z,view.rotation.y);
+    if(ear?.yaw!=null) fx.setListener(ear.x,ear.y,ear.z,ear.yaw);
+    else {
+      const {x,y,z}=view.position;
+      fx.setListener(x,y,z,view.rotation.y);
+    }
     return fx;
   }
 
@@ -73,56 +90,22 @@ export class ReplayAudio {
       // Count a pass even during a silent interval. Do not queue the
       // skipped sound for a later camera or for an audio device restart.
       if(silent || time-cue.time>.15) continue;
-      const fx=this.listen(view,world);
+      const earInAmount=cue.kind==='shot' || cue.kind==='whiz';
+      const ear=following ? null : earInAmount ? cue.amount : cue.ear;
+      const fx=this.listen(view,world,ear);
       const source=cue.local && !following ? null : cue;
-      switch(cue.kind) {
-        case 'shot': {
-          // A turn between playback frames must not put the direct
-          // attack or wall reflection on the other side of the player.
-          const ear=!following && cue.amount;
-          if(ear?.yaw!=null) fx.setListener(ear.x,ear.y,ear.z,ear.yaw);
-          const mask=cover?.mask;
-          if(mask!=null && ear?.drums!=null && mask!==ear.drums) {
-            // A barrel fell between the trigger and this playback frame.
-            // Ray tests happen synchronously, before Web Audio plays.
-            try {
-              fx.world=cover.coverAt(ear.drums);
-              fx.shot(cue.value,source,cue);
-            } finally {
-              cover.coverAt(mask);
-              fx.world=world;
-            }
-          } else fx.shot(cue.value,source,cue);
-          break;
+      const mask=cover?.mask;
+      if(mask!=null && ear?.drums!=null && mask!==ear.drums) {
+        // Occlusion and reflections are calculated synchronously. Never
+        // leave the replay camera on the sound's earlier collision grid.
+        try {
+          fx.world=cover.coverAt(ear.drums);
+          playCue(fx,cue,source);
+        } finally {
+          cover.coverAt(mask);
+          fx.world=world;
         }
-        case 'beacon': fx.beacon(cue.value); break;
-        case 'whiz': fx.whiz(cue,cue.amount); break;
-        case 'tick': fx.nadeTick(cue.value,cue); break;
-        case 'drum': fx.drumFire(cue); break;
-        case 'distantStep':
-        case 'step': fx.footstep({pos:source,mat:cue.value,k:cue.amount,foot:cue.foot}); break;
-        case 'land': fx.land(cue.amount,cue.value,source); break;
-        case 'shell': fx.shell(cue.value.heavy,cue,cue.value.mat,cue.amount,cue.value.frequency); break;
-        case 'fall': fx.bodyFall(cue); break;
-        case 'crunch': fx.crunch(source); break;
-        case 'reload': fx.reloadClick(cue.value,source); break;
-        case 'blast': fx.explosion(cue,cue.value); break;
-        case 'smoke': fx.smokeHiss(cue); break;
-        case 'splash': fx.splash(cue,cue.value); break;
-        case 'bounce': fx.bounce(cue,cue.amount,cue.value); break;
-        case 'pin': fx.pin(source); break;
-        case 'throw': fx.toss(source); break;
-        case 'knife': fx.knife(source); break;
-        case 'stab': fx.knifeHit(cue.value,source); break;
-        case 'bolt': fx.boltAction(source,cue.value); break;
-        case 'dry': fx.dryFire(source); break;
-        case 'switch': fx.switchWeapon(source); break;
-        case 'marker': fx.hitmarker(cue.value,cue.amount); break;
-        case 'pickup': fx.pickup(cue); break;
-        case 'impact': fx.impact(cue,cue.value); break;
-        case 'hurt': fx.hurt(source); break;
-        case 'armor': fx.armorHit(source); break;
-      }
+      } else playCue(fx,cue,source);
     }
     // Only the recorded first-person view uses the original near miss.
     // For a moving camera, match the trace once as its tip goes by.
@@ -141,5 +124,38 @@ export class ReplayAudio {
       if(!p) continue;
       if(this.listen(view,world).whiz(p)!==false) this.heard.add(e);
     }
+  }
+}
+
+function playCue(fx,cue,source) {
+  switch(cue.kind) {
+    case 'shot': fx.shot(cue.value,source,cue); break;
+    case 'beacon': fx.beacon(cue.value); break;
+    case 'whiz': fx.whiz(cue,cue.amount); break;
+    case 'tick': fx.nadeTick(cue.value,cue); break;
+    case 'drum': fx.drumFire(cue); break;
+    case 'distantStep':
+    case 'step': fx.footstep({pos:source,mat:cue.value,k:cue.amount,foot:cue.foot}); break;
+    case 'land': fx.land(cue.amount,cue.value,source); break;
+    case 'shell': fx.shell(cue.value.heavy,cue,cue.value.mat,cue.amount,cue.value.frequency); break;
+    case 'fall': fx.bodyFall(cue); break;
+    case 'crunch': fx.crunch(source); break;
+    case 'reload': fx.reloadClick(cue.value,source); break;
+    case 'blast': fx.explosion(cue,cue.value); break;
+    case 'smoke': fx.smokeHiss(cue); break;
+    case 'splash': fx.splash(cue,cue.value); break;
+    case 'bounce': fx.bounce(cue,cue.amount,cue.value); break;
+    case 'pin': fx.pin(source); break;
+    case 'throw': fx.toss(source); break;
+    case 'knife': fx.knife(source); break;
+    case 'stab': fx.knifeHit(cue.value,source); break;
+    case 'bolt': fx.boltAction(source,cue.value); break;
+    case 'dry': fx.dryFire(source); break;
+    case 'switch': fx.switchWeapon(source); break;
+    case 'marker': fx.hitmarker(cue.value,cue.amount); break;
+    case 'pickup': fx.pickup(cue); break;
+    case 'impact': fx.impact(cue,cue.value); break;
+    case 'hurt': fx.hurt(source); break;
+    case 'armor': fx.armorHit(source); break;
   }
 }

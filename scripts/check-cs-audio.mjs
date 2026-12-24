@@ -279,8 +279,25 @@ async function checkReplayMix(page) {
     recorder.world=null;
     recorder.flyby(.16,1.6,-12,0,0,1,24);
     recorder.listener.x=.46;
+    // Record while muted, then turn across the sources before playback.
+    // The follow camera should hear the opposite side from the player.
+    const gear=new g.replay.tape.constructor(),pt={x:6,y:1.5,z:0};
+    gear.recording=true;
+    new ReplayAudio({sound:recorder,time:0},gear);
+    recorder.reloadClick(1,pt);
+    recorder.pin(pt);
+    recorder.footstep({pos:{...pt,y:0},mat:'metal',k:.8});
+    recorder.land(.76,'concrete',{...pt,y:0});
+    recorder.listener.yaw=Math.PI;
+    const turned=[];
+    for(const e of gear.sounds) {
+      const single={sounds:[e]};
+      turned.push({kind:e.kind,first:await mix(single,{yaw:Math.PI}),
+        follow:await mix(single,{yaw:Math.PI,follow:true})});
+    }
     return {
       reflections:{metal,wood,expected,stopped},
+      turned,
       right:await mix(pistol),left:await mix(pistol,{yaw:Math.PI}),
       local:await mix({sounds:[{...gun,local:true}]}),cut:await mix(pistol,{cut:true}),
       volley:await mix(pair({...gun,value:'m4'})),
@@ -309,6 +326,10 @@ async function checkReplayMix(page) {
   assert.ok(report.bootFollow[1]>report.bootFollow[0]*3);
   assert.ok(report.original[0]>3*report.original[1] && report.follow[1]>3*report.follow[0]);
   assert.ok(report.crossed[1]>3*report.crossed[0],JSON.stringify(report.crossed));
+  assert.deepEqual(report.turned.map(e=>e.kind),['reload','pin','step','land']);
+  for(const {kind,first,follow} of report.turned) {
+    assert.ok(first[1]>first[0]*3 && follow[0]>follow[1]*3,kind);
+  }
   assert.deepEqual(report.obstructed,[0,0]);
   assert.deepEqual(report.far,[0,0]);
   assert.ok(report.near[1]>3*report.near[0]);

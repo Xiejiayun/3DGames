@@ -7669,6 +7669,52 @@ test('a barrel breaking between shots restores its cover only for the original l
   assert.equal(col.maxY,.42);
 });
 
+test('spatial cues share a stable first-person ear until pose or cover changes',()=>{
+  const tape=new ReplayTape(),world=new PhysicsWorld(),heard=[];
+  const drum={i:3,done:false},map={world,drums:[drum]};
+  const col=world.addBox(1,0,-.4,1.6,.9,.4);
+  col.drum=drum;
+  const acoustics=new Acoustics(),listener={x:0,y:.75,z:0,yaw:0};
+  const channel={
+    master:{disconnect(){}},
+    setListener(x,y,z,yaw) { this.ear={x,y,z,yaw}; },
+    pin(pos) {
+      const sp=acoustics.sample(this.world,this.ear,pos,8);
+      heard.push([this.ear.x,Math.sign(sp.pan),sp.cover]);
+    },
+    reloadClick(stage,pos){this.pin(pos);},
+    footstep({pos}){this.pin(pos);},
+  };
+  const sound={listener,ready:true,muted:true,ctx:{state:'running'},playback:()=>channel};
+  const game={sound,time:1,map},audio=new ReplayAudio(game,tape);
+  const p=new Vector3(3,.75,0),view={position:new Vector3(-2,.75,0),rotation:{y:Math.PI}};
+  tape.recording=true;
+  sound.capture('reload',p,0);
+  sound.capture('pin',p);
+  drum.done=true;col.maxY=.42;
+  sound.capture('step',p,'metal',.8);
+  listener.x=.25;listener.yaw=Math.PI;
+  sound.capture('reload',p,1);
+  listener.x=5;listener.yaw=.2;p.x=-10;
+  assert.equal(tape.sounds[0].ear,tape.sounds[1].ear);
+  assert.notEqual(tape.sounds[1].ear,tape.sounds[2].ear);
+  assert.notEqual(tape.sounds[2].ear,tape.sounds[3].ear);
+  const camera=new ReplayCamera(map),current=camera.coverAt(1<<3);
+  sound.muted=false;
+  const play=follow=>{
+    audio.seek(1);audio.advance(1.08,view,follow,current,camera);
+    return heard.splice(0);
+  };
+  const original=[[0,1,1],[0,1,1],[0,1,0],[.25,-1,0]];
+  assert.deepEqual(play(false),original);
+  assert.deepEqual(play(true),Array(4).fill([-2,-1,0]));
+  assert.deepEqual(play(false),original);
+  assert.equal(camera.mask,1<<3);
+  assert.equal(camera.broken[0].maxY,.42);
+  assert.equal(col.maxY,.42);
+  assert.equal(listener.x,5);
+});
+
 test('replay distinguishes personal sounds, equipment height and world landings',()=>{
   const tape=new ReplayTape(),events=[];
   const channel={master:{disconnect(){}},setListener(){},

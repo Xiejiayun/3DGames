@@ -53,6 +53,25 @@ class PracticeRound {
   }
 }
 
+// The weapon samples a disk of slopes normal to the sight line. Its
+// intersection with an oblique plate is an ellipse, slightly offset from
+// the point of aim. Coordinates and the maximum drift are in metres.
+export function spreadFootprint(aim,{dx,dz},dir,slope) {
+  if (!aim || !(aim.t>0) || !(slope>0)) return null;
+  const forward=dir.x*dx+dir.z*dz;
+  const side=dir.z*dx-dir.x*dz, height=dir.y;
+  const across=Math.hypot(side,height);
+  const d=forward**2-(slope*across)**2;
+  if (!(forward>0 && d>1e-8)) return null; // Not a closed section.
+  const offset=slope*slope*aim.t/d;
+  const major=slope*aim.t*forward/d;
+  return {
+    side:aim.side+offset*side, height:aim.height+offset*height,
+    angle:Math.atan2(height,side), major, minor:major*Math.sqrt(d),
+    max:major+offset*across,
+  };
+}
+
 export class RangeRound extends PracticeRound {
   constructor(site,difficulty) {
     super(site);

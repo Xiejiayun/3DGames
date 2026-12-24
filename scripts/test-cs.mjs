@@ -6,11 +6,11 @@ import { gunzipSync } from 'node:zlib';
 import { decodeStudio, studioFile, studioSize } from '../games/assets/cs/studio-light.js';
 import { prepareOpening } from '../games/assets/cs/map-preview.js';
 import { advanceTimer, atBeacon, occupiesBeacon, signalSeconds, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
-import { RANGE, rangeSpawn, RangeRound, ThrowRound } from '../games/assets/cs/range-rules.js';
+import { RANGE, rangeSpawn, spreadFootprint, RangeRound, ThrowRound } from '../games/assets/cs/range-rules.js';
 import { RangeRecords, scoreAt, rangeSplits } from '../games/assets/cs/range-pace.js';
 import { ClassicRecords, clearClock } from '../games/assets/cs/classic-records.js';
 import { SignalRecords, CampaignRecords } from '../games/assets/cs/record-store.js';
-import { shotGroup, pickShot, shotOffsets, aimTrail, closestAim } from '../games/assets/cs/range-report.js';
+import { shotGroup, pickShot, shotOffsets, shotDetail, aimTrail, closestAim } from '../games/assets/cs/range-report.js';
 import { landingLabel, landingPlot } from '../games/assets/cs/throw-report.js';
 import { flightProfile, closestFlightMark } from '../games/assets/cs/flight-profile.js';
 import { PlatePaint } from '../games/assets/cs/plate-paint.js';
@@ -788,6 +788,69 @@ test('practice separates the crosshair offset from shot drift on the same target
   assert.deepEqual(shotOffsets({aim,point:null}),{aim:.05,shift:null});
   assert.deepEqual(shotOffsets({aim:null,point}),{aim:null,shift:null});
   assert.deepEqual(shotOffsets({}),{aim:null,shift:null});
+});
+
+test('practice spread follows the oblique plate and bounds every edge ray',()=>{
+  for(const site of ['pier','souk','summit']) {
+    const r=new RangeRound(site,'hard'),{dx,dz,x,z}=r.line;
+    r.shoot(null);
+    r.advance(.31);
+    const origin=new Vector3(x-1.3*dz,2.32,z+1.3*dx);
+    for(const p of r.targets) {
+      const dir=new Vector3(p.x+.33*dz,p.y+.2,p.z-.33*dx).sub(origin).normalize();
+      const right=dir.clone().cross(new Vector3(0,1,0)).normalize();
+      const up=right.clone().cross(dir);
+      const project=v=>r.project(p,origin.x,origin.y,origin.z,v.x,v.y,v.z,420);
+      const aim=project(dir);
+      for(const slope of [.0002,.015,.16]) {
+        const area=spreadFootprint(aim,r.line,dir,slope);
+        assert.ok(area.major>area.minor && area.minor>0);
+        const c=Math.cos(area.angle),s=Math.sin(area.angle);
+        let farthest=0;
+        for(let i=0;i<120;i++) {
+          const a=Math.PI*i/60;
+          const ray=dir.clone().addScaledVector(right,slope*Math.cos(a)).addScaledVector(up,slope*Math.sin(a));
+          const hit=project(ray.normalize());
+          const u=hit.side-area.side,v=hit.height-area.height;
+          const radius=((u*c+v*s)/area.major)**2+((v*c-u*s)/area.minor)**2;
+          assert.ok(Math.abs(radius-1)<1e-8);
+          farthest=Math.max(farthest,Math.hypot(hit.side-aim.side,hit.height-aim.height));
+        }
+        assert.ok(farthest<=area.max+1e-9 && farthest>area.max*.9998);
+      }
+    }
+  }
+});
+
+test('front-on spread stays circular and a missing or grazing sight has no ellipse',()=>{
+  const r=new RangeRound('summit','easy'),aim={t:20,side:.12,height:-.23};
+  const f=new Vector3(0,0,-1);
+  const area=spreadFootprint(aim,r.line,f,.02);
+  assert.equal(area.side,aim.side);
+  assert.equal(area.height,aim.height);
+  assert.equal(area.major,.4);
+  assert.equal(area.minor,area.max);
+  assert.equal(area.max,.4);
+  assert.equal(spreadFootprint(null,r.line,f,.02),null);
+  assert.equal(spreadFootprint(aim,r.line,f,0),null);
+  assert.equal(spreadFootprint(aim,r.line,new Vector3(1,0,-.01).normalize(),.02),null);
+});
+
+test('single-shot plots center the sight and fit hits outside the group chart',()=>{
+  const aim={side:1.34,height:-.72},point={side:1.342,height:-.719};
+  const view=shotDetail({aim,point,spread:{max:.003}});
+  assert.equal(view.span,.005);
+  assert.deepEqual(view.project(aim),{side:0,height:0});
+  const impact=view.project(point);
+  assert.ok(Math.abs(impact.side-.36)<1e-10);
+  assert.ok(Math.abs(impact.height-.18)<1e-10);
+  for (const max of [.003,.014,.02,.039,.08,.168,.439,.8,1.7,3.5,18]) {
+    const v=shotDetail({aim,point,spread:{max}});
+    assert.ok(v.span>=max*1.14 && v.span<max*3);
+    assert.ok(Math.abs(v.scale*v.span-.9)<1e-12);
+  }
+  assert.equal(shotDetail({aim,point:null,spread:{max:.4}}),null);
+  assert.equal(shotDetail({aim,point}),null);
 });
 
 test('aim trails use the moving plane at each pose and end at the exact trigger',()=>{

@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { firingPose } from './handling.js';
-import { RANGE, RangeRound, ThrowRound } from './range-rules.js';
+import { RANGE, RangeRound, ThrowRound, spreadFootprint } from './range-rules.js';
 import { RangeField } from './range-field.js';
 import { ThrowField } from './throw-field.js';
 import { RangeRecords, scoreAt } from './range-pace.js';
@@ -112,7 +112,7 @@ export class ShootingRange {
     return this.field.hardware(x,y,z,vx,vy,vz,plate?.t??limit) || plate;
   }
 
-  shot(hit,{x,y,z},vx,vy,vz,limit) {
+  shot(hit,{x,y,z},vx,vy,vz,limit,slope) {
     const g=this.game, r=this.round;
     const frame=!!hit?.normal;
     if(frame) {
@@ -126,10 +126,11 @@ export class ShootingRange {
     const targetAtShot=r.targets[r.active],dir=g.camera.getWorldDirection(this.sight);
     const aim=r.project(targetAtShot,x,y,z,dir.x,dir.y,dir.z,420);
     const point=dark || frame ? null : hit || r.project(targetAtShot,x,y,z,vx,vy,vz,limit);
+    const spread=point ? spreadFootprint(aim,r.line,dir,slope) : null;
     const lane=r.active,shot=this.samples.length,value=r.shoot(hit);
     const result=value===3 ? 'range.center' : value ? 'range.outer' :
       dark ? 'range.dark' : frame ? 'range.frame' : 'range.miss';
-    this.samples.push({slot:g.weapons.current,point,aim,...firingPose(g),dark,value,lane,at:r.elapsed,result});
+    this.samples.push({slot:g.weapons.current,point,aim,spread,...firingPose(g),dark,value,lane,at:r.elapsed,result});
     g.replay.tape.event(g.time,value?'hit':'miss',{
       shot,value,points:r.points,result,range:hit ? Math.round(hit.t) : null,
     });

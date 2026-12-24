@@ -413,6 +413,11 @@ export async function checkGamepad(browser, origin) {
       check(g.range.samples.length===2 && !$('end-board').hidden,'practice report');
       nextRow('.shot-filters button');tap(15);tap(0);
       check($('end-board').querySelector('[data-gun=pistol]').getAttribute('aria-pressed')==='true','weapon filter');
+      tap(14);tap(14);
+      check(document.activeElement.matches('.shot-zoom:enabled'),'focus single shot');
+      tap(0);
+      check(document.activeElement.getAttribute('aria-pressed')==='true','zoom practice shot');
+      tap(15);tap(15);
       tap(13);
       check(document.activeElement.matches('.shot-review:enabled'),'review focused shot');
       tap(0);
@@ -420,6 +425,7 @@ export async function checkGamepad(browser, origin) {
       check($('replay-shots').hidden,'practice has its own shot controls');
       tap(1);
       check(g.state==='won' && document.activeElement.matches('.shot-review[data-shot="1"]'),'return to practice shot');
+      check($('end-board').querySelector('.shot-zoom').getAttribute('aria-pressed')==='true','restore practice zoom');
       tap(13);
       const step=document.activeElement;
       check(step.matches('[data-aim-step]') && step.max>1,'focus practice trail');

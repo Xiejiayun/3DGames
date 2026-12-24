@@ -2376,12 +2376,16 @@ const I18N = {
     'range.miss':'Miss · 0', 'range.frame':'Stand · 0',
     'group.shot':'Shot {n}', 'group.review':'Review shot {n}', 'group.noClip':'#{n} · No clip',
     'group.prev':'Previous shot', 'group.next':'Next shot', 'group.plate':'Lit plate {n}',
-    'group.pick':'Select a mark or use ← → to step through shots.',
+    'group.pick':'Pick a mark on the full plot or step with ← →.',
     'group.aim':'Aim offset', 'group.shift':'Shot drift',
+    'group.spread':'Max drift',
+    'group.detail':'Single shot', 'group.full':'Full plot', 'group.unavailable':'Unavailable',
+    'group.radius':'Radius {size}',
+    'group.detailChart':'Shot {n} centered on aim. Radius {size}. The cyan arrow points to an off-chart sample.',
     'group.trail':'Aim trail', 'group.trigger':'At shot', 'group.closest':'Closest aim',
     'group.moment':'View aim', 'group.showMoment':'Review aim · {time} · {distance} from center',
     'group.noTrail':'No earlier aim samples on this target.',
-    'group.explainTrail':'Green shows up to 0.4 s of aim. Slide to inspect a sample in cyan. Gold marks the closest aim to center.',
+    'group.explainTrail':'Green tracks the last 0.4 s. Gold marks the closest aim. Slide to inspect a sample in cyan. An arrow points beyond the rim.',
     'group.stand':'Standing', 'group.crouch':'Crouching', 'group.move':'Moving', 'group.slow':'Crouch walk', 'group.air':'Airborne',
     'group.ads':'Aimed', 'group.hip':'Hip fire', 'group.transition':'Changing zoom', 'group.burst':'Burst shot {n}',
     'range.complete': 'Time’s up', 'range.record': 'New best · {points} pts', 'range.best': 'Best · {points} pts',
@@ -2400,8 +2404,8 @@ const I18N = {
     'range.group': 'Shot plot', 'group.all': 'All', 'group.bulls': 'Bullseyes', 'group.outer': 'Outer hits',
     'group.miss': 'No score', 'group.mean': 'Avg. hit offset',
     'range.chart': '{hits} hits from {shots} shots. Mean hit distance from center {mean}.',
-    'range.plot': 'Drift runs from the cross to the circled impact. The dashed rim is 90 cm from center.',
-    'range.hidden': '{hidden} shots not plotted, including {dark} on dark plates.',
+    'range.plot': 'The cross marks aim, the white circle marks impact and violet shows spread. Single shot centers the plot on your aim.',
+    'range.hidden': 'The full plot omits {hidden} shots, including {dark} on dark plates.',
     'range.keys': '<b>2 – 4</b> Guns &nbsp;·&nbsp; <b>{bindQ}</b> Switch &nbsp;·&nbsp; <b>{bindR}</b> Reload',
     'range.pad': '<b>LB / RB</b> Guns &nbsp;·&nbsp; <b>LT</b> Aim &nbsp;·&nbsp; <b>X</b> Reload',
     'signal.us': 'Us', 'signal.them': 'Rivals',
@@ -2852,12 +2856,16 @@ const I18N = {
     'range.miss':'脱靶 · 0 分', 'range.frame':'击中支架 · 0 分',
     'group.shot':'第 {n} 发', 'group.review':'回看第 {n} 发', 'group.noClip':'第 {n} 发 · 无录像',
     'group.prev':'上一发', 'group.next':'下一发', 'group.plate':'{n} 号亮靶',
-    'group.pick':'点选弹着或按 ← → 逐发查看。',
+    'group.pick':'在全图点选弹着，或按 ← → 逐发查看。',
     'group.aim':'瞄点距靶心', 'group.shift':'弹着偏移',
+    'group.spread':'最大散布',
+    'group.detail':'单发查看', 'group.full':'返回全图', 'group.unavailable':'无法对照',
+    'group.radius':'半径 {size}',
+    'group.detailChart':'第 {n} 发，以瞄点为中心，半径 {size}。青色箭头指向图外的跟枪采样点。',
     'group.trail':'跟枪', 'group.trigger':'开火时', 'group.closest':'最近瞄点',
     'group.moment':'回看瞄点', 'group.showMoment':'回看瞄点 · {time} · 距靶心 {distance}',
     'group.noTrail':'本发没有更早的同靶瞄点记录。',
-    'group.explainTrail':'绿线显示开火前最多 0.4 秒的跟枪轨迹。拖动滑杆查看青框里的瞄点，金色标记最接近靶心的记录帧。',
+    'group.explainTrail':'绿线显示开火前最多 0.4 秒的跟枪轨迹，金色标出最接近靶心的一帧。拖动滑杆查看青框，青色箭头指向图外的瞄点。',
     'group.stand':'站立', 'group.crouch':'蹲下', 'group.move':'移动', 'group.slow':'蹲行', 'group.air':'腾空',
     'group.ads':'开镜', 'group.hip':'腰射', 'group.transition':'切换瞄准', 'group.burst':'连射第 {n} 发',
     'range.complete': '试射结束', 'range.record': '新纪录 · {points} 分', 'range.best': '最佳 · {points} 分',
@@ -2876,8 +2884,8 @@ const I18N = {
     'range.group': '弹着分布', 'group.all': '全部', 'group.bulls': '靶心', 'group.outer': '外圈',
     'group.miss': '未得分', 'group.mean': '命中平均偏差',
     'range.chart': '开火 {shots} 发，命中 {hits} 发，命中点到靶心的平均距离为 {mean}。',
-    'range.plot': '十字到白圈的距离是弹着偏移。虚线圈距靶心 90 厘米。',
-    'range.hidden': '有 {hidden} 发未绘出，其中 {dark} 发击中暗靶。',
+    'range.plot': '十字是瞄点，白圈是弹着，紫色显示散布。全图以靶心为中心，单发以瞄点为中心。',
+    'range.hidden': '全图省略了 {hidden} 发，其中 {dark} 发击中暗靶。',
     'range.keys': '<b>2 – 4</b> 选择枪械 &nbsp;·&nbsp; <b>{bindQ}</b> 切枪 &nbsp;·&nbsp; <b>{bindR}</b> 换弹',
     'range.pad': '<b>LB / RB</b> 切枪 &nbsp;·&nbsp; <b>LT</b> 瞄准 &nbsp;·&nbsp; <b>X</b> 换弹',
     'signal.us': '我方', 'signal.them': '对方',
@@ -7406,7 +7414,7 @@ class WeaponSystem {
       surface.finish=g.fx.impact(ox+dx*t,oy+dy*t,oz+dz*t,nx,ny,nz,col,true,{dx,dz,delay:arrival,damage});
     } else if(water!=null) g.fx.splash(ox+dx*water,oz+dz*water,dx,dy,dz,false,arrival);
 
-    if (g.rangeMode) g.range.shot(eh,cam.position,dx,dy,dz,endT);
+    if (g.rangeMode) g.range.shot(eh,cam.position,dx,dy,dz,endT,sp);
     else if (eh) {
       const fall = d.falloff, fk = eh.t <= fall[0] ? 1 : eh.t >= fall[1] ? fall[2] : lerp(1, fall[2], (eh.t - fall[0]) / (fall[1] - fall[0]));
       const mult = eh.zone === 'head' ? d.head : eh.zone === 'legs' ? d.leg : 1;

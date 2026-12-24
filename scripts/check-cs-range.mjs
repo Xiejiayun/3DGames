@@ -77,6 +77,9 @@ export async function checkRange(page) {
           const first=range.samples[0];
           check(Math.hypot(first.aim.side,first.aim.height)<.001 && first.view==='ads' &&
             first.burst===1 && first.stance==='stand','opening sight line');
+          const footprint=first.spread;
+          check(footprint?.max>0 && footprint.max<.08 && Math.hypot(first.point.side-first.aim.side,
+            first.point.height-first.aim.height)<=footprint.max,'opening spread');
           const chip=paint.lanes[first.lane].value;
           check(chip[15]>0 && Math.hypot(chip[12]-first.point.side,chip[13]-first.point.height)<1e-6,'misplaced mark');
           const stock=w.inv.ar.reserve;
@@ -157,14 +160,19 @@ export async function checkRange(page) {
           find('.shot-next').click();
           check(selected().dataset.shot==='1' && find('.shot-readout').textContent.includes(g.translate('range.outer')),'wrap by weapon');
           const measures=()=>Array.from(board.querySelectorAll('.shot-measures b'),b=>b.textContent);
-          const [offset,shift]=measures();
-          check(offset && offset!=='—' && shift && shift!=='—' &&
+          const [offset,shift,spread]=measures();
+          check(offset && offset!=='—' && shift && shift!=='—' && spread && spread!=='—' &&
             find('.shot-readout small').textContent.includes(g.translate('group.ads')),'sight readout');
           const slider=()=>find('[data-aim-step]');
           const trail=()=>find('.aim-history');
           const closest=find('.aim-rail .closest');
           check(!trail().hidden && closest?.classList.contains('current') &&
             range.selection.aimTime<range.samples[1].at && slider().max>1,'closest sight');
+          const zoom=()=>find('.shot-zoom');
+          const aimTime=range.selection.aimTime;
+          zoom().click();
+          check(zoom().getAttribute('aria-pressed')==='true' && find('.shot-plot.detail .shot-radius')?.textContent &&
+            aimTime===range.selection.aimTime && !find('canvas').classList.contains('selectable'),'single-shot scale');
           if(review) {
             const index=+slider().value===0?1:0;
             slider().value=String(index);
@@ -182,12 +190,14 @@ export async function checkRange(page) {
             replay.close();
             check(slider()===document.activeElement && +slider().value===index &&
               range.selection.aimTime===at && range.selection.slot==='pistol','return to sight');
+            check(zoom().getAttribute('aria-pressed')==='true','lost detail after replay');
             aimLinks++;
           }
           find('.shot-prev').click();
           check(selected().dataset.shot==='2' && !selected().disabled,'missing dark plate link');
-          check(!range.samples[2].point && measures()[1]==='—','drift through inactive plate');
+          check(!range.samples[2].point && measures()[1]==='—' && measures()[2]==='—','drift through inactive plate');
           check(trail().hidden && range.selection.aimTime==null,'stale sight after dark plate');
+          check(zoom().disabled && !find('.shot-plot.detail'),'stale spread after dark plate');
           const finalMarks=readMarks(paint);
           selected().click();
           check(g.state==='replay' && !replay.playing && replay.selected?.shot===2,'review shot');
@@ -201,6 +211,10 @@ export async function checkRange(page) {
           check(readMarks(paint)===finalMarks,'replay overwrote marks');
           check(!board.hidden && selected().dataset.shot==='2' && selected()===document.activeElement &&
             find('[data-gun="pistol"]').getAttribute('aria-pressed')==='true','return to filtered shot');
+          find('.shot-next').click();
+          check(zoom().getAttribute('aria-pressed')==='true' && selected().dataset.shot==='1','restore detail');
+          zoom().click();
+          check(zoom().getAttribute('aria-pressed')==='false','back to shot group');
           shotLinks++;
           if(review) {
             find('[data-gun="sniper"]').click();
@@ -259,7 +273,7 @@ export async function checkRange(page) {
           const t=range.round.targets[range.round.active];
           shoot({x:t.x+dx*.13,y:.6,z:t.z+dz*.13});
           check(range.round.started && !range.round.points && !g.stats.hits && range.samples[0].result==='range.frame','post scored');
-          check(!range.samples[0].point && !paint.count,'mark through steel frame');
+          check(!range.samples[0].point && !range.samples[0].spread && !paint.count,'mark through steel frame');
           const pace=ui.$('range-pace');
           check(!pace.hidden && pace.classList.contains('behind') && pace.lastElementChild.textContent==='−3','opener gap');
           if(review) {

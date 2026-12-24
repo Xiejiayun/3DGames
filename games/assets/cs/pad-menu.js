@@ -14,7 +14,7 @@ const rows={
   ],
   shop:['.shop-item','#shop-close'],
   route:['#guide-options button','#guide-switch,#guide-flank','#map-supplies button'],
-  result:['#btn-review','#range-splits button','#end-board .shot-filters button','#end-board .shot-nav button',
+  result:['#btn-review','#range-splits button','#end-board .shot-filters button,#end-board .shot-zoom','#end-board .shot-nav button',
     '#end-board [data-aim-step]',
     '#end-board [data-flight-mark]','#end-board :is([data-ally],[data-opponent])','#btn-next,#btn-board,#btn-end-restart,#btn-end-menu'],
 };

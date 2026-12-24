@@ -288,23 +288,85 @@ function aimHistory(create,tr,replay,selection) {
   }};
 }
 
-function draw(canvas,marks,current,aim,trail,preview) {
+// Keep the marks at their normal pixel sizes. Only distances on the
+// plate are magnified. Pick a labelled radius that fits the entire
+// footprint and leaves room for the impact ring even on an edge shot.
+export function shotDetail({aim,point,spread}) {
+  if (!aim || !point || !(spread?.max>0)) return null;
+  const reach=spread.max*1.14;
+  const unit=10**Math.floor(Math.log10(reach));
+  const span=unit*[1,2,5,10].find(n=>n*unit>=reach);
+  const scale=radius/span;
+  const project=p=>({side:(p.side-aim.side)*scale,height:(p.height-aim.height)*scale});
+  return {span,scale,project};
+}
+
+function offChart(ctx,point) {
+  ctx.save();
+  ctx.rotate(-Math.atan2(point.height,point.side));
+  ctx.translate(radius*pixelsPerMeter-5,0);
+  ctx.beginPath();ctx.moveTo(-17,-11);ctx.lineTo(0,0);ctx.lineTo(-17,11);
+  ctx.strokeStyle='#04101f';ctx.lineWidth=10;ctx.stroke();
+  ctx.strokeStyle='#81ebff';ctx.lineWidth=5;ctx.stroke();
+  ctx.restore();
+}
+
+function drawSpread(ctx,area) {
+  if (!area) return;
+  const scale=pixelsPerMeter;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0,0,radius*scale,0,2*Math.PI);
+  ctx.clip();
+  ctx.beginPath();
+  ctx.ellipse(area.side*scale,-area.height*scale,area.major*scale,area.minor*scale,-area.angle,0,2*Math.PI);
+  ctx.fillStyle='#bc9dff20';ctx.fill();
+  if (area.minor*scale>13) ctx.setLineDash([9,5]);
+  ctx.lineWidth=3;ctx.strokeStyle='#cfb4ff';ctx.stroke();
+  ctx.restore();
+}
+
+function draw(canvas,marks,current,sample,trail,preview,detail) {
   const ctx=canvas.getContext('2d'), half=canvas.width/2, scale=pixelsPerMeter;
   ctx.setTransform(1,0,0,1,half,half);
   ctx.clearRect(-half,-half,2*half,2*half);
+  let {aim,spread}=sample;
+  const factor=detail?.scale??1;
+  const x0=detail ? -aim.side*factor*scale : 0, y0=detail ? aim.height*factor*scale : 0;
   const ring=(r,color,fill)=>{
-    ctx.beginPath();ctx.arc(0,0,scale*r,0,2*Math.PI);
+    // Skip very large, completely off-screen arcs in the millimetre view.
+    const gap=Math.hypot(x0,y0)-r*factor*scale;
+    if (gap>half) return;
+    if (gap < -half) {
+      if (fill) {ctx.fillStyle=fill;ctx.fillRect(-half,-half,2*half,2*half);}
+      return;
+    }
+    ctx.beginPath();ctx.arc(x0,y0,r*scale*factor,0,2*Math.PI);
     if(fill) {ctx.fillStyle=fill;ctx.fill();}
     ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();
   };
-  ctx.setLineDash([5,7]);ring(radius,'#66879a');ctx.setLineDash([]);
+  ctx.save();
+  ctx.beginPath();ctx.arc(0,0,radius*scale,0,2*Math.PI);
+  ctx.setLineDash([5,7]);ctx.lineWidth=2;ctx.strokeStyle='#66879a';ctx.stroke();ctx.setLineDash([]);
+  if(detail) {
+    ctx.clip();
+    const {project}=detail;
+    const kind=sample.value===3 ? 'bulls' : sample.value ? 'outer' : 'miss';
+    marks=[{...project(sample.point),kind,shot:current}];
+    spread={...project(spread),major:spread.major*factor,minor:spread.minor*factor,angle:spread.angle};
+    aim=project(aim);
+    trail=trail.map(p=>({...project(p),time:p.time}));
+    if(preview) preview=project(preview);
+  }
   ring(RANGE.radius,'#96c4df','#143047');
   ring((RANGE.bull+RANGE.radius)/2,'#426379');
   ring(RANGE.bull,'#f4c575','#55442a');
-  ctx.beginPath();ctx.moveTo(0,-half+10);ctx.lineTo(0,half-10);
-  ctx.moveTo(-half+10,0);ctx.lineTo(half-10,0);
+  ctx.beginPath();ctx.moveTo(x0,-half+10);ctx.lineTo(x0,half-10);
+  ctx.moveTo(-half+10,y0);ctx.lineTo(half-10,y0);
   ctx.strokeStyle='#b8e3ff59';ctx.stroke();
+  drawSpread(ctx,spread);
   drawTrail(ctx,trail);
+  ctx.restore();
   for(const {side,height,kind} of marks) {
     const x=side*scale,y=-height*scale;
     ctx.fillStyle=colors[kind];
@@ -329,7 +391,8 @@ function draw(canvas,marks,current,aim,trail,preview) {
     ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.stroke();
   }
   showAim(ctx,aim,selected);
-  if(preview) highlightAim(ctx,preview);
+  if (preview && detail && Math.hypot(preview.side,preview.height)>radius) offChart(ctx,preview);
+  else if(preview) highlightAim(ctx,preview);
 }
 
 export function renderGroup(board,samples,tr,replay,selection) {
@@ -343,6 +406,8 @@ export function renderGroup(board,samples,tr,replay,selection) {
   const body=create('div','shot-body'), canvas=create('canvas'), details=create('div','shot-stats');
   canvas.width=canvas.height=extent;
   canvas.setAttribute('role','img');
+  const plot=create('div','shot-plot'),ruler=create('em','shot-radius');
+  plot.append(canvas,ruler);
   details.setAttribute('aria-live','polite');
   const caption=create('p'), readout=create('div','shot-readout'), nav=create('div','shot-nav');
   readout.setAttribute('role','status');
@@ -354,13 +419,25 @@ export function renderGroup(board,samples,tr,replay,selection) {
     row.append(label,number);
     measures.append(row);
   }
+  const zoom=create('button','shot-zoom'),action=create('small');
+  zoom.type='button';
+  const limit=create('span');
+  limit.textContent=tr('group.spread');
+  stats.spread=create('b');
+  zoom.append(limit,stats.spread,action);
+  measures.append(zoom);
+  zoom.addEventListener('click',()=>{
+    selection.detail=!selection.detail;
+    inspect(selection.shot);
+    plot.scrollIntoView({block:'nearest',behavior:'instant'});
+  });
   const prev=create('button','shot-prev'), next=create('button','shot-next'), review=create('button','shot-review');
   for(const button of [prev,review,next]) button.type='button';
   prev.setAttribute('aria-label',tr('group.prev'));
   next.setAttribute('aria-label',tr('group.next'));
   review.setAttribute('aria-controls','replay');
   nav.append(prev,review,next);
-  body.append(canvas,details);
+  body.append(plot,details);
   const history=aimHistory(create,tr,replay,selection);
   const empty=create('div','aim-empty'),guide=create('span');
   guide.textContent=tr('group.explainTrail');
@@ -375,13 +452,24 @@ export function renderGroup(board,samples,tr,replay,selection) {
     selection.shot=shot;
     const s=samples[shot], values={n:shot+1};
     const trail=aimTrail(samples,shot,replay.tape);
-    history.show(trail,targets.get(shot),point=>draw(canvas,group.marks,shot,s.aim,trail,point),keep);
+    const lens=shotDetail(s);
+    const detail=selection.detail && lens;
+    zoom.disabled=!lens;
+    zoom.setAttribute('aria-pressed',String(!!detail));
+    action.textContent=tr(!lens ? 'group.unavailable' : detail ? 'group.full' : 'group.detail');
+    ruler.textContent=tr('group.radius',{size:lengthLabel(detail ? detail.span : radius)});
+    plot.classList.toggle('detail',!!detail);
+    canvas.classList.toggle('selectable',!detail && group.marks.length>0 && group.shots.length>1);
+    canvas.setAttribute('aria-label',detail ? tr('group.detailChart',{...values,size:lengthLabel(detail.span)})
+      : tr('range.chart',group.info));
+    history.show(trail,targets.get(shot),point=>draw(canvas,group.marks,shot,s,trail,point,detail),keep);
     empty.hidden=!history.row.hidden || samples.length<2 || !targets.size;
     // Keep the centred panel still while stepping past an opening shot.
     guide.style.visibility=history.row.hidden ? 'hidden' : 'visible';
     const offsets=shotOffsets(s);
     stats.aim.textContent=lengthLabel(offsets.aim);
     stats.shift.textContent=lengthLabel(offsets.shift);
+    stats.spread.textContent=lengthLabel(s.spread?.max);
     const text=create('span'), result=create('b');
     text.textContent=[s.at.toFixed(2)+'s',tr('slot.'+s.slot),tr('group.plate',{n:s.lane+1})].join(' · ');
     result.textContent=tr(s.result);
@@ -411,6 +499,7 @@ export function renderGroup(board,samples,tr,replay,selection) {
     if(target) replay.open(target);
   });
   canvas.addEventListener('click',event=>{
+    if (selection.detail && !zoom.disabled) return;
     const b=canvas.getBoundingClientRect();
     const shot=pickShot(group.marks,event.clientX-b.left-b.width/2,event.clientY-b.top-b.height/2,b.width,selection.shot);
     if(shot==null) return;
@@ -423,11 +512,9 @@ export function renderGroup(board,samples,tr,replay,selection) {
     selection.slot=slot;
     for(const button of filters.children) button.setAttribute('aria-pressed',String(button.dataset.gun===slot));
     group=shotGroup(samples,slot);
-    const {info,shots,marks}=group;
+    const {info,shots}=group;
     prev.disabled=next.disabled=shots.length<2;
-    canvas.classList.toggle('selectable',marks.length>0 && shots.length>1);
     inspect(shots.includes(selection.shot) ? selection.shot : shots.findLast(i=>targets.has(i))??shots.at(-1));
-    canvas.setAttribute('aria-label',tr('range.chart',info));
     const title=create('strong');
     title.textContent=(slots.length===1 ? tr('slot.'+slot)+' · ' : '')+tr('st.shots',info);
     details.replaceChildren(title);

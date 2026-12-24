@@ -5779,6 +5779,45 @@ test('scouts choose supported cover from public sight lines and leave a safe pos
   assert.ok(world.bodyFree(alternate.x,alternate.y,alternate.z,.36,1.8));
 });
 
+test('a scout checks the crouched sight line under a walkway before settling',()=>{
+  const world=new PhysicsWorld(),actor={body:{radius:.36,height:1.8}};
+  world.addBox(-20,-1,-20,20,0,20,{ground:true});
+  world.addBox(-6,1.25,4,6,2,4.4);
+  world.addBox(-.85,0,4,.85,2,4.4);
+  const point=new Vector3(0,0,-10),next=new Vector3(0,0,10),goal=new Vector3(1.7,0,8.72);
+  const sight=(spot,y)=>world.lineClear(0,1.45,-10,spot.x,y,spot.z);
+  assert.ok(!sight(goal,1.42) && sight(goal,.9));
+  const covered=stagingSpot({game:{world},point,next},actor,goal);
+  assert.ok(atBeacon(covered,next) && world.walkableLink(next,covered,.36,1.8));
+  for(const y of [.65,.9,1.08,1.42]) assert.ok(!sight(covered,y));
+});
+
+test('approach behind cover beyond the active ring only if the rotation clock allows it',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-50,-1,-50,50,0,50,{ground:true});
+  const wall=world.addBox(-14.5,0,-26.5,14.5,5,-26);
+  const nav=new NavGraph(world,[[-16,-24],[-16,-30],[0,-30],[16,-30],[16,-24]]);
+  const drum={done:false,i:0},map={world,nav,drums:[drum]};
+  const pos=new Vector3(-16,0,-24),goal=new Vector3(16,0,-24);
+  const actor={goal,body:{pos,radius:.36,height:1.8},path:[]};
+  const match={game:{map},point:new Vector3(),next:goal,scout:actor,round:{left:10,owner:'away'}};
+  const squad=new Squad(match);
+  assert.equal(crossingCost(pos,goal,match.point),0);
+  const path=squad.approach(actor);
+  assert.ok(path.some(p=>p.z===-30));
+  assert.ok(runTime(pos,path,goal)<match.round.left);
+  assert.deepEqual(path.at(-1),goal);
+  match.round.left=4;
+  assert.deepEqual(squad.approach(actor),[goal]);
+  match.round.left=10;
+  assert.deepEqual(squad.approach(actor),path);
+  // The same graph remains walkable when a supporting obstacle falls,
+  // but it no longer screens the longer route from the beacon.
+  wall.maxY=.42;drum.done=true;
+  assert.deepEqual(squad.approach(actor),[goal]);
+  assert.equal(actor.path.length,0);
+});
+
 test('only the scout with time in hand takes a flank, even across walkable shortcuts',()=>{
   const world=new PhysicsWorld();
   world.addBox(-45,-1,-45,45,0,45,{ground:true});

@@ -287,6 +287,30 @@ export async function checkSignal(page) {
         const a=m.scout,pos=a.body.pos,first=q.approach(a),start=pos.clone();
         a.senseT=30; // Keep shield timing and movement, suspend rifle duels.
         const plan=lengthFrom(pos,first);
+        if(g.map.key==='souk' && !leg && g.faction==='t') {
+          // With time in hand, the runner can cross behind the shops.
+          // A late order should keep the short path and its matching ETA.
+          const elapsed=r.elapsed;
+          r.elapsed=31;
+          const quick=q.approach(a),late=q.estimate(a);
+          r.elapsed=elapsed;
+          const exposed=path=>{
+            let from=pos,metres=0;
+            for(const to of path) {
+              const d=Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z);
+              const n=Math.ceil(d/.5),eye=m.point;
+              for(let j=0;j<n;j++) {
+                const k=(j+.5)/n;
+                if(g.world.lineClear(eye.x,eye.y+1.45,eye.z,from.x+(to.x-from.x)*k,
+                    from.y+(to.y-from.y)*k+1.24,from.z+(to.z-from.z)*k)) metres+=d/n;
+              }
+              from=to;
+            }
+            return metres;
+          };
+          check(late<9 && estimate>late && lengthFrom(pos,quick)<plan,'late detour');
+          check(exposed(first)<exposed(quick)-7,'missed shelter');
+        }
         check(first.length && first.at(-1).distanceTo(a.goal)<.01,'no early route');
         // Rapid owner changes would send the runner back and forth at
         // the first fork if we discarded a perfectly usable route.
@@ -301,9 +325,11 @@ export async function checkSignal(page) {
         check(Math.abs(estimate-entered)<.5,'wrong approach time');
         check(m.waiting,'scout '+slot+' did not arrive');
         check(a.kneelK>=.98 && pos.distanceTo(a.goal)<.16 && a.speedNow<.1,'stopped outside cover');
-        if(g.map.key==='souk' && !leg) {
+        if((g.map.key==='souk' && !leg) || (g.map.key==='summit' && leg)) {
           const eye=m.point;
-          check(!g.world.lineClear(eye.x,eye.y+1.45,eye.z,pos.x,pos.y+1.42,pos.z),'exposed at the market');
+          for(const y of [.65,.9,1.08,1.42]) {
+            check(!g.world.lineClear(eye.x,eye.y+1.45,eye.z,pos.x,pos.y+y,pos.z),'exposed waiting spot at '+y);
+          }
         }
         check(travel<=plan+2,'scout '+slot+' walked '+travel+' m on a '+plan+' m route');
         dispatches.push({site:g.map.key,faction:g.faction,leg,slot,seconds:+seconds.toFixed(2)});

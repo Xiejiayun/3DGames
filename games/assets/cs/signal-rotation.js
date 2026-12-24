@@ -17,6 +17,68 @@ export function crossingCost(a,b,centre) {
   return Math.max(0,Math.min(d,along+half)-Math.max(0,along-half))*2.5;
 }
 
+// Sample at chest height. The active beacon is public. The calculation
+// does not use the positions, facing or targets of the opposing squad.
+function sightDistance(world,eye,a,b,hit,spacing=3) {
+  const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
+  const d=Math.sqrt(dx*dx+dy*dy+dz*dz),steps=Math.ceil(d/spacing);
+  let open=0;
+  for(let i=0;i<steps;i++) {
+    const t=(i+.5)/steps;
+    const x=a.x+dx*t,y=a.y+dy*t,z=a.z+dz*t;
+    if((x-eye.x)**2+(y-eye.y)**2+(z-eye.z)**2>46**2) continue;
+    if(world.lineClear(eye.x,eye.y+1.45,eye.z,x,y+1.24,z,null,hit)) open++;
+  }
+  return open ? d*open/steps : 0;
+}
+
+// Estimate exposed metres using just the public beacon and solid terrain.
+// Both directions on a fixed graph edge share a result. Recheck moving
+// endpoints and forget cached sight lines if a fuel drum collapses.
+const sightLines=new WeakMap();
+
+function visibleLength(map,point) {
+  const {world,nav}=map, n=nav.nodes.length;
+  let drums=0;
+  if(map.drums) for(const d of map.drums) if(d.done) drums|=1<<d.i;
+  let cache=sightLines.get(point);
+  if(!cache || cache.world!==world || cache.drums!==drums || cache.cols!==world.cols.length) {
+    cache={world,drums,cols:world.cols.length,edges:new Map()};
+    sightLines.set(point,cache);
+  }
+  const {edges}=cache,hit={};
+  return (a,b)=>{
+    const fixed=nav.nodes[a.id]===a && nav.nodes[b.id]===b;
+    const key=fixed ? Math.min(a.id,b.id)*n+Math.max(a.id,b.id) : -1;
+    if(fixed && edges.has(key)) return edges.get(key);
+    const value=sightDistance(world,point,a,b,hit);
+    if(fixed) edges.set(key,value);
+    return value;
+  };
+}
+
+function costAlong(from,path,cost) {
+  let sum=0;
+  for(const to of path) { sum+=cost(from,to);from=to; }
+  return sum;
+}
+
+// A single pillar can hide a long stretch from the centre, but not
+// from defenders near the rim. Verify just the two finalist paths.
+function moreSheltered(world,point,pos,fast,covered,body) {
+  const hit={};
+  let saved=0;
+  for(const x of [-1.7,1.7]) for(const z of [-1.3,1.3]) {
+    const eye=point.clone();
+    eye.x+=x;eye.z+=z;
+    eye.y=world.groundAt(eye.x,eye.z,body.radius,point.y+.55);
+    if(!atBeacon(eye,point) || !world.walkableLink(point,eye,body.radius,body.height)) continue;
+    const check=(a,b)=>sightDistance(world,eye,a,b,hit,1.5);
+    saved+=costAlong(pos,fast,check)-costAlong(pos,covered,check);
+  }
+  return saved>=0;
+}
+
 export function scoutRoute(m,e,wait=0) {
   const {pos,radius,height}=e.body, map=m.game.map;
   // Losing and retaking a ring in quick succession must not reverse
@@ -27,13 +89,24 @@ export function scoutRoute(m,e,wait=0) {
   if(!short.length || m.round.owner==='home' ||
      pos.distanceToSquared(m.point)<12**2 || pos.distanceToSquared(goal)<15**2) return short;
   const risk=(a,b)=>crossingCost(a,b,m.point);
-  let from=pos, exposure=0;
-  for(const step of short) { exposure+=risk(from,step); from=step; }
-  if(exposure<8) return short;
-  const flank=route(map,pos,goal,radius,risk);
-  // Don't trade an on-time arrival for a long walk around the perimeter.
   const budget=Math.max(lengthFrom(pos,short)+2,(m.round.left-wait-1)*7.5);
-  return flank.length && lengthFrom(pos,flank)<=budget ? flank : short;
+  const flank=costAlong(pos,short,risk)<8 ? short : route(map,pos,goal,radius,risk);
+  const fast=flank.length && lengthFrom(pos,flank)<=budget ? flank : short;
+
+  // An elevated ring can overlook a long approach well outside the
+  // fighting radius. Trade a longer walk for cover only if the runner
+  // can still arrive on time and won't cut back through the firefight.
+  const visible=visibleLength(map,m.point);
+  const exposed=costAlong(pos,fast,visible);
+  if(exposed<8) return fast;
+  const covered=route(map,pos,goal,radius,(a,b)=>risk(a,b)+4*visible(a,b));
+  const base=lengthFrom(pos,fast),limit=Math.min(budget,base+5*SCOUT_PACE,base*1.65);
+  if(!covered.length || lengthFrom(pos,covered)>limit ||
+     costAlong(pos,covered,risk)>costAlong(pos,fast,risk)+.1 ||
+     costAlong(pos,covered,visible)>=exposed-3) return fast;
+  const target=m.next??goal;
+  if(runTime(pos,covered,target)>Math.max(m.round.left-wait,runTime(pos,fast,target))) return fast;
+  return moreSheltered(map.world,m.point,pos,fast,covered,e.body) ? covered : fast;
 }
 
 // A runner moves at a horizontal speed, including on ramps. Stop at
@@ -76,30 +149,40 @@ export function stagingSpot(match,actor,goal) {
     p.z+=fz*ahead-fx*side;
     return p;
   };
-  const eyes=[old];
-  for(const side of [-1.9,-.95,.95,1.9]) {
-    const eye=offset(old,side,0);
-    if(world.walkableLink(old,eye,radius,height)) eyes.push(eye);
+  // The sides and corners of the ring can see past a central pillar.
+  const eyes=[old],hit={};
+  for(const [side,ahead] of [[-1.9,0],[1.9,0],[-2.5,0],[2.5,0],[-1.7,-1.7],[1.7,-1.7],
+    [-1.7,1.7],[1.7,1.7],[0,2.4],[0,-2.4]]) {
+    const eye=offset(old,side,ahead);
+    eye.y=world.groundAt(eye.x,eye.z,radius,old.y+.55);
+    if(atBeacon(eye,old) && world.walkableLink(old,eye,radius,height)) eyes.push(eye);
   }
-  const exposure=spot=>{
+  const exposure=(spot,limit=Infinity)=>{
     let cost=0;
     for(const eye of eyes) {
-      const clear=side=>world.lineClear(eye.x,eye.y+1.45,eye.z,
-        spot.x+fz*side,spot.y+1.42,spot.z-fx*side);
-      if(clear(0)) cost+=4;
-      if(clear(.24)) cost++;
-      if(clear(-.24)) cost++;
+      const clear=(side,h)=>world.lineClear(eye.x,eye.y+1.45,eye.z,
+        spot.x+fz*side,spot.y+h,spot.z-fx*side,null,hit);
+      // A raised walkway can hide a standing actor but expose a
+      // crouching one below the deck. Use the squad's three aim bands.
+      const open=side=>clear(side,.9)||clear(side,1.08)||clear(side,.65);
+      if(open(0)) cost+=8;
+      if(open(.18)) cost+=2;
+      if(open(-.18)) cost+=2;
+      if(clear(0,1.42)) cost+=2;
+      if(cost>=limit) break;
     }
     return cost;
   };
   let best=goal,score=exposure(goal);
   if(!score) return goal;
-  for(const ahead of [1.7,-1.7,0]) for(const side of [0,-.45,.45,-1.15,1.15,-1.8,1.8]) {
+  for(const ahead of [1.7,2.3,2.6,-1.7,-2.5,0]) for(const side of [0,-.18,.18,-.45,.45,-1.15,1.15,-1.8,1.8,-2.5,2.5]) {
+    // Leave room for the runner's last step inside the scoring ring.
+    if(side*side+ahead*ahead>2.68**2) continue;
     const p=offset(next,side,ahead);
     p.y=world.groundAt(p.x,p.z,radius,next.y+.5);
     if(Math.abs(p.y-next.y)>.4 || !world.walkableLink(next,p,radius,height)) continue;
-    // For equal cover, prefer the usual post to avoid another cross on activation.
-    const value=exposure(p)+.12*p.distanceTo(goal);
+    // Prefer a nearby post when cover is equal, limiting travel at activation.
+    const value=exposure(p,score)+.12*p.distanceTo(goal);
     if(value<score) {score=value;best=p;}
   }
   return best;

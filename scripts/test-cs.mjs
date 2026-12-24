@@ -2399,6 +2399,62 @@ test('radar step hints follow the availability of live audio without changing th
   assert.ok(canPlayEffects({...sound,ctx:{state:'suspended',startRendering(){}}}));
 });
 
+test('equipment bearings require a clear nearby sound and retain only a sector and floor',()=>{
+  const cues=new FootstepCues(),sound={ctx:{state:'running'},ready:true,muted:true};
+  const g={time:5,sound,player:{alive:true,body:{pos:new Vector3(1,3,2)}}};
+  const point=new Vector3(6,5.2,2);
+  cues.mode='muted';
+  for(const kind of ['reload','pin']) {
+    const hear=(values={},floor=4)=>cues.hear(g,point,{vol:.3,dist:16,lp:3200,...values},kind,floor);
+    for(const mask of [{dist:16.01},{vol:.299},{lp:3199},{lp:undefined}])assert.equal(hear(mask),undefined);
+    g.player.alive=false;
+    assert.equal(hear(),undefined);
+    g.player.alive=true;
+    assert.deepEqual(hear(),{at:5,bearing:0,kind,level:0});
+    assert.equal(hear({},5).level,1);
+    assert.equal(hear({},.5).level,-1);
+    for(let i=0;i<64;i++)hear();
+    assert.equal(cues.cues.length,1);
+    point.x=-6;
+    assert.equal(cues.project(g,188,0)[0].x,320);
+    point.x=6;
+    sound.muted=false;
+    assert.equal(cues.project(g,188,0).length,0);
+    assert.equal(hear().kind,kind,'still recorded for a silent replay');
+    assert.equal(cues.cues.length,0);
+    sound.muted=true;
+  }
+});
+
+test('recent pin pulls and reloads stay readable in a crowd and agree across seeks',()=>{
+  const cues=new FootstepCues(),tape=new ReplayTape(),pos=new Vector3();
+  const g={time:1,sound:{},player:{alive:true,body:{pos}}};
+  cues.mode='on';tape.recording=true;
+  const emit=(at,x,z,kind)=>{
+    g.time=at;
+    const cue=cues.hear(g,{x,y:0,z},{vol:.52,dist:6,lp:8800},kind);
+    tape.footstep(cue,4);
+  };
+  const project=at=>{
+    g.time=at;
+    const live=cues.project(g,188,.7);
+    assert.deepEqual(live,cues.review(tape.footsteps,at,4,188,.7,'radar'));
+    return live.map(e=>e.kind);
+  };
+  emit(1,6,0,'pin');emit(1,0,6,'reload');emit(1,-6,0,'step');
+  assert.deepEqual(project(1),['reload','pin']);
+  emit(1.1,6,0,'step');emit(1.2,0,-6,'step');emit(1.3,6,0,'reload');
+  assert.deepEqual(project(1.4),['reload','pin']);
+  assert.deepEqual(project(1.5),['step','reload']);
+  assert.deepEqual(project(1.92),['reload']);
+  assert.deepEqual(project(2),[]);
+  const back=t=>cues.review(tape.footsteps,t,4,188,0);
+  assert.deepEqual(back(1.25).map(e=>[e.kind,e.x,e.y]),[['reload',188,330],['pin',330,188]]);
+  assert.deepEqual(back(.99),[]);
+  assert.deepEqual(cues.review(tape.footsteps,1.3,5,188,0),[]);
+  assert.deepEqual(cues.cues,[]);
+});
+
 test('replayed bearings are the last two audible sectors, independent of mute, seek and respawn',()=>{
   const steps=new FootstepCues(),tape=new ReplayTape();
   const g={time:2,sound:{ready:true,ctx:{state:'running'}},player:{alive:true,body:{pos:new Vector3()}}};

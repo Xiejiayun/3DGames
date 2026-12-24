@@ -164,7 +164,7 @@ export async function checkLandingAudio(page) {
     const g=MIDNIGHT_PORT, audio=g.sound, steps=g.ui.steps;
     const saved={mode:g.mode,muted:audio.muted,steps:steps.mode,init:audio.init,listener:{...audio.listener}};
     audio.init=()=>{};audio.muted=true;
-    let contacts;
+    let contacts,equipment;
     try {
       g.setMode('signal');g.beginLevel(1,'new');g.state='playing';
       steps.mode='muted';steps.reset();
@@ -188,6 +188,35 @@ export async function checkLandingAudio(page) {
       const positions=tape.sounds.filter(e=>e.kind==='land').map(e=>Math.round(e.x-p.x));
       const doubled=tape.sounds.some(e=>e.kind==='step');
       contacts={friendly,opponent,positions,doubled};
+
+      // Trigger the actual magazine and pin hand poses while muted.
+      // A raised gun on a low step must not produce a floor arrow.
+      const gear=(actor,side)=>{
+        steps.reset();tape.footsteps.length=tape.sounds.length=0;
+        actor.body.pos.set(p.x+side*4,p.y+1.1,p.z);
+        actor.reloadT=1.7;actor.reloadStage=0;
+        actor.animate(0);
+        actor.reloadT=0;actor.throwType='smoke';actor.throwT=.5;
+        actor.throwV={x:0,y:2,z:-5};
+        g.time+=.1;
+        actor.animate(0);actor.animate(0);
+        actor.throwT=0;actor.throwV=null;actor.animate(0);
+        const live=steps.project(g,188,0);
+        const recorded=steps.review(tape.footsteps,g.time,0,120,0);
+        const canvas=document.createElement('canvas');
+        canvas.width=canvas.height=240;
+        steps.drawReview(canvas,recorded,k=>g.translate(k));
+        return {
+          sounds:tape.sounds.map(e=>e.kind),
+          heard:tape.footsteps.map(e=>[e.kind,e.bearing,e.level]),
+          live:live.map(e=>e.kind),replay:recorded.map(e=>e.kind),
+          labeled:!canvas.hidden && canvas.getAttribute('aria-label').includes(g.translate('bearing.pin')),
+        };
+      };
+      const ally=g.signal.allies.find(e=>e.slot===2),foe=g.enemies.list.find(e=>e.slot===2);
+      const home=gear(ally,-1),away=gear(foe,1);
+      audio.world.addBox(p.x+1,p.y-3,p.z-3,p.x+2,p.y+6,p.z+3,{mat:'concrete'});
+      equipment={home,away,blocked:gear(foe,1)};
     } finally {
       audio.world=g.world;audio.listener=saved.listener;
       steps.mode=saved.steps;steps.reset();
@@ -220,10 +249,15 @@ export async function checkLandingAudio(page) {
     };
     const right=await sample(0,false,false),left=await sample(Math.PI,false,false);
     const wall=await sample(0,true,false),local=await sample(0,false,true);
-    return {contacts,right,left,wall,local};
+    return {contacts,equipment,right,left,wall,local};
   });
   const {contacts,right,left,wall,local}=result;
   assert.deepEqual(contacts,{friendly:0,opponent:1,positions:[-3,3],doubled:false});
+  const hidden={sounds:['reload','pin'],heard:[],live:[],replay:[],labeled:false};
+  assert.deepEqual(result.equipment.home,hidden);
+  assert.deepEqual(result.equipment.blocked,hidden);
+  assert.deepEqual(result.equipment.away,{sounds:['reload','pin'],heard:[['reload',0,0],['pin',0,0]],
+    live:['pin'],replay:['pin'],labeled:true});
   assert.ok(right.right>right.left*5 && left.left>left.right*5);
   assert.ok(local.total>0 && Math.abs(local.left-local.right)<1e-5);
   assert.ok(wall.total>0 && wall.total<right.total*.55);
@@ -241,6 +275,13 @@ export async function checkStepCues(page) {
         g.ui.setLang(lang,false);
         const box=document.querySelector('#set-steps');
         if (box.querySelectorAll('[aria-pressed="true"]').length!==1) list.push('choice');
+        const legend=document.getElementById(box.getAttribute('aria-describedby'));
+        if(!legend || legend.querySelectorAll('canvas').length!==3 ||
+          legend.scrollWidth>legend.clientWidth+1)list.push(lang+':legend');
+        for(const icon of legend?.querySelectorAll('canvas')??[]) {
+          if(icon.offsetWidth<16 || icon.nextElementSibling.textContent!==g.translate('bearing.'+icon.dataset.cue))
+            list.push(lang+':'+icon.dataset.cue);
+        }
         for (const button of box.children) {
           const b=button.getBoundingClientRect();
           if (b.left<0 || b.right>innerWidth || b.width<1 || button.scrollWidth>button.clientWidth+1) list.push(lang+':'+button.dataset.steps);

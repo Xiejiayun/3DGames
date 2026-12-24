@@ -66,6 +66,10 @@
 #pause-options .btn-row{align-items:center;gap:8px}
 #pause-options .btn-row .btn{letter-spacing:.06em;font-size:12px;padding:11px 14px;min-height:40px}
 #pause-options .settings .seg{flex-wrap:wrap}
+#cue-key{grid-column:2/-1;display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px;color:var(--c-fg)}
+#cue-key>span{display:flex;align-items:center;gap:4px}
+#cue-key canvas{width:20px;height:20px}
+@media(max-width:625px){#cue-key{grid-column:1/-1}}
 #stick-settings:not([hidden]){
   grid-column:1/-1;display:grid;align-items:center;gap:6px 12px;
   grid-template-columns:auto minmax(52px,1fr) 4ch;padding:10px 12px;

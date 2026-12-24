@@ -907,12 +907,17 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
           <p id="rumble-status" role="status"></p>
         </section>
         <label for="set-vol" data-i18n="set.vol">Volume</label><input type="range" id="set-vol" min="0" max="100" step="5" value="80"><button type="button" class="audio-toggle val" id="set-vol-val">80%</button>
-        <span id="step-label" data-i18n="set.steps">Footstep cues</span>
-        <div class="seg" id="set-steps" role="group" aria-labelledby="step-label">
+        <span id="step-label" data-i18n="set.steps">Enemy cues</span>
+        <div class="seg" id="set-steps" role="group" aria-labelledby="step-label" aria-describedby="cue-key">
           <button type="button" data-steps="muted" data-i18n="set.ifMuted">No audio</button>
           <button type="button" data-steps="on" data-i18n="set.on">On</button>
           <button type="button" data-steps="off" data-i18n="set.off">Off</button>
         </div><span></span>
+        <div id="cue-key">
+          <span><canvas width="36" height="36" data-cue="step" aria-hidden="true"></canvas><span data-i18n="bearing.step">Steps</span></span>
+          <span><canvas width="36" height="36" data-cue="reload" aria-hidden="true"></canvas><span data-i18n="bearing.reload">Reload</span></span>
+          <span><canvas width="36" height="36" data-cue="pin" aria-hidden="true"></canvas><span data-i18n="bearing.pin">Pin pull</span></span>
+        </div>
         <span id="motion-label" data-i18n="set.motion">Motion</span>
         <div class="seg" id="set-motion" role="group" aria-labelledby="motion-label">
           <button type="button" data-motion="system" data-i18n="set.system">System</button>
@@ -1932,9 +1937,8 @@ class SoundManager {
 
   reloadClick(kind, pos, local=!pos) {
     this.capture?.('reload',pos,kind,undefined,local);
-    if (!canPlayEffects(this)) return;
     const sp = local ? null : this._sp(pos,8);
-    if (sp && sp.vol < 0.03) return;
+    if (!canPlayEffects(this) || (sp && sp.vol<.03)) return sp;
     const t = this.ctx.currentTime, bus = this._bus(sp, 0.06);
     const click = (at, f, peak, len = 0.035) => {
       this._nz(bus, { t: at, dur: len, type: 'bandpass', f0: f, q: 7, peak });
@@ -1944,6 +1948,7 @@ class SoundManager {
     if (kind === 0) { click(t, 2300, 0.4); this._nz(bus, { t: t + 0.03, dur: 0.11, type: 'bandpass', f0: 800, f1: 1600, q: 1.5, peak: 0.12 }); }
     else if (kind === 1) { click(t, 1700, 0.5, 0.045); click(t + 0.055, 3300, 0.34); }
     else { click(t, 2700, 0.42); this._nz(bus, { t: t + 0.02, dur: 0.09, type: 'bandpass', f0: 1300, f1: 2600, q: 2, peak: 0.16 }); click(t + 0.13, 3900, 0.5, 0.04); }
+    return sp;
   }
 
   switchWeapon(pos) {
@@ -1956,11 +1961,13 @@ class SoundManager {
 
   pin(pos,local=!pos) {
     this.capture?.('pin',pos,null,null,local);
-    if (!canPlayEffects(this)) return;
-    const t = this.ctx.currentTime, bus = this._bus(local ? null : this._sp(pos,8));
+    const sp = local ? null : this._sp(pos,8);
+    if (!canPlayEffects(this)) return sp;
+    const t = this.ctx.currentTime, bus = this._bus(sp);
     this._osc(bus, { t, dur: 0.07, type: 'triangle', f0: 3900, f1: 5200, peak: 0.16 });
     this._nz(bus, { t, dur: 0.03, type: 'bandpass', f0: 4800, q: 8, peak: 0.26 });
     this._nz(bus, { t: t + 0.07, dur: 0.16, type: 'bandpass', f0: 600, f1: 1900, q: 1.4, peak: 0.2, attack: 0.05 });
+    return sp;
   }
 
   // The speaker plays immediately. The tape can keep the earlier impact
@@ -2723,7 +2730,8 @@ const I18N = {
     'set.fov': 'Vertical FOV', 'set.resetFov': 'Reset field of view to {v}°',
     'set.motion': 'Motion', 'set.system': 'System', 'set.reduced': 'Reduced',
     'set.bars': 'Enemy health bars', 'set.on': 'On', 'set.off': 'Off', 'set.diff': 'Difficulty',
-    'set.steps': 'Footstep cues', 'set.ifMuted': 'No audio',
+    'set.steps': 'Enemy cues', 'set.ifMuted': 'No audio',
+    'bearing.step': 'Steps', 'bearing.reload': 'Reload', 'bearing.pin': 'Pin pull',
     'set.crouch': 'Crouch', 'set.ads': 'Aim mode', 'set.toggle': 'Toggle', 'set.hold': 'Hold', 'set.cross': 'Crosshair color',
     'set.pattern': 'Style', 'set.dynamic': 'Dynamic', 'set.fixed': 'Fixed', 'set.dot': 'Dot',
     'set.weight': 'Size', 'set.fine': 'Small', 'set.regular': 'Medium', 'set.bold': 'Large',
@@ -3184,7 +3192,8 @@ const I18N = {
     'set.fov': '垂直视野', 'set.resetFov': '将视野恢复为 {v}°',
     'set.motion': '动态效果', 'set.system': '跟随系统', 'set.reduced': '始终减弱',
     'set.bars': '敌人血条', 'set.on': '开', 'set.off': '关', 'set.diff': '难度',
-    'set.steps': '脚步方位', 'set.ifMuted': '无声时',
+    'set.steps': '敌声方位', 'set.ifMuted': '无声时',
+    'bearing.step': '脚步', 'bearing.reload': '换弹', 'bearing.pin': '拉环',
     'set.crouch': '下蹲方式', 'set.ads': '开镜方式', 'set.toggle': '切换', 'set.hold': '按住', 'set.cross': '准星颜色',
     'set.pattern': '准星样式', 'set.dynamic': '动态', 'set.fixed': '固定', 'set.dot': '圆点',
     'set.weight': '准星大小', 'set.fine': '小', 'set.regular': '中', 'set.bold': '大',
@@ -4668,7 +4677,9 @@ class CharacterKit {
 function reloadSounds(actor,rig,progress,local=false) {
   while(actor.reloadStage<RELOAD_BEATS.length && progress+1e-7>=RELOAD_BEATS[actor.reloadStage]) {
     const stage=actor.reloadStage++;
-    actor.game.sound.reloadClick(stage,rig.support.soundPoint(stage,_v4),local);
+    const source=rig.support.soundPoint(stage,_v4);
+    const spatial=actor.game.sound.reloadClick(stage,source,local);
+    if(!local) actor.ai.soundCue(actor,source,spatial,'reload');
   }
 }
 
@@ -8806,7 +8817,10 @@ class Enemy {
     if(this.rig.boltArm) poseBoltArm(this.rig,handleReach(this.rig.gun.bolt.phase));
     if(p.reload>0) reloadSounds(this,this.rig,p.reload);
     if(this.role==='sniper' && this.alive) cycleSounds(this,this.rig,age);
-    if(draw) g.sound.pin(draw.getWorldPosition(_v4));
+    if(draw) {
+      const source=draw.getWorldPosition(_v4);
+      this.ai.soundCue(this,source,g.sound.pin(source),'pin');
+    }
     const dx = P.eye.x - b.pos.x, dz = P.eye.z - b.pos.z, d = Math.max(0.01, Math.hypot(dx, dz));
     const facing = clamp((dx * -Math.sin(this.yaw) + dz * -Math.cos(this.yaw)) / d, 0, 1) * (0.35 + 0.65 * this.aimK);
     const gl = this.role === 'sniper' ? 0.26 + Math.pow(facing, 4) * 0.45 : 0.18 + Math.pow(facing, 6) * 0.3;
@@ -8965,10 +8979,15 @@ class EnemyAI {
     }
     const spatial=drop ? g.landing(e.body)
       : g.sound.footstep({mat,k:v>3.3 ? .95 : v>2.3 ? .68 : .55,pos:p,foot:step?.foot});
-    if(e.team!=='home') {
-      const cue=g.ui.steps.hear(g,p,spatial);
-      if(cue) g.replay.tape.footstep(cue,g.signalMode ? g.signal.deaths : 0);
-    }
+    this.soundCue(e,p,spatial,'step');
+  }
+  soundCue(e,source,spatial,kind) {
+    if(e.team==='home' || e.alive===false) return;
+    const g=this.game;
+    // Pan from the hand, but compare floors at the feet. Raising the
+    // magazine near a ramp must not produce an upstairs arrow.
+    const cue=g.ui.steps.hear(g,source,spatial,kind,kind==='step' ? source.y : e.body.pos.y);
+    if(cue) g.replay.tape.footstep(cue,g.signalMode ? g.signal.deaths : 0);
   }
   scanThreats() {
     const g = this.game, T = this.threats; T.length = 0;
@@ -9469,6 +9488,7 @@ class UIManager {
     this.rctx = this.el.radar.getContext('2d', {willReadFrequently:true});
     setupVignette(this.el.vig);
     this.steps = new FootstepCues();
+    this.steps.drawLegend($('cue-key'));
     this.radarLabels = new Map();
     this.helpPanel = this.el.help.querySelector('.help-panel');
     this.slots = {};
@@ -10513,12 +10533,12 @@ class UIManager {
     const toR = (wx, wz, out) => { const dx = wx - px, dz = wz - pz; out.x = c + (dx * cs - dz * sn) * k; out.y = c + (dx * sn + dz * cs) * k; return out; };
     const q = this._q || (this._q = { x: 0, y: 0 });
     const north={x:c+sn*(c-16),y:c-cs*(c-16)};
-    const steps=this.steps.project(g,c,yaw), contacts=[];
+    const steps=this.steps.project(g,c,yaw,this.compactRadar), contacts=[];
     const reserve=(x,y,r,lift,shot=null)=>{
       contacts.push({x,y,r,shot});
       if(lift) contacts.push({x,y:y+lift,r:10});
     };
-    for(const cue of steps) reserve(cue.x,cue.y,17,-20*cue.level);
+    for(const cue of steps) reserve(cue.x,cue.y,cue.r,cue.lift);
     const plot=new TacticalPlot(ctx,(x,z)=>toR(x,z,{}),P.guidePosition,{c,range:c-24,north,contacts,compact:this.compactRadar});
     g.loot.plotRoute(plot);
     if (g.mode==='classic') g.search.draw(plot,k);
@@ -11435,6 +11455,7 @@ class Game {
   }
 
   onPlayerDeath(by, type, cause) {
+    this.ui.steps.reset();
     const fall = type === 'fall', boom = type === 'explosion';
     this.deathType = type || 'bullet'; this.deathBy = by || (fall ? tr('feed.fall') : cause || tr('feed.frag'));
     const weapon = fall ? tr('feed.fall') : cause || (boom ? tr('feed.frag') : RIFLES[this.enemies.rifle].short);

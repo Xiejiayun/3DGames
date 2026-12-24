@@ -8,6 +8,7 @@ import { prepareOpening } from '../games/assets/cs/map-preview.js';
 import { advanceTimer, atBeacon, occupiesBeacon, signalSeconds, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
 import { RANGE, rangeSpawn, RangeRound, ThrowRound } from '../games/assets/cs/range-rules.js';
 import { RangeRecords, scoreAt, rangeSplits } from '../games/assets/cs/range-pace.js';
+import { ClassicRecords, clearClock } from '../games/assets/cs/classic-records.js';
 import { shotGroup, pickShot, shotOffsets, aimTrail, closestAim } from '../games/assets/cs/range-report.js';
 import { landingLabel, landingPlot } from '../games/assets/cs/throw-report.js';
 import { flightProfile, closestFlightMark } from '../games/assets/cs/flight-profile.js';
@@ -246,6 +247,121 @@ test('late throws score at 30s while split links follow the projectile tape',()=
   const splits=rangeSplits(r,null);
   assert.deepEqual(splits.map(s=>s.points),[3,0,0,3,0,3]);
   assert.deepEqual(splits.map(s=>Math.round(s.at*1000)),[0,42,52,62,80,130]);
+});
+
+test('classic first attempts and later tabs merge kills without lowering the completed level',()=>{
+  const values=new Map([['midnight-port.best','{"level":0,"kills":3}']]);
+  const store=()=>({getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)});
+  const a=new ClassicRecords(store),b=new ClassicRecords(store);
+  assert.equal(a.kills,3);
+  b.eliminate();b.eliminate();
+  a.clear('pier/ct/normal',7,95.9);
+  a.eliminate();
+  b.eliminate();
+  b.clear('souk/t/easy',1,67);
+  assert.deepEqual(JSON.parse(values.get('midnight-port.best')),{level:7,kills:7});
+  assert.equal(new ClassicRecords(store).kills,7);
+  a.refresh();
+  assert.equal(a.kills,7);
+  assert.equal(b.level,7);
+});
+
+test('classic comparisons use the displayed tenth and separate courses, sides, difficulties and rounds',()=>{
+  const values=new Map(),store=()=>({getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)});
+  const a=new ClassicRecords(store),b=new ClassicRecords(store),key='pier/ct/normal';
+  assert.deepEqual(a.clear(key,1,60.04),{time:600,previous:0,best:600});
+  assert.deepEqual(a.clear(key,1,59.96),{time:600,previous:600,best:600});
+  assert.equal(clearClock(600),'1:00.0');
+  assert.equal(clearClock(6109),'10:10.9');
+  for(const other of ['souk/ct/normal','pier/t/normal','pier/ct/hard']) assert.equal(a.fastest(other,1),0);
+  assert.equal(a.fastest(key,2),0);
+  assert.deepEqual(b.clear(key,1,59.9),{time:599,previous:600,best:599});
+  assert.deepEqual(a.clear(key,1,61.2),{time:612,previous:599,best:599});
+  assert.equal(new ClassicRecords(store).fastest(key,1),599);
+  assert.equal(a.clear(key,12,99.46).time,995);
+  assert.equal(a.fastest(key,11),0);
+});
+
+test('classic records tolerate blocked storage, malformed totals and unsaved eliminations',()=>{
+  const group='summit/t/hard',blocked=new ClassicRecords(()=>{throw Error('denied');});
+  blocked.eliminate();
+  blocked.clear(group,3,70.2);
+  assert.equal(blocked.fastest(group,3),702);
+  assert.equal(blocked.kills,1);
+  assert.equal(blocked.level,3);
+  const values=new Map([['midnight-port.best','{"level":2,"kills":"4"}']]);
+  let full=true;
+  const store=()=>({getItem:k=>values.get(k)??'{',setItem:(k,v)=>{
+    if(full) throw Error('full');
+    values.set(k,v);
+  }});
+  const a=new ClassicRecords(store);
+  assert.equal(a.level,2);assert.equal(a.kills,0);
+  a.eliminate();a.eliminate();
+  values.set('midnight-port.best','{"level":3,"kills":6}');
+  full=false;
+  a.eliminate();
+  assert.deepEqual(JSON.parse(values.get('midnight-port.best')),{level:3,kills:9});
+  for(const seconds of [0,-1,Infinity,NaN]) assert.equal(a.clear(group,2,seconds),null);
+  assert.equal(a.fastest(group,2),0);
+  assert.equal(a.clear(group,2,61.7).best,617);
+});
+
+test('classic scores serialize simultaneous tabs and reconcile the later comparison',()=>{
+  const queue=[],group='souk/ct/easy',book={level:0,kills:0,times:{}};
+  // Two renderers can see different Web Storage snapshots even after
+  // a lock changes hands. The read-write transaction is the shared state.
+  const makeStorage=()=>{
+    const values=new Map();
+    return ()=>({getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)});
+  };
+  const update=fn=>{queue.push(fn);return Promise.resolve();};
+  const firstTab=makeStorage(),secondTab=makeStorage();
+  const a=new ClassicRecords(firstTab,update),b=new ClassicRecords(secondTab,update);
+  const notifications=[];a.onCompare=result=>notifications.push(result);
+  a.eliminate();a.eliminate();b.eliminate();
+  const first=a.clear(group,6,79.1),second=b.clear(group,6,77.4);
+  assert.deepEqual([a.kills,b.kills,queue.length],[2,1,2]);
+  // The faster run commits while the first page is still waiting.
+  queue.pop()(book);queue.pop()(book);
+  assert.deepEqual(notifications,[first]);
+  assert.deepEqual(first,{time:791,previous:774,best:774});
+  assert.deepEqual(second,{time:774,previous:0,best:774});
+  assert.deepEqual(JSON.parse(firstTab().getItem('midnight-port.best')),{level:6,kills:3});
+  assert.equal(new ClassicRecords(firstTab).fastest(group,6),774);
+  b.refresh(book);
+  // Hiding a page can flush its pending writes before the transaction.
+  b.eliminate();b.flush();queue.pop()(book);
+  assert.equal(new ClassicRecords(secondTab).kills,4);
+  assert.equal(book.kills,4);
+});
+
+test('classic scores fall back to local writes on a rejected or unavailable transaction',async()=>{
+  for(const update of [null,()=>{throw Error('disabled');},()=>Promise.reject(Error('blocked'))]) {
+    const values=new Map(),storage=()=>({getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)});
+    const a=new ClassicRecords(storage,update);
+    a.eliminate();a.clear('pier/t/normal',1,78.5);
+    await Promise.resolve();
+    const b=new ClassicRecords(storage);
+    assert.equal(b.kills,1);
+    assert.equal(b.fastest('pier/t/normal',1),785);
+  }
+});
+
+test('classic times and totals survive a full Web Storage mirror',async()=>{
+  const key='pier/ct/hard',book={level:0,kills:0,times:{}},access=[];
+  const storage=()=>({getItem:()=>null,setItem:()=>{throw Error('quota');}});
+  const transaction=async(edit,write=true)=>{access.push(write);edit(book);};
+  const a=new ClassicRecords(storage,transaction);
+  a.eliminate();a.clear(key,9,66.3);
+  const b=new ClassicRecords(storage,transaction);
+  let changed=0;b.onRestore=()=>changed++;
+  await b.open();await b.open();
+  assert.equal(changed,1);
+  assert.equal(b.level,9);
+  assert.equal(b.kills,1);
+  assert.equal(b.fastest(key,9),663);
+  assert.deepEqual(access,[true,true,false]);
 });
 
 test('practice records preserve legacy bests and compare against a fixed snapshot across tabs',()=>{

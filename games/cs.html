@@ -987,6 +987,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
       <div id="end-board" class="match-board" hidden></div>
       <div id="medals" hidden><b id="end-stars"></b><span id="end-progress"></span></div>
       <div class="stats">
+        <div id="classic-pace" hidden><span></span><b></b><small></small></div>
         <div class="stat"><div class="v" id="st-kills">0</div><div class="lbl" data-i18n="st.kills">Eliminations</div></div>
         <div class="stat"><div class="v" id="st-hs">0</div><div class="lbl" data-i18n="st.hs">Headshots</div></div>
         <div class="stat" role="group"><div class="v" id="st-acc">—</div><div class="lbl" data-i18n="st.acc">Gun accuracy</div></div>
@@ -1311,6 +1312,7 @@ import { BLAST, PLAYER_CHEST_FRACTION, BlastIndicators, fragInRange, blastExposu
 import { clearLights, lightMuzzle, MUZZLE_TIME, PLAYER_FLASH_TIME, playerFlash, transmission } from './assets/cs/combat-lights.js';
 import { DamageCues, setupVignette } from './assets/cs/damage-cues.js';
 import { ClassicSearch } from './assets/cs/search.js';
+import { CLASSIC_TOTALS, ClassicRecords, clearClock } from './assets/cs/classic-records.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
 import { ActorShadows } from './assets/cs/actor-shadows.js';
 import { FlashShadows } from './assets/cs/flash-shadows.js';
@@ -2469,6 +2471,10 @@ const I18N = {
     'classic.meta': '5 missions + endless',
     'classic.brief': 'Clear all <b>{n}</b> hostiles. Gear carries into the next mission. Press <b>{bindB}</b> for supplies.',
     'classic.best': 'Best mission {n} · {kills} eliminations',
+    'classic.kills': '{kills} eliminations total',
+    'classic.first': 'First timed clear', 'classic.fastest': 'Mission best',
+    'classic.record': 'New mission best', 'classic.tied': 'Matched mission best',
+    'classic.faster': '{n} s faster', 'classic.behind': '{n} s behind',
     'rescue.pier': 'Start at the west dock. {hold} by the pilot at mid lane, then take either ramp up to the customs walk.',
     'rescue.souk': 'Find both guides in the north markets. {hold} to escort them to either southern courtyard, together or in two trips.',
     'rescue.summit': '{hold} at the footbridge relay. Meet the west platform and upper concourse passengers. Leave via the east station.',
@@ -2934,6 +2940,10 @@ const I18N = {
     'classic.meta': '5 关 · 无尽挑战',
     'classic.brief': '消灭全部 <b>{n}</b> 名对手。资金和装备随你进入下一关，按 <b>{bindB}</b> 打开补给。',
     'classic.best': '最高第 {n} 关 · 累计击败 {kills} 人',
+    'classic.kills': '累计击败 {kills} 人',
+    'classic.first': '首次计时通关', 'classic.fastest': '本关最佳',
+    'classic.record': '本关新纪录', 'classic.tied': '追平本关最佳',
+    'classic.faster': '快了 {n} 秒', 'classic.behind': '相差 {n} 秒',
     'rescue.pier': '从西船坞出发，在中央通道找到领航员，{hold}接应。沿任一侧坡道上北海关连廊撤离。',
     'rescue.souk': '前往北城东西两市，{hold}接应人质。南侧两座庭院都能撤离，可以结伴走，也可以分两次送达。',
     'rescue.summit': '登上天桥，{hold}恢复中继。接应西站和高架候车廊的两名乘客，一起前往东换乘站。',
@@ -9937,9 +9947,11 @@ class UIManager {
       }
       this.$('mission-meta').textContent = tr('classic.meta');
       brief.innerHTML = tr(touch ? 'touch.classic' : 'classic.brief', {n: levelFoes(1)});
-      if (g.best.level) {
+      g.best.open();
+      g.best.refresh();
+      if (g.best.level || g.best.kills) {
         const badge = document.createElement('small');
-        badge.textContent = tr('classic.best', {n:g.best.level, kills:g.best.kills});
+        badge.textContent = tr(g.best.level?'classic.best':'classic.kills', {n:g.best.level, kills:g.best.kills});
         brief.appendChild(badge);
       }
     }
@@ -10277,8 +10289,10 @@ class UIManager {
         (g.stage ? row(tr('stage.saved'),this.stageInfo('info')) : '');
       return;
     }
+    const best=g.best.fastest(g.scoreKey,g.level);
     this.$('help-mission').innerHTML =
       row(label, tr('hud.mission', { n: g.level }) + ' — ' + g.levelTitle, true) +
+      (best ? row(tr('classic.fastest'),clearClock(best)) : '') +
       row(tr('help.objective'), tr('help.obj.text', { k: down, n: total })) +
       row(tr('guide.here'),g.zone(g.player.body.pos)+' · '+tr('guide.sweep')) +
       (g.search.areas.length===2 ? row(tr('guide.areas'),tr('guide.pickArea')) : '') +
@@ -10407,6 +10421,21 @@ class UIManager {
     this.el.end.querySelector('.end-body').scrollTop=0;
   }
 
+  showClearTime(result) {
+    const pace=this.$('classic-pace');
+    pace.hidden=!result;
+    if(!result) return;
+    const {time,best,previous}=result;
+    const change=time-previous;
+    const status=!previous ? 'first' : change<0 ? 'record' : change>0 ? 'fastest' : 'tied';
+    const [label,value,delta]=pace.children;
+    pace.dataset.status=status;
+    label.textContent=tr('classic.'+status);
+    value.textContent=clearClock(best);
+    delta.hidden=!previous || !change;
+    delta.textContent=delta.hidden?'':tr(change<0?'classic.faster':'classic.behind',{n:(Math.abs(change)/10).toFixed(1)});
+  }
+
   showEnd(win,refresh=false) {
     if(!refresh) this.showBoard(false);
     this.$('btn-review').hidden = this.game.replay.tape.duration < .5 || this.game.replay.tape.recording;
@@ -10425,7 +10454,9 @@ class UIManager {
     accuracy.textContent=s.shots ? Math.round(s.hits*100/s.shots)+'%' : '—';
     accuracy.parentElement.title=counts;
     accuracy.parentElement.setAttribute('aria-label',tr('st.acc')+' · '+counts);
-    this.$('st-time').textContent = formatTime(g.elapsed);
+    const clear=g.mode==='classic' && win ? g.clearResult : null;
+    this.showClearTime(clear);
+    this.$('st-time').textContent = clear ? clearClock(clear.time) : formatTime(g.elapsed);
     this.$('st-cash').textContent = money(g.player.cash); this.$('st-dmg').textContent = String(Math.round(s.damageTaken));
     for(const [id,key] of [['kills','hits'],['hs','bulls'],['cash','longest'],['dmg','shots']]) {
       const label=this.$('st-'+id).nextElementSibling;
@@ -10805,8 +10836,21 @@ class Game {
     this.stats = { shots: 0, hits: 0, headshots: 0, kills: 0, damageTaken: 0 }; this.hints = {};
     this.sensK = 1;
     try { const s = parseFloat(window.localStorage.getItem('midnight-port.sens')); if (s >= 0.25 && s <= 4) this.sensK = s; } catch (err) { /* storage blocked */ }
-    this.best = { level: 0, kills: 0 };
-    try { const b = JSON.parse(window.localStorage.getItem('midnight-port.best')); if (b && b.level) this.best = b; } catch (err) { /* storage blocked */ }
+    this.best = new ClassicRecords();
+    this.best.onRestore=()=>{
+      if(this.state==='menu' && this.mode==='classic') this.ui.refreshStart();
+    };
+    this.best.onCompare=result=>{
+      if(result===this.clearResult && this.state==='won') this.ui.showClearTime(result);
+    };
+    // A page may be discarded before the pending score transaction starts.
+    window.addEventListener('pagehide',()=>{ if(this.best.queued) this.best.flush(); });
+    window.addEventListener('storage',event=>{
+      if(event.key!==CLASSIC_TOTALS) return;
+      if(this.state==='menu' && this.mode==='classic') this.ui.refreshStart();
+      else this.best.refresh();
+    });
+    this.clearResult = null;
     Difficulty.load();
     this.canvas = document.getElementById('view');
     this.viewSettings = new CameraSettings(this, CFG.fov);
@@ -11297,6 +11341,7 @@ class Game {
     else { P.reset(false); W.reset(); }
     if (!stage) this.checkpoint = { cash: P.cash, armor: P.armor, weapons: W.snapshot() };
     this.time = 0; this.elapsed = stage?.elapsed || 0; this.endT = 0; this.endWin = false;
+    this.clearResult = null;
     this.deathBy = ''; this.deathType = ''; this.arrival = this.rescueMode ? 3.75 : 0;
     this.stats = stage ? { ...stage.stats } : { shots: 0, hits: 0, headshots: 0, kills: 0, damageTaken: 0 };
     this.fx.reset(); this.grenades.reset(); this.map.resetProps(); this.loot.reset(stage);
@@ -11478,10 +11523,7 @@ class Game {
     if (info.by || info.self) this.ui.killFeed(info.self || info.by===e.name ? '' : info.by,e.name,info.weapon,'',false,false);
     else {
       this.stats.kills++;
-      if (!this.rescueMode) {
-        this.best.kills++;
-        try { window.localStorage.setItem('midnight-port.best', JSON.stringify(this.best)); } catch (err) { /* storage blocked */ }
-      }
+      if (this.mode==='classic') this.best.eliminate();
       this.player.addCash(CFG.eco.kill);
       this.ui.killFeed(tr('you'), e.name, info.weapon || WEAPONS.ar.short, head ? tr('feed.headshot') : '', true);
       this.ui.message(tr('msg.killed', { name: e.name, cash: money(CFG.eco.kill) }), 1.6);
@@ -11543,11 +11585,7 @@ class Game {
         this.medals[this.level - 1] = this.rescue.result.stars;
         this.completed += this.rescue.count;
         this.progress.save(true);
-      }
-      else if (this.level > this.best.level) {
-        this.best.level = this.level;
-        try { window.localStorage.setItem('midnight-port.best', JSON.stringify(this.best)); } catch (err) { /* storage blocked */ }
-      }
+      } else this.clearResult=this.best.clear(this.scoreKey,this.level,this.elapsed);
     }
     if (win && this.rescueMode && this.level < SITES.length) this.prepareNext();
     this.ui.showEnd(win); this.sound.stinger(win);

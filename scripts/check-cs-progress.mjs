@@ -1,5 +1,61 @@
 import assert from 'node:assert/strict';
 
+// Use an isolated storage slot so the scripted times never affect
+// achievements from the campaign, range or other browser checks.
+export async function checkClassicRecords(page) {
+  const rows=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,{best,mode,ui,input}=g,previous=input.fallback;
+    const values=new Map(),key='midnight-port.best',rows=[];
+    const storage=()=>({getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)});
+    const reload=()=>{g.best=new best.constructor(storage,null);};
+    const check=(ok,what)=>{if(!ok)throw Error('Classic records · '+what);};
+    const drop=e=>e.damage(250,{weapon:'M4',zone:'body',dx:1,dy:0,dz:0});
+    const leave=()=>{if(g.state==='playing')g.state='paused';g.toMenu();};
+    try {
+      input.fallback=true;reload();g.setMode('classic');
+      g.start();g.enemies.list.slice(0,3).forEach(drop);
+      g.player.alive=false;g.finish();
+      check(!g.clearResult && ui.$('classic-pace').hidden,'loss awarded a clear');
+      leave();reload();ui.refreshStart();
+      check(g.best.kills===3 && !g.best.level &&
+        ui.$('mission-brief').textContent.includes(g.translate('classic.kills',{kills:3})),'lost early eliminations');
+      for(const [seconds,status,clock,fastest] of [
+        [65.03,'first','1:05.0',650],[59.96,'record','1:00.0',600],
+        [60.04,'tied','1:00.0',600],[61.42,'fastest','1:01.4',600],
+      ]) {
+        g.start();
+        const last=g.best.fastest(g.scoreKey,1);
+        if(last) {
+          input.keys.add('Tab');ui.update(0);
+          check(ui.$('help-mission').textContent.includes(last===650?'1:05.0':'1:00.0'),'missing target time on map');
+          input.keys.delete('Tab');ui.update(0);
+        }
+        g.step(.03);g.elapsed=seconds;
+        g.enemies.list.forEach(drop);
+        for(let j=0;j<60 && g.state==='playing';j++)g.step(.04);
+        const pace=ui.$('classic-pace');
+        check(g.state==='won' && g.elapsed===seconds && g.clearResult?.best===fastest,'end animation counted');
+        check(!pace.hidden && pace.dataset.status===status && ui.$('st-time').textContent===clock,'wrong result '+status);
+        check(pace.lastElementChild.hidden===(status==='first' || status==='tied'),'time difference');
+        ui.showBoard(true);
+        check(!pace.getClientRects().length,'record over combat details');
+        ui.showBoard(false);
+        check(pace.getClientRects().length,'record missing after closing details');
+        rows.push(status);
+        leave();reload();
+      }
+      check(JSON.parse(values.get(key)).kills===35 && g.best.level===1,'missed a credited kill');
+      g.start();g.player.alive=false;g.finish();
+      check(ui.$('classic-pace').hidden && g.best.fastest(g.scoreKey,1)===600,'old win after retry');
+      return rows;
+    } finally {
+      leave();g.best=best;g.setMode(mode);input.fallback=previous;
+    }
+  });
+  assert.equal(rows.length,4);
+  return rows;
+}
+
 export async function checkProgress(page) {
   const reload=async () => {
     await page.reload();

@@ -1352,7 +1352,7 @@ import { tracerArrival, tracerContact, tracerGeometry, tracerMaterial, tracerSpa
 import { movePuff, moveSpark, placePuff } from './assets/cs/particles.js';
 import { Detonations } from './assets/cs/detonations.js';
 import { Cases, FieldCases } from './assets/cs/cases.js';
-import { Acoustics, canPlayEffects, connectOutput, NoiseMeter, SpatialLimiter } from './assets/cs/acoustics.js';
+import { Acoustics, impactRadius, canPlayEffects, connectOutput, NoiseMeter, SpatialLimiter } from './assets/cs/acoustics.js';
 import { reflectShot } from './assets/cs/shot-reflections.js';
 import { overlapsDrum, drumSpan, drumContact, clearDrumGap, crossedDrumGap, slideDrums } from './assets/cs/drum-collision.js';
 import { HarbourDrums } from './assets/cs/harbour-drums.js';
@@ -2697,6 +2697,7 @@ const I18N = {
     'feed.knife': 'KNIFE', 'feed.knifeSilent': 'KNIFE · BACKSTAB', 'feed.headshot': 'HEADSHOT', 'feed.frag': 'FRAG', 'feed.fall': 'FALL', 'feed.drum': 'FUEL DRUM',
     'msg.fall': 'Fall damage −{v}',
     'hint.heard': 'A hostile heard you. Sprinting carries far, walking less — crouch ({bindC}) to move without a sound.',
+    'hint.impact': 'A patrol heard the impact. If you’re too far away for them to hear your gun, hit the cover again to draw them over.',
     'hint.fall': 'That drop hurt: more than {h} m costs health. Come down by crates or ramps instead.',
     'hint.regen': 'Health regenerating — it returns a few seconds after the last hit. Hostiles recover the same way.',
     'hint.nade': 'The arrow points at a grenade! Move away or duck behind cover.',
@@ -2783,6 +2784,7 @@ const I18N = {
     'review.witness': '{name} saw a teammate fall',
     'cue.step': 'Footsteps', 'cue.sprint': 'Running', 'cue.metal': 'Metal footsteps', 'cue.rush': 'Running on metal',
     'cue.jump': 'Jump', 'cue.thud': 'Landing', 'cue.click': 'Reload', 'cue.clink': 'Grenade bounce',
+    'cue.impact': 'Bullet impact',
     'cue.shot': 'Gunfire', 'cue.blast': 'Blast', 'cue.standing': 'Standing', 'cue.crouched': 'Crouched', 'cue.airborne': 'Airborne',
     'review.follow': 'Follow', 'review.orbit': 'Drag to orbit · Double-tap to reset', 'review.tight': 'Close to cover · Drag to rotate',
     'review.prev': 'Previous event', 'review.next': 'Next event',
@@ -3178,6 +3180,7 @@ const I18N = {
     'feed.knife': '匕首', 'feed.knifeSilent': '匕首 · 背刺', 'feed.headshot': '爆头', 'feed.frag': '手雷', 'feed.fall': '坠落', 'feed.drum': '油桶',
     'msg.fall': '摔伤 −{v}',
     'hint.heard': '敌人听到了你的动静。冲刺声传得远，步行次之 —— 按 {bindC} 下蹲移动则完全无声。',
+    'hint.impact': '巡逻员听见了弹着声。离得够远时，连打几下掩体就能引人靠近查看。',
     'hint.fall': '摔伤了：从 {h} 米以上跌落会掉血。可以借木箱或坡道分段下来。',
     'hint.regen': '正在回血 —— 停止受伤几秒后生命会自动恢复，敌人也一样。',
     'hint.nade': '有手雷！箭头指向手雷，快远离它或蹲到掩体后。',
@@ -3264,6 +3267,7 @@ const I18N = {
     'review.witness': '{name} 看见队友倒下',
     'cue.step': '脚步声', 'cue.sprint': '冲刺声', 'cue.metal': '金属脚步声', 'cue.rush': '金属面冲刺',
     'cue.jump': '起跳声', 'cue.thud': '落地声', 'cue.click': '换弹声', 'cue.clink': '投掷物碰撞声',
+    'cue.impact': '弹着声',
     'cue.shot': '枪声', 'cue.blast': '爆炸声', 'cue.standing': '站立', 'cue.crouched': '蹲姿', 'cue.airborne': '腾空',
     'review.follow': '跟随视角', 'review.orbit': '拖动旋转 · 双击复位', 'review.tight': '贴近掩体 · 拖动换角度',
     'review.prev': '上一个标记', 'review.next': '下一个标记',
@@ -6299,7 +6303,7 @@ class Effects {
     const g=this.game;
     return g.rangeMode && g.range.round ? g.range.round.elapsed : g.time;
   }
-  impact(x,y,z,nx,ny,nz,col,mark=true,{delay=0,dx=0,dz=0,damage=0,foe}={}) {
+  impact(x,y,z,nx,ny,nz,col,mark=true,{delay=0,dx=0,dz=0,damage=0,foe,listeners}={}) {
     const {map,world,sound}=this.game, mat=col?.mat || 'concrete';
     const finish=col?.ground && ny>.999 ? map.surfaceMaterial(col,x,y,z) : mat;
     const spray=finish===mat ? null : {coat:finish,dx,dz,room:finish==='wet' ? outdoorRoom(map,x,z) : 0};
@@ -6313,6 +6317,9 @@ class Effects {
       if(mark) this.decals.add(world,col,x,y,z,nx,ny,nz,size,angle,size,lag);
       this.fragments.emit(world,this.surfaceTime,debris,lag);
       sound.impact(_v4.set(x,y,z),finish,lag);
+      // A point-blank contact can run before the gunshot is processed.
+      // Every possible listener there is already in range of the muzzle.
+      if(listeners && delay>0) this.game.enemies.hearImpact(_v4.set(x,y,z),finish,listeners);
       if(damage && col?.drum) map.hitDrum(col.drum,damage,foe,lag);
     });
     return finish;
@@ -7453,16 +7460,19 @@ class WeaponSystem {
     const mz=this.muzzleWorld(this.worldFlash.position,near);
     const bx=ox+dx*near,by=oy+dy*near,bz=oz+dz*near;
     const delay=tracerContact(mz,bx,by,bz,exit ? endT : 0);
+    // The entry and final contact of a penetrating shot can be audible
+    // to different patrols. Each listener reacts to that round only once.
+    const listeners=!g.rangeMode && !g.signalMode && (entry || surface) ? new Set() : null;
     let lost;
     if (entry) {
-      g.fx.impact(bx,by,bz,entry.nx,entry.ny,entry.nz,entry.col,true,{dx,dz,delay});
+      g.fx.impact(bx,by,bz,entry.nx,entry.ny,entry.nz,entry.col,true,{dx,dz,delay,listeners});
       g.fx.exit(ox+dx*exit.t,oy+dy*exit.t,oz+dz*exit.t,exit,dx,dy,dz,endT);
     }
     const arrival=exit ? tracerArrival(endT,endT) : delay;
     if (surface) {
       const {t,nx,ny,nz,col}=surface;
       const damage=g.rangeMode ? 0 : d.dmg*penMult;
-      surface.finish=g.fx.impact(ox+dx*t,oy+dy*t,oz+dz*t,nx,ny,nz,col,true,{dx,dz,delay:arrival,damage});
+      surface.finish=g.fx.impact(ox+dx*t,oy+dy*t,oz+dz*t,nx,ny,nz,col,true,{dx,dz,delay:arrival,damage,listeners});
     } else if(water!=null) g.fx.splash(ox+dx*water,oz+dz*water,dx,dy,dz,false,arrival);
 
     if (g.rangeMode) g.range.shot(eh,cam.position,dx,dy,dz,endT,sp);
@@ -8141,6 +8151,7 @@ class Enemy {
     this.react = this.roll(0.4, 0.75) * this.lv.react * (this.role === 'sniper' ? 1.2 : 1);
     this.last = new THREE.Vector3(); this.hasLast = false;
     this.noise = new THREE.Vector3(); this.susp = 0; this.hearT = 0; this.checkT = 0; this.watchYaw = this.yaw; this.watchT = 0;
+    this.impactNoise=false;
     this.aim = new THREE.Vector3();
     this.burst = 0; this.shotT = 0; this.pauseT = this.roll(0.2, 0.8);
     this.magMax = this.role === 'sniper' ? 5 : 30;
@@ -8248,8 +8259,9 @@ class Enemy {
       A.say(this, 'c.shots'); return;
     }
     this.noise.set(x, y, z);
+    this.impactNoise=kind==='impact';
     this.susp += kind === 'step' ? weight*(0.45 + 0.5 * loud) : 0.7 + 0.3 * loud;
-    this.game.hint('heard');
+    this.game.hint(this.impactNoise?'impact':'heard');
     if (this.guard) {
       this.watchYaw = yawTo(x - b.pos.x, z - b.pos.z); this.watchT = 8;
       if (this.hearT <= 0) A.say(this, 'c.what');
@@ -8512,7 +8524,10 @@ class Enemy {
         this.checkT += dt;
         if (this.hearT > 0) { this.hearT -= dt; this.faceYaw = yawTo(this.noise.x - b.pos.x, this.noise.z - b.pos.z); break; }
         if (this.follow(this.noise.x, this.noise.z, S.check, dt, this.noise.y) || this.checkT > 14) {
-          this.moveX = 0; this.moveZ = 0; this.lookT += dt; this.faceYaw += Math.sin(this.lookT * 1.9) * dt * 1.7;
+          this.moveX = 0; this.moveZ = 0; this.lookT += dt;
+          const scan=Math.sin(this.lookT*1.9);
+          if(this.impactNoise) this.faceYaw=yawTo(this.noise.x-b.pos.x,this.noise.z-b.pos.z)+scan*.68;
+          else this.faceYaw+=scan*dt*1.7;
           if (this.lookT > 3.2) { this.state = 'patrol'; this.susp = 0; this.path = null; this.waitT = 0; A.say(this, 'c.clear'); }
         }
         break;
@@ -8902,6 +8917,10 @@ class Enemy {
     this.yaw += clamp(diff * Math.min(1, 11 * dt), -rate * dt, rate * dt);
     let pitch = 0;
     if (this.sees) { const dx = this.aim.x - b.pos.x, dz = this.aim.z - b.pos.z; pitch = clamp(Math.atan2(this.aim.y - (b.pos.y + 1.42 - this.kneelK * 0.4), Math.max(0.5, Math.hypot(dx, dz))), -1.0, 0.9); }
+    else if(this.impactNoise && !this.alerted && (this.hearT>0 || (st==='investigate' && this.lookT>0))) {
+      const q=this.noise;
+      pitch=clamp(Math.atan2(q.y-b.pos.y-1.55,Math.hypot(q.x-b.pos.x,q.z-b.pos.z)),-.55,.5);
+    }
     this.aimPitch = damp(this.aimPitch, pitch, 9, dt);
     this.animate(dt);
   }
@@ -9056,6 +9075,17 @@ class EnemyAI {
       const height=kind==='step'||kind==='thud' ? 1.5-e.kneelK*.4 : 1.6;
       const heard=this.hearing.audibility(this.game.world,e.body.pos,height,pos,range,kind);
       if(heard>=0) e.hear(pos.x,pos.y,pos.z,heard,kind,weight,cue);
+    }
+  }
+  hearImpact(pos,material,listeners) {
+    const range=impactRadius(material)*this.tune.hear;
+    for(const e of this.list) {
+      // A known shooter, a sighting or an imminent explosion takes priority.
+      if(!e.alive || e.alerted || e.sees || e.state==='evade' || listeners.has(e)) continue;
+      const loud=this.hearing.audibility(this.game.world,e.body.pos,1.6-.4*e.kneelK,pos,range,'impact');
+      if(loud<0) continue;
+      listeners.add(e);
+      e.hear(pos.x,pos.y,pos.z,loud,'impact');
     }
   }
   hearShot(pos, radius) { this.hearNoise(pos, radius, 'shot'); }

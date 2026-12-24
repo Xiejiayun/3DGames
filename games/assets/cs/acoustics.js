@@ -109,6 +109,18 @@ export class SpatialLimiter {
   }
 }
 
+// Only the ring at the contact can draw a distant patrol. The local
+// volume slider and the distance to the shooter have no part in it.
+export function impactRadius(material) {
+  switch(material) {
+    case 'metal': return 14;
+    case 'wood': return 10;
+    case 'wet': case 'sand': return 8;
+    case 'snow': return 6;
+    default: return 12;
+  }
+}
+
 // Audio queries use their own hit record. Some sounds are triggered while
 // the weapon or grenade code is still using the last gameplay ray.
 export class Acoustics {
@@ -137,15 +149,18 @@ export class Acoustics {
   // player. The distance budget still depends on stance and difficulty,
   // independently of the local volume setting and stereo mix.
   audibility(world,p,height,source,radius,kind) {
-    const dx=source.x-p.x,dy=source.y-p.y,dz=source.z-p.z;
-    const distance=Math.hypot(dx,dy*1.4,dz);
+    const impact=kind==='impact',dx=source.x-p.x,dy=source.y-p.y,dz=source.z-p.z;
+    // Use the actual contact height for bullets, including on walls and
+    // overhead decks. Keep the existing floor penalty for footsteps.
+    const distance=Math.hypot(dx,impact?dy-height:dy*1.4,dz);
     if(!(radius>0) || distance>radius) return -1;
-    if(kind==='step' || kind==='thud') {
+    if(impact || kind==='step' || kind==='thud') {
       const ear=this.ear;
       ear.x=p.x;ear.y=p.y+height;ear.z=p.z;
-      const rise=source.y+soleHeight-ear.y;
-      const cover=this.obstruction(world,ear,dx,rise,dz,Math.hypot(dx,rise,dz));
-      radius*=1-.35*cover;
+      const rise=source.y+(impact ? 0 : soleHeight)-ear.y;
+      const cover=this.obstruction(world,ear,dx,rise,dz,impact ? distance : Math.hypot(dx,rise,dz));
+      radius*=1-(impact ? 1 : .35)*cover;
+      if(radius<=0) return -1;
     } else if(kind!=='shot' && kind!=='blast' && distance>radius*.65 &&
       !world.lineClear(source.x,source.y+1,source.z,p.x,p.y+height,p.z,null,this.hit)) return -1;
     return 1-distance/radius;

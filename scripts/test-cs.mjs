@@ -31,7 +31,7 @@ import { blastRisk, dodgeTraffic, HazardWatch, RETREAT_SPEED } from '../games/as
 import { PATROL_BRAKE, planEscape, escapeStep, reactToBlasts } from '../games/assets/cs/patrol-escape.js';
 import { Rescue, gateDistance, route, Trail } from '../games/assets/cs/rescue.js';
 import { CUSTOMS_RAMPS, customsCost, customsLanding, onGallery, pastWestRamp, patrolPosts, usedRamp } from '../games/assets/cs/customs.js';
-import { patrolPath, patrolStep, patrolSweep, setPatrolPath } from '../games/assets/cs/patrol-route.js';
+import { impactPath, patrolPath, patrolStep, patrolSweep, setPatrolPath } from '../games/assets/cs/patrol-route.js';
 import { patrolCoverPoints, findPatrolCover } from '../games/assets/cs/patrol-cover.js';
 import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
 import { exposedTorso, teammateBlocks } from '../games/assets/cs/perception.js';
@@ -62,7 +62,7 @@ import { PressureFront, pressureFootprint } from '../games/assets/cs/pressure-fr
 import { FlashShadows } from '../games/assets/cs/flash-shadows.js';
 import { PatrolBeam, patrolLamp, lampView } from '../games/assets/cs/patrol-beam.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from '../games/assets/cs/grenade-flight.js';
-import { Acoustics, NoiseMeter, SpatialLimiter, canPlayEffects, peakCurve } from '../games/assets/cs/acoustics.js';
+import { Acoustics, impactRadius, NoiseMeter, SpatialLimiter, canPlayEffects, peakCurve } from '../games/assets/cs/acoustics.js';
 import { shotReflections } from '../games/assets/cs/shot-reflections.js';
 import { HarbourDrums } from '../games/assets/cs/harbour-drums.js';
 import { overlapsDrum, drumSpan, drumContact, clearDrumGap, crossedDrumGap, slideDrums } from '../games/assets/cs/drum-collision.js';
@@ -3183,6 +3183,27 @@ test('noise bars fall back to quieter contacts once the louder cue expires',()=>
     meter.note(0,radius);
     assert.equal(meter.level(0),level);
   }
+});
+
+test('patrols hear an impact at its contact height, softened by cover and stopped by a deck',()=>{
+  assert.deepEqual(['metal','concrete','wood','wet','sand','snow'].map(impactRadius),[14,12,10,8,8,6]);
+  const world=new PhysicsWorld(),a=new Acoustics(),p=new Vector3(),source=new Vector3(0,1.6,-7);
+  const value=(mat,height=1.6)=>a.audibility(world,p,height,source,impactRadius(mat),'impact');
+  assert.equal(value('metal'),.5);
+  assert.ok(value('snow')<0);
+  assert.ok(value('metal',1.2)<.5);
+  const rail=world.addBox(-1,0,-3.1,1,2,-3);
+  world.raycast(0,1,0,0,0,-1,10);
+  assert.ok(value('metal')>0 && value('metal')<.2);
+  world.addBox(-1,0,-5,1,2,-4,{mat:'wood'});
+  assert.ok(value('metal')<0);
+  const slab=world.addBox(-3,3,-2,3,3.6,2,{ground:true});
+  source.set(0,3.6,1);
+  assert.ok(value('metal')<0);
+  source.y=slab.minY;
+  assert.ok(value('metal')>0);
+  assert.equal(world.hit.col,rail);
+  assert.equal(world.hit.t,3);
 });
 
 test('patrols hear the sole through the strongest cover and keep the weapon hit intact',()=>{
@@ -6948,6 +6969,27 @@ test('patrol pursuit keeps a supported ramp and retargets a different floor at i
   assert.ok(world.walkableLink(pos,descent,.34));
   const heard=patrolPath(map,pos,{x:-12,y:5.1,z:0},.34);
   assert.equal(heard.at(-1).y,4);
+});
+
+test('a patrol stops short of an impact on the heard side and respects floor support',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-15,-1,-9,10,0,9,{ground:true});
+  world.addBox(-10,3.5,-6,0,4,6,{ground:true});
+  world.addBox(-9,0,-5,-8,9,5);
+  const nav=new NavGraph(world,[[-3,0],[-3,0,4]]),map={world,nav};
+  for(const y of [0,4]) {
+    const from=new Vector3(-2,y,0), mark=new Vector3(-8,y+1.2,0);
+    const path=impactPath(map,from,mark,.34);
+    assert.deepEqual(path,[{x:-6.75,y,z:0}]);
+    const actor={game:{random:new MatchRandom(14),map},state:'investigate',impactNoise:true,
+      body:{pos:from,vel:new Vector3(),onGround:true,radius:.34,height:1.74}};
+    assert.deepEqual(patrolStep(actor,mark.x,mark.y,mark.z,.04),path[0]);
+    assert.deepEqual(impactPath(map,path[0],mark,.34),[]);
+  }
+  // The mark is nearby but across a chasm. Don't set out on a long
+  // detour or tell the walker to step into the gap.
+  world.addBox(6,-1,14,10,0,20,{ground:true});
+  assert.deepEqual(impactPath(map,{x:8,y:0,z:8},{x:8,y:0,z:16},.34),[]);
 });
 
 test('a patrol leaves braking room before cutting a corner and reopens the route after displacement',()=>{

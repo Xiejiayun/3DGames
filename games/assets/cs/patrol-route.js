@@ -20,6 +20,24 @@ export function patrolPath(map,from,goal,radius) {
   return best ? route(map,from,best,radius) : [];
 }
 
+// Investigate a mark from the side that heard it. A wall or a high
+// shelf may have no support at the contact itself. Leave room to stop,
+// and try the sides of the approach before settling for a distant view.
+const approaches=[[1.25,0],[1.5,1],[1.5,-1],[2.5,0],[1.5,2],[1.5,-2],[4,0],[6,0]];
+export function impactPath(map,from,goal,radius) {
+  const dx=from.x-goal.x,dz=from.z-goal.z,d=Math.hypot(dx,dz),w=map.world;
+  for(const [back,side] of approaches) {
+    if(back>=d-.35 || Math.hypot(back,side)>d-.25) continue;
+    const x=goal.x+(dx*back-dz*side)/d,z=goal.z+(dz*back+dx*side)/d;
+    const y=w.groundAt(x,z,radius,goal.y+Math.max(0,from.y-goal.y)*back/d+.55);
+    if(y<Math.min(from.y,goal.y)-.55 || !w.bodyFree(x,y,z,radius,1.8)) continue;
+    if(!w.lineClear(x,y+1.55,z,goal.x,goal.y,goal.z)) continue;
+    const path=route(map,from,{x,y,z},radius,null,Math.min(18,d*1.8));
+    if(path.length) return path;
+  }
+  return [];
+}
+
 // A direct line can just graze the far side of a post. Momentum still
 // carries the walker along the old leg as the turn begins. Allow room
 // for braking on that leg and keep the planned entrances to ramps.
@@ -56,7 +74,8 @@ export function patrolStep(e,x,y,z,dt,stop=.4) {
     p.distanceTo(e.path.at(-1))>stop+.35;
   if(!e.path || level>.85 || shift>2.5 || displaced ||
      (moved && (e.repathT<=0 || end))) {
-    setPatrolPath(e,x,y,z,patrolPath(map,p,{x,y,z},b.radius));
+    const plan=e.state==='investigate' && e.impactNoise ? impactPath : patrolPath;
+    setPatrolPath(e,x,y,z,plan(map,p,{x,y,z},b.radius));
   }
   let point=e.path[e.pathI];
   if(!point) return null;

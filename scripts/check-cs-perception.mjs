@@ -74,9 +74,76 @@ export async function checkPerception(page) {
     }
   });
   for (const [key,passed] of Object.entries(result)) assert.ok(passed,key);
-  return {...result,cover:await checkCover(page),blasts:await checkBlastPerception(page),
+  return {...result,impacts:await checkImpactHearing(page),
+    cover:await checkCover(page),blasts:await checkBlastPerception(page),
     lanes:await checkFiringLanes(page),walks:await checkPatrolWalks(page),
     loops:await checkPatrolLoops(page),random:await checkRoundRandom(page)};
+}
+
+// Fire through a box into a second surface. An impact is a local cue,
+// not an extra gunshot or a new observation of the player's position.
+async function checkImpactHearing(page) {
+  return page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,{mode,world,player:p,enemies:ai,weapons:w,camera,input,sound,fx}=g;
+    const {ready}=sound,oldPress=input.firePressed,tape=g.replay.tape;
+    const check=(ok,key)=>{if(!ok) throw Error('Impact hearing · '+key);};
+    try {
+      g.setMode('classic');sound.ready=false;
+      g.beginLevel(1,'new');g.state='playing';
+      const scene=g.world=new world.constructor();
+      scene.addBox(-120,-1,-120,120,0,120,{ground:true});
+      scene.addBox(-.55,0,-35,.55,4,-34,{mat:'wood'});
+      scene.addBox(-12,0,-39,12,4,-38,{mat:'metal'});
+      const [walker,behind,busy,far]=ai.list,guard=ai.list.find(e=>e.guard);
+      for(const e of ai.list) e.body.pos.set(42,0,-42);
+      walker.body.pos.set(3,0,-32);
+      behind.body.pos.set(4,0,-40);
+      busy.body.pos.set(-3,0,-33);
+      busy.alerted=busy.hasLast=true;busy.last.set(-7,0,-24);
+      guard.body.pos.set(-5,0,-29);
+      far.body.pos.set(19,0,-34);
+      w.currentSpread=()=>0;
+      const shoot=time=>{
+        g.time=time;
+        p.body.pos.set(0,0,32);
+        camera.position.set(0,1,32);camera.lookAt(0,1,-38);camera.updateMatrixWorld();
+        w.cool=0;input.firePressed=true;w.update(.02);input.firePressed=false;
+        const [front,back]=fx.impacts.pending;
+        check(front && back && front.time<back.time,'penetration');
+        p.body.pos.set(18,0,7);
+        return [front.time,back.time];
+      };
+      const advance=at=>{g.time=at;fx.impacts.advance(at);tape.record(g);};
+      const [first,second]=shoot(.1);
+      advance(first-.0001);
+      check(!walker.hearT && !walker.hasLast && !walker.susp,'early contact');
+      advance(first);
+      const level=walker.susp;
+      check(walker.hearT>0 && walker.noise.z===-34 && level>0 && level<1,'first sound');
+      advance(second);
+      check(walker.susp===level && walker.noise.z===-34,'one bullet counted twice');
+      walker.senseT=2;
+      for(let j=1;j<=8;j++){
+        g.time=second+j*.025;
+        walker.update(.025);
+        tape.record(g);
+      }
+      const pitch=tape.at(tape.count-1).sights[2*walker.idx+1];
+      check(walker.aimPitch<-.05 && Math.abs(walker.aimPitch-pitch)<.015,'looking down at contact');
+      const [,last]=shoot(.6);
+      advance(last);
+      check(walker.state==='investigate' && !walker.hasLast && !walker.alerted,'unknown shooter');
+      check(guard.state==='guard' && guard.watchT>0 && !guard.hasLast,'watch the noise from post');
+      check(!behind.hearT && !far.hearT && !busy.hearT && busy.last.z===-24,'wall, range or fresh contact');
+      const notes=tape.events.filter(e=>e.kind==='notice');
+      check(notes.length===2 && notes.every(e=>e.cue==='impact' && e.observer===walker.idx) &&
+        notes[0].action==='heard' && notes[1].action==='search','replay');
+      return {cues:notes.length,level,pitch};
+    } finally {
+      g.world=world;input.firePressed=oldPress;delete w.currentSpread;
+      g.pause();g.toMenu();g.setMode(mode);sound.ready=ready;
+    }
+  });
 }
 
 // Run the full roster without combat. A walker circling an occupied

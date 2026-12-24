@@ -15,7 +15,7 @@ import { landingLabel, landingPlot } from '../games/assets/cs/throw-report.js';
 import { flightProfile, closestFlightMark } from '../games/assets/cs/flight-profile.js';
 import { PlatePaint } from '../games/assets/cs/plate-paint.js';
 import { RangeRails } from '../games/assets/cs/range-rails.js';
-import { validRun, stageFits } from '../games/assets/cs/progress.js';
+import { CampaignProgress, validRun, stageFits } from '../games/assets/cs/progress.js';
 import { SMOKE, forecastSmoke, SmokeVolumes, smokeDepth, smokeDensity, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { ThrowGuide } from '../games/assets/cs/throw-guide.js';
 import { ThrowPlan } from '../games/assets/cs/patrol-throw.js';
@@ -6072,6 +6072,129 @@ test('flight, bounce and predicted resting position agree across frame rates', (
       assert.ok(Math.hypot(expected.x-gr.x,expected.y-gr.y,expected.z-gr.z)<1e-6);
     }
   }
+});
+
+function checkpointPages() {
+  const disk=new Map(),writes=[];
+  const env={localStorage:{
+    getItem:key=>disk.get(key)??null,
+    setItem:(key,text)=>disk.set(key,text),
+    removeItem:key=>disk.delete(key),
+  }};
+  function page(cash) {
+    const game={startIndex:0,faction:'ct',difficulty:'normal',rescueMode:true,maps:[1,2,3],
+      level:2,medals:[2],completed:1,checkpoint:{cash},stage:null};
+    const p=new CampaignProgress(game,{},env);
+    p.begin();
+    return p;
+  }
+  return {disk,env,writes,page};
+}
+
+test('an old campaign can retry but cannot replace, resurrect or clear another tab’s run',async()=>{
+  for (const other of ['newer',null]) {
+    const {page,disk}=checkpointPages();
+    const p=page(800), key=p.key;
+    assert.equal(await p.save(),true);
+    if (other) disk.set(key,other); else disk.delete(key);
+    p.game.checkpoint.cash=600;
+    assert.equal(await p.save(),false);
+    assert.equal(p.conflicted,true);
+    assert.equal(p.temporary,true);
+    assert.equal(JSON.parse(p.source).checkpoint.cash,600);
+    p.begin(); // Continue the temporary checkpoint after returning to the lobby.
+    p.game.checkpoint.cash=450;
+    assert.equal(await p.save(),false);
+    assert.equal(disk.get(key)??null,other);
+    p.game.level=3;
+    assert.equal(await p.save(true),false);
+    assert.equal(p.temporary,false);
+    assert.equal(p.source,other);
+    p.begin(); // A fresh deployment sees the newly selected disk save.
+    assert.equal(p.conflicted,false);
+  }
+});
+
+test('a delayed slot write keeps the latest local checkpoint and checks the disk under the lock',async()=>{
+  const {env,disk,page,writes}=checkpointPages();
+  env.navigator={locks:{request:(key,options,apply)=>new Promise(resolve=>writes.push(()=>resolve(apply({name:key}))))}};
+  const a=page(800), b=page(700), key=a.key;
+  const first=a.save();
+  a.game.checkpoint.cash=500;
+  const last=a.save(), second=b.save();
+  assert.ok(a.saving && b.saving && !disk.size);
+  assert.equal(JSON.parse(a.source).checkpoint.cash,500);
+  await Promise.resolve();
+  for (const run of writes) run();
+  assert.deepEqual(await Promise.all([first,last,second]),[false,true,false]);
+  assert.equal(JSON.parse(disk.get(key)).checkpoint.cash,500);
+  assert.equal(JSON.parse(b.source).checkpoint.cash,700);
+  assert.ok(!a.saving && !a.temporary && !b.saving && b.conflicted);
+});
+
+test('a full slot retries after quota clears and other difficulties keep independent saves',async()=>{
+  const {env,disk,page}=checkpointPages(),p=page(800),key=p.key;
+  const set=env.localStorage.setItem;
+  env.localStorage.setItem=()=>{throw Error('quota');};
+  assert.equal(await p.save(),false);
+  assert.ok(p.temporary && !p.conflicted);
+  env.localStorage.setItem=set;
+  env.navigator={locks:{request:async()=>{throw Error('unavailable');}}};
+  p.game.difficulty='easy';
+  p.begin();
+  p.game.checkpoint.cash=725;
+  assert.equal(await p.save(),true);
+  assert.equal(disk.size,1);
+  p.game.difficulty='normal';
+  p.begin();
+  assert.equal(JSON.parse(p.source).checkpoint.cash,800);
+  p.game.checkpoint.cash=650;
+  assert.equal(await p.save(),true);
+  assert.equal(JSON.parse(disk.get(key)).checkpoint.cash,650);
+  assert.equal(disk.size,2);
+  assert.ok(!p.temporary && !p.conflicted);
+});
+
+test('campaign versions protect a stale storage mirror after another renderer commits',async()=>{
+  const {env,disk,page}=checkpointPages();
+  let versions;
+  const transaction=async(edit,write)=>{
+    const result=edit(versions);
+    if (write!==false) versions=result;
+  };
+  const a=new CampaignProgress(page(940).game,{},env,transaction);
+  const b=new CampaignProgress(page(950).game,{},env,transaction);
+  a.begin();b.begin();
+  await Promise.all([a.slot.ready,b.slot.ready]);
+  assert.equal(await a.save(),true);
+  const committed=disk.get(a.key);
+  // Emulate a renderer that has not received the storage event yet.
+  b.env={localStorage:{getItem:()=>null,setItem:env.localStorage.setItem}};
+  assert.equal(await b.save(),false);
+  assert.equal(disk.get(a.key),committed);
+  assert.ok(b.conflicted && b.temporary);
+  assert.equal(JSON.parse(b.source).checkpoint.cash,950);
+  assert.deepEqual(versions,{[a.key]:1});
+});
+
+test('pagehide saves pending slots once and leaves a changed checkpoint alone',async()=>{
+  const {env,disk,page,writes}=checkpointPages();
+  env.navigator={locks:{request:(key,options,apply)=>new Promise(resolve=>writes.push(()=>resolve(apply({name:key}))))}};
+  const p=page(740), key=p.key;
+  const first=p.save();
+  p.game.difficulty='easy';
+  p.begin();const second=p.save();
+  await Promise.resolve();
+  disk.set(p.key,'newer');
+  p.flush();
+  assert.equal(JSON.parse(disk.get(key)).checkpoint.cash,740);
+  assert.equal(disk.get(p.key),'newer');
+  assert.ok(p.conflicted && p.temporary && !p.saving);
+  disk.set(key,'restored');
+  for(const run of writes)run();
+  await Promise.all([first,second]);
+  assert.equal(disk.get(key),'restored');
+  assert.equal(disk.get(p.key),'newer');
 });
 
 test('campaign restore rejects malformed inventories, impossible totals and stale map positions', () => {

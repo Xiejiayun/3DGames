@@ -510,6 +510,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
 .pause-keys{text-align:left;margin-top:6px}
 .end-note{margin:-8px 0 14px;font-size:13px;line-height:1.6}
 .end-note b{color:var(--c-ok)}
+#end-save{color:var(--c-accent);margin:0 0 8px;line-height:1.35}
 .end-next{margin-bottom:18px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--c-accent)}
 
 @media (max-height:760px){
@@ -986,6 +987,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
         <button type="button" id="btn-review" aria-controls="replay" data-i18n="review.title" hidden>Combat replay</button>
       </div>
       <div id="end-board" class="match-board" hidden></div>
+      <div class="end-note" id="end-save" role="status" hidden></div>
       <div id="medals" hidden><b id="end-stars"></b><span id="end-progress"></span></div>
       <div class="stats">
         <div id="classic-pace" hidden><span></span><b></b><small></small></div>
@@ -2593,6 +2595,10 @@ const I18N = {
     'run.loading': 'Loading…', 'run.cancel': 'Cancel',
     'run.saved': 'Checkpoint saved on this device',
     'run.session': 'Temporary checkpoint · Lost on reload',
+    'run.conflict': 'Save changed elsewhere · This run stays in this tab',
+    'run.kept': 'Save changed elsewhere · Left unchanged',
+    'run.uncleared': 'Could not clear the checkpoint on this device',
+    'run.saving': 'Saving…',
     'run.retry': 'Retry loading',
     'run.fallback': 'Map changed · Starting this stop from the beginning',
     'run.tab': 'This tab only',
@@ -3065,6 +3071,10 @@ const I18N = {
     'run.loading': '正在载入…', 'run.cancel': '取消',
     'run.saved': '检查点已保存到本机',
     'run.session': '检查点仅在当前页面有效',
+    'run.conflict': '另一页已更改存档，本次进度仅在本页有效',
+    'run.kept': '另一页已更改存档，本页未覆盖',
+    'run.uncleared': '未能清除本机的旧检查点',
+    'run.saving': '保存中…',
     'run.retry': '重新载入进度',
     'run.fallback': '地图已更新，从本关起点继续',
     'run.tab': '仅本页',
@@ -9917,7 +9927,7 @@ class UIManager {
         : g.pendingRun ? tr('run.loading')
         : g.runError ? tr('run.retry') : tr('run.continue',{n:run.level});
       this.$('continue-site').textContent = site + (run.stage ? ' · ' + formatTime(run.stage.elapsed) : '') +
-        (g.progress.temporary ? ' · '+tr('run.tab') : '');
+        (g.progress.temporary ? ' · '+tr(g.progress.saving ? 'run.saving' : 'run.tab') : '');
     }
     const deploy = this.$('btn-deploy');
     deploy.textContent = tr(g.queuedLaunch === 'start' ? 'boot.enter'
@@ -10309,7 +10319,7 @@ class UIManager {
         (g.map.key==='pier' ? row(tr('guide.ramps'),tr(op.delivery?'guide.archiveRoute':'guide.pilotRoute')) : '') +
         row(tr('manifest.label'), g.manifest.brief()) +
         row(tr('help.win'), tr(g.story + '.goals', {time:formatTime(op.par)}) + '<br>' + tr('guide.time')) +
-        (g.stage ? row(tr('stage.saved'),this.stageInfo('info')) : '');
+        (g.stage ? row(tr(g.progress.temporary ? 'stage.retry' : 'stage.saved'),this.stageInfo('info')) : '');
       return;
     }
     const best=g.best.fastest(g.scoreKey,g.level);
@@ -10477,6 +10487,21 @@ class UIManager {
     }
   }
 
+  saveWarning() {
+    const p=this.game.progress;
+    if (p.conflicted) return tr(p.temporary ? 'run.conflict' : 'run.kept');
+    return tr(p.source===null ? 'run.uncleared' : 'run.session');
+  }
+
+  showSaveStatus() {
+    const g=this.game, p=g.progress, note=this.$('end-save');
+    note.hidden=!g.rescueMode || p.saving || (!p.temporary && !p.conflicted);
+    note.textContent=note.hidden ? '' : this.saveWarning();
+    if (g.rescueMode && g.state==='dead' && g.stage && !g.contextLost) {
+      this.$('end-next').textContent=tr(p.temporary ? 'stage.retry' : 'stage.saved');
+    }
+  }
+
   showEnd(win,refresh=false) {
     if(!refresh) this.showBoard(false);
     this.$('btn-review').hidden = this.game.replay.tape.duration < .5 || this.game.replay.tape.recording;
@@ -10550,6 +10575,7 @@ class UIManager {
         g.stagePreview(g.maps[index]);
       }
     }
+    this.showSaveStatus();
     if (g.contextLost) {
       this.$('btn-next').disabled = true;
       this.$('end-next').textContent = tr('msg.graphicsLost');
@@ -10883,8 +10909,11 @@ class Game {
     this.best.onCompare=result=>{
       if(result===this.clearResult && this.state==='won') this.ui.showClearTime(result);
     };
-    // A page may be discarded before the pending score transaction starts.
-    window.addEventListener('pagehide',()=>{ if(this.best.queued) this.best.flush(); });
+    // A page can be discarded before a pending transaction starts.
+    window.addEventListener('pagehide',()=>{
+      this.progress.flush();
+      if(this.best.queued) this.best.flush();
+    });
     window.addEventListener('storage',event=>{
       if(event.key!==CLASSIC_TOTALS) return;
       if(this.state==='menu' && this.mode==='classic') this.ui.refreshStart();
@@ -11334,6 +11363,19 @@ class Game {
 
   hint(key, vars) { if (this.hints[key] || this.state !== 'playing') return; this.hints[key] = true; this.ui.tip(tr('hint.' + key, vars)); }
 
+  saveRun(next=false,notify=false) {
+    const {progress,stage,level}=this;
+    const write=progress.save(next);
+    write.then(saved=>{
+      if (progress.settled!==write || !this.rescueMode) return;
+      if (this.state==='menu') this.ui.siteStatus();
+      else if (this.state==='won' || this.state==='dead' || this.state==='replay') this.ui.showSaveStatus();
+      else if (this.state==='playing' && this.level===level && this.stage===stage && (notify || !saved)) {
+        this.ui.toast(saved ? tr('run.saved') : this.ui.saveWarning(),saved?'cash':'warn');
+      }
+    });
+  }
+
   saveStage() {
     // Save only completed interactions on solid ground. Restore the associated
     // roster and inventory together so retries cannot pay twice for a pickup.
@@ -11349,8 +11391,7 @@ class Game {
       supplies: this.loot.snapshot(),
       report: this.combat.snapshot(),
     };
-    const saved = this.progress.save();
-    this.ui.toast(tr(saved ? 'run.saved' : 'run.session'), 'cash');
+    this.saveRun(false,true);
   }
 
   async continueRun() {
@@ -11383,15 +11424,17 @@ class Game {
     const map = this.maps[index];
     const reset = !stageFits(run.stage,map,this.faction,this.roster(run.level,map));
     if (reset) run.stage=null;
+    this.progress.begin(source);
     this.beginLevel(run.level,'continue',run);
     this.enterPlay();
     if (reset) {
-      this.progress.save();
+      this.saveRun();
       this.ui.toast(tr('run.fallback'),'warn');
     }
   }
 
   beginLevel(n, mode, run=null) {
+    if (mode==='new' && this.rescueMode) this.progress.begin();
     this.random.begin();
     const P = this.player, W = this.weapons;
     this.signal.stop();
@@ -11437,7 +11480,7 @@ class Game {
     P.applyCamera();
     this.replay.tape.start(this);
     this.bannerDue = !this.rangeMode; this.ui.refreshMission();
-    if (mode==='restart' && this.rescueMode) this.progress.save();
+    if (mode==='restart' && this.rescueMode) this.saveRun();
   }
 
   start() {
@@ -11683,7 +11726,7 @@ class Game {
         this.rescue.finish();
         this.medals[this.level - 1] = this.rescue.result.stars;
         this.completed += this.rescue.count;
-        this.progress.save(true);
+        this.saveRun(true);
       } else this.clearResult=this.best.clear(this.scoreKey,this.level,this.elapsed);
     }
     if (win && this.rescueMode && this.level < SITES.length) this.prepareNext();

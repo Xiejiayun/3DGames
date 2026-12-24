@@ -1,5 +1,41 @@
 import assert from 'node:assert/strict';
 
+// Both tabs deploy from the same empty slot before saving. The run with
+// the later write can still be retried in its tab and cannot clear the first.
+async function checkSharedCheckpoints(pages) {
+  await Promise.all(pages.map((page,id)=>page.evaluate(async id=>{
+    const {CampaignProgress}=await import('./assets/cs/progress.js');
+    const game={startIndex:0,faction:'t',difficulty:'normal',rescueMode:true,
+      maps:[1,2,3],level:2,completed:1,medals:[2],stage:null,checkpoint:{cash:1200+id}};
+    const p=window.testProgress=new CampaignProgress(game,{});
+    p.begin();
+    await p.slot.ready;
+  },id)));
+  const results=await Promise.all(pages.map(page=>page.evaluate(async()=>{
+    const p=window.testProgress, saved=await p.save();
+    return {saved,temporary:p.temporary,conflict:p.conflicted,cash:JSON.parse(p.source).checkpoint.cash};
+  })));
+  assert.deepEqual(results.map(r=>r.cash),[1200,1201]);
+  assert.equal(results.filter(r=>r.saved).length,1);
+  for (const row of results) {
+    assert.equal(row.temporary,!row.saved);
+    assert.equal(row.conflict,!row.saved);
+  }
+  const winner=results.findIndex(r=>r.saved);
+  const old=pages[1-winner];
+  await old.waitForFunction(cash=>{
+    const p=window.testProgress;
+    return JSON.parse(localStorage.getItem(p.key))?.checkpoint.cash===cash;
+  },results[winner].cash);
+  assert.deepEqual(await old.evaluate(async()=>{
+    const p=window.testProgress;
+    p.begin();
+    p.game.level=3;
+    const cleared=await p.save(true);
+    return [cleared,p.temporary,JSON.parse(localStorage.getItem(p.key)).checkpoint.cash];
+  }),[false,false,results[winner].cash]);
+}
+
 // Two renderers share IndexedDB but neither can write to Web Storage.
 // Reloading an empty document also drops every in-memory copy.
 export async function checkSharedRecords(browser,origin) {
@@ -33,6 +69,7 @@ export async function checkSharedRecords(browser,origin) {
       return books.every(book=>!!book.transaction && !book.pending.length);
     },id);
     assert.deepEqual(await Promise.all(pages.map(exercise)),[true,true]);
+    await checkSharedCheckpoints(pages);
     await pages[0].reload();
     const restored=await exercise(pages[0],null);
     assert.deepEqual(restored,[{wins:4,seconds:22},{stars:3,seconds:46},[[0,3],[4,4]],[[7,3]]]);
@@ -269,24 +306,55 @@ export async function checkProgress(page) {
 
   const recovery=await page.evaluate(async run=>{
     const g=MIDNIGHT_PORT, key=g.progress.key;
+    // Finish clearing the third stop before simulating an older release
+    // replacing that slot. The reloads above deliberately do not wait.
+    await g.progress.settled;
+    if (localStorage.getItem(key)!==null) throw Error('final checkpoint not cleared');
     localStorage.setItem(key,'{');
     g.ui.refreshStart();
     const badJson=document.getElementById('btn-continue').hidden;
     run.stage.cleared=[6];
     localStorage.setItem(key,JSON.stringify(run));
     g.ui.refreshStart(); await g.continueRun();
+    await g.progress.settled;
     const recovered=g.state==='playing' && !g.stage && !g.rescue.linked && !g.progress.read();
     const setItem=Storage.prototype.setItem;
     let memory=false;
     try {
       Storage.prototype.setItem=()=>{ throw new DOMException('quota','QuotaExceededError'); };
       g.player.body.pos.copy(g.rescue.people[0].pos); g.rescue.guide(); g.rescue.interact();
+      await g.progress.settled;
+      if(!g.progress.temporary || g.progress.conflicted) throw Error('missing quota fallback');
       g.pause(); g.toMenu(); await g.continueRun();
       memory=g.progress.temporary && g.rescue.people[0].follow && g.state==='playing';
     } finally { Storage.prototype.setItem=setItem; }
     g.pause(); g.retryLevel(true); g.pause(); g.toMenu();
+    await g.progress.settled;
     return {badJson,recovered,memory,cleared:!g.progress.read()};
   },first.run);
   assert.deepEqual(recovery,{badJson:true,recovered:true,memory:true,cleared:true});
-  return {reloads:4,restored,completed:5,...recovery};
+  const stale=await page.evaluate(async run=>{
+    const g=MIDNIGHT_PORT, p=g.progress, key=p.key;
+    localStorage.setItem(key,JSON.stringify(run));
+    await g.continueRun();
+    run.stage.elapsed+=10;
+    const other=JSON.stringify(run);
+    localStorage.setItem(key,other);
+    g.endWin=true;g.finish();
+    await p.settled;
+    const notice=g.ui.$('end-save');
+    const warned=!notice.hidden && notice.textContent===g.translate('run.conflict');
+    g.toMenu();
+    const marked=g.ui.$('continue-site').textContent.includes(g.translate('run.tab'));
+    await g.continueRun();
+    const continued=g.state==='playing' && g.level===2;
+    g.pause();g.retryLevel(true);
+    await p.settled;
+    const intact=localStorage.getItem(key)===other && p.temporary && p.read()?.level===2;
+    g.pause();g.toMenu();
+    p.memory.delete(key);localStorage.removeItem(key);g.ui.siteStatus();
+    return {warned,marked,continued,intact};
+  },first.run);
+  assert.deepEqual(stale,{warned:true,marked:true,continued:true,intact:true});
+  return {reloads:4,restored,completed:5,...recovery,stale};
 }

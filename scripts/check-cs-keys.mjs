@@ -54,14 +54,32 @@ export async function checkKeys(page) {
     tap('KeyX'); const shop=g.state==='shop' && ui.$('shop-close').textContent.includes('X');
     tap('KeyX'); const back=g.state==='playing';
     g.pause(); g.toMenu(); g.setMode('rescue'); g.start();
+    const hold=i.crouchHold;
+    i.crouchHold=true;
+    down('ArrowUp');down('KeyD');down('KeyC');down('KeyF');
+    i.fire=i.firePressed=i.ads=true;i.jumpBuf=g.weapons.fireBuf=.1;
     down('Tab'); ui.update(.01);
+    up('KeyD');tap('KeyA');
+    const quiet=!i.fire && !i.firePressed && !i.ads && !i.jumpBuf && !g.weapons.fireBuf && !i.down('KeyE');
     tap('KeyQ'); const ignored=!g.routeGuide.atCache;
     tap('KeyH'); const cache=g.routeGuide.atCache;
     up('Tab');
+    const held=i.down('KeyW') && i.down('KeyC') && g.player.crouching && !i.down('KeyD') && !i.down('KeyA');
+    up('ArrowUp');up('KeyC');up('KeyF');
+    const lifted=!g.player.crouching && !i.keys.size;
+    down('ShiftRight');down('KeyD');down('Tab');up('Tab');
+    const sprint=i.down('ShiftRight') && i.down('KeyD');
+    down('Tab');ui.update(.01);
     const relay=g.rescue.relay.userData.label;
     g.pause();
+    const reset=!i.keys.size;
+    up('Tab');up('KeyD');up('ShiftRight');
+    g.resume();down('Tab');ui.update(.01);
+    const reopened=i.down('Tab') && !ui.el.help.classList.contains('hidden');
+    up('Tab');g.pause();
+    i.crouchHold=hold;
     const arrows=ui.$('look-help').textContent.includes('←↓→');
-    return {order,unbound,active,released,old,command,noShop,shop,back,ignored,cache,relay,arrows,
+    return {order,unbound,active,released,old,command,noShop,shop,back,ignored,cache,quiet,held,lifted,sprint,reset,reopened,relay,arrows,
       persisted:saved.action('KeyF')==='KeyE' && saved.action('KeyX')==='KeyB'};
   });
   assert.ok(result.order.startsWith('F'),JSON.stringify(result));

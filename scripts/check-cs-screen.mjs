@@ -72,6 +72,24 @@ export async function checkFreeLook(page) {
       mouse('mousemove',{movementX:4});
       result.released=i.mdx===52;
       i.release();
+      const batch=(samples,buttons=0,delay=0,type='mouse')=>{
+        const parts=samples.map(([movementX,movementY])=>({movementX,movementY,buttons}));
+        const movementX=parts.reduce((s,m)=>s+m.movementX,0);
+        const movementY=parts.reduce((s,m)=>s+m.movementY,0);
+        const event=new PointerEvent('pointermove',{pointerType:type,movementX,movementY,buttons});
+        Object.defineProperty(event,'getCoalescedEvents',{value:()=>parts});
+        document.dispatchEvent(event);
+        i.mouseMove({movementX,movementY,buttons,timeStamp:event.timeStamp+delay});
+      };
+      batch([[380,330],[400,315]]);
+      result.flick=i.mdx===780 && i.mdy===645;
+      batch([[920,2],[23,6],[-5,1]]);
+      batch([[300,5],[410,6]],4);
+      batch([[310,0],[310,0]],0,1);
+      batch([[240,0],[400,0]],0,0,'pen');
+      mouse('mousemove',{movementX:1000});
+      result.warps=i.mdx===798 && i.mdy===652;
+      i.release();
       const yaw=p.yaw;
       i.invertY=true;
       key('keydown','ArrowLeft'); key('keydown','ArrowDown');

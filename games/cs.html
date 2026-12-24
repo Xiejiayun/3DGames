@@ -6415,6 +6415,8 @@ class Effects {
 }
 
 /* ────────────────────────────────── Input ─────────────────────────────────── */
+const largeMouseMove = e => Math.abs(e.movementX)>600 || Math.abs(e.movementY)>600;
+const MAP_HOLD_KEYS = new Set(['KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight','KeyC']);
 const KEY_FALLBACK = {
   w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', r: 'KeyR', g: 'KeyG', v: 'KeyV', b: 'KeyB', c: 'KeyC', q: 'KeyQ', ' ': 'Space', spacebar: 'Space',
   shift: 'ShiftLeft', escape: 'Escape', esc: 'Escape', enter: 'Enter', tab: 'Tab', 1: 'Digit1', 2: 'Digit2', 3: 'Digit3', 4: 'Digit4', 5: 'Digit5', 6: 'Digit6',
@@ -6444,6 +6446,11 @@ class Input {
     const d = document;
     d.addEventListener('keydown', (e) => this.keyDown(e));
     d.addEventListener('keyup', (e) => this.keyUp(e));
+    // A busy frame can deliver many small moves as one large mousemove.
+    // Only the matching pointer event exposes the original samples.
+    d.addEventListener('pointermove', e=>{
+      this.mouseBatch=e.pointerType==='mouse' && largeMouseMove(e) && typeof e.getCoalescedEvents==='function' ? e : null;
+    });
     d.addEventListener('mousemove', (e) => this.mouseMove(e));
     d.addEventListener('mousedown', (e) => this.mouseDown(e));
     d.addEventListener('mouseup', (e) => this.mouseUp(e));
@@ -6498,13 +6505,29 @@ class Input {
     this.pad.blockFire();
   }
   release(keepPad=false) {
+    this.keys.clear();
+    this.clearActions(keepPad);
+  }
+
+  openKeyboardMap() {
+    // The map freezes play. Keep only movement already held on the
+    // keyboard. Keyup still works while planning a route. Touch can
+    // also set KeyC, so cancel mixed contacts along with the stick.
+    if(this.touch.contacts.size) this.keys.clear();
+    else for(const key of this.keys) if(!MAP_HOLD_KEYS.has(key)) this.keys.delete(key);
+    this.clearActions();
+    this.keys.add('Tab');
+  }
+
+  clearActions(keepPad=false) {
     this.game.ui.inspection.cancel();
     if (!keepPad) this.pad.release();
     this.touch.reset();
-    this.keys.clear(); this.fire = false; this.ads = false; this.firePressed = false;
+    this.fire = false; this.ads = false; this.firePressed = false;
     if (this.game.weapons) this.game.weapons.fireBuf = 0;
     this.mdx = 0; this.mdy = 0; this.jumpBuf = 0;
-    if (this.crouchHold && this.game.player) this.game.player.stand();
+    this.mouseBatch=null;
+    if (this.crouchHold && this.game.player && !this.keys.has('KeyC')) this.game.player.stand();
   }
 
   keyUp(e) {
@@ -6610,7 +6633,7 @@ class Input {
     if (result) { if (!e.repeat && !onControl && code === 'Enter') { e.preventDefault(); g.endPrimary(); } return; }
     if (g.state !== 'playing') return;
     if (this.down('Tab')) {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.repeat && this.keys.has(code))) return;
       if (code === 'KeyQ') { if (!e.repeat) g.toggleRoute(); return; }
       if (!e.repeat && /^Digit[5-7]$/.test(code)) {
         g.loot.select(SUPPLY_KEYS[Number(code.at(-1))-5]);
@@ -6628,7 +6651,7 @@ class Input {
     }
     if (!code || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (code === 'Tab') {
-      this.release(); this.keys.add(code);
+      this.openKeyboardMap();
       return;
     }
     this.keys.add(code);
@@ -6656,6 +6679,8 @@ class Input {
   }
 
   mouseMove(e) {
+    const batch=this.mouseBatch;
+    this.mouseBatch=null;
     if (this.game.state !== 'playing' || this.down('Tab') || !(this.locked || this.freeLook)) return;
     if (this.freeLook) {
       // The browser can miss mouseup outside the viewport. Trust the current
@@ -6663,9 +6688,18 @@ class Input {
       this.releaseMouse(e.buttons);
       if (e.buttons & 4) return;
     }
-    const mx = e.movementX || 0, my = e.movementY || 0;
-    if (Math.abs(mx) > 600 || Math.abs(my) > 600) return;
-    this.mdx += mx; this.mdy += my;
+    if (!largeMouseMove(e)) {
+      this.mdx += e.movementX || 0; this.mdy += e.movementY || 0;
+      return;
+    }
+    // Keep filtering individual cursor warps and ignore any stale move
+    // from before capture, a pause, or a different button state.
+    if(!batch || batch.timeStamp!==e.timeStamp || batch.buttons!==e.buttons ||
+       batch.movementX!==e.movementX || batch.movementY!==e.movementY) return;
+    for(const part of batch.getCoalescedEvents()) {
+      if(largeMouseMove(part) || part.buttons!==e.buttons) continue;
+      this.mdx+=part.movementX || 0; this.mdy+=part.movementY || 0;
+    }
   }
 
   mouseDown(e) {
@@ -9779,6 +9813,8 @@ class UIManager {
   hide(name) {
     if (name==='shop') { this.inspection.cancel(); this.showcase.resetTurn(); }
     this.el[name].classList.add('hidden');
+    // A resume can reopen the map before the next UI update.
+    if (name==='help') this.cache.help=true;
     if (name==='pause' || name==='shop') this.el.hud.inert=false;
   }
   hideOverlays() { this.hide('start'); this.hide('pause'); this.hide('shop'); this.hide('end'); this.show('hud'); }

@@ -1307,7 +1307,7 @@ import { PLAYER_ACCEL, movePlayer, Recoil, recoverSpread } from './assets/cs/han
 import { MatchRandom, mulberry32 } from './assets/cs/match-random.js';
 import { CameraSettings, Headroom, projectView } from './assets/cs/camera-settings.js';
 import { Reticle, showHit } from './assets/cs/reticle.js';
-import { BLAST, BlastIndicators, blastExposure, actorBlast, blastFlash } from './assets/cs/blast-warnings.js';
+import { BLAST, PLAYER_CHEST_FRACTION, BlastIndicators, fragInRange, blastExposure, actorBlast, blastFlash } from './assets/cs/blast-warnings.js';
 import { clearLights, lightMuzzle, MUZZLE_TIME, PLAYER_FLASH_TIME, playerFlash, transmission } from './assets/cs/combat-lights.js';
 import { DamageCues, setupVignette } from './assets/cs/damage-cues.js';
 import { ClassicSearch } from './assets/cs/search.js';
@@ -6663,7 +6663,7 @@ class Player {
     return this.avatar.trace(ox,oy,oz,dx,dy,dz,limit);
   }
 
-  chest(out,fraction=.62) { const b = this.body; return out.set(b.pos.x, b.pos.y + b.height * fraction, b.pos.z); }
+  chest(out,fraction=PLAYER_CHEST_FRACTION) { const b = this.body; return out.set(b.pos.x, b.pos.y + b.height * fraction, b.pos.z); }
   crouch() { this.crouching = true; this.body.height = CFG.player.crouchH; }
   toggleCrouch() { if (!this.crouching) this.crouch(); else this.stand(); }
   stand() {
@@ -8279,6 +8279,7 @@ class Enemy {
     for (const o of A.list) if (o !== this && o.alive && Math.hypot(o.body.pos.x - L.x, o.body.pos.z - L.z) < 8) return;
     this.throwType = 'frag';
     this.job=this.rig.throwArm.plan(this,L.x,L.y+.25,L.z);
+    this.job.sighting=L.clone();
   }
 
   startThrow(v) {
@@ -8287,7 +8288,8 @@ class Enemy {
     if (this.throwType === 'frag' && this.frags <= 0) return;
     if (this.throwType === 'smoke' && this.smokes <= 0) return;
     if (Math.hypot(b.pos.x - j.fromX, b.pos.z - j.fromZ) > 1.2) return;
-    this.throwV = v; this.throwT = PATROL_THROW.duration;
+    this.throwV=j.sighting ? {...v,sighting:j.sighting} : v;
+    this.throwT=PATROL_THROW.duration;
     if(this.throwType==='smoke') this.game.grenades.prepareSmoke();
     // Reserve the team slot through the wind-up. A cancellation only
     // needs a brief retry delay, the long cooldown starts on release.
@@ -8304,7 +8306,10 @@ class Enemy {
     const {spread,liftSpread}=PATROL_THROW;
     const vx=v.x*this.roll(1-spread,1+spread), vy=v.y*this.roll(1-liftSpread,1+liftSpread), vz=v.z*this.roll(1-spread,1+spread);
     const end=g.grenades.destination(type,start.x,start.y,start.z,vx,vy,vz);
-    if(!this.ai.clearThrow(type,end) || (accept && !accept(end))) {
+    // A sidestep can turn a planned bounce into a ricochet behind us.
+    // Reuse the safety forecast and the very same spread as the throw.
+    const missed=v.sighting && !fragInRange(end,v.sighting,CFG.player);
+    if(missed || !this.ai.clearThrow(type,end) || (accept && !accept(end))) {
       arm.stowing=true;
       this.tryT=2;
       return;

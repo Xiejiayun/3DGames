@@ -5,6 +5,17 @@ export const BLAST={
   drum:{fuse:2.3,radius:8,actorRadius:8.5,warning:10,height:.5},
 };
 
+export const PLAYER_CHEST_FRACTION=.62;
+
+// Check the last sighting, never the player's current position or stance.
+// Keep the throw if the original mark could be in range at any chest
+// height between crouching and standing. Ordinary misses are still possible.
+export function fragInRange(point,mark,{crouchH,standH}) {
+  const h=point.y-mark.y;
+  const dy=Math.max(0,crouchH*PLAYER_CHEST_FRACTION-h,h-standH*PLAYER_CHEST_FRACTION);
+  return Math.hypot(point.x-mark.x,dy,point.z-mark.z)<BLAST.frag.radius;
+}
+
 // Sample from the actual blast origin, including when it rests against
 // a wall. Weight the torso twice and probe both sides of a door frame.
 export function blastExposure(world,x,y,z,body,kneel=0,skipCol) {

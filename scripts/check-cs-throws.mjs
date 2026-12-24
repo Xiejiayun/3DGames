@@ -371,9 +371,9 @@ export async function checkPatrolThrows(page) {
       g.sound.init=()=>{};g.sound.ready=false;
       g.setMode('classic');
       const cases=[['rifle','frag','release'],['rusher','smoke','evade'],['heavy','smoke','release'],
-        ['rifle','frag','stow'],['rifle','frag','shelter']];
+        ['rifle','frag','stow'],['rifle','frag','shelter'],['rifle','frag','deflect']];
       for(const [role,type,action] of cases) {
-        const stow=action==='stow', cancel=stow || action==='evade';
+        const stow=action==='stow' || action==='deflect', cancel=stow || action==='evade';
         g.beginLevel(8,'new');g.state='playing';
         const level=g.map,original=level.world;
         try {
@@ -407,6 +407,15 @@ export async function checkPatrolThrows(page) {
             e.threat={px:2,py:.5,pz:-1};
             e.startEvade();
             end=held+dt;
+          } else if(action==='deflect') {
+            // Force a clear but useless throw at right angles, towards
+            // a new sighting. The initial sighting must still govern.
+            const v=e.throwV;
+            [v.x,v.z]=[v.z,-v.x];
+            e.last.set(-19,0,0);
+            const start=arm.launch(e);
+            const end=g.grenades.destination(type,start.x,start.y,start.z,v.x,v.y,v.z);
+            check(ai.clearThrow(type,end) && Math.hypot(end.x+19,end.z)<4,'Bad alternate mark');
           } else if(stow || action==='shelter') {
             // A squadmate walks into the target area only after the draw.
             // The second run has a solid partition between them and the blast.
@@ -467,6 +476,6 @@ export async function checkPatrolThrows(page) {
     }
     return {thrown,aborted,samples};
   });
-  assert.ok(result.thrown===3 && result.aborted===2 && result.samples>200,JSON.stringify(result));
+  assert.ok(result.thrown===3 && result.aborted===3 && result.samples>200,JSON.stringify(result));
   return result;
 }

@@ -65,7 +65,7 @@ import { shotReflections } from '../games/assets/cs/shot-reflections.js';
 import { HarbourDrums } from '../games/assets/cs/harbour-drums.js';
 import { overlapsDrum, drumSpan, drumContact, clearDrumGap, crossedDrumGap, slideDrums } from '../games/assets/cs/drum-collision.js';
 import { FootstepCues } from '../games/assets/cs/footstep-cues.js';
-import { BLAST, actorBlast, blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
+import { BLAST, fragInRange, actorBlast, blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
 import { clearLights, lightBlast, lightMuzzle } from '../games/assets/cs/combat-lights.js';
 import { recentDamage } from '../games/assets/cs/damage-cues.js';
 import { displayedHealth, displayedArmor, recover, recoverActor } from '../games/assets/cs/vitals.js';
@@ -2891,6 +2891,22 @@ test('retreat traffic distinguishes converging paths from diverging walks and ot
   assert.ok(dodgeTraffic(e,e.ai.list,spot)>0);
   mate.escape.goal.y=mate.body.pos.y=4;
   assert.equal(dodgeTraffic(e,e.ai.list,spot),0);
+});
+
+test('a patrol keeps a marginal blast within reach of either stance at its old mark',()=>{
+  const mark=new Vector3(3,4,-2),p={standH:1.8,crouchH:1.15};
+  const blast=(dx,dy,dz=0)=>fragInRange(new Vector3(3+dx,4+dy,-2+dz),mark,p);
+  const r=BLAST.frag.radius;
+  assert.equal(blast(0,.9,r),false);
+  assert.equal(blast(r-.0001,.9),true);
+  assert.equal(blast(r-.01,0),false);
+  assert.equal(blast(0,1.1+r),true);
+  assert.equal(blast(0,1.12+r),false);
+  assert.equal(blast(0,.72-r),true);
+  assert.equal(blast(0,.7-r),false);
+  assert.equal(blast(6,-1,4),true);
+  assert.equal(blast(-18,0,2),false);
+  assert.deepEqual(mark.toArray(),[3,4,-2]);
 });
 
 test('patrol safety and knockback respect posture, solid cover and the actor blast radius',()=>{

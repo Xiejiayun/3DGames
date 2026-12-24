@@ -159,7 +159,7 @@ export class TouchPad {
       }
       case 'aim': this.setAim(true); break;
       case 'use': i.keys.add('KeyE'); break;
-      case 'jump': i.jumpBuf = .14; break;
+      case 'jump': i.queueJump(); break;
       case 'duck':
         i.keys.add('KeyC');
         if (i.crouchHold) g.player.crouch(); else g.player.toggleCrouch();

@@ -6981,6 +6981,30 @@ test('a protected actor lets a rival through while teammates still queue',()=>{
   assert.equal(b.vel.z,-5);
 });
 
+test('touchdown time and speed follow the slope through a platform seam',()=>{
+  for(const hz of [25,27,60,90,144,240]) for(const axis of [0,2]) for(const dir of [-1,1]) {
+    const w=new PhysicsWorld();
+    if(axis===0) w.addBox(dir===1?6:-10,-1,-6,dir===1?10:-6,4,6);
+    else w.addBox(-6,-1,dir===1?6:-10,6,4,dir===1?10:-6);
+    const ramp=w.addRamp(-6,-6,6,6,-1,0,4,axis,dir);
+    const dt=1/hz, radius=.36;
+    for(const sign of [-1,1]) for(const along of [0,6-radius-.012,6-radius,6-radius+.012]) {
+      const at=dt*.84,speed=sign*dir*6.2;
+      const vx=axis===0?speed:0,vz=axis===2?speed:0;
+      const x=axis===0?dir*along:0,z=axis===2?dir*along:0;
+      const y=w.topAt(ramp,x,z,radius)+14*at+.5*w.gravity*at*at;
+      const b={pos:new Vector3(x-vx*at,y,z-vz*at),vel:new Vector3(vx,-14,vz),radius,
+        height:1.8,onGround:false,step:.55,airStep:.34,snap:.42};
+      w.moveBody(b,dt);
+      assert.ok(b.onGround);
+      assert.ok(Math.abs(b.landAfter-at)<1e-7);
+      assert.ok(Math.abs(b.landed-14-w.gravity*at)<1e-5);
+      assert.equal(b.pos.y,w.groundAt(b.pos.x,b.pos.z,radius,8));
+      assert.equal(b.groundCol,w._gcol);
+    }
+  }
+});
+
 test('wall sliding cancels only the blocked axis and preserves jump height',()=>{
   const world=new PhysicsWorld();
   world.addBox(-10,-1,-10,10,0,10,{ground:true});

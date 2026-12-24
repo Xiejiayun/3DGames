@@ -26,7 +26,7 @@ import { checkActorDetail } from './check-cs-detail.mjs';
 import { checkActorShadows, checkFlashShadows } from './check-cs-shadows.mjs';
 import { checkRoundReplay, checkCloseShot, checkMuzzleReplay, checkFieldCases, checkPlayerActions, checkBlastReplay, checkFuseReplay, checkSignalReplay, checkAllyReplay, checkMissionReplay, checkReplayHighlights, checkFirstContactReplay } from './check-cs-replay.mjs';
 import { checkFullscreen, checkFreeLook } from './check-cs-screen.mjs';
-import { checkMotion, checkStrideView, checkTurnSway, checkContact, checkIdleRendering } from './check-cs-motion.mjs';
+import { checkMotion, checkJumpWindows, checkStrideView, checkTurnSway, checkContact, checkIdleRendering } from './check-cs-motion.mjs';
 import { checkKeys } from './check-cs-keys.mjs';
 import { checkGamepad } from './check-cs-pad.mjs';
 import { checkPlayerPose, checkBladeReplay, checkReactions } from './check-cs-player.mjs';
@@ -133,6 +133,7 @@ try {
   report.flightReplay = await checkFlightReplay(page);
   report.water = await checkWaterReplay(page);
   report.motion = await checkMotion(page);
+  report.jumps = await checkJumpWindows(page);
   report.strideView = await checkStrideView(page);
   report.turnSway = await checkTurnSway(page);
   report.contact = await checkContact(page);

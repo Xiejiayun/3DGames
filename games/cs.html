@@ -4919,11 +4919,12 @@ class PhysicsWorld {
     const n = Math.min(16, Math.max(1, Math.ceil(Math.max(hs / (b.radius * 0.5), vs / 0.3))));
     const h = dt / n;
     b.landed = 0; b.lift = 0; b.hitX = false; b.hitZ = false;
-    for (let i = 0; i < n; i++) this._sub(b, h);
+    for (let i = 0; i < n; i++) this._sub(b, h, i*h);
   }
 
-  _sub(b, dt) {
+  _sub(b, dt, elapsed) {
     const p = b.pos, v = b.vel, was = b.onGround;
+    const x0=p.x,z0=p.z;
     const dx=v.x*dt,dz=v.z*dt;
     // A clear diagonal can pass a corner even if its X-only midpoint
     // touches it. Treat steps and low ceilings as contacts here so the
@@ -4948,8 +4949,7 @@ class PhysicsWorld {
       if (v.y <= 0) {
         // Use the speed at contact, not at the end of a frame below the floor.
         if (!was) {
-          const impact = Math.sqrt(Math.max(0, vy * vy + 2 * this.gravity * (prevY - g)));
-          b.landed = Math.max(b.landed, Math.min(-v.y, impact));
+          this._land(b,dt,elapsed,x0,prevY,z0,vy,prevY+allow+1e-3);
         }
         v.y = 0; b.onGround = true; b.groundCol = this._gcol;
       } else b.onGround = false;
@@ -4960,6 +4960,35 @@ class PhysicsWorld {
     }
     if (!b.onGround) b.clearance = Math.max(0,p.y-g);
     if (was && b.onGround) b.lift += p.y - prevY;
+  }
+
+  _land(b,dt,elapsed,x0,y0,z0,vy,limit) {
+    const {pos:p,vel:v,radius:r}=b, support=this._gcol;
+    const dx=p.x-x0,dz=p.z-z0;
+    const start=dx || dz ? this.groundAt(x0,z0,r,limit) : p.y;
+    const ramp=support===this._gcol && support?.kind===1 &&
+      Math.min(start,p.y)>support.yLow && Math.max(start,p.y)<support.yHigh;
+    let fraction=1;
+    if(start===p.y || ramp) {
+      // Within one plane, solve the parabola relative to the moving
+      // floor. Only the vertical speed contributes to fall damage.
+      const height=y0-start,down=p.y-start-vy*dt;
+      const speed=Math.sqrt(Math.max(0,down*down+2*(vy-v.y)*dt*height));
+      if(height>=0 && down+speed>0) fraction=Math.min(1,2*height/(down+speed));
+    } else {
+      // At a seam the slope can change during a single substep.
+      // Sample the swept footprint to locate the surface crossing.
+      let lo=0;
+      for(let n=0;n<21;n++) {
+        const k=(lo+fraction)*.5;
+        const foot=y0+(vy+(v.y-vy)*k*.5)*dt*k;
+        const floor=this.groundAt(x0+dx*k,z0+dz*k,r,limit);
+        if(foot>floor) lo=k; else fraction=k;
+      }
+    }
+    this._gcol=support;
+    b.landAfter=elapsed+dt*fraction;
+    b.landed=Math.max(b.landed,(vy-v.y)*fraction-vy);
   }
 
   _axis(b, axis, delta) {
@@ -6461,6 +6490,7 @@ class Input {
     if (code==='ShiftLeft') return this.pad.sprint;
     return false;
   }
+  queueJump() { this.jumpBuf=.14; }
   consumeFire() {
     this.fire=this.firePressed=false;
     this.game.weapons.fireBuf=0;
@@ -6616,7 +6646,7 @@ class Input {
       case 'KeyV': W.throwNade('smoke'); break;
       case 'KeyC': if (this.crouchHold) g.player.crouch(); else g.player.toggleCrouch(); break;
       case 'KeyB': g.openShop(); break;
-      case 'Space': this.jumpBuf = 0.14; break;
+      case 'Space': this.queueJump(); break;
       case 'BracketLeft': g.adjustSensitivity(1 / 1.12); break;
       case 'BracketRight': g.adjustSensitivity(1.12); break;
       case 'Escape': if (!this.locked) g.pause(); break;
@@ -6721,7 +6751,7 @@ class Player {
     this.eyeH = P.eyeStand; this.stepOff = 0; this.tilt = 0;
     this.landStart=this.landPeak=this.landDip=0; this.landedAt=-Infinity;
     this.recoil.reset();
-    this.shake = 0; this.bob = 0; this.bobAmp = 0; this.coyote = 0; this.sinceHit = 99;
+    this.shake = 0; this.bob = 0; this.bobAmp = 0; this.edgeUntil = -Infinity; this.sinceHit = 99;
     this.deathT = 0; this.lookRateX = 0; this.lookRateY = 0; this.speed = 0;
     this.regen = false; this.stagger = 0; this.tiltKick = 0; this.beatT = 0;
     this.meter.reset();
@@ -6837,17 +6867,25 @@ class Player {
 
     const acc = b.onGround ? (this.moving ? PLAYER_ACCEL : 46) : (this.moving ? 13 : 1.2);
 
-    this.coyote = b.onGround ? 0.11 : Math.max(0, this.coyote - dt);
-    inp.jumpBuf = Math.max(0, inp.jumpBuf - dt);
-    if (inp.jumpBuf > 0 && this.coyote > 0) {
-      if (!this.crouching || this.stand()) {
-        b.vel.y = P.jumpV; b.onGround = false; this.coyote = 0; inp.jumpBuf = 0;
-        g.sound.footstep({ mat: g.map.footMaterial(b), k: 0.75 });
-        this.noise(CFG.noise.jump,'step',b.pos,1,'jump');
-      }
+    // Read a fresh press at the start of the step. Only walking off
+    // support grants a late jump, never being launched by an explosion.
+    const edge=b.vel.y<=0 && g.time-dt<=this.edgeUntil+1e-7;
+    if(inp.jumpBuf>0 && (b.onGround || edge) && this.stand()) {
+      b.vel.y=P.jumpV;b.onGround=false;this.edgeUntil=-Infinity;inp.jumpBuf=0;
+      g.sound.footstep({mat:g.map.footMaterial(b),k:.75});
+      this.noise(CFG.noise.jump,'step',b.pos,1,'jump');
     }
 
+    const grounded=b.onGround;
     movePlayer(g.world,b,wx*speed,wz*speed,acc,dt,this.shield>0 ? null : g.enemies.list);
+    if(b.onGround || b.vel.y>0) this.edgeUntil=-Infinity;
+    else if(grounded) this.edgeUntil=g.time+.11;
+    if(inp.jumpBuf>0) {
+      // The landing pose and damage still get a full update. Preserve
+      // the press until the next step if it was live at actual contact.
+      const caught=!grounded && b.onGround && b.landAfter<=inp.jumpBuf+1e-7;
+      inp.jumpBuf=Math.max(caught ? 1e-7 : 0,inp.jumpBuf-dt);
+    }
     if(g.rangeMode) g.range.round.constrain(b);
     if (b.landed > 3) {
       const F = CFG.fall, drop = (b.landed * b.landed) / (2 * CFG.gravity);

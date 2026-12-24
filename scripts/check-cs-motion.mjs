@@ -78,6 +78,72 @@ export async function checkMotion(page) {
   return {bursts:trials.flat().length,maximum};
 }
 
+// Verify press windows on both sides of a contact. The jump must
+// survive the landing sample without erasing a fall or repeating.
+export async function checkJumpWindows(page) {
+  return page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,p=g.player,b=p.body,i=g.input;
+    const {world,mode,map,sound}=g,{init,ready}=sound,{noise}=p;
+    let jumps=0,landings=0,checks=0;
+    const tick=dt=>{g.time+=dt;p.update(dt);};
+    const reset=(x,y,v,ground=false)=>{
+      i.release();p.reset(false);p.yaw=0;p.shield=10;
+      b.pos.set(x,y,0);b.vel.set(0,v,0);b.onGround=ground;
+      jumps=landings=0;
+    };
+    const expect=(n,label)=>{
+      checks++;
+      if(jumps!==n || i.jumpBuf>0) throw Error('Jump window · '+label);
+    };
+    try {
+      sound.ready=false;sound.init=()=>{};
+      g.setMode('classic');g.beginLevel(1,'new');g.state='playing';
+      const floor=g.world=map.world=new world.constructor();
+      floor.addBox(-15,-1,-5,15,0,5,{ground:true});
+      floor.addBox(-10,1.5,-4,0,2,4);
+      floor.addBox(8,1.27,-4,10,1.6,4);
+      p.noise=(r,kind,at,weight,cue)=>{
+        if(cue==='jump') jumps++;
+        if(kind==='thud') landings++;
+      };
+      for(const dt of [1/25,1/30,1/60,1/144,1/240]) {
+        for(const lead of [.11,.139,.14,.141,.16]) {
+          reset(5,lead*(6+.5*floor.gravity*lead),-6);
+          i.queueJump();
+          for(let k=0;k*dt<.24;k++) tick(dt);
+          expect(Number(lead<=.14),'landing '+lead+' at '+dt);
+          if(landings!==1) throw Error('Jump skipped landing');
+        }
+        for(const wait of [.109,.11,.111]) {
+          reset(.35,2,0,true);
+          b.vel.x=6.2;i.keys.add('KeyD');tick(dt);
+          if(b.onGround) throw Error('Still on ledge');
+          for(let t=0;t<wait-1e-8;t+=dt) tick(Math.min(dt,wait-t));
+          i.queueJump();
+          for(let k=0;k*dt<.16;k++) tick(dt);
+          expect(Number(wait<=.11),'edge '+wait+' at '+dt);
+        }
+        for(const kind of ['cancel','roof','double','blast']) {
+          reset(kind==='roof'?9:5,0,0,true);
+          if(kind==='roof') p.crouch();
+          tick(dt);i.queueJump();
+          if(kind==='cancel') i.release();
+          if(kind==='blast') {b.onGround=false;b.vel.y=4;}
+          tick(dt);
+          if(kind==='double') i.queueJump();
+          for(let k=0;k*dt<.16;k++) tick(dt);
+          expect(Number(kind==='double'),kind+' at '+dt);
+        }
+      }
+      return checks;
+    } finally {
+      p.noise=noise;i.release();g.world=map.world=world;
+      g.state='paused';g.toMenu();g.setMode(mode);
+      sound.init=init;sound.ready=ready;
+    }
+  });
+}
+
 // Compare the camera and the held model with actual foot contacts. In
 // particular, a high refresh rate must not make the gun snap on takeoff.
 export async function checkStrideView(page) {

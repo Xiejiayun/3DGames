@@ -225,7 +225,7 @@ export class GamepadInput {
     this.pitch=look.y*2.65;
     if(pressed&B.sprint) this.sprint=!this.sprint;
     if(this.forward<.3 || pressed&(B.crouch|B.aim|B.fire)) this.sprint=false;
-    if(pressed&B.jump) i.jumpBuf=.14;
+    if(pressed&B.jump) i.queueJump();
     this.duck=!!(held&B.crouch);
     if(pressed&B.crouch) {
       if(i.crouchHold) p.crouch(); else p.toggleCrouch();

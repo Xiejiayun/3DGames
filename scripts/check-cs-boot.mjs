@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { studioFile } from '../games/assets/cs/studio-light.js';
 
 // Exercise failure and recovery on the built page in its own storage
 // context. A dependency failure can occur before the entry module runs.
@@ -23,9 +24,9 @@ export async function checkBoot(browser,origin) {
   };
   try {
     await page.addInitScript(()=>{
-      localStorage.setItem('midnight-port.qual','low');
-      localStorage.setItem('midnight-port.deployment',JSON.stringify({site:'summit',mode:'signal',faction:'t',t:'Dune'}));
       const fault=sessionStorage.getItem('graphics');
+      localStorage.setItem('midnight-port.qual',fault==='timer'?'med':'low');
+      localStorage.setItem('midnight-port.deployment',JSON.stringify({site:'summit',mode:'signal',faction:'t',t:'Dune'}));
       if(fault==='blocked' || fault==='lost') {
         const context=HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext=function(name,...args) {
@@ -41,6 +42,12 @@ export async function checkBoot(browser,origin) {
     });
     await page.route(/\/runtime-[A-Z0-9]+\.js$/,r=>phase==='scripts'?r.abort():r.continue());
     await page.route(/\/cast\.glb(\.gz)?$/,r=>phase==='models'?r.fulfill({status:503,body:''}):r.continue());
+    const light=await readFile(new URL('../dist/games/assets/cs/'+studioFile,import.meta.url));
+    let requests=0;
+    await page.route('**/'+studioFile,r=>{
+      requests++;
+      return r.fulfill({body:phase==='damaged'?light.subarray(0,50):light,contentType:'application/gzip'});
+    });
     const wrong=await readFile(new URL('../dist/games/assets/cs/pier.glb.gz',import.meta.url));
     await page.route(/\/summit\.glb(\.gz)?$/,async r=>{
       if(phase==='models') await held;
@@ -77,8 +84,47 @@ export async function checkBoot(browser,origin) {
     assert.deepEqual(attempts,['summit.glb.gz','summit.glb']);
     assert.deepEqual(result,['summit','signal','Dune',true]);
     assert.ok(await retry.isHidden() && await page.locator('#btn-deploy').isEnabled());
+    assert.equal(requests,1);
+    const shared=()=>page.evaluate(()=>{
+      const g=MIDNIGHT_PORT,s=g.ui.showcase;
+      return !!(g.envTex?.isDataTexture && s.envTex?.isDataTexture && g.envTex!==s.envTex &&
+        g.envTex.image.data===s.envTex.image.data && g.scene.environment===g.envTex &&
+        g.vmScene.environment===g.envTex && g.fitting.scene.environment===g.envTex && s.scene.environment===s.envTex);
+    });
+    assert.ok(await shared(),'shared studio samples');
+    for (const main of [true,false]) {
+      const restored=await page.evaluate(async main=>{
+        const g=MIDNIGHT_PORT,s=g.ui.showcase,host=main?g:s,other=main?s:g;
+        const previous=host.envTex,stable=other.envTex;
+        const ext=host.renderer.getContext().getExtension('WEBGL_lose_context');
+        const event=name=>new Promise(resolve=>host.canvas.addEventListener(name,resolve,{once:true}));
+        let disposed=0;
+        previous.addEventListener('dispose',()=>disposed++);
+        const lost=event('webglcontextlost');
+        ext.loseContext();
+        await lost;
+        if(host.envTex || disposed!==1 || other.envTex!==stable) return false;
+        await new Promise(requestAnimationFrame);
+        const ready=event('webglcontextrestored');
+        ext.restoreContext();
+        await ready;
+        g.render();s.show('ak');s.render(.1);
+        return host.envTex!==previous && other.envTex===stable &&
+          !g.renderer.getContext().getError() && !s.renderer.getContext().getError();
+      },main);
+      assert.ok(restored && await shared(),'independent studio texture recovery');
+    }
+    // A corrupt optional texture still leaves the original light rig.
+    phase='damaged';
+    await page.reload();
+    await page.waitForFunction(()=>window.MIDNIGHT_PORT?.state==='menu',null,{timeout:75000});
+    assert.ok(await page.evaluate(()=>{
+      const g=MIDNIGHT_PORT;
+      return !!g.envTex?.userData.target && !!g.ui.showcase.envTex?.userData.target;
+    }),'procedural fallback');
+    assert.equal(requests,2);
     assert.deepEqual(errors,[]);
-    return {scriptError,modelError,graphicsError,interrupted,attempts,result};
+    return {scriptError,modelError,graphicsError,interrupted,attempts,result,requests};
   } finally {
     release();
     await page.close();

@@ -18,7 +18,7 @@ async function collectFiles() {
     ...ringbreakFiles.map(name => `games/assets/ringbreak/${name}`),
   ];
   for (const asset of (await readdir(join(root, "games/assets/cs"))).sort()) {
-    if (/\.(glb|webp|css|js)$/.test(asset)) files.push(`games/assets/cs/${asset}`);
+    if (/\.(glb|webp|css|js|rgb11\.gz)$/.test(asset)) files.push(`games/assets/cs/${asset}`);
   }
   for (const name of (await readdir(join(root, "games"))).sort()) {
     if (name.endsWith(".html")) files.push(`games/${name}`);

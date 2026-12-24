@@ -19,12 +19,14 @@ export async function checkStreaming(page) {
   const packs=await checkPacks();
   const initial = await page.evaluate(() => ({
     ready: MIDNIGHT_PORT.maps.filter(Boolean).map(m=>m.key),
+    studio: performance.getEntriesByType('resource').some(r=>r.name.endsWith('.rgb11.gz')),
     scripts: performance.getEntriesByType('resource').map(r=>r.name.split('/').at(-1)).filter(n=>n.endsWith('.js')),
     files: performance.getEntriesByType('resource').map(r=>r.name.split('/').at(-1)).filter(n=>n.includes('.glb')).sort(),
   }));
   assert.deepEqual(initial.ready,['pier']);
   assert.equal(initial.scripts.filter(n=>n.startsWith('runtime-')).length,1);
   assert.ok(initial.scripts.length<=5,JSON.stringify(initial.scripts));
+  assert.equal(initial.studio,false,'low quality skips reflection data');
   assert.deepEqual(initial.files,['cast.glb.gz','pier.glb.gz']);
 
   // Fail the menu selection once, then fail the automatic intermission load.

@@ -1259,6 +1259,7 @@ import * as THREE from 'three';
 import { deployment, downloadStats } from './assets/cs/model-files.js';
 import { SITES, SUITS, blink, FittingRoom, loadScenes, loadSite, detailSurfaces, districtQuality, buildDistrict, placeStructures, populate, animateLocation } from './assets/cs/scenes.js';
 import { preparePreview } from './assets/cs/map-preview.js';
+import { buildEnvMap, disposeEnvMap, prepareStudioLight } from './assets/cs/studio-light.js';
 import { Rescue, missionFor, lengthFrom, routeFloor } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
 import { ShopInspection } from './assets/cs/shop-inspection.js';
@@ -9246,7 +9247,7 @@ class Showcase {
         this.batch = null; this.canvas.style.visibility = 'hidden';
         for (const canvas of document.querySelectorAll('.shop-item .thumb')) canvas.style.visibility = 'hidden';
         if (game.state === 'shop') { game.ui.inspection.cancel(); game.ui.inspection.sync(); }
-        this.envTex?.userData.target.dispose();
+        disposeEnvMap(this.envTex);
         this.scene.environment = this.envTex = null;
       });
       this.canvas.addEventListener('webglcontextrestored', () => {
@@ -10647,33 +10648,6 @@ class UIManager {
   }
 }
 
-function buildEnvMap(renderer) {
-  let pm = null; const keepTone = renderer.toneMapping, keepClear = renderer.autoClear, ext = renderer.extensions;
-  if (renderer.getContext().isContextLost()) return null;
-  if (!ext || typeof ext.has !== 'function' || !(ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float'))) return null;
-  try {
-    pm = new THREE.PMREMGenerator(renderer); const env = new THREE.Scene(), box = new THREE.BoxGeometry(1, 1, 1), mats = [];
-    env.background = new THREE.Color(0x0b121c);
-    const panel = (color, gain, x, y, z, sx, sy, sz) => {
-      const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(gain), side: THREE.DoubleSide });
-      const m = new THREE.Mesh(box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); env.add(m); mats.push(mat);
-    };
-    panel(0xffd8a8, 12, 6, 9, -3, 3.8, 0.4, 3.8);
-    panel(0xffcfa0, 8, -8, 8, 5, 3.0, 0.4, 3.0);
-    panel(0x8ec4ff, 4.5, -10, 3, -7, 0.5, 4, 8);
-    panel(0x7aa8d8, 3.2, 0, 12, 0, 18, 0.4, 18);
-    panel(0xffb86c, 5.5, 9, 2.5, 4, 0.4, 2.2, 5.5);
-    panel(0x1e2631, 1.2, 0, -4, 0, 34, 0.5, 34);
-    const target = pm.fromScene(env, 0.035, 0.1, 100), tex = target.texture;
-    tex.userData.target = target;
-    box.dispose(); for (const m of mats) m.dispose(); pm.dispose(); return tex;
-  } catch (err) {
-    try { if (pm) pm.dispose(); } catch (e2) { /* nothing to release */ }
-    try { renderer.setRenderTarget(null); } catch (e3) { /* not a full renderer */ }
-    renderer.toneMapping = keepTone; renderer.autoClear = keepClear; return null;
-  }
-}
-
 /* ─────────────────────────────────── Game ─────────────────────────────────── */
 class Game {
   constructor(assets, pref) {
@@ -10704,7 +10678,6 @@ class Game {
     this.best = { level: 0, kills: 0 };
     try { const b = JSON.parse(window.localStorage.getItem('midnight-port.best')); if (b && b.level) this.best = b; } catch (err) { /* storage blocked */ }
     Difficulty.load();
-    Quality.load();
     this.canvas = document.getElementById('view');
     this.viewSettings = new CameraSettings(this, CFG.fov);
     this.reduceMotion = this.viewSettings.motion;
@@ -10776,7 +10749,7 @@ class Game {
       // them after restoration would delete handles in a different context.
       this.actorShadows.release();
       this.flashShadows.release();
-      this.envTex?.userData.target.dispose();
+      disposeEnvMap(this.envTex);
       this.scene.environment = this.vmScene.environment = this.fitting.scene.environment = this.envTex = null;
       this.input.release(); this.pause();
       if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
@@ -11676,6 +11649,8 @@ class Game {
       if(total) foot.style.setProperty('--download',100*loaded/total+'%');
     };
     update();timer=setInterval(update,160);
+    Quality.load();
+    if (Quality.cfg().env) prepareStudioLight();
     const assets = await loadScenes(pref.site, (n, total) => {
       if(!window.MIDNIGHT_PORT) status.textContent = tr('boot.models', { n, total });
     });

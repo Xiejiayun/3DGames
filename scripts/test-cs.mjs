@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { test } from 'node:test';
+import { gunzipSync } from 'node:zlib';
+import { decodeStudio, studioFile, studioSize } from '../games/assets/cs/studio-light.js';
 import { advanceTimer, atBeacon, occupiesBeacon, signalSeconds, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
 import { RANGE, rangeSpawn, RangeRound, ThrowRound } from '../games/assets/cs/range-rules.js';
 import { RangeRecords, scoreAt, rangeSplits } from '../games/assets/cs/range-pace.js';
@@ -98,6 +100,23 @@ const { PhysicsWorld, NavGraph } = vm.runInNewContext(`
   ${physics}
   ({ PhysicsWorld, NavGraph });
 `,{overlapsDrum,drumSpan,drumContact,clearDrumGap,crossedDrumGap,slideDrums});
+
+test('the compact reflection map unpacks to a finite HDR CubeUV atlas',async()=>{
+  const pack=await readFile(new URL('../games/assets/cs/'+studioFile,import.meta.url));
+  const raw=gunzipSync(pack);
+  const buffer=raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength);
+  const data=decodeStudio(buffer);
+  assert.equal(data.length,12*studioSize*studioSize);
+  let bright=0;
+  for(const rgb of data) {
+    if(((rgb>>>6)&31)===31 || ((rgb>>>17)&31)===31 || (rgb>>>27)===31) assert.fail('Non-finite reflection');
+    if(((rgb>>>6)&31)>15) bright++;
+  }
+  assert.ok(bright>0);
+  assert.equal(decodeStudio(buffer.slice(0,-4)),null);
+  new DataView(buffer).setUint32(0,0,true);
+  assert.equal(decodeStudio(buffer),null);
+});
 
 test('range waits for a shot, counts only the lit plate and closes before a late shot',()=>{
   const r=new RangeRound('pier','normal');

@@ -3714,6 +3714,50 @@ test('entering and leaving a beam holds just the body, without shortening the tw
   assert.ok(tape.end>15.94);
 });
 
+test('landing between bursts pins the grounded pose without dropping shots or the clip start',()=>{
+  const tape=new ReplayTape(),camera=new PerspectiveCamera(),hero=new Scene();
+  const player={alive:true,health:100,body:{height:1.8},avatar:{update:()=>({root:hero})}};
+  const g={player,camera,weapons:{root:new Scene(),scopeK:0},signal:{allies:[]},
+    enemies:{list:[]},manifest:{group:new Scene()},map:{drums:[]},grenades:{clouds:[],list:[]}};
+  for(const hz of [25,27,60,144,0]) for(const period of [.1,60/740]) {
+    const steps=[.014,.04,.011,.034,.025,.018,.006,.036];
+    g.time=0;player.landedAt=-1;
+    tape.start(g);
+    const contacts=[],shots=[];
+    let next=.139,land=.872;
+    for(let j=0;g.time<20;j++) {
+      const now=g.time+=hz ? 1/hz : steps[j%steps.length];
+      const touch=now+1e-7>=land;
+      hero.position.y=touch?0:.15;
+      camera.position.y=hero.position.y+1.64;
+      if(touch) {
+        player.landedAt=now;contacts.push(now);
+        land=now+.731;
+      }
+      if(now+1e-7>=next) {
+        shots.push(now);tape.captureShot(now,camera);
+        next+=period;
+      }
+      tape.record(g,now>=20);
+    }
+    assert.equal(tape.duration,12);
+    const times=new Set();
+    for(let j=0;j<tape.count;j++) {
+      const f=tape.at(j);
+      if(j) assert.ok(f.time-tape.at(j-1).time<=.100001);
+      if(f.fired) times.add(f.time);
+    }
+    for(const at of shots) if(at>=tape.startTime) assert.ok(times.has(at));
+    const copy=tape.nodes.map(n=>n.clone(false));
+    for(const at of contacts.reverse()) if(at>=tape.startTime) {
+      const {a}=tape.sample(at-tape.startTime,copy);
+      assert.equal(a.time,at);
+      assert.equal(copy[tape.nodes.indexOf(hero)].position.y,0);
+      assert.ok(Math.abs(copy[0].position.y-1.64)<1e-6);
+    }
+  }
+});
+
 test('a sound or shot cannot displace the ignition or shorter deadline of a burning drum',()=>{
   const tape=new ReplayTape(),camera=new Scene(),hero=new Scene(),drum={i:0,fuse:0};
   const g={camera,weapons:{root:new Scene(),vmFlash:{intensity:0},scopeK:0},

@@ -530,8 +530,12 @@ export class ReplayTape extends ReplayTrack {
     // on the actual step. Pin the start, contact and end of a cut too.
     const slash=g.weapons.slashT>=0 ? (g.weapons.slashHit ? 2 : 1) : 0;
     const confirmation=g.ui?.confirmation;
-    let pin=!!notice || slash!==this.slash || shot || confirmation?.time===time || this.practice?.last?.at===time ||
-      this.handAt===g.time || !!g.weapons.cases?.ejected || g.grenades.list.some(gr=>!gr.flight.saved);
+    // A buffered jump may leave just one grounded pose between
+    // flights. Keep the moment the boots and the landing sound meet.
+    const landed=g.player.landedAt===g.time;
+    let pin=landed || !!notice || slash!==this.slash || shot || confirmation?.time===time ||
+      this.practice?.last?.at===time || this.handAt===g.time || !!g.weapons.cases?.ejected ||
+      g.grenades.list.some(gr=>!gr.flight.saved);
     this.slash=slash;
     let cuts=null;
     for(const grip of this.grips) {
@@ -577,9 +581,10 @@ export class ReplayTape extends ReplayTrack {
       if(time>=this.next-1/fps) pin=true;
     }
     if(cuts?.length>1) cuts.sort((a,b)=>a.start-b.start);
-    // Keep the 20 Hz clock after a burst of pinned frames, but spread the
-    // catch-up over several samples instead of leaving a long gap.
-    const due=time+1e-7>=this.next || (this.extra && prev && time-prev.time+1e-7>=1.5/fps);
+    // Pinned samples can push the next regular pose into the future.
+    // Leave space for one more 40 ms simulation step before the gap
+    // reaches 100 ms. A following event can still replace this pose.
+    const due=time+1e-7>=this.next || (prev && time-prev.time+1e-7>=2/fps-.04);
     this.hitSamples.record(time,g.fx?.fieldCases?.ejections);
     this.actions.record(time,g.weapons);
     if(!due && !final && !pin) return;
@@ -587,7 +592,7 @@ export class ReplayTape extends ReplayTrack {
     // the first pose, objective changes or respawn boundaries.
     const replace=prev && (prev.time===time || (!due && pin && this.count>1 &&
       !prev.pinned && prev.alive===g.player.alive && prev.life===life &&
-      (!this.extra || time-this.at(this.count-2).time<=2/fps+1e-7) &&
+      time-this.at(this.count-2).time<=2/fps+1e-7 &&
       time-prev.time<=this.next-time+1e-7));
     if(!replace) this.next=Math.max(this.next+1/fps,time);
     const slot=replace ? (this.head+this.capacity-1)%this.capacity : this.head;

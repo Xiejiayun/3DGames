@@ -220,6 +220,20 @@ export async function checkFlight(page) {
         if([2,6,10,16,23].includes(i)) samples.push([g.time,knee.quaternion.clone()]);
       }
       check(samples[1][1].angleTo(samples[4][1])>.7,'rig did not tuck');
+      // A queued jump gives the boots just one step on the floor.
+      // These landings fall between the ordinary 20 Hz poses.
+      const boot=p.avatar.rig.gait.legs[0].boot,bootIndex=replay.tape.nodes.indexOf(boot);
+      const contacts=[];
+      p.shield=10;
+      for(let j=0;j<82;j++) {
+        if(j===0 || j===32) g.input.queueJump();
+        g.step(.02);
+        if(p.body.landed>3)
+          contacts.push({at:g.time,eye:g.camera.position.y,foot:boot.getWorldPosition(v.clone())});
+      }
+      check(contacts.length===2,'buffered jump');
+      for(const {at} of contacts)
+        check(replay.tape.sounds.some(c=>c.kind==='land' && c.local && c.time===at),'landing cue');
       g.finish();replay.open();
       for(const [time,q] of samples.reverse()) {
         replay.view(out.seeks%2===0);
@@ -228,6 +242,15 @@ export async function checkFlight(page) {
         const actual=replay.world.targets[index].quaternion;
         check(q.angleTo(actual)<.002,'recorded knee');
         out.seeks++;
+      }
+      out.contacts=0;
+      for(const follow of [false,true]) for(const {at,eye,foot} of contacts.reverse()) {
+        replay.view(follow);
+        replay.seek(at-replay.track.startTime);
+        replay.update(performance.now(),'low');
+        check(Math.abs(replay.world.camera.position.y-eye)<1e-5,'floating view at landing');
+        check(replay.world.targets[bootIndex].getWorldPosition(v).distanceTo(foot)<1e-4,'floating boot');
+        out.contacts++;
       }
       replay.close();
     } finally {
@@ -243,6 +266,7 @@ export async function checkFlight(page) {
   });
   assert.equal(result.tracks,24);
   assert.equal(result.seeks,5);
+  assert.equal(result.contacts,4);
   assert.ok(result.lowest>-.008 && result.crossing<.005,JSON.stringify(result));
   return result;
 }

@@ -2,7 +2,29 @@ import { VolumePool } from './volume-pool.js';
 import { CELL, SIDE, HEIGHT, fitSmoke, sampleSpace } from './smoke-space.js';
 
 // A moving canister carries the source with it while the cloud grows.
-export const SMOKE=Object.freeze({timeout:5,grow:2.4,life:18,radius:5.8,rise:2.3});
+export const SMOKE=Object.freeze({timeout:5,grow:2.4,life:18,radius:5.8,rise:2.3,screen:.08});
+
+// Forecast only a friendly canister. Both squad decisions and the map
+// need its position at full bloom, even when it rolls after opening.
+const forecasts=new WeakMap();
+export function forecastSmoke(game,gr) {
+  if(gr.cloud?.age>=SMOKE.grow) return gr.cloud;
+  const {grenades,map,world}=game;
+  const drums=map.drumArt?.cover.instanceMatrix.version;
+  let c=forecasts.get(gr);
+  // The map can collapse a barrel after physics but before orders.
+  const dropped=gr.rest && gr.support && gr.support.maxY!==gr.supportHeight;
+  if(!c || dropped || c.drums!==drums || c.count!==world.cols.length) {
+    const p=gr.rest && !dropped ? gr :
+      grenades.destination('smoke',gr.x,gr.y,gr.z,gr.vx,gr.vy,gr.vz,null,gr);
+    const opens=gr.cloud ? gr.age-gr.cloud.age : p.opens??gr.age;
+    c={x:p.x,y:p.y,z:p.z,cy:p.y+SMOKE.rise,r:p.dead?0:SMOKE.radius,fullAt:opens+SMOKE.grow,
+      drums,count:world.cols.length};
+    forecasts.set(gr,c);
+  }
+  if(c.r) fitSmoke(c,world);
+  return c;
+}
 
 // The density tapers quadratically to zero on the ellipsoid. The renderer
 // samples it in view-aligned layers. Open space has an exact line integral.

@@ -14,7 +14,7 @@ import { flightProfile, closestFlightMark } from '../games/assets/cs/flight-prof
 import { PlatePaint } from '../games/assets/cs/plate-paint.js';
 import { RangeRails } from '../games/assets/cs/range-rails.js';
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
-import { SMOKE, SmokeVolumes, smokeDepth, smokeDensity, smokeBlocks } from '../games/assets/cs/smoke.js';
+import { SMOKE, forecastSmoke, SmokeVolumes, smokeDepth, smokeDensity, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { ThrowGuide } from '../games/assets/cs/throw-guide.js';
 import { ThrowPlan } from '../games/assets/cs/patrol-throw.js';
 import { SLASH, poseBladeView } from '../games/assets/cs/knife-pose.js';
@@ -1367,12 +1367,12 @@ test('a friendly call only covers the route on its own side of a deck or wall',(
     if(deck) W.addBox(-14,3,-6,14,3.6,26);
     if(obstacle==='wall') W.addBox(-1,0,-6,-.96,7,26);
     if(obstacle==='near wall') W.addBox(-1,0,7,-.96,.65,10);
-    const gr={x:-2,y:.085,z:8,type:'smoke',rest:true,owner:null};
+    const gr={x:-2,y:.085,z:8,type:'smoke',age:0,rest:true,owner:null};
     Object.assign(game.grenades,{list:[gr],clouds:[]});
     const expected=obstacle==='open'||obstacle==='near wall';
     assert.equal(smoke.covered(guard,mark),expected,obstacle);
-    const c=smoke.friendlySmoke(gr);
-    assert.equal(smoke.friendlySmoke(gr),c,'reuse fixed coverage while growing');
+    const c=forecastSmoke(game,gr);
+    assert.equal(forecastSmoke(game,gr),c,'reuse fixed coverage while growing');
     gr.cloud={...c,age:SMOKE.grow};gr.popped=true;gr.life=13;
     assert.equal(smoke.covered(guard,mark),expected);
     gr.cloud.r=1;
@@ -1404,15 +1404,15 @@ test('a call follows a bouncing canister and never reveals an enemy trajectory',
 });
 
 test('a smoke call leaves a collapsing barrel before the next movement tick',()=>{
-  const {game,match}=signalRange(), support=new SmokeSupport(match);
+  const {game}=signalRange();
   const floor=game.world.addBox(-.35,0,7.65,.35,.9,8.35);
   game.grenades=Object.assign(Object.create(Grenades.prototype),{game,R:.085});
   const gr={x:0,y:.985,z:8,vx:0,vy:0,vz:0,type:'smoke',age:1.7,popped:true,cloud:{age:.52},
     rest:true,support:floor,supportHeight:floor.maxY};
-  const still=support.friendlySmoke(gr);
+  const still=forecastSmoke(game,gr);
   assert.equal(still.y,gr.y);
   floor.maxY=.42;
-  const falling=support.friendlySmoke(gr);
+  const falling=forecastSmoke(game,gr);
   assert.ok(Math.abs(falling.y-(floor.maxY+.085))<1e-7);
   assert.ok(gr.rest && gr.y===.985,'the forecast must not move the actual canister');
 });

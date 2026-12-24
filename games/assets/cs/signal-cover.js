@@ -1,6 +1,5 @@
 import { PATROL_THROW } from './patrol-throw.js';
-import { SMOKE, smokeBlocks, smokeDensity } from './smoke.js';
-import { fitSmoke } from './smoke-space.js';
+import { SMOKE, forecastSmoke, smokeBlocks, smokeDensity } from './smoke.js';
 import { lengthFrom } from './rescue.js';
 
 const delay=6.5;
@@ -50,7 +49,6 @@ export class SmokeSupport {
     this.owner=null;
     this.next=0;
     this.job=null;
-    this.calls=new WeakMap();
   }
 
   available(actor) {
@@ -59,24 +57,6 @@ export class SmokeSupport {
       actor.reloadT<=0 && actor.burst<=0 && actor!==m.scout && !(actor.team==='home' && m.follow) &&
       (actor.team==='home' ? this.owner==='away' : this.owner==='home') &&
       this.held>=delay && !m.round.overtime && m.round.left>7;
-  }
-
-  // A squadmate knows where a called throw should open. Use the same
-  // rebounds, remaining growth time and cover as a live smoke grenade.
-  friendlySmoke(gr) {
-    if(gr.cloud?.age>=SMOKE.grow) return gr.cloud;
-    const {grenades,map,world}=this.match.game;
-    const drums=map.drumArt?.cover.instanceMatrix.version;
-    let c=this.calls.get(gr);
-    // The map can collapse a barrel after physics but before orders.
-    const dropped=gr.rest && gr.support && gr.support.maxY!==gr.supportHeight;
-    if(!c || dropped || c.drums!==drums || c.count!==world.cols.length) {
-      const p=gr.rest && !dropped ? gr :
-        grenades.destination('smoke',gr.x,gr.y,gr.z,gr.vx,gr.vy,gr.vz,null,gr);
-      c={x:p.x,y:p.y,z:p.z,cy:p.y+SMOKE.rise,r:p.dead?0:SMOKE.radius,drums,count:world.cols.length};
-      this.calls.set(gr,c);
-    }
-    return c;
   }
 
   covered(actor,mark) {
@@ -88,13 +68,10 @@ export class SmokeSupport {
     for(const gr of g.grenades.list) {
       if(gr.type!=='smoke' || (gr.owner?.team??'home')!==actor.team) continue;
       if(gr.popped && gr.life<2) continue;
-      const c=this.friendlySmoke(gr);
+      const c=forecastSmoke(g,gr);
       if(!c.r) continue;
-      if(c!==gr.cloud) {
-        fitSmoke(c,g.world);
-        incoming.push(c);
-      }
-      if(smokeDensity(c,mark.x,mark.y+1.3,mark.z)>.08) return true;
+      if(c!==gr.cloud) incoming.push(c);
+      if(smokeDensity(c,mark.x,mark.y+1.3,mark.z)>SMOKE.screen) return true;
     }
     if(!incoming.length && !g.grenades.clouds.length) return false;
     const eye=p.y+1.45;

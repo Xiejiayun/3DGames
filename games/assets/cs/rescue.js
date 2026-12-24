@@ -886,7 +886,7 @@ export class Rescue {
     const scale=Math.min(canvas.clientWidth/canvas.width,canvas.clientHeight/canvas.height);
     const pos=player.body.pos;
     ctx.save(); ctx.scale(s,s);
-    drawDistrict(ctx,map,pos.y,this.game.grenades.clouds,player.eye.y);
+    this.sheetSmoke=drawDistrict(ctx,this.game);
     ctx.restore();
     const project=(x,z)=>({x:(x-map.mapOrigin.x)*s*map.mapScale,y:(z-map.mapOrigin.z)*s*map.mapScale});
     const plot=new TacticalPlot(ctx,project,player.guidePosition,null,scale), k=plot.size;

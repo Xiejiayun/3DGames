@@ -785,6 +785,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
     <div class="route-pane">
       <div class="map-title">
         <h3 id="map-name"></h3>
+        <span id="map-smoke" role="img" hidden></span>
         <span id="rotation-clock" hidden></span>
         <span data-i18n="map.north">↑ North</span>
       </div>
@@ -2507,6 +2508,7 @@ const I18N = {
     'rescue.above': 'Upper level', 'rescue.below': 'Lower level',
     'guide.here': 'Current location',
     'map.north': '↑ North', 'map.level': '⌃ Above you · ⌄ Below you',
+    'map.smoke': 'Smoke reaches full size in ≈{time}s', 'map.smokes': 'Smoke ×{count} · First at full size in ≈{time}s',
     'map.ammo': 'Ammo', 'map.cash': 'Cash', 'map.armor': 'Armor',
     'map.supplies':'Field supplies', 'map.pick':'Select a type or a case on the map.',
     'map.pinned':'{item} · {range} · Select to clear',
@@ -2967,6 +2969,7 @@ const I18N = {
     'rescue.above': '上层', 'rescue.below': '下层',
     'guide.here': '当前位置',
     'map.north': '↑ 北', 'map.level': '⌃ 比你高 · ⌄ 比你低',
+    'map.smoke': '烟幕约 {time} 秒后完全展开', 'map.smokes': '烟幕 ×{count} · 首枚约 {time} 秒后完全展开',
     'map.ammo': '弹药', 'map.cash': '现金', 'map.armor': '护甲',
     'map.supplies':'场地补给', 'map.pick':'选一种补给，或点地图上的箱子规划路线。',
     'map.pinned':'{item} · {range} · 再选一次取消',
@@ -10153,6 +10156,18 @@ class UIManager {
     }
     toggle.setAttribute('aria-pressed',String(tracking));
     this.$('map-scale').style.width=g.rescue.sheet(sheet,alternate)*20+'px';
+    const forecast=g.rescue.sheetSmoke,legend=this.$('map-smoke');
+    legend.hidden=!forecast;
+    if(forecast) {
+      const time=(Math.ceil(forecast.remaining*10-1e-7)/10).toFixed(1);
+      const multiple=forecast.count>1?' ×'+forecast.count:'';
+      const text=tr(forecast.count>1?'map.smokes':'map.smoke',{count:forecast.count,time});
+      legend.textContent=legend.title=text;
+      legend.setAttribute('aria-label',text);
+      legend.dataset.short=tr('slot.smoke')+multiple+' · '+time+'s';
+      legend.dataset.time=(multiple+' '+time+'s').trim();
+      sheet.setAttribute('aria-describedby','map-smoke');
+    } else sheet.removeAttribute('aria-describedby');
     const label = tr('suit.' + g.actorName) + ' · ' + tr('diff.' + g.difficulty);
     if (g.rangeMode) {
       const r=g.range.round;
@@ -10499,7 +10514,7 @@ class UIManager {
     ctx.fillStyle = 'rgba(5,10,17,0.5)'; ctx.fillRect(0, 0, S, S);
     ctx.save(); ctx.translate(c, c); ctx.rotate(yaw); const sc = k / map.mapScale; ctx.scale(sc, sc);
     ctx.translate(-(px-map.mapOrigin.x)*map.mapScale, -(pz-map.mapOrigin.z)*map.mapScale);
-    drawDistrict(ctx,map,p.y,g.grenades.clouds,P.eye.y);
+    drawDistrict(ctx,g);
     ctx.restore();
     const toR = (wx, wz, out) => { const dx = wx - px, dz = wz - pz; out.x = c + (dx * cs - dz * sn) * k; out.y = c + (dx * sn + dz * cs) * k; return out; };
     const q = this._q || (this._q = { x: 0, y: 0 });

@@ -330,12 +330,33 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 .route-pane{min-width:0;align-self:start}
 .map-title,.map-key{display:flex;align-items:center;justify-content:space-between;gap:10px;
   color:#a9c9dd;font-size:12px;line-height:1.4}
-.map-title{margin-bottom:9px}
+.map-title{container:map-heading / inline-size;margin-bottom:9px}
+.map-title:has(#map-smoke:not([hidden])){gap:5px}
 .map-title h3{margin:0;letter-spacing:.13em}
 .map-title span{color:var(--c-cool);font-weight:700}
 #rotation-clock{color:#d2baff;white-space:nowrap;font-variant-numeric:tabular-nums}
 #map-scale{flex:none;margin-right:5px;position:relative;display:flex;justify-content:center;padding-bottom:2px;white-space:nowrap;font:11px var(--mono)}
 #map-scale::after{content:"";box-sizing:border-box;position:absolute;bottom:-2px;left:0;width:100%;height:4px;border:1px solid;border-top:none}
+#map-smoke:not([hidden]){display:flex;align-items:center;gap:5px;white-space:nowrap;color:#adf5e3;
+  line-height:1.2;font-variant-numeric:tabular-nums}
+#map-smoke::before{content:"";flex:none;width:16px;height:11px;border:1px solid #80fad7;border-radius:3px;
+  background:repeating-linear-gradient(135deg,#073e45 0 4px,#80fad7 4px 6px)}
+@container map-heading (max-width:506px){
+  #map-smoke:not([hidden]){font-size:0}
+  #map-smoke::after{content:attr(data-short);font-size:12px}
+}
+@container map-heading (max-width:375px){
+  #map-name:has(+ #map-smoke:not([hidden])){text-transform:none;letter-spacing:normal}
+  #map-smoke::after{font-size:11px}
+  #map-smoke::before{width:12px}
+}
+@container map-heading (max-width:302px){
+  #map-name{font-size:11px;text-transform:none;letter-spacing:normal;white-space:nowrap}
+  #map-smoke:not([hidden]){gap:2px}
+  #map-smoke::before{width:10px}
+  #map-smoke::after{content:attr(data-time)}
+  #rotation-clock,[data-i18n="map.north"]{font-size:11px;white-space:nowrap}
+}
 #route-sheet:not([hidden]){display:block;width:100%;max-height:min(60vh,100vh - 154px);object-fit:contain;
   background:radial-gradient(ellipse,#12283d,#060d16);margin:0 auto 9px}
 #help-mission{margin-bottom:16px}

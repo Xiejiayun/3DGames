@@ -1,4 +1,4 @@
-import { smokeDensity } from './smoke.js';
+import { SMOKE, forecastSmoke, smokeDensity } from './smoke.js';
 import { drawRadarLeaders } from './radar-layout.js';
 
 // The same district image backs the rotating radar and the north-up map.
@@ -11,14 +11,28 @@ export function isOverpass(c) {
 // Both maps show the smoke at eye level. Cache an unrotated slice so
 // turning the radar or opening the route sheet only changes the transform.
 const slices=new WeakMap(), pixels=40;
-function smokeSlice(cloud,eyeY) {
+// Keep the outline and hatching inside the same connected space as the
+// smoke. In particular a deck above street level can hide the whole call.
+function hatch(data) {
+  const stride=pixels*4;
+  for(let row=0,i=3;row<pixels;row++) for(let col=0;col<pixels;col++,i+=4) {
+    if(!data[i]) continue;
+    const rim=!col || !row || col===pixels-1 || row===pixels-1 ||
+      !data[i-4] || !data[i+4] || !data[i-stride] || !data[i+stride];
+    const lit=rim || (row+col)%9<3;
+    data[i-3]=lit?128:7; data[i-2]=lit?250:64; data[i-1]=lit?215:67;
+    data[i]=rim?245:lit?195:120;
+  }
+}
+
+function smokeSlice(cloud,eyeY,forecast=false) {
   let layer=slices.get(cloud);
   if(!layer) {
     const canvas=document.createElement('canvas');
     canvas.width=canvas.height=pixels;
     // Copying a GPU-backed slice into the software radar forces a readback.
     const ctx=canvas.getContext('2d',{willReadFrequently:true}), image=ctx.createImageData(pixels,pixels);
-    for(let i=0;i<image.data.length;i+=4) {
+    if(!forecast) for(let i=0;i<image.data.length;i+=4) {
       image.data[i]=196; image.data[i+1]=207; image.data[i+2]=220;
     }
     layer={canvas,ctx,image};
@@ -26,18 +40,24 @@ function smokeSlice(cloud,eyeY) {
   }
   const {x,z,r,space,cy}=cloud;
   if(layer.r===r && layer.x===x && layer.z===z && layer.cy===cy && layer.space===space &&
-      Math.abs(layer.eyeY-eyeY)<.05) return layer.canvas;
+      Math.abs(layer.eyeY-eyeY)<.05) return layer.visible ? layer.canvas : null;
   const step=2*r/pixels, data=layer.image.data;
+  let visible=false;
   for(let row=0,i=3;row<pixels;row++) for(let col=0;col<pixels;col++,i+=4) {
     const density=smokeDensity(cloud,x-r+(col+.5)*step,eyeY,z-r+(row+.5)*step);
-    data[i]=Math.min(146,density*320);
+    data[i]=forecast ? Number(density>SMOKE.screen) : Math.min(146,density*320);
+    if(data[i]) visible=true;
   }
-  layer.ctx.putImageData(layer.image,0,0);
-  Object.assign(layer,{x,z,r,space,cy,eyeY});
-  return layer.canvas;
+  if(visible) {
+    if(forecast) hatch(data);
+    layer.ctx.putImageData(layer.image,0,0);
+  }
+  Object.assign(layer,{x,z,r,space,cy,eyeY,visible});
+  return visible ? layer.canvas : null;
 }
 
-export function drawDistrict(ctx,map,height,clouds,eyeY) {
+export function drawDistrict(ctx,game) {
+  const {map,player,grenades}=game,height=player.body.pos.y,eyeY=player.eye.y;
   ctx.drawImage(map.mapCanvas,0,0);
   const s=map.mapScale, origin=map.mapOrigin;
   ctx.save();
@@ -55,11 +75,29 @@ export function drawDistrict(ctx,map,height,clouds,eyeY) {
     ctx.strokeRect(x,y,w,h);
   }
   ctx.restore();
-  if(clouds) for(const cloud of clouds) {
+  // Underlay friendly forecasts, then paint real smoke from either side.
+  let next=null;
+  for(const gr of grenades.list) {
+    if(gr.type!=='smoke' || gr.dead || gr.cloud?.age>=SMOKE.grow ||
+        (gr.owner && (!game.signalMode || gr.owner.team!=='home'))) continue;
+    const c=forecastSmoke(game,gr),r=c.r,remaining=c.fullAt-gr.age;
+    if(!r || remaining<=1e-7 || Math.abs(c.cy-eyeY)>r) continue;
+    const image=smokeSlice(c,eyeY,true);
+    if(!image) continue;
+    ctx.save();
+    ctx.globalAlpha=Math.min(1,remaining/.6);
+    ctx.drawImage(image,(c.x-r-origin.x)*s,(c.z-r-origin.z)*s,2*r*s,2*r*s);
+    ctx.restore();
+    if(!next) next={count:1,remaining};
+    else {next.count++;next.remaining=Math.min(remaining,next.remaining);}
+  }
+  for(const cloud of grenades.clouds) {
     const r=cloud.r;
     if(r<.01 || Math.abs(cloud.cy-eyeY)>r) continue;
-    ctx.drawImage(smokeSlice(cloud,eyeY),(cloud.x-r-origin.x)*s,(cloud.z-r-origin.z)*s,2*r*s,2*r*s);
+    const image=smokeSlice(cloud,eyeY);
+    if(image) ctx.drawImage(image,(cloud.x-r-origin.x)*s,(cloud.z-r-origin.z)*s,2*r*s,2*r*s);
   }
+  return next;
 }
 
 export function drawHeight(ctx,x,y,r,delta,color,size=1,opacity=1) {

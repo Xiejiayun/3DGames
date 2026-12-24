@@ -100,5 +100,71 @@ export async function checkSmoke(page) {
   assert.deepEqual(report.reset,clear);
   assert.ok(report.warm);
   assert.ok(report.reused);
+  report.forecast=await checkSmokeMap(page);
   return report;
+}
+
+async function checkSmokeMap(page) {
+  return page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,ui=g.ui,player=g.player,n=g.grenades,level=g.map;
+    const saved={mode:g.mode,world:g.world,init:g.sound.init,ready:g.sound.ready};
+    const check=(value,msg)=>{if(!value) throw Error('Smoke map · '+msg);};
+    try {
+      g.sound.init=()=>{};g.sound.ready=false;
+      g.setMode('signal');g.beginLevel(1,'new');g.state='playing';
+      const world=g.world=level.world=new saved.world.constructor();
+      world.addBox(-70,-2,-70,70,0,70,{ground:true});
+      world.addBox(-35,3.9,-34,35,4.5,34);
+      player.body.pos.set(0,0,11);player.yaw=0;player.applyCamera();
+      const sheet=ui.$('route-sheet'),legend=ui.$('map-smoke'),radar=ui.el.radar;
+      const read=canvas=>canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+      const paint=()=>{
+        ui.drawRadar();ui.renderHelp(0,3);
+        check(legend.hidden===!sheet.hasAttribute('aria-describedby'),'stale legend');
+        return [read(radar),read(sheet)];
+      };
+      g.input.keys.add('Tab');ui.update(0);
+      // Repeated canvas reads can move the sheet from GPU to CPU.
+      // Establish a stable control before comparing the same view.
+      paint();paint();
+      const blank=paint();
+      const changes=()=>paint().map((data,k)=>{
+        let count=0;
+        for(let i=1;i<data.length;i+=4) if(Math.abs(data[i]-blank[k][i])>28) count++;
+        return count;
+      });
+      check(changes().every(v=>!v),'unstable empty map');
+      const [ally]=g.signal.allies,[rival]=g.enemies.list;
+      n.spawn('smoke',0,1.6,4,0,5.6,-10,rival);
+      n.spawn('smoke',0,6.1,4,0,5.6,-10,ally);
+      n.spawn('frag',0,1.6,4,0,5.6,-10,ally);
+      const hidden=changes();
+      check(legend.hidden && hidden.every(v=>!v),'exposed a rival, different floor or frag');
+      n.reset();
+      const first=n.spawn('smoke',0,1.6,4,0,5.6,-10,ally);
+      const shown=changes(),at=g.rescue.sheetSmoke?.remaining;
+      check(!legend.hidden && shown.every(v=>v>120) && at>2.4,'missing squad forecast');
+      check(!first.age && !n.clouds.length,'drawing advanced physics');
+      n.update(.249);
+      n.spawn('smoke',9,1.6,4,0,5.6,-10);
+      paint();
+      const both=g.rescue.sheetSmoke;
+      check(both.count===2 && Math.abs(at-.249-both.remaining)<1e-7,'wrong next arrival');
+      n.update(both.remaining);
+      paint();
+      check(g.rescue.sheetSmoke?.count===1 && Math.abs(first.cloud.r-5.8)<1e-6,'mature smoke still predicted');
+      n.update(.251);
+      const actual=changes();
+      check(legend.hidden && actual.every(v=>v>120),'real smoke should replace hatching');
+      n.reset();
+      const gone=changes();
+      check(legend.hidden && gone.every(v=>!v),'stale marker after reset');
+      return {hidden,shown,actual,gone};
+    } finally {
+      g.input.keys.delete('Tab');
+      g.world=level.world=saved.world;
+      g.state='paused';g.toMenu();g.setMode(saved.mode);
+      g.sound.init=saved.init;g.sound.ready=saved.ready;
+    }
+  });
 }

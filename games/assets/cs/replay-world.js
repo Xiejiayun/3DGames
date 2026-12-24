@@ -12,7 +12,7 @@ import { syncAction } from './weapon-action.js';
 import { grenadeBlink } from './grenade-flight.js';
 import { clearLights, lightMuzzle, MUZZLE_TIME, PLAYER_FLASH_TIME, playerFlash, transmission } from './combat-lights.js';
 import { CaseReplay } from './cases.js';
-import { PatrolBeam, patrolLamp } from './patrol-beam.js';
+import { PatrolBeam, patrolLamp, lampView } from './patrol-beam.js';
 import { allyScale, sizeBeacon } from './signal-field.js';
 
 const axis=new T.Vector3(0,0,1), delta=new T.Vector3();
@@ -483,11 +483,12 @@ export class ReplayWorld {
     this.showSupplies(frame,quality);
     this.brass.seek(frame,g.reduceMotion.matches,this.following ? this.collision : null);
     this.fieldCases.seekField(frame,g.reduceMotion.matches);
+    const lamps=this.patrols.length ? lampView(this.view) : null;
     for(const {beam,glare,root,i} of this.patrols) {
       if(!root.visible) continue;
       const h=a.sights[i*2],next=b.sights[i*2];
       const height=h>0 ? T.MathUtils.lerp(h,next||h,frame.fraction)-.05 : 0;
-      patrolLamp(this.collision,a.clouds,this.view.position,root.position,height,glare,beam);
+      patrolLamp(this.collision,a.clouds,this.view.position,root.position,height,glare,beam,lamps);
     }
     if(this.following) this.adjustOptics(a.clouds);
     this.effects(frame,quality);

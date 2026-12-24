@@ -46,10 +46,9 @@ export function smokeDensity(c,x,y,z) {
 export function smokeDepth(c, ax, ay, az, bx, by, bz) {
   if(c.r<=0) return 0;
   const dx=bx-ax, dy=by-ay, dz=bz-az;
-  const length=Math.hypot(dx,dy,dz);
-  if(!length) return 0;
   const x=c.x-ax, y=(c.cy-ay)*vertical, z=c.z-az;
   const sy=dy*vertical, dd=dx*dx+sy*sy+dz*dz;
+  if(!dd) return 0;
   const mid=(x*dx+y*sy+z*dz)/dd;
   const r2=c.r*c.r, h2=r2-x*x-y*y-z*z+mid*mid*dd;
   if(h2<=0) return 0;
@@ -57,6 +56,9 @@ export function smokeDepth(c, ax, ay, az, bx, by, bz) {
   // Clip at both endpoints, including when either observer is inside.
   const a=Math.max(-mid,-half), b=Math.min(1-mid,half);
   if(b<=a) return 0;
+  // Most light and debris samples miss the cloud. Only segments
+  // that cross it need a physical length for the density integral.
+  const length=Math.hypot(dx,dy,dz);
   if(!c.space) return extinction*length*(b-a)*(h2-dd*(a*a+a*b+b*b)/3)/r2;
   // Average the quadratic density exactly on each subsegment, weighting
   // it by the same local connectivity field that attenuates the shader.

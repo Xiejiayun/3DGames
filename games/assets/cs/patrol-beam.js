@@ -15,8 +15,7 @@ const limits=new Float64Array(count);
 // cross a strip without intersecting either edge. Over the distance t the
 // swept interval on each axis is [min(a,b)*t, max(a,b)*t].
 let near,far,aboveRamp;
-function below(a,b,limit) {
-  const delta=Math.min(a,b);
+function below(delta,limit) {
   if(delta<0) near=Math.max(near,limit/delta);
   else if(delta>0) far=Math.min(far,limit/delta);
   else if(limit<0) return false;
@@ -26,10 +25,10 @@ function below(a,b,limit) {
 function clip(c,i) {
   const next=(i+1)%count,a=rays[i],b=rays[next];
   near=0;far=1;
-  if(!below(-a.x,-b.x,lens.x-c.minX) || !below(a.x,b.x,c.maxX-lens.x) ||
-     !below(-a.z,-b.z,lens.z-c.minZ) || !below(a.z,b.z,c.maxZ-lens.z) ||
-     !below(-a.y,-b.y,lens.y-c.minY) || !below(a.y,b.y,c.maxY-lens.y)) return;
-  if(c.kind===1 && !below(slopeNormal.dot(a),slopeNormal.dot(b),aboveRamp)) return;
+  if(!below(-Math.max(a.x,b.x),lens.x-c.minX) || !below(Math.min(a.x,b.x),c.maxX-lens.x) ||
+     !below(-Math.max(a.z,b.z),lens.z-c.minZ) || !below(Math.min(a.z,b.z),c.maxZ-lens.z) ||
+     !below(-Math.max(a.y,b.y),lens.y-c.minY) || !below(Math.min(a.y,b.y),c.maxY-lens.y)) return;
+  if(c.kind===1 && !below(Math.min(slopeNormal.dot(a),slopeNormal.dot(b)),aboveRamp)) return;
   const stop=Math.max(0,near-.002);
   limits[i]=Math.min(limits[i],stop);
   limits[next]=Math.min(limits[next],stop);
@@ -75,13 +74,20 @@ function gain(depth) {
   return depth>=opaque ? 0 : (Math.exp(-depth)-.2)*1.25;
 }
 
-function intersectsCloud(clouds,eye) {
-  const {min,max}=extent.expandByPoint(eye);
+const nearby=[];
+// The lens and every sample lie inside the beam's box. Sweep that
+// box from the eye, keeping only clouds it can reach at a common t
+// on all three axes. This covers both legs of each light path.
+function beamClouds(clouds,eye) {
+  const {min,max}=extent;
   for(const c of clouds) {
-    if(c.x+c.r>=min.x && c.x-c.r<=max.x && c.z+c.r>=min.z && c.z-c.r<=max.z &&
-       c.cy+c.r>=min.y && c.cy-c.r<=max.y) return true;
+    near=0;far=1;
+    const x=c.x-eye.x,y=c.cy-eye.y,z=c.z-eye.z,r=c.r+1e-6;
+    if(below(min.x-eye.x,x+r) && below(eye.x-max.x,r-x) &&
+       below(min.z-eye.z,z+r) && below(eye.z-max.z,r-z) &&
+       below(min.y-eye.y,y+r) && below(eye.y-max.y,r-y)) nearby.push(c);
   }
-  return false;
+  return nearby;
 }
 
 // A fully obscured beam needs no per-vertex smoke integration. Test each
@@ -123,8 +129,9 @@ export class PatrolBeam extends T.BufferGeometry {
   fit(world,gun,clouds,eye,depth) {
     clipRim(world,gun);
     if(depth>=dark && hidden(clouds,eye)) return false;
+    if(clouds?.length) clouds=beamClouds(clouds,eye);
     const {position,uv,color}=this.attributes;
-    const smoke=clouds?.length && (depth>0 || intersectsCloud(clouds,eye));
+    const smoke=!!clouds?.length;
     if(smoke) color.setW(0,gain(depth));
     let changed=false;
     for(let i=0;i<count;i++) {
@@ -141,6 +148,7 @@ export class PatrolBeam extends T.BufferGeometry {
         if(smoke) color.setW(k,gain(depthTo(clouds,eye,point.copy(rays[i]).multiplyScalar(t).add(lens),opaque)));
       }
     }
+    nearby.length=0; // Release references to live or recorded smoke volumes.
     if(!smoke && this.smoke) color.array.fill(1);
     if(smoke || this.smoke) color.needsUpdate=true;
     this.smoke=smoke;
@@ -149,9 +157,31 @@ export class PatrolBeam extends T.BufferGeometry {
   }
 }
 
-export function patrolLamp(world,clouds,eye,body,height,glare,beam) {
+const frustum=new T.Frustum(),projection=new T.Matrix4();
+
+// The first-person lens and the replay camera can move independently.
+// Build the same clip planes Three uses, once per view and before fitting.
+export function lampView(camera) {
+  camera.updateMatrixWorld();
+  projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  return frustum.setFromProjectionMatrix(projection,camera.coordinateSystem,camera.reversedDepth);
+}
+
+export function patrolLamp(world,clouds,eye,body,height,glare,beam,view=null) {
   const gun=glare.parent;
   gun.localToWorld(lens.copy(glare.position));
+  // The beam's sphere covers the full unclipped cone. Its sibling
+  // sprite can still peek into view beyond the tip.
+  if(view && beam.frustumCulled && glare.frustumCulled) {
+    beam.updateWorldMatrix(false,false);
+    if(!view.intersectsObject(beam)) {
+      glare.updateWorldMatrix(false,false);
+      if(!view.intersectsSprite(glare)) {
+        glare.visible=beam.visible=false;
+        return;
+      }
+    }
+  }
   if(!height || world.raycast(body.x,body.y+height,body.z,
       lens.x-body.x,lens.y-body.y-height,lens.z-body.z,1,null,incident)>=0) {
     glare.visible=beam.visible=false;

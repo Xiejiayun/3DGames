@@ -39,7 +39,7 @@ import { clipMuzzle, flashGain, SupportArm } from '../games/assets/cs/weapon-pos
 import { actionRanges, actionTravel, attachAction, cycleSounds, fieldAction, handlePose, handleReach,
   poseAction, reloadClock, slideAt, ActionSamples, replayAction } from '../games/assets/cs/weapon-action.js';
 import { solveBoltArm } from '../games/assets/cs/bolt-arm.js';
-import { CylinderGeometry, Frustum, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, PointLight, Quaternion, Scene, Vector3 } from 'three';
+import { CylinderGeometry, Frustum, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, PointLight, Quaternion, Scene, Sprite, Vector3 } from 'three';
 import { Gait, FootContact, landingCompression, stepLength } from '../games/assets/cs/gait.js';
 import { CoverPose } from '../games/assets/cs/cover-pose.js';
 import { Headroom, projectView } from '../games/assets/cs/camera-settings.js';
@@ -59,7 +59,7 @@ import { ImpactClock } from '../games/assets/cs/effect-time.js';
 import { Detonations } from '../games/assets/cs/detonations.js';
 import { PressureFront, pressureFootprint } from '../games/assets/cs/pressure-front.js';
 import { FlashShadows } from '../games/assets/cs/flash-shadows.js';
-import { PatrolBeam, patrolLamp } from '../games/assets/cs/patrol-beam.js';
+import { PatrolBeam, patrolLamp, lampView } from '../games/assets/cs/patrol-beam.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from '../games/assets/cs/grenade-flight.js';
 import { Acoustics, NoiseMeter, SpatialLimiter, canPlayEffects, peakCurve } from '../games/assets/cs/acoustics.js';
 import { shotReflections } from '../games/assets/cs/shot-reflections.js';
@@ -4499,6 +4499,38 @@ test('hit confirmations follow clip time, without accumulating age across pauses
   }
 });
 
+test('lamp culling keeps a visible shaft or its bright lens and refits after a camera turn',()=>{
+  const camera=new PerspectiveCamera(60,1,.1,90),gun=new Object3D();
+  const glare=new Sprite(),beam=new Mesh(new PatrolBeam());
+  glare.userData.tint=0xffffff;
+  glare.scale.set(.71,.71,1);
+  gun.add(glare,beam);
+  let fits=0,traces=0;
+  const world={raycast(){traces++;return -1;},_query(){fits++;return [];}};
+  const fit=()=>patrolLamp(world,[],camera.position,gun.position,1.45,glare,beam,lampView(camera));
+  gun.position.set(0,0,4);
+  gun.rotation.y=Math.PI;
+  fit();
+  assert.ok(!beam.visible && !glare.visible && !fits && !traces);
+  // The gun remains behind the viewer while the far end sweeps into view.
+  gun.rotation.y=0;
+  fit();
+  assert.ok(beam.visible && fits===1);
+  gun.position.set(4.35,0,-7);
+  gun.rotation.y=-2*Math.PI/3;
+  fit();
+  const view=lampView(camera);
+  assert.ok(!view.intersectsObject(beam) && view.intersectsSprite(glare) && glare.visible);
+  camera.fov=18;camera.updateProjectionMatrix();
+  const last=fits;
+  fit();
+  assert.ok(!glare.visible && !beam.visible && fits===last);
+  camera.lookAt(gun.position);
+  fit();
+  assert.ok(glare.visible && beam.visible && fits===last+1);
+  beam.geometry.dispose();beam.material.dispose();glare.material.dispose();
+});
+
 test('patrol lights stop at off-axis posts, ramps and cover between a body and its lens',()=>{
   const w=new PhysicsWorld(),gun=new Object3D(),body=new Vector3(),eye=new Vector3(4,1.4,-4);
   const beam={geometry:new PatrolBeam()},glare=new Object3D();
@@ -4524,6 +4556,17 @@ test('patrol lights stop at off-axis posts, ramps and cover between a body and i
   fit([{x:20,cy:2,z:20,r:5.8}]);
   assert.equal(position.version,version);
   assert.equal(color.version,0);
+  // Inside the joint eye/beam box, but off every sight line to the beam.
+  const aside={x:3.85,cy:1.4,z:-7.3,r:.2};
+  fit([aside]);
+  assert.equal(color.version,0);
+  // Halfway between the viewer and one rim point. The lens stays clear.
+  const edge={x:2.5,cy:1.4,z:-5.75,r:.23};
+  fit([aside,edge]);
+  assert.equal(color.getW(0),1);
+  assert.ok(color.getW(1+8*5+4)<.8);
+  fit([aside]);
+  assert.ok(color.array.every(value=>value===1));
   // Deliberately put a very narrow post halfway between two edge rays.
   const angle=Math.PI/32,x=.5*Math.sin(angle),y=1.4-.5*Math.cos(angle);
   const post=w.addBox(x-.003,y-.03,-4.01,x+.003,y+.03,-3.99);

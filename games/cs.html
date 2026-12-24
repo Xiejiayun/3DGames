@@ -1316,7 +1316,7 @@ import { CLASSIC_TOTALS, ClassicRecords, clearClock } from './assets/cs/classic-
 import { ActorDetail } from './assets/cs/actor-detail.js';
 import { ActorShadows } from './assets/cs/actor-shadows.js';
 import { FlashShadows } from './assets/cs/flash-shadows.js';
-import { PatrolBeam, patrolLamp } from './assets/cs/patrol-beam.js';
+import { PatrolBeam, patrolLamp, lampView } from './assets/cs/patrol-beam.js';
 import { RoundReplay } from './assets/cs/replay.js';
 import { FullscreenControls } from './assets/cs/fullscreen.js';
 import { KeyBindings, KeyEditor } from './assets/cs/keys.js';
@@ -8640,7 +8640,7 @@ class Enemy {
     glint.scale.set(size,size,1);
   }
 
-  lightCone() {
+  lightCone(view=null) {
     if (!this.alive || !this.group.visible || this.team==='home') return;
     const g=this.game, p=this.body.pos, height=1.45-this.kneelK*.4;
     if(this.team) {
@@ -8648,7 +8648,7 @@ class Enemy {
       this.glare.visible=g.world.lineClear(p.x,p.y+height,p.z,lens.x,lens.y,lens.z);
       return;
     }
-    patrolLamp(g.world,g.grenades.clouds,g.camera.position,p,height,this.glare,this.beam);
+    patrolLamp(g.world,g.grenades.clouds,g.camera.position,p,height,this.glare,this.beam,view);
   }
 
   shoot() {
@@ -11746,7 +11746,8 @@ class Game {
     this.ui.cls('throwRisk',this.ui.el.cross,'throw-risk',this.grenades.guide.danger);
     this.ui.cls('throwWater',this.ui.el.cross,'throw-water',this.grenades.guide.water);
     this.loot.models.faceCamera(this,this.loot.items);
-    for (const actor of this.enemies.list) actor.lightCone();
+    const lamps=this.signalMode || !this.enemies.list.length ? null : lampView(this.camera);
+    for (const actor of this.enemies.list) actor.lightCone(lamps);
     this.flashShadows.update(r,this.world,this.map.drumArt?.cover);
     r.clear();
     try {

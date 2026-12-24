@@ -21,7 +21,7 @@ export function movePlayer(world,b,x,z,accel,dt,opponents=null) {
   const meanX=endX+(v.x-endX)*fraction;
   const meanZ=endZ+(v.z-endZ)*fraction;
   v.x=meanX; v.z=meanZ;
-  if(opponents) spaceTeam(b,null,dt,world,null,opponents);
+  if(opponents && b.onGround) spaceTeam(b,null,dt,world,null,opponents);
   const contact=v.x!==meanX || v.z!==meanZ;
   world.moveBody(b,dt);
   if(contact) return;

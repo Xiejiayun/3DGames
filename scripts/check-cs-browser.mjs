@@ -32,7 +32,7 @@ import { checkPlayerPose, checkBladeReplay, checkReactions } from './check-cs-pl
 import { checkAim, checkSights, checkCameraSettings, checkReticle } from './check-cs-aim.mjs';
 import { checkSmoke } from './check-cs-smoke.mjs';
 import { checkHandling, checkPatrolBeam, checkPatrolReplay } from './check-cs-handling.mjs';
-import { checkPerception } from './check-cs-perception.mjs';
+import { checkPerception, checkPatrolEscape } from './check-cs-perception.mjs';
 import { checkBackup, checkFieldSupplies, checkSidearmShop, checkSupplyModels } from './check-cs-backup.mjs';
 import { checkWeather, checkWeatherReplay, checkFootprints } from './check-cs-weather.mjs';
 import { checkBlastPixels, checkImpactPixels, checkMarks, checkTracerPixels } from './check-cs-marks.mjs';
@@ -97,6 +97,7 @@ try {
   report.patrolBeam = await checkPatrolBeam(page);
   report.patrolReplay = await checkPatrolReplay(page);
   report.perception = await checkPerception(page);
+  report.patrolEscape = await checkPatrolEscape(page);
   report.sights = await checkSights(page);
   report.rescue = await checkRescue(page);
   report.gait = await checkGait(page);

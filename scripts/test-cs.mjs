@@ -21,7 +21,8 @@ import { hitLife, showHit } from '../games/assets/cs/reticle.js';
 import { Squad } from '../games/assets/cs/squad.js';
 import { crossingCost, runTime, stagingSpot } from '../games/assets/cs/signal-rotation.js';
 import { screenPoint, coversRoute, SmokeSupport } from '../games/assets/cs/signal-cover.js';
-import { HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
+import { blastRisk, dodgeTraffic, HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
+import { PATROL_BRAKE, planEscape, escapeStep, reactToBlasts } from '../games/assets/cs/patrol-escape.js';
 import { Rescue, gateDistance, route, Trail } from '../games/assets/cs/rescue.js';
 import { CUSTOMS_RAMPS, customsCost, customsLanding, onGallery, pastWestRamp, patrolPosts, usedRamp } from '../games/assets/cs/customs.js';
 import { patrolPath, patrolStep, patrolSweep, setPatrolPath } from '../games/assets/cs/patrol-route.js';
@@ -1695,6 +1696,29 @@ test('sliding along a wall cannot cancel the sidestep that kept two actors apart
   }
 });
 
+test('airborne patrols keep shoulder clearance after a blast without cancelling vertical motion',()=>{
+  const w=new PhysicsWorld();
+  w.addBox(-10,-1,-10,10,0,10,{ground:true});
+  const mate={alive:true,body:{pos:new Vector3(),vel:new Vector3(),radius:.34,height:1.74}};
+  for(const hz of [25,30,60,144]) {
+    const make=()=>({pos:new Vector3(.12,.5,.71),vel:new Vector3(1,-4,-11),radius:.34,height:1.74,
+      onGround:false,step:.55,snap:.45,airStep:.2});
+    const b=make();
+    spaceTeam(b,[mate],1/hz,w);
+    assert.equal(b.vel.y,-4);
+    assert.ok(b.vel.x>0 && b.vel.z>-11);
+    w.moveBody(b,1/hz);
+    assert.ok(Math.hypot(b.pos.x,b.pos.z)>=.68);
+    const upper=make();
+    upper.pos.y=3;
+    spaceTeam(upper,null,1/hz,w,null,[mate]);
+    assert.deepEqual(upper.vel.toArray(),[1,-4,-11]);
+    const hero=make();
+    movePlayer(w,hero,1,-11,2,1/hz,[mate]);
+    assert.equal(hero.vel.z,-11,'changed the player jump');
+  }
+});
+
 test('a third runner waits for room between two stationary teammates',()=>{
   const w=new PhysicsWorld();
   const make=(x,z)=>({alive:true,body:{pos:new Vector3(x,0,z),vel:new Vector3(),onGround:true,radius:.34,height:1.74}});
@@ -2553,6 +2577,85 @@ test('blast exposure follows stance, corners, floors and the actual point of det
   body.pos.y=2.25;
   assert.equal(from(0,1.9,0),0);
   assert.equal(from(0,2.36,-4),1);
+});
+
+function patrolBlast() {
+  const world=new PhysicsWorld();
+  world.addBox(-36,-1,-36,36,0,36,{ground:true});
+  const body={radius:.34,height:1.74,pos:new Vector3(),vel:new Vector3()};
+  const threat={px:0,py:.1,pz:-4,fuse:1.45};
+  const e={game:{world},ai:{list:[]},alive:true,body,threat,dangers:[{source:threat,wait:0}],kneelK:0};
+  e.ai.list.push(e);
+  return {world,e,body,threat};
+}
+
+test('patrols kneel behind low cover and respect a short fuse after the danger moves',()=>{
+  const {world,e,threat,body}=patrolBlast();
+  world.addBox(-5,0,-1.05,5,.95,-.8);
+  e.escape=planEscape(e,6.3);
+  assert.ok(e.escape.duck && e.escape.goal.equals(body.pos));
+  e.moveX=e.moveZ=0;
+  escapeStep(e,1/30);
+  assert.ok(e.kneel && !e.moveX && !e.moveZ);
+  assert.ok(blastRisk(world,body,e.escape.th,0)>0);
+  assert.equal(blastRisk(world,body,e.escape.th,1),0);
+  threat.pz=4;
+  threat.fuse=.19;
+  const late=planEscape(e,6.3);
+  assert.ok(late.goal.distanceTo(body.pos)<.45,'unreachable cover with a short fuse');
+});
+
+test('a sprint needs room after the fuse and cannot take a guard off a suspended deck',()=>{
+  const {world,e,threat,body}=patrolBlast();
+  world.addBox(-5,4,-5,5,4.5,5);
+  body.pos.y=4.5;
+  threat.py=4.6;
+  threat.fuse=1;
+  e.guard=true;
+  e.ai.roofOk=(x,z)=>Math.max(Math.abs(x),Math.abs(z))<4.55;
+  for(const speed of [4.2,6.3]) {
+    const plan=planEscape(e,speed);
+    assert.equal(plan.goal.y,4.5);
+    assert.ok(plan.goal.z>1.5 && world.walkableLink(body.pos,plan.goal,body.radius,body.height));
+    if(plan.run) {
+      const coast=speed/(2*PATROL_BRAKE);
+      assert.ok(e.ai.roofOk(plan.goal.x+plan.run.vx*coast,plan.goal.z+plan.run.vz*coast));
+    }
+  }
+});
+
+test('patrols respond to observed fuses individually and avoid a second overlapping blast',()=>{
+  const {e,threat}=patrolBlast();
+  const other={px:0,py:.1,pz:4,fuse:1.3};
+  e.state='patrol';
+  e.dangers=[{source:threat,wait:.2},{source:other,wait:.4}];
+  e.startEvade=()=>{e.state='evade';e.escape=planEscape(e,6.3);};
+  reactToBlasts(e,.19);
+  assert.equal(e.state,'patrol');
+  reactToBlasts(e,.02);
+  assert.equal(e.threat,threat);
+  assert.ok(e.escape.goal.z>4);
+  reactToBlasts(e,.21);
+  assert.equal(e.threat,other);
+  assert.ok(Math.abs(e.escape.goal.x)>4 && Math.abs(e.escape.goal.z)<3);
+  other.dead=true;
+  reactToBlasts(e,.01);
+  assert.equal(e.threat,threat);
+  assert.equal(e.dangers.length,1);
+});
+
+test('retreat traffic distinguishes converging paths from diverging walks and other floors',()=>{
+  const {e}=patrolBlast();
+  const spot=new Vector3(0,0,4);
+  const mate={alive:true,body:{pos:new Vector3(-2,0,2)},escape:{goal:new Vector3(2,0,2)}};
+  e.ai.list.push(mate);
+  assert.ok(dodgeTraffic(e,e.ai.list,spot)>0);
+  mate.escape.goal.x=-4;
+  assert.equal(dodgeTraffic(e,e.ai.list,spot),0);
+  mate.escape.goal.set(0,0,4);
+  assert.ok(dodgeTraffic(e,e.ai.list,spot)>0);
+  mate.escape.goal.y=mate.body.pos.y=4;
+  assert.equal(dodgeTraffic(e,e.ai.list,spot),0);
 });
 
 test('patrol safety and knockback respect posture, solid cover and the actor blast radius',()=>{

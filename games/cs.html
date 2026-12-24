@@ -1276,6 +1276,7 @@ import { inView, clearView, exposedTorso, teammateBlocks } from './assets/cs/per
 import { placeBars } from './assets/cs/foe-bars.js';
 import { spaceTeam } from './assets/cs/spacing.js';
 import { patrolStep, setPatrolPath, patrolSweep } from './assets/cs/patrol-route.js';
+import { PATROL_ACCEL, PATROL_BRAKE, planEscape, escapeStep, reactToBlasts } from './assets/cs/patrol-escape.js';
 import { patrolPosts } from './assets/cs/customs.js';
 import { patrolCoverPoints, findPatrolCover, COVER_STOP, coverSeconds } from './assets/cs/patrol-cover.js';
 import { displayedHealth, recover, recoverActor } from './assets/cs/vitals.js';
@@ -7841,7 +7842,7 @@ class Enemy {
     this.shiftAt = 0;
     this.prefRange = this.role === 'rusher' ? rand(6, 12) : this.role === 'sniper' ? rand(26, 44) : rand(13, 28);
     this.peekT = 0; this.coverPt = null; this.coverT = 0; this.coverCool = rand(3, 7); this.waitT = 0; this.retreatCool = 0; this.duckT = 0;
-    this.threat = null; this.threatT = 0; this.evadePt = null; this.evadeT = 0; this.evadeGx = 0; this.evadeGz = 0; this.replanT = 0;
+    this.dangers = []; this.threat = null; this.escape = null; this.evadeT = 0; this.replanT = 0;
     this.searchT = 0; this.lookT = 0; this.sweep = 0; this.stuckT = 0; this.sideT = 0; this.sideDir = 1;
     this.moveX = 0; this.moveZ = 0; this.speedNow = 0;
     this.sinceHit = 99; this.hpShow = 0; this.sayT = 0; this.regen=false;
@@ -7950,13 +7951,14 @@ class Enemy {
   }
 
   notice(th, quick) {
-    if (this.threat || !this.alive || this.state === 'evade') return false;
+    if (!this.alive || this.threat===th || this.dangers.some(d=>d.source===th)) return false;
     const p=this.body.pos,y=th.drum ? BLAST.drum.height : th.py;
     const radius=(th.drum ? BLAST.drum : BLAST.frag).actorRadius;
     if (Math.hypot(th.px-p.x,y-p.y-1,th.pz-p.z)>=radius ||
         !blastExposure(this.game.world,th.px,y,th.pz,this.body,0,th.col)) return false;
-    this.threat = th;
-    this.threatT = quick ? rand(0.1, 0.28) : Math.max(0.15, rand(0.28, 0.55) * this.lv.react + (Math.random() < 0.1 ? 0.35 : 0));
+    const wait=quick ? rand(.1,.28) : Math.max(.15,rand(.28,.55)*this.lv.react+(Math.random()<.1 ? .35 : 0));
+    this.dangers.push({source:th,wait});
+    this.threat??=th;
     return true;
   }
   enterCombat() { this.state = 'combat'; this.path = null; this.plan = null; this.planT = 0; this.sweep = 0; }
@@ -8043,16 +8045,16 @@ class Enemy {
     this.moveX = (dx / d) * sp; this.moveZ = (dz / d) * sp;
   }
 
-  roofStep(th, reach) {
+  roofStep(reach) {
     const b = this.body, A = this.ai, y = b.pos.y;
-    let best = null, bs = th ? Math.hypot(b.pos.x - th.px, b.pos.z - th.pz) + 0.5 : -1e9;
+    let best = null, bs = -1;
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * TAU + Math.random() * 0.4, cx = Math.cos(a), cz = Math.sin(a);
       for (let k = 1.5; k <= reach + 0.01; k += 1.5) {
         const x = b.pos.x + cx * k, z = b.pos.z + cz * k;
-        if (!th && Math.hypot(x - this.home.x, z - this.home.z) > 4.2) break;
+        if (Math.hypot(x - this.home.x, z - this.home.z) > 4.2) break;
         if (!A.roofOk(x - cx * 0.75, z - cz * 0.75, y) || !A.roofOk(x, z, y)) break;
-        const score = th ? Math.hypot(x - th.px, z - th.pz) : Math.random();
+        const score = Math.random();
         if (score > bs) { bs = score; best = { x, z }; }
       }
     }
@@ -8117,57 +8119,42 @@ class Enemy {
     return grenade;
   }
 
-  pickEscape(th) {
-    const W = this.game.world, b = this.body, A = this.ai;
-    const gx = th.px, gy = th.drum ? BLAST.drum.height : th.py, gz = th.pz, gd = Math.max(0.1, Math.hypot(gx - b.pos.x, gz - b.pos.z));
-    let best = null;
-    if (!blastExposure(W,gx,gy,gz,b,1,th.col)) best={x:b.pos.x,z:b.pos.z};
-    else if (this.guard) best = this.roofStep(th, 9);
-    else {
-      let bs = -1e9;
-      const consider = (x, z) => {
-        const d = Math.hypot(x - b.pos.x, z - b.pos.z); if (d < 2.5 || d > 21) return;
-        const dg = Math.hypot(x - gx, z - gz); if (dg < 5.5) return;
-        const toG = ((gx - b.pos.x) * (x - b.pos.x) + (gz - b.pos.z) * (z - b.pos.z)) / (gd * d); if (toG > 0.25) return;
-        const shield = !W.lineClear(gx, gy, gz, x, b.pos.y + 1.22, z, th.col); if (!shield && dg < 9) return;
-        const direct = W.corridorClear(b.pos.x, b.pos.z, x, z, 0.3, b.pos.y);
-        const s = Math.min(dg, 14) + (shield ? 6 : 0) + (direct ? 4 : 0) - d * 0.6 - Math.max(0, toG) * 5 + Math.random();
-        if (s > bs) { bs = s; best = { x, z }; }
-      };
-      for (const c of A.coverPoints) if(c.y<.5) consider(c.x, c.z);
-      for (const n of A.nav.nodes) if (n.y < 0.5) consider(n.x, n.z);
-      if (!best) {
-        const ux = (b.pos.x - gx) / gd, uz = (b.pos.z - gz) / gd, Y = this.game.map.bounds;
-        best = { x: clamp(b.pos.x + ux * 10, Y.minX + 1, Y.maxX - 1), z: clamp(b.pos.z + uz * 10, Y.minZ + 1, Y.maxZ - 2) };
-      }
-    }
-    this.evadePt = best || { x: b.pos.x, z: b.pos.z }; this.evadeGx = gx; this.evadeGz = gz; this.path = null;
+  pickEscape() {
+    const speed=this.guard ? CFG.ai.speed.push : CFG.ai.speed.flee*this.speedMult;
+    this.escape=planEscape(this,speed);
+    this.stuckT=0;
+    this.replanT=.18;
   }
 
   startEvade() {
-    const th = this.threat; this.pickEscape(th);
-    this.state = 'evade'; this.evadeT = 0; this.plan = null; this.burst = 0; this.throwT = 0; this.throwV = null; this.job = null; this.hearT = 0; this.replanT = 0.35;
+    this.state='evade';this.evadeT=0;this.plan=this.path=null;
+    this.burst=this.throwT=this.hearT=this.sideT=0;
+    this.throwV=this.job=this.escape=null;
     this.rig.throwArm?.reset(this.rig);
-    this.ai.warn(this, th);
+    if(this.body.onGround) this.pickEscape();
+    this.ai.warn(this,this.threat);
   }
 
   evade(dt) {
-    const b = this.body, th = this.threat, S = CFG.ai.speed, p = this.evadePt;
-    this.evadeT += dt; const gone = !th || th.done || th.dead;
-    if (gone ? this.evadeT > 0.4 : this.evadeT > 6) { this.endEvade(); return; }
-    this.replanT -= dt;
-    if (!gone && this.replanT <= 0 && Math.hypot(th.px - this.evadeGx, th.pz - this.evadeGz) > 3 && Math.hypot(th.px - p.x, th.pz - p.z) < 9) {
-      this.replanT = 0.4; this.pickEscape(th); return;
+    const th=this.threat,b=this.body,plan=this.escape;
+    this.evadeT+=dt;
+    if(!th || th.done || th.dead) {
+      // Finish braking before starting a new turn at the edge of a roof.
+      const stopped=!plan?.run || Math.hypot(b.vel.x,b.vel.z)<.3;
+      if(this.evadeT>.4 && (stopped || !b.onGround)) this.endEvade();
+      return;
     }
-    const dx = p.x - b.pos.x, dz = p.z - b.pos.z, d = Math.hypot(dx, dz);
-    if (d > 0.6) {
-      if (this.guard) { const sp = Math.min(S.push, 1 + d * 4); this.moveX = (dx / d) * sp; this.moveZ = (dz / d) * sp; this.faceYaw = yawTo(dx, dz); }
-      else this.follow(p.x, p.z, S.flee, dt);
-    } else if (!gone) { this.kneel = true; this.faceYaw = yawTo(b.pos.x - th.px, b.pos.z - th.pz); }
+    if(!b.onGround) {this.escape=null;return;}
+    this.replanT-=dt;
+    if(plan) plan.remaining-=dt;
+    if(!plan || (this.replanT<=0 && (this.stuckT>.14 ||
+        Math.hypot(th.px-plan.th.x,th.py-plan.th.y,th.pz-plan.th.z)>1.1 ||
+        plan.remaining-th.fuse>.12))) this.pickEscape();
+    escapeStep(this,dt);
   }
 
   endEvade() {
-    this.threat = null; this.plan = null; this.planT = 0; this.path = null;
+    this.threat = this.escape = null; this.plan = null; this.planT = 0; this.path = null;
     if (this.guard) { this.state = this.alerted ? 'combat' : 'guard'; return; }
     if (this.sees) this.enterCombat(); else if (this.alerted && this.hasLast) this.toSearch(); else { this.state = 'patrol'; this.waitT = 0; }
   }
@@ -8291,7 +8278,7 @@ class Enemy {
       this.state = 'combat'; this.faceYaw = yawTo(toX, toZ); this.planT -= dt;
       if (this.planT <= 0) {
         this.planT = rand(2.5, 5);
-        const p = Math.random() < 0.7 ? this.roofStep(null, 3) : null;
+        const p = Math.random() < 0.7 ? this.roofStep(3) : null;
         this.plan = p ? { kind: 'move', x: p.x, z: p.z, speed: S.fight } : null;
       }
       if (!ducking) this.fire(dt);
@@ -8507,6 +8494,7 @@ class Enemy {
     this.alive = false; this.state = 'dead'; this.deadT = 0;
     this.pose.reload=this.pose.toss=0;
     this.pose.impact=null;
+    this.dangers.length=0;this.escape=null;
     this.sees = false; this.threat = null; this.throwT = 0; this.throwV = null; this.screen=null; this.job = null; this.hpShow = 0;
     this.rig.throwArm?.reset(this.rig);
     this.glare.visible = false; this.beam.visible = false; this.blob.visible = false;
@@ -8539,18 +8527,18 @@ class Enemy {
       const c=g.player.chest(_v1,this.aimBand || .62), k=1-Math.exp(-6.5*dt);
       this.aim.x += (c.x - this.aim.x) * k; this.aim.y += (c.y - this.aim.y) * k; this.aim.z += (c.z - this.aim.z) * k;
     }
-    if (this.threat && this.state !== 'evade') {
-      if (this.threat.done || this.threat.dead) this.threat = null;
-      else { this.threatT -= dt; if (this.threatT <= 0) this.startEvade(); }
-    }
+    if(this.dangers.length) reactToBlasts(this,dt);
     if (this.job && this.ai.solveStep(this.job)) this.startThrow(this.job.best);
     if (this.throwT > 0) { const t0 = this.throwT; this.throwT -= dt; if (t0 > PATROL_THROW.recovery && this.throwT <= PATROL_THROW.recovery) this.releaseThrow(); }
     this.think(dt);
 
     const want = Math.hypot(this.moveX, this.moveZ);
     if (this.sideT > 0) { this.sideT -= dt; const px = -this.moveZ, pz = this.moveX; this.moveX = this.moveX * 0.3 + px * this.sideDir * 0.9; this.moveZ = this.moveZ * 0.3 + pz * this.sideDir * 0.9; }
-    const tvx = this.moveX, tvz = this.moveZ, have = Math.hypot(b.vel.x, b.vel.z), dvx = tvx - b.vel.x, dvz = tvz - b.vel.z, dl = Math.hypot(dvx, dvz), md = (b.onGround ? (want > have ? 15 : 20) : 2) * dt;
+    const tvx = this.moveX, tvz = this.moveZ, have = Math.hypot(b.vel.x, b.vel.z), dvx = tvx - b.vel.x, dvz = tvz - b.vel.z, dl = Math.hypot(dvx, dvz), md = (b.onGround ? (want > have ? PATROL_ACCEL : PATROL_BRAKE) : 2) * dt;
     if (dl <= md) { b.vel.x = tvx; b.vel.z = tvz; } else { b.vel.x += (dvx / dl) * md; b.vel.z += (dvz / dl) * md; }
+    // During a reversal the speed may legitimately pass through zero.
+    // Count only motion lost to a wall or another walker during a dodge.
+    const expected=this.state==='evade' ? Math.hypot(b.vel.x,b.vel.z) : want;
     spaceTeam(b,this.ai.list,dt,g.world,g.player);
     const x0 = b.pos.x, z0 = b.pos.z;
     g.world.moveBody(b, dt);
@@ -8560,9 +8548,9 @@ class Enemy {
       this.damage((drop - CFG.fall.safe) * CFG.fall.perM, { zone: 'body', weapon: tr('feed.fall'), self: true });
       if (!this.alive) return;
     }
-    if (want > 1 && this.speedNow < want * 0.25) {
+    if (want > 1 && this.speedNow < expected * 0.25) {
       this.stuckT += dt;
-      if (this.stuckT > 0.7) { this.stuckT = 0; this.sideT = 0.6; this.sideDir = Math.random() < 0.5 ? -1 : 1; this.path = null; if (this.plan && this.plan.kind === 'move') this.plan = null; }
+      if (this.stuckT > 0.7 && this.state!=='evade') { this.stuckT = 0; this.sideT = 0.6; this.sideDir = Math.random() < 0.5 ? -1 : 1; this.path = null; if (this.plan && this.plan.kind === 'move') this.plan = null; }
     } else this.stuckT = Math.max(0, this.stuckT - dt * 2);
     const Y = this.game.map.bounds;
     if (b.pos.y < -15 || b.pos.x < Y.minX - 2 || b.pos.x > Y.maxX + 2 || b.pos.z < Y.minZ - 2 || b.pos.z > Y.maxZ + 2) {
@@ -8754,7 +8742,7 @@ class EnemyAI {
   warn(src, th) {
     if (this.game.time - this.warnAt > 2.5) { this.warnAt = this.game.time; this.say(src, th.drum ? 'c.fire' : 'c.nade', true); }
     for (const e of this.list) {
-      if (!e.alive || e === src || e.threat) continue;
+      if (!e.alive || e === src || e.threat===th) continue;
       if (Math.hypot(e.body.pos.x - src.body.pos.x, e.body.pos.z - src.body.pos.z) > 9) continue;
       if (Math.hypot(e.body.pos.x - th.px, e.body.pos.z - th.pz) < 12) e.notice(th, true);
     }
@@ -8779,17 +8767,23 @@ class EnemyAI {
     for(const gr of g.grenades.list) {
       if(gr.type!=='frag' || gr.dead || gr.done) continue;
       if(g.grenades.predict(gr)) T.push(gr);
-      else for(const e of this.list) if(e.threat===gr) {
+      else for(const e of this.list) {
+        // Water invalidates a prediction, even during the reaction delay.
+        const i=e.dangers.findIndex(d=>d.source===gr);
+        if(i>=0) e.dangers.splice(i,1);
+        if(e.threat!==gr) continue;
         if(e.state==='evade') e.endEvade();
         else e.threat=null;
       }
     }
     for (const d of g.map.drums) if (d.fuse > 0 && !d.done) T.push(d);
     if (!T.length) return;
+    T.sort((a,b)=>a.fuse-b.fuse);
     for (const e of this.list) {
-      if (!e.alive || e.threat || e.state === 'evade') continue;
+      if (!e.alive) continue;
       const p = e.body.pos;
       for (const th of T) {
+        if(e.threat===th || e.dangers.some(d=>d.source===th)) continue;
         if (Math.hypot(th.px - p.x, (th.py - p.y) * 0.6, th.pz - p.z) > 11) continue;
         let noticed = th.landed && Math.hypot(th.x - p.x, th.y - p.y, th.z - p.z) < 8.5;
         if (!noticed) {
@@ -8797,7 +8791,7 @@ class EnemyAI {
           const front = (dx * -Math.sin(e.yaw) + dz * -Math.cos(e.yaw)) / d > 0.15 || d < 3;
           noticed = front && clearView(g, p.x, ey, p.z, th.x, th.y + 0.1, th.z);
         }
-        if (noticed && e.notice(th, false)) break;
+        if(noticed) e.notice(th,false);
       }
     }
   }

@@ -513,13 +513,13 @@ export class Squad {
     }
     if(b.onGround) {
       b.vel.x=vx; b.vel.z=vz;
-      const opponent=e.team==='away' && !e.shield ? hero : null;
-      spaceTeam(b,e.team==='home'?m.allies:team,dt,g.world,opponent,rivals);
     } else {
       // Do not cancel a blast impulse on the first airborne frame.
       const control=Math.min(1,2*dt/Math.max(.001,Math.hypot(vx-b.vel.x,vz-b.vel.z)));
       b.vel.x+=(vx-b.vel.x)*control; b.vel.z+=(vz-b.vel.z)*control;
     }
+    const opponent=e.team==='away' && !e.shield ? hero : null;
+    spaceTeam(b,e.team==='home'?m.allies:team,dt,g.world,opponent,rivals);
     const x=p.x,z=p.z;
     g.world.moveBody(b,dt);
     e.speedNow=Math.hypot(p.x-x,p.z-z)/Math.max(dt,.0001);

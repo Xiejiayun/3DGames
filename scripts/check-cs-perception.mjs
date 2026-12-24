@@ -293,6 +293,105 @@ async function checkFiringLanes(page) {
   });
 }
 
+// Use the live enemy controller and grenade clock. Leave the original
+// scene and map graph intact, replacing only the floor for the paired grenade
+// drill so an alert cannot depend on a random patrol starting position.
+export async function checkPatrolEscape(page) {
+  return page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT,mode=g.mode,site=g.map.key;
+    const {sound}=g,ready=sound.ready,init=sound.init;
+    const assert=(value,msg)=>{if(!value) throw Error(msg);};
+    const report={slopes:0,turns:0,paired:0};
+    try {
+      sound.init=()=>{};sound.ready=false;
+      g.setMode('classic');await g.setSite('pier');
+      const world=g.world,drums=g.map.drums;
+      function drill(run) {
+        g.beginLevel(1,'new');g.state='playing';
+        try {
+          const [e,...rest]=g.enemies.list;
+          for(const mate of rest) mate.alive=false;
+          g.player.body.pos.set(69,0,25);g.player.applyCamera();
+          e.hp=500;e.shield=0;e.senseT=10;
+          g.map.drums=[];
+          run(e);
+        } finally {
+          g.world=world;g.map.drums=drums;
+          g.state='paused';g.toMenu();
+        }
+      }
+      function frag(x,y,z,fuse) {
+        const h=g.grenades.spawn('frag',x,y,z,0,0,0);
+        return Object.assign(h,{landed:true,rest:true,fuse});
+      }
+      for(const hz of [25,60,144]) for(const sign of [-1,1]) drill(e=>{
+        const b=e.body,dt=1/hz,z=-56,x=sign*34;
+        b.pos.set(x,world.groundAt(x,z,b.radius,5),z);
+        b.vel.set(sign*2.8,0,0);
+        const source=frag(sign*37,world.groundAt(sign*37,z,.085,5)+.085,z,.92);
+        g.enemies.scanThreats();
+        assert(e.threat===source,'missed a frag on a slope');
+        e.dangers[0].wait=0;
+        const start=b.pos.clone();
+        let plan;
+        while(source.fuse>dt+1e-6) {
+          g.time+=dt;g.grenades.update(dt);e.update(dt);
+          plan??=e.escape;
+          assert(plan===e.escape && b.onGround && b.pos.y>=start.y-.4,'lost support or replanned on reversal');
+          assert(!b.hitX && !b.hitZ && world.bodyFree(b.pos.x,b.pos.y,b.pos.z,b.radius,b.height),'slope collision');
+        }
+        assert(plan?.goal.y>start.y && b.pos.y>start.y+.4 && b.pos.distanceTo(plan.goal)<.6,'missed uphill refuge');
+        g.time+=dt;g.grenades.update(dt);e.update(dt);
+        assert(source.done && !e.dangers.length,'expired frag retained');
+        report.slopes++;
+      });
+      for(const hz of [25,60]) drill(e=>{
+        const dt=1/hz,w=g.world=new world.constructor();
+        w.addBox(-20,-1,-20,20,0,20,{ground:true});
+        e.body.pos.set(0,0,0);e.body.vel.set(0,0,0);e.yaw=0;
+        const late=frag(0,.1,-4,1.8),early=frag(0,.1,4,1.45);
+        late.landed=early.landed=false;
+        g.grenades.clouds.push({x:0,cy:.9,z:-2,r:1.6});
+        g.enemies.scanThreats();
+        assert(!e.threat && !e.dangers.length,'saw a throw behind the patrol or through smoke');
+        g.grenades.clouds.length=0;
+        g.enemies.scanThreats();
+        assert(e.threat===late && e.dangers.length===1,'lost visible threat');
+        late.landed=early.landed=true;
+        g.enemies.scanThreats();g.enemies.scanThreats();
+        assert(e.dangers.length===2 && e.dangers.every(d=>d.wait>=.15),'duplicate warning or no reaction delay');
+        for(const d of e.dangers) d.wait=d.source===early?dt*2:dt;
+        e.update(dt);
+        assert(e.threat===late && e.escape && e.escape.goal.z>0,'reacted early to second grenade');
+        e.update(dt);
+        const goal=e.escape.goal;
+        assert(e.threat===early && Math.abs(goal.x)>4 && Math.abs(goal.z)<3,'ran toward the second blast');
+        report.turns++;
+        let sawLate=false,stopping=0,lastSpeed=Infinity;
+        for(let frame=0;frame<hz*2.25;frame++) {
+          g.time+=dt;g.grenades.update(dt);e.update(dt);
+          if(early.done && !late.done && e.threat===late) sawLate=true;
+          if(late.done) {
+            stopping+=dt;
+            const speed=e.body.vel.length();
+            assert(speed<=lastSpeed,'accelerated after the last detonation');
+            lastSpeed=speed;
+            if(e.state!=='evade') break;
+          }
+        }
+        assert(sawLate && !e.threat && !e.dangers.length && e.state!=='evade','did not resolve both fuses');
+        assert(stopping>0 && stopping<.4 && lastSpeed<.3,'did not brake after both blasts');
+        assert(e.alive && e.hp<500 && Math.abs(e.body.pos.x)>4,'ignored damage or failed to move away');
+        report.paired++;
+      });
+    } finally {
+      sound.ready=ready;sound.init=init;
+      g.setMode(mode);await g.setSite(site);
+    }
+    return report;
+  });
+}
+
 async function checkBlastPerception(page) {
   const result=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT,p=g.player,{mode}=g,out=[];

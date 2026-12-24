@@ -17,11 +17,30 @@ function perceive(g,e,h) {
     !g.grenades.blocks(p.x,eye,p.z,h.x,y,h.z);
 }
 
-function risk(world,body,th,duck) {
+// Both patrols and beacon squads use the live explosion's torso
+// height, exposure samples and damage falloff, including partial kneels.
+export function blastRisk(world,body,th,duck) {
   const p=body.pos;
-  const d=Math.hypot(p.x-th.x,p.y+(duck ? .74 : 1)-th.y,p.z-th.z);
+  const d=Math.hypot(p.x-th.x,p.y+1-.26*duck-th.y,p.z-th.z);
   if(d>=th.radius) return 0;
   return (1-d/th.radius)**1.2*blastExposure(world,th.x,th.y,th.z,body,duck,th.source.col);
+}
+
+export function dodgeTraffic(actor,team,spot) {
+  const p=actor.body.pos;
+  let cost=0;
+  for(const mate of team) {
+    if(mate===actor || !mate.alive) continue;
+    const q=mate.body.pos,dest=mate.dodge?.goal || mate.escape?.goal || q;
+    if(dest.distanceToSquared(spot)<1.25) cost+=5;
+    // Test relative motion so diverging routes are still usable when
+    // both defenders begin on a narrow platform.
+    const x=p.x-q.x,z=p.z-q.z;
+    const dx=spot.x-dest.x-x,dz=spot.z-dest.z-z;
+    const u=Math.min(1,-(x*dx+z*dz)/Math.max(.001,dx*dx+dz*dz));
+    if(u>0 && Math.abs(p.y-q.y)<1.6 && (x+dx*u)**2+(z+dz*u)**2<.96**2) cost+=9;
+  }
+  return cost;
 }
 
 // Trace short, supported routes instead of sending the whole squad toward
@@ -34,23 +53,13 @@ export function retreat(world,actor,team,point,th) {
   const goal=p.clone();
   let duck=false;
   function consider(travel,turn=0) {
-    const stand=risk(world,probe,th,0);
+    const stand=blastRisk(world,probe,th,0);
     const canDuck=stand>0 && th.source.fuse-travel/RETREAT_SPEED>.26;
-    const low=canDuck ? risk(world,probe,th,1) : stand;
+    const low=canDuck ? blastRisk(world,probe,th,1) : stand;
     const crouch=low<stand;
     let cost=Math.min(low,stand)*100+travel*.25+Math.abs(turn)*.85+(crouch ? .25 : 0);
     if(!atBeacon(spot,point)) cost+=1.35;
-    for(const mate of team) {
-      if(mate===actor || !mate.alive) continue;
-      const q=mate.body.pos,dest=mate.dodge?.goal || q;
-      if(dest.distanceToSquared(spot)<1.25) cost+=5;
-      // Test relative motion so diverging routes are still usable when
-      // both defenders begin on a narrow platform.
-      const x=p.x-q.x,z=p.z-q.z;
-      const dx=spot.x-dest.x-x,dz=spot.z-dest.z-z;
-      const u=Math.min(1,-(x*dx+z*dz)/Math.max(.001,dx*dx+dz*dz));
-      if(u>0 && Math.abs(p.y-q.y)<1.6 && (x+dx*u)**2+(z+dz*u)**2<.96**2) cost+=9;
-    }
+    cost+=dodgeTraffic(actor,team,spot);
     if(cost>=best) return;
     best=cost;
     goal.copy(spot);
@@ -120,7 +129,7 @@ export class HazardWatch {
       for(const th of sources) {
         const h=th.source;
         if(e.dodge?.source!==h) {
-          if(e.shield>=h.fuse || !perceive(g,e,h) || !risk(g.world,e.body,th,0)) continue;
+          if(e.shield>=h.fuse || !perceive(g,e,h) || !blastRisk(g.world,e.body,th,0)) continue;
           e.dodge={source:h,at:g.time+e.rating.reaction*(.9+.1*e.slot)};
         }
         const action=e.dodge;

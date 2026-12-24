@@ -25,7 +25,9 @@ export function leaveRoom(body,other,dt,world,brake=false) {
 // A second teammate can push an actor back towards the first. When
 // they leave no room to slide, brake without redirecting either axis.
 export function spaceTeam(b,team,dt,world,player=null,rivals=null) {
-  if(!b.onGround || (!b.vel.x && !b.vel.z)) return;
+  // Blast knockback can lift both walkers. Keep horizontal shoulder
+  // clearance until the height test in leaveRoom separates their floors.
+  if(!b.vel.x && !b.vel.z) return;
   for(let pass=0;pass<4;pass++) {
     let changed=false;
     if(team) for(const other of team) {

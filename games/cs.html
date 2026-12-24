@@ -9778,7 +9778,7 @@ class UIManager {
     this.$('end-board').replaceChildren();
     for (const it of this.timed) if (it.el.parentNode) it.el.parentNode.removeChild(it.el);
     this.timed.length = 0; this.el.msg.classList.remove('on'); this.el.banner.classList.remove('show'); this.el.tip.classList.remove('on');
-    this.reticle.gap=8;
+    this.reticle.reset();
     this.msgT = 0; this.dmgFlash = 0; this.whiteK = 0; this.tipT = 0; this.ghost = 1; this.radarT = 0; this.helpKey = '';
     this.clearHit();
     this.focusIndex=-1; this.aimT=0;

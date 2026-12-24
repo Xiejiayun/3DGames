@@ -23,7 +23,7 @@ import { SLASH, poseBladeView } from '../games/assets/cs/knife-pose.js';
 import { clearReach, THROW } from '../games/assets/cs/throw-pose.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { CombatReport, reviewContacts } from '../games/assets/cs/combat-report.js';
-import { hitLife, showHit } from '../games/assets/cs/reticle.js';
+import { Reticle, reticleGap, hitLife, showHit } from '../games/assets/cs/reticle.js';
 import { Squad } from '../games/assets/cs/squad.js';
 import { coveredRoute, crossingCost, playerRoute, routeTurn, runTime, stagingSpot } from '../games/assets/cs/signal-rotation.js';
 import { screenPoint, coversRoute, SmokeSupport } from '../games/assets/cs/signal-cover.js';
@@ -4939,6 +4939,37 @@ test('impact batches bound dense fire, react to reduced motion and release only 
   layer.dispose();layer.dispose();
   assert.equal(disposals,8);
   assert.equal(scene.children.length,0);
+});
+
+test('reticle replay reprojects capped spread through switches and bursts',()=>{
+  const c=Object.create(Reticle.prototype),frame={};
+  const heights=[320,390,844,1080,1440,2160];
+  for(const hz of [25,60,144,240,480]) {
+    c.reset();
+    const reference=heights.map(()=>8),dt=1/hz;
+    let max=0;
+    for(let i=0;i<3*hz;i++) {
+      const time=i*dt,kind=time<1 || time>=2 ? 'gun' : time<1.5 ? 'melee' : 'nade';
+      const spread=6+5*Math.sin(13*time),projection=1.35+.4*Math.cos(6*time);
+      c.advance(dt,kind,spread,projection);
+      assert.ok(c.gapRays.length<=128);
+      for(const [j,h] of heights.entries()) {
+        // Direct pixel-space simulation at this height, clipping each
+        // target before damping rather than clipping the final gap.
+        const target=kind==='gun' ? 3+spread*Math.PI/180*h*.5*projection : kind==='melee' ? 7 : 12;
+        reference[j]+=(Math.min(90,target)-reference[j])*(1-Math.exp(-20*dt));
+        max=Math.max(max,Math.abs(reticleGap(c,h)-reference[j]));
+      }
+      if(i===Math.floor(hz*.75)) c.capture(frame);
+    }
+    assert.ok(max<.02,hz+' Hz: '+max);
+    const before=heights.map(h=>reticleGap(frame,h));
+    assert.ok(before.at(-1)>before[0] && before.at(-1)<=90.001);
+    c.reset();c.advance(.6,'melee',0,1);
+    assert.deepEqual(heights.map(h=>reticleGap(frame,h)),before);
+    c.capture(frame);
+    for(const h of heights) assert.ok(Math.abs(reticleGap(frame,h)-7)<.001);
+  }
 });
 
 test('hit confirmations follow clip time, without accumulating age across pauses and seeks',()=>{

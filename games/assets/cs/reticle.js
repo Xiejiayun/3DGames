@@ -34,10 +34,37 @@ const fields={
   weight:['crossWeight','normal'],
 };
 
+// The 90 px limit applies before smoothing. Each recent projected spread
+// may reach it at a different height. Keep its contribution in angle space.
+const rayLimit=64;
+export function reticleGap(pose,height) {
+  const rays=pose.gapRays;
+  let gap=pose.gapBase;
+  for(let i=0;i<rays.length;i+=2) gap+=Math.min(87,rays[i]*height)*rays[i+1];
+  return gap;
+}
+
+// Two consecutive angles can usually share a sample on high-refresh
+// displays. Merge the pair with the smallest change at the 90 px limit.
+function mergeClosest(rays) {
+  let best=Infinity,slot=0;
+  for(let i=0;i<rays.length-2;i+=2) {
+    const a=rays[i],b=rays[i+2],x=rays[i+1],y=rays[i+3];
+    // Peak error divided by 87, at the height where the mean saturates.
+    const change=x*y*(b-a)/(a*x+b*y);
+    if(change<best) { best=change;slot=i; }
+  }
+  const x=rays[slot+1],y=rays[slot+3];
+  rays[slot]=(rays[slot]*x+rays[slot+2]*y)/(x+y);
+  rays[slot+1]=x+y;
+  rays.copyWithin(slot+2,slot+4);
+  rays.length-=2;
+}
+
 export class Reticle {
   constructor(ui) {
     this.ui=ui;
-    this.gap=8;
+    this.reset();
     this.live=ui.el.cross;
     this.replay=ui.$('replay-aim');
     this.feedback=ui.$('replay-hit');
@@ -73,12 +100,50 @@ export class Reticle {
     for(const [key,n] of Object.entries(sizes[this.weight])) root.setProperty('--cross-'+key,n+'px');
   }
 
-  // Simulate the HUD once per weapon step, so the recording and the live
-  // view show the same recovery after a burst, including low frame rates.
+  reset() {
+    this.gapBase=8;
+    // Sorted pairs of [spread as a fraction of viewport height, weight].
+    this.gapRays=[];
+  }
+
+  get gap() { return reticleGap(this,window.innerHeight); }
+
   advance(dt,kind,spread,projection) {
-    const focal=window.innerHeight*.5*projection;
-    const target=kind==='gun' ? 3+spread*Math.PI/180*focal : kind==='melee' ? 7 : 12;
-    this.gap+=(Math.min(90,Math.max(3,target))-this.gap)*(1-Math.exp(-20*dt));
+    if(dt<=0) return;
+    const decay=Math.exp(-20*dt),k=1-decay;
+    const base=kind==='gun' ? 3 : kind==='melee' ? 7 : 12;
+    this.gapBase+=(base-this.gapBase)*k;
+    const angle=kind==='gun' ? spread*Math.PI/360*projection : 0;
+    const rays=this.gapRays;
+    // Combine steady aim, drop subpixel tails and reuse storage on bursts.
+    let weight=k,n=0;
+    for(let i=0;i<rays.length;i+=2) {
+      const w=rays[i+1]*decay;
+      if(rays[i]===angle) weight+=w;
+      else if(w>=1e-6) {
+        rays[n++]=rays[i];
+        rays[n++]=w;
+      }
+    }
+    rays.length=n;
+    if(!angle) return;
+    // Bound the history even on very high refresh displays.
+    if(n===rayLimit*2) mergeClosest(rays);
+    let i=rays.length;
+    while(i>0 && rays[i-2]>angle) {
+      rays[i]=rays[i-2];
+      rays[i+1]=rays[i-1];
+      i-=2;
+    }
+    rays[i]=angle;
+    rays[i+1]=weight;
+  }
+
+  capture(frame) {
+    frame.gapBase=this.gapBase;
+    const copy=frame.gapRays??=[];
+    copy.length=this.gapRays.length;
+    for(let i=0;i<copy.length;i++) copy[i]=this.gapRays[i];
   }
 
   reload(el,progress) {
@@ -97,7 +162,8 @@ export class Reticle {
     this.reload(el,hidden ? -1 : a.reload>=0 && b.reload>=0 ? a.reload+(b.reload-a.reload)*t : a.reload);
     if(hidden) return;
     el.classList.toggle('aiming',a.aiming);
-    el.style.setProperty('--gap',(a.gap+(b.gap-a.gap)*t).toFixed(1)+'px');
+    const h=window.innerHeight,from=reticleGap(a,h),to=reticleGap(b,h);
+    el.style.setProperty('--gap',(from+(to-from)*t).toFixed(1)+'px');
   }
 
   preview(site) {

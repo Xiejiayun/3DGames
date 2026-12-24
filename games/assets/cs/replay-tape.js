@@ -657,7 +657,7 @@ export class ReplayTape extends ReplayTrack {
     frame.aiming=g.weapons.ads>.5;
     frame.zooming=g.weapons.ads>.1;
     frame.reload=g.weapons.reloadCue??-1;
-    frame.gap=g.ui?.reticle?.gap??8;
+    g.ui?.reticle?.capture(frame);
     frame.confirmation=confirmation;
     const brass=g.weapons.cases;
     brass?.capture(frame,brass.ejected && frame.alive ? g.player.avatar.ejectionPort() : null);

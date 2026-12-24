@@ -250,9 +250,28 @@ export async function checkReticle(page) {
     const aimed=r.tape.frames.find(frame=>frame.aiming);
     r.seek(aimed.time-r.tape.startTime);r.update(1100,'low');
     checks.replayAim=centered(c.replay) && !arms(c.replay);
-    r.close();g.toMenu();
+    r.seek(r.tape.duration);
     return {checks,initial,idle,burst,moving,pixel,hip};
   });
+  // Pause at the same hip-fire frame while rotating. The 3 px clearance
+  // and preference dot stay fixed while only the projected spread scales.
+  const view=page.viewportSize(),rotated={width:844,height:390};
+  try {
+    await page.setViewportSize(rotated);
+    await page.waitForFunction(()=>{
+      const g=MIDNIGHT_PORT;
+      return !g.dirty && g.replay.world.camera.aspect===innerWidth/innerHeight;
+    });
+    const [gap,dot]=await page.evaluate(()=>{
+      const c=MIDNIGHT_PORT.ui.reticle.replay;
+      return [c.querySelector('.r').getBoundingClientRect().left-innerWidth/2,
+        c.querySelector('.d').getBoundingClientRect().width];
+    });
+    result.checks.rotated=dot===4 && Math.abs(gap-(3+(result.hip-3)*rotated.height/view.height))<.15;
+  } finally {
+    await page.setViewportSize(view);
+    await page.evaluate(()=>{const g=MIDNIGHT_PORT;g.replay.close();g.toMenu();});
+  }
   for(const [name,value] of Object.entries(result.checks)) assert.ok(value,name+' '+JSON.stringify(result));
   return result;
 }

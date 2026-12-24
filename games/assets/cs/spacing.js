@@ -31,7 +31,8 @@ export function spaceTeam(b,team,dt,world,player=null,rivals=null) {
   for(let pass=0;pass<4;pass++) {
     let changed=false;
     if(team) for(const other of team) {
-      if(other.body===b || !other.alive) continue;
+      // Guests use mission status instead of combat health.
+      if(other.body===b || !(other.alive ?? (other.active && !other.safe))) continue;
       if(leaveRoom(b,other.body,dt,world,pass===3)) changed=true;
     }
     // Alternate constraints across both squads. A deflection off a
@@ -47,30 +48,82 @@ export function spaceTeam(b,team,dt,world,player=null,rivals=null) {
 
 export const ESCORT_SPEED=9.65;
 
-// At a gate the destination can be beyond the player. A reversal can
-// put the player on the same line even while the escort is standing.
-export function stepAside(world,body,player,atGate) {
-  const p=body.pos, q=player.pos, v=body.vel, u=player.vel;
+const PASS_TIME=.4,PASS_WIDTH=1.02,SIDE_SPEED=6.2;
+
+function canReturn(world,body,from,to) {
+  to.y=world.groundAt(to.x,to.z,body.radius,from.y+body.step);
+  // Do not step up onto a low railing to let somebody by.
+  if(to.y>from.y+.02 && world._gcol?.kind===0) return false;
+  // The collision radius may still touch a ledge even when the
+  // walker's centre is above empty space. Leave room for a slope.
+  if(to.y-world.groundAt(to.x,to.z,.01,to.y+.01)>.2) return false;
+  return Math.abs(to.y-from.y)<=.42 &&
+    world.walkableLink(from,to,body.radius,body.height) &&
+    world.walkableLink(to,from,body.radius,body.height);
+}
+
+// When the player doubles back, yield across their lane. Keeping the
+// old forward speed can carry the escort past the gap we just checked.
+// At a gate, keep walking around a stationary player to reach the exit.
+export function stepAside(world,body,player,atGate,dt,stop) {
+  const p=body.pos,q=player.pos,v=body.vel,u=player.vel;
   const x=p.x-q.x,z=p.z-q.z;
-  if(x*x+z*z>16 || Math.abs(p.y-q.y)>1.15) return;
-  if(!atGate && x*u.x+z*u.z<=.1) return;
+  if(x*x+z*z>36 || Math.abs(p.y-q.y)>1.15) return;
+  const along=x*u.x+z*u.z,pace=Math.hypot(u.x,u.z);
+  const yielding=pace>.08 && along>0;
+  if(!atGate && !yielding) return;
+
+  // Look at the intended paths and also at the time the player passes
+  // our current spot. A new route can change mid-step. Allow the second
+  // guest to start yielding from further back in the line.
   const dx=v.x-u.x,dz=v.z-u.z,speed=Math.hypot(dx,dz);
-  if(speed<.1) return;
-  const when=-(x*dx+z*dz)/(speed*speed);
-  if(when<0 || when>.4) return;
-  const nx=dz/speed,nz=-dx/speed,side=x*nx+z*nz;
-  if(Math.abs(side)>=1.02) return;
+  if(!yielding && speed<.1) return;
+  const approach=speed>.1 ? -(x*dx+z*dz)/(speed*speed) : -1;
+  const crossing=approach>=0 && approach<=PASS_TIME && Math.abs(x*dz-z*dx)<PASS_WIDTH*speed;
+  const passTime=yielding ? along/(pace*pace) : Infinity;
+  const nx=yielding ? u.z/pace : dz/speed, nz=yielding ? -u.x/pace : -dx/speed;
+  const side=x*nx+z*nz;
+  const nearLane=yielding && along/pace<=stop+PASS_TIME*Math.max(speed,pace) && Math.abs(side)<PASS_WIDTH;
+  if(!crossing && !nearLane) return;
+  const when=Math.min(PASS_TIME,passTime,crossing ? approach : Infinity);
+  const via={x:0,y:0,z:0},clearance=body.radius+player.radius+.005;
   let direction=side<0 ? -1 : 1;
-  const via={x:0,y:0,z:0};
+  // Preserve the chosen side even when a narrow aisle only has room
+  // for both collision radii and a few millimetres to spare.
+  const widths=yielding ? [PASS_WIDTH,.84,clearance] : [PASS_WIDTH];
   for(let n=0;n<2;n++,direction=-direction) {
-    const room=1.02-side*direction;
-    via.x=p.x+nx*direction*room;via.z=p.z+nz*direction*room;
-    via.y=world.groundAt(via.x,via.z,body.radius,p.y+body.step);
-    if(!world.walkableLink(p,via,body.radius,body.height)) continue;
-    const lateral=Math.min(5,room/Math.max(.08,when))*direction;
-    v.x+=nx*lateral;v.z+=nz*lateral;
-    const k=Math.min(1,ESCORT_SPEED/Math.hypot(v.x,v.z));
-    v.x*=k;v.z*=k;
-    break;
+    for(const width of widths) {
+      const room=width-side*direction;
+      if(room<=0) {v.x=v.z=0;return;}
+      via.x=p.x+nx*direction*room;via.z=p.z+nz*direction*room;
+      if(!canReturn(world,body,p,via)) continue;
+      if(yielding) {
+        const step=Math.min(SIDE_SPEED,room/Math.max(dt,when*2/3))*direction;
+        v.x=nx*step;v.z=nz*step;
+      } else {
+        const step=Math.min(5,room/Math.max(.08,when))*direction;
+        v.x+=nx*step;v.z+=nz*step;
+        const k=Math.min(1,ESCORT_SPEED/Math.hypot(v.x,v.z));
+        v.x*=k;v.z*=k;
+      }
+      return;
+    }
+  }
+
+  // A post can block both shoulders at this exact spot. Back up only
+  // as far as needed to reach an opening on the same stretch of floor.
+  if(!yielding) return;
+  const gap={x:0,y:0,z:0};
+  for(const back of [.4,.8,1.2]) {
+    via.x=p.x-nz*back;via.z=p.z+nx*back;
+    if(!canReturn(world,body,p,via)) break;
+    for(let n=0;n<2;n++,direction=-direction) {
+      const offset=direction*clearance-side;
+      gap.x=via.x+nx*offset;gap.z=via.z+nz*offset;
+      if(!canReturn(world,body,via,gap)) continue;
+      const step=Math.min(SIDE_SPEED,back/dt);
+      v.x=-nz*step;v.z=nx*step;
+      return;
+    }
   }
 }

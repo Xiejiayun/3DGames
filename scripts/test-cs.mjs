@@ -1837,7 +1837,7 @@ test('a returning player can pass an escort without pushing them through a wall 
     for(let i=0;i<hz*.7;i++){
       hero.pos.addScaledVector(hero.vel,dt);
       b.vel.x=b.vel.z=0;
-      stepAside(w,b,hero,false);
+      stepAside(w,b,hero,false,dt,1.25);
       leaveRoom(b,hero,dt,w);
       w.moveBody(b,dt);
       nearest=Math.min(nearest,b.pos.distanceTo(hero.pos));
@@ -1845,6 +1845,47 @@ test('a returning player can pass an escort without pushing them through a wall 
     }
     assert.ok(nearest>.65 && b.pos.x*blocked<0,'clearance '+nearest+' at '+hz+' Hz');
     assert.equal(hero.vel.z,-9);
+  }
+});
+
+test('a sprinting player can double back between the market walls and two escorts',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-5,-1,-10,5,0,10,{ground:true});
+  world.addBox(-5,0,-7,-.95,3,7);
+  world.addBox(.95,0,-7,5,3,7);
+  for(const hz of [25,30,60,144,240]) for(const offset of [-.18,0,.18]) {
+    const dt=1/hz;
+    const hero={alive:true,body:{pos:new Vector3(0,0,3.25),vel:new Vector3(0,0,-9),radius:.36}};
+    const team=[0,-1.38].map(z=>({active:true,safe:false,body:{
+      pos:new Vector3(offset,0,z),vel:new Vector3(),radius:.29,height:1.8,onGround:true,step:.55,snap:.48,
+    }}));
+    for(let i=0;i<hz*.8;i++) {
+      hero.body.pos.addScaledVector(hero.body.vel,dt);
+      for(const [rank,{body:b}] of team.entries()) {
+        b.vel.set(0,0,hero.body.pos.z>b.pos.z?5:-5);
+        stepAside(world,b,hero.body,false,dt,1.25+rank*1.3);
+        spaceTeam(b,team,dt,world,hero);
+        world.moveBody(b,dt);
+        assert.ok(b.onGround && world.bodyFree(b.pos.x,b.pos.y,b.pos.z,.29,1.8));
+        assert.ok(b.pos.distanceTo(hero.body.pos)>=.65,'blocked player at '+hz+' Hz');
+      }
+      assert.ok(team[0].body.pos.distanceTo(team[1].body.pos)>=.58);
+    }
+    assert.equal(hero.body.vel.z,-9);
+  }
+});
+
+test('a guest by a pillar backs up only towards a gap with a walkable return',()=>{
+  const hero={pos:new Vector3(0,0,1.25),vel:new Vector3(0,0,-2),radius:.36};
+  for(const sealed of [false,true]) {
+    const world=new PhysicsWorld();
+    world.addBox(-4,-1,sealed?-.1:-4,4,0,4,{ground:true});
+    world.addBox(-4,0,-3,-.5,3,3);
+    world.addBox(.81,0,-.19,1.19,3,.19);
+    const b={pos:new Vector3(),vel:new Vector3(),radius:.29,height:1.8,step:.55};
+    stepAside(world,b,hero,false,1/30,1.25);
+    assert.ok(Math.abs(b.vel.x)<1e-7);
+    assert.equal(b.vel.z<0,!sealed);
   }
 });
 

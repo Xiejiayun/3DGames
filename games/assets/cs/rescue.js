@@ -2,7 +2,7 @@ import * as T from 'three';
 import { person } from './scenes.js';
 import { stepLength } from './gait.js';
 import { CoverPose } from './cover-pose.js';
-import { ESCORT_SPEED, leaveRoom, stepAside } from './spacing.js';
+import { ESCORT_SPEED, spaceTeam, stepAside } from './spacing.js';
 import { TacticalPlot, drawDistrict } from './tactical-map.js';
 import { CUSTOMS_RAMPS, usedRamp, onGallery, pastWestRamp, customsLanding, customsCost } from './customs.js';
 
@@ -434,11 +434,8 @@ class Guest {
         }
       }
       if(b.onGround) {
-        stepAside(g.world,b,g.player.body,g.rescue.atExit);
-        leaveRoom(b,g.player.body,dt,g.world);
-        for(const other of g.rescue.people) {
-          if(other!==this && other.active && !other.safe) leaveRoom(b,other.body,dt,g.world);
-        }
+        stepAside(g.world,b,g.player.body,g.rescue.atExit,dt,stop);
+        spaceTeam(b,g.rescue.people,dt,g.world,g.player);
       }
       const x=here.x,z=here.z;
       g.world.moveBody(b,dt);

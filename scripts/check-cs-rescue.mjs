@@ -408,6 +408,35 @@ export async function checkRescue(page) {
     g.toMenu();
     check(!op.group.visible && !g.stage && g.state==='menu','return to lobby');
 
+    // The two guests meet a returning player in a 1.9 m alley and
+    // alongside a pillar. A route refresh must not close the gap.
+    click('suit','Osprey');
+    click('site','souk');
+    let passes=0;
+    for(const hz of [25,60]) for(const [x,z,dx,dz] of [[-36,-40.5,0,-1],[-48.5,-6,1,0]]) {
+      g.start();dt=1/hz;
+      player.pos.set(x-dx*3.25,0,z-dz*3.25);
+      for(const [i,who] of op.people.entries()) {
+        who.reset([x+dx*i*1.38,z+dz*i*1.38]);
+        who.pin.visible=false;who.follow=true;op.taken.add(i);
+      }
+      op.guide();
+      const [first,last]=op.people;
+      for(let frame=0;frame<3*hz;frame++) {
+        const run=frame<.8*hz ? 9 : 0;
+        tick(dx*run,dz*run);
+        for(const who of op.people) {
+          check(who.body.onGround && who.actor.root.visible,'missing escort on return');
+          check(who.pos.distanceTo(player.pos)>=.65,'guest cut across player');
+        }
+        check(first.pos.distanceTo(last.pos)>=.58,'guests intersected on return');
+      }
+      check((player.pos.x-x)*dx+(player.pos.z-z)*dz>3.8,'player blocked by guests');
+      check(op.people.every(w=>w.pos.distanceTo(player.pos)<3),'escort failed to catch up');
+      g.pause();g.toMenu();
+      passes++;
+    }
+
     // Use only the arrow currently shown in the HUD. Planning one fixed path
     // up front wouldn't catch a route that keeps turning back after a junction.
     dt=1/30;
@@ -487,7 +516,7 @@ export async function checkRescue(page) {
     check(playerGap>=.65 && pairGap>=.58 && Number.isFinite(pairGap),'escort spacing '+playerGap+' / '+pairGap);
     check(walks===264,'missed turn tests');
     check(arrivals.length===2,'missed split arrival');
-    return {sites,suits,results,split:true,arrivals,guided,maxGap,longestWait,playerGap,pairGap,walks};
+    return {sites,suits,results,split:true,arrivals,guided,maxGap,longestWait,playerGap,pairGap,passes,walks};
   });
   assert.deepEqual(report.results.map(v=>v.completed),[1,2,2,1,2,2]);
   return report;

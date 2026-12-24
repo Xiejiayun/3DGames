@@ -75,7 +75,53 @@ export async function checkPerception(page) {
   });
   for (const [key,passed] of Object.entries(result)) assert.ok(passed,key);
   return {...result,cover:await checkCover(page),blasts:await checkBlastPerception(page),
-    lanes:await checkFiringLanes(page),walks:await checkPatrolWalks(page),random:await checkRoundRandom(page)};
+    lanes:await checkFiringLanes(page),walks:await checkPatrolWalks(page),
+    loops:await checkPatrolLoops(page),random:await checkRoundRandom(page)};
+}
+
+// Run the full roster without combat. A walker circling an occupied
+// waypoint can keep moving forever, so count arrivals, not footsteps.
+async function checkPatrolLoops(page) {
+  return page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT,{random,mode,baseIndex}=g,rows=[];
+    await Promise.all(g.maps.map((_,i)=>g.loadMap(i)));
+    const hz=25;
+    try {
+      g.setMode('classic');
+      for(let i=0;i<g.maps.length;i++) {
+        g.selectSite(i);
+        g.random=new random.constructor(38418);
+        g.beginLevel(8,'new');g.state='paused';
+        const ai=g.enemies;
+        for(const e of ai.list) { e.senseT=160;e.animate=()=>{}; }
+        const walks=ai.list.filter(e=>!e.guard).map(e=>({e,goal:e.routeI,count:0,last:0}));
+        if(walks.length!==11 || ai.list.length!==17) throw Error('Incomplete patrol roster');
+        let longest=0;
+        for(let tick=1;tick<=150*hz;tick++) {
+          g.time=tick/hz;
+          ai.update(1/hz);
+          for(const w of walks) {
+            const {e,goal}=w,[x,z]=e.route[goal],p=e.body.pos;
+            const age=g.time-w.last;
+            if(age>22 || !e.body.onGround || e.state!=='patrol')
+              throw Error(g.map.key+' · patrol '+e.idx+' stalled en route to '+[x,z]+' at '+p.toArray());
+            if(e.routeI===goal) continue;
+            if(Math.hypot(p.x-x,p.z-z)>.55) throw Error('Skipped patrol waypoint');
+            longest=Math.max(longest,age);
+            w.count++;w.last=g.time;w.goal=e.routeI;
+          }
+          if(walks.every(w=>w.count>=w.e.route.length)) break;
+        }
+        if(walks.some(w=>w.count<w.e.route.length)) throw Error(g.map.key+' · incomplete patrol loop');
+        rows.push({map:g.map.key,walks:walks.length,seconds:g.time,longest});
+        g.toMenu();
+      }
+    } finally {
+      if(g.state==='paused') g.toMenu();
+      g.random=random;g.selectSite(baseIndex);g.setMode(mode);
+    }
+    return rows;
+  });
 }
 
 // Warming a model in the lobby changes the number of object IDs

@@ -454,6 +454,17 @@ export function buildDistrict(map, shared) {
   };
 }
 
+// Ground patrols can turn up to 40 cm before a waypoint. Leave the
+// combined shoulder clearance plus that margin along the whole leg.
+function clearOfPosts(a,b,posts) {
+  const dx=b.x-a.x,dz=b.z-a.z,d2=dx*dx+dz*dz;
+  return posts.every(p=>{
+    const x=p.x-a.x,z=p.z-a.z;
+    const t=d2 ? Math.max(0,Math.min(1,(x*dx+z*dz)/d2)) : 0;
+    return Math.hypot(x-t*dx,z-t*dz)>1.15;
+  });
+}
+
 // Select distinct ground nodes well outside the arrival area. Walk links are
 // calculated from the exact Blender footprints, including bridge clearance.
 export function populate(map) {
@@ -461,6 +472,7 @@ export function populate(map) {
   const plan = map.plan;
   const starts = [plan.spawn,plan.delivery.spawn,plan.classicSpawn];
   if (plan.posts.length) map.guardPosts=plan.posts.map(([x,z,y=0])=>({x,z,y,yaw:Math.atan2(x,z)}));
+  const groundPosts=map.guardPosts.filter(p=>p.y<1.2);
   const reserved = [...plan.people,...plan.delivery.cargo,plan.exit,plan.secondExit,plan.delivery.exit].filter(Boolean);
   const pool=nodes.filter(p=>p.y<.1 && p.links.length>1 &&
     starts.every(([x,z])=>Math.hypot(p.x-x,p.z-z)>25) &&
@@ -481,11 +493,20 @@ export function populate(map) {
     const current=pool.shift();
     const route=[current];
     for(let j=0;j<4;j++) {
-      const next=route.at(-1).links.map(l=>nodes[l.to]).filter(n=>n.y<.1&&!route.includes(n) &&
+      const from=route.at(-1),next=from.links.map(l=>nodes[l.to]).filter(n=>n.y<.1&&!route.includes(n) &&
         starts.every(([x,z])=>Math.hypot(n.x-x,n.z-z)>18) &&
         Math.hypot(n.x-current.x,n.z-current.z)<26);
       if(!next.length) break;
-      route.push(next[Math.floor(map.rng()*next.length)]);
+      // Keep valid rolls and consume one draw per leg, so an occupied
+      // post does not reshuffle the other patrols.
+      const roll=map.rng();
+      let target=next[Math.floor(roll*next.length)];
+      if(!clearOfPosts(from,target,groundPosts)) {
+        const safe=next.filter(n=>clearOfPosts(from,n,groundPosts));
+        if(!safe.length) break;
+        target=safe[Math.floor(roll*safe.length)];
+      }
+      route.push(target);
     }
     if(route.length<2) continue;
     const pts=route.map(p=>[p.x,p.z]);

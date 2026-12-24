@@ -81,6 +81,7 @@ import { passingPoint, tracerArrival, tracerContact, tracerHead, tracerSpan, siz
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
 import { ThrowTrack, FlightTrace, flightSeconds } from '../games/assets/cs/replay-flight.js';
 import { movePlayer, Recoil, recoverSpread } from '../games/assets/cs/handling.js';
+import { MatchRandom } from '../games/assets/cs/match-random.js';
 import { slideBody } from '../games/assets/cs/fall.js';
 import { KeyBindings } from '../games/assets/cs/keys.js';
 import { touchTurn } from '../games/assets/cs/touch.js';
@@ -1301,10 +1302,35 @@ const Grenades=vm.runInNewContext(
   {SMOKE,BLAST,actorBlast,GrenadeFlight,grenadeBlink,THROW_STEP,_v4:new Vector3(),Quality:{resolve:()=>'low'},CFG:{waterY:-2.6}},
 );
 
+test('weapon, bot and supply rolls do not depend on other streams or the previous round',()=>{
+  const fast=new MatchRandom(817),warm=new MatchRandom(817);
+  const keys=['weapon','bot','loot','motion'];
+  const previous=new Set();
+  for(let n=0;n<24;n++) {
+    for(let k=0;k<57;k++)warm.bot();
+    fast.begin();warm.begin();
+    assert.equal(fast.seed,warm.seed);
+    assert.equal(previous.has(fast.seed),false);
+    previous.add(fast.seed);
+    for(const key of keys) {
+      const a=fast[key](),b=warm[key]();
+      assert.equal(a,b,key);
+      assert.ok(a>=0 && a<1);
+    }
+    for(let k=0;k<31;k++) {
+      warm.motion();warm.loot();fast.bot();
+      assert.equal(fast.weapon(),warm.weapon());
+    }
+    const copy=new MatchRandom(321);
+    copy.begin(fast.seed);fast.begin(fast.seed);
+    for(let k=0;k<31;k++) for(const key of keys)assert.equal(fast[key](),copy[key]());
+  }
+});
+
 function signalRange() {
   const world=new PhysicsWorld();
   world.addBox(-30,-1,-30,30,0,30,{ground:true});
-  const game={time:5,world,map:{key:'pier',world,nav:{nodes:[]}},grenades:{blocks:()=>false}};
+  const game={time:5,random:new MatchRandom(12),world,map:{key:'pier',world,nav:{nodes:[]}},grenades:{blocks:()=>false}};
   const match={game,point:new Vector3(),active:true,round:new SignalRound()};
   const squad=new Squad(match);
   const actor=(team,z)=>({
@@ -5862,7 +5888,7 @@ test('patrol pursuit keeps a supported ramp and retargets a different floor at i
   world.addRamp(0,-2,12,2,0,0,4,0,-1);
   const nav=new NavGraph(world,[[-8,0],[-8,6],[13,6],[13,0],[6,0,2],[0,0,4],[-8,0,4]]);
   const map={world,nav},pos=new Vector3(-8,0,0);
-  const actor={game:{map},body:{pos,vel:new Vector3(),onGround:true,radius:.34,height:1.74}};
+  const actor={game:{random:new MatchRandom(12),map},body:{pos,vel:new Vector3(),onGround:true,radius:.34,height:1.74}};
   assert.equal(patrolStep(actor,-8,0,0,.04),null);
   assert.ok(patrolStep(actor,-8,4,0,.04));
   const choice=actor.path;
@@ -5892,7 +5918,7 @@ test('a patrol leaves braking room before cutting a corner and reopens the route
   const map={world,nav:new NavGraph(world,[])};
   const body={pos:new Vector3(.56,0,0),vel:new Vector3(-4,0,0),onGround:true,radius:.34,height:1.74};
   const bend={x:2,y:0,z:2},goal={x:.56,y:0,z:10};
-  const e={game:{map},body};
+  const e={game:{random:new MatchRandom(12),map},body};
   setPatrolPath(e,goal.x,0,10,[bend,goal]);
   const walk=()=>patrolStep(e,goal.x,0,10,.04);
   assert.ok(world.walkableLink(body.pos,goal,.4));
@@ -5912,7 +5938,7 @@ test('patrol searches keep the last known floor and decline a sweep beyond the t
   world.addBox(-24,-1,-8,24,0,8,{ground:true});
   world.addBox(-22,3,-4,21,3.4,4);
   const map={world,nav:new NavGraph(world,[[0,0],[0,0,3.4],[13,0],[13,0,3.4]])};
-  const e={game:{map},last:new Vector3(0,3.4,0),body:{pos:new Vector3(0,3.4,0),radius:.34}};
+  const e={game:{random:new MatchRandom(12),map},last:new Vector3(0,3.4,0),body:{pos:new Vector3(0,3.4,0),radius:.34}};
   assert.ok(!patrolSweep(e,1));
   assert.ok(patrolSweep(e,3.7));
   assert.deepEqual(e.last.toArray(),[13,3.4,0]);
@@ -5931,7 +5957,7 @@ test('patrol cover checks the remembered angle, both shoulders, walking floor an
   const upper={x:0,y:3.4,z:0},low={x:0,y:0,z:0};
   const hero={body:{pos:new Vector3(0,3.4,12)},eye:new Vector3(0,4.9,12)};
   const mate={alive:true,body:{pos:new Vector3()},state:'patrol'};
-  const e={game:{map,world,player:hero},body:{pos:new Vector3(4,3.4,0),radius:.34},
+  const e={game:{random:new MatchRandom(12),map,world,player:hero},body:{pos:new Vector3(4,3.4,0),radius:.34},
     sees:false,last:new Vector3(0,3.4,-15),prefRange:12,ai:{coverPoints:[low,upper],list:[mate]}};
   const find=()=>findPatrolCover(e,false,5.6);
   const choice=find();
@@ -5956,7 +5982,7 @@ test('adjacent rails with a slit between samples do not count as continuous patr
   world.addBox(-.23,0,-3.1,-.031,2,-3);
   world.addBox(-.013,0,-3.1,.24,2,-3);
   const map={world,nav:new NavGraph(world,[])},point={x:0,y:0,z:0};
-  const e={game:{map,world},body:{pos:new Vector3(3,0,0),radius:.34},sees:false,
+  const e={game:{random:new MatchRandom(12),map,world},body:{pos:new Vector3(3,0,0),radius:.34},sees:false,
     last:new Vector3(0,0,-12),prefRange:12,ai:{list:[],coverPoints:[point]}};
   for(const x of [-.22,0,.22]) assert.ok(!world.lineClear(x,1.45,0,0,1.5,-12));
   assert.ok(world.lineClear(-.029,1.45,0,0,1.5,-12));
@@ -5969,7 +5995,7 @@ test('a wall hiding a long detour cannot promise quick cover on its far side',()
   world.addBox(-.5,0,-18,.5,3,18);
   const map={world,nav:new NavGraph(world,[[-2,-19],[2,-19],[-2,19],[2,19]])};
   const point={x:2,y:0,z:0},body={pos:new Vector3(-2,0,0),radius:.34};
-  const e={body,game:{map,world},last:new Vector3(-12,0,0),sees:false,
+  const e={body,game:{random:new MatchRandom(12),map,world},last:new Vector3(-12,0,0),sees:false,
     prefRange:13,ai:{list:[],coverPoints:[point]}};
   assert.ok(route(map,body.pos,point,body.radius).length>1);
   assert.deepEqual(route(map,body.pos,point,body.radius,null,30),[]);
@@ -6307,7 +6333,7 @@ test('approach behind cover beyond the active ring only if the rotation clock al
   const drum={done:false,i:0},map={world,nav,drums:[drum]};
   const pos=new Vector3(-16,0,-24),goal=new Vector3(16,0,-24);
   const actor={goal,body:{pos,radius:.36,height:1.8},path:[]};
-  const match={game:{map},point:new Vector3(),next:goal,scout:actor,round:{left:10,owner:'away'}};
+  const match={game:{random:new MatchRandom(12),map},point:new Vector3(),next:goal,scout:actor,round:{left:10,owner:'away'}};
   const squad=new Squad(match);
   assert.equal(crossingCost(pos,goal,match.point),0);
   const path=squad.approach(actor);
@@ -6331,7 +6357,7 @@ test('only the scout with time in hand takes a flank, even across walkable short
   const map={world,nav:new NavGraph(world,[[-30,0],[-30,24],[-10,24],[10,24],[30,24],[30,0]])};
   const pos=new Vector3(-30,0,0),goal=new Vector3(30,0,0);
   const scout={body:{pos,radius:.36,height:1.8},goal,path:[]};
-  const match={game:{map},point:new Vector3(),scout,round:{left:30,owner:'away'}};
+  const match={game:{random:new MatchRandom(12),map},point:new Vector3(),scout,round:{left:30,owner:'away'}};
   const squad=new Squad(match);
   const flank=squad.approach(scout);
   assert.ok(flank.length>1 && flank.every(p=>p.z>=22 || p.x===pos.x || p.x===goal.x));

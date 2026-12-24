@@ -60,7 +60,7 @@ export function findPatrolCover(e,far,speed) {
     const dx=point.x-target.x,dz=point.z-target.z,dist=Math.hypot(dx,dz);
     if(dist<(far?11:7) || (far && dist<now-1)) continue;
     const c=point.y===undefined?{...point,y:0}:point;
-    const score=d+(far?Math.max(0,22-dist)*.4:Math.abs(dist-e.prefRange)*.25)+Math.random()*2;
+    const score=d+(far?Math.max(0,22-dist)*.4:Math.abs(dist-e.prefRange)*.25)+e.game.random.bot()*2;
     choices.push({c,d,score,dx:dx/dist,dz:dz/dist});
   }
   choices.sort((a,b)=>a.score-b.score);

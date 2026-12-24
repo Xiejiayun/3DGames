@@ -143,7 +143,7 @@ export async function checkSignalHazards(page) {
 export async function checkSignalCover(page) {
   const result=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT,m=g.signal,s=m.squad,w=g.weapons,ai=g.enemies,r=g.replay,tape=r.tape;
-    const saved={mode:g.mode,init:g.sound.init,ready:g.sound.ready,random:Math.random};
+    const saved={mode:g.mode,init:g.sound.init,ready:g.sound.ready,random:g.random.bot};
     let thrown=0,canceled=0,samples=0;
     try {
       g.sound.init=()=>{};g.sound.ready=false;
@@ -177,7 +177,7 @@ export async function checkSignalCover(page) {
             g.time+=dt;g.clock+=dt;
             g.grenades.update(dt);s.smoke.update(dt,s.actors);s.tick(e,dt);tape.record(g);
           };
-          Math.random=()=>.5;
+          g.random.bot=()=>.5;
           s.smoke.update(7,[]);
           for(let i=0;i<hz && !item.visible;i++) step();
           check(item.visible && e.throwV && e.smokes===1 && !g.grenades.list.length,'missing draw');
@@ -252,7 +252,7 @@ export async function checkSignalCover(page) {
           }
         } finally {
           if(g.state==='replay') r.close();
-          Math.random=saved.random;
+          g.random.bot=saved.random;
           g.world=level.world=original;g.state='paused';g.toMenu();
         }
         check(!s.smoke.job && !s.smoke.held,'stale tactic in lobby');
@@ -341,7 +341,7 @@ export async function checkSignal(page) {
     const { signalSpawn } = await import('./assets/cs/squad.js');
     const { route, lengthFrom } = await import('./assets/cs/rescue.js');
     const { atBeacon } = await import('./assets/cs/signal-rules.js');
-    const original = {random:Math.random,fallback:i.fallback,audio:g.sound.ready,init:g.sound.init};
+    const original = {random:g.random,fallback:i.fallback,audio:g.sound.ready,init:g.sound.init};
     const check = (ok,msg) => {
       if (!ok) throw new Error([g.map.key,g.faction,m.round.leg,msg].join(' · '));
     };
@@ -511,7 +511,8 @@ export async function checkSignal(page) {
       m.command();i.keys.clear();seed=previous;
     };
     try {
-      Math.random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+      g.random=new g.random.constructor(305);
+      const botRoll=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
       i.fallback=true; g.sound.ready=false; g.sound.init=()=>{};
       g.sound.beacon=event=>cues.push(event);
       // Isolate short contested periods from the random bot runs. A brief
@@ -528,7 +529,7 @@ export async function checkSignal(page) {
       for (const map of g.maps) {
         await g.setSite(map.key);
         for (const faction of ['ct','t']) {
-          g.setFaction(faction); g.start(); g.ui.update(.02);
+          g.setFaction(faction); g.start(); g.random.bot=botRoll; g.ui.update(.02);
           check(g.signalMode && !g.rescueMode && m.active,'wrong mode');
           check(m.allies.length===2 && g.enemies.list.length===3,'3v3 roster');
           check(!g.manifest.group.visible && !g.rescue.group.visible,'mission props leaked');
@@ -788,7 +789,7 @@ export async function checkSignal(page) {
       check(JSON.stringify(g.best)===oldBest,'overwrote classic record');
       g.setFaction('ct'); await g.setSite('pier'); g.setMode('classic');
     } finally {
-      Math.random=original.random;
+      g.random=original.random;
       g.sound.beacon=originalCue;
       i.fallback=original.fallback; g.sound.ready=original.audio; g.sound.init=original.init;
     }

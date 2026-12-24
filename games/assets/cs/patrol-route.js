@@ -40,7 +40,7 @@ export function setPatrolPath(e,x,y,z,path) {
   e.path=path;
   e.pathI=0;
   e.pathTx=x;e.pathTy=y;e.pathTz=z;
-  e.repathT=1.6+Math.random();
+  e.repathT=1.6+e.game.random.bot();
   e.pullT=0;
 }
 
@@ -85,7 +85,7 @@ export function patrolSweep(e,speed) {
     if(d<8 || d>20) continue;
     const distance=Math.hypot(n.x-b.pos.x,n.y-b.pos.y,n.z-b.pos.z);
     if(distance<6 || distance>budget) continue;
-    choices.push({n,score:Math.abs(d-13)+Math.abs(n.y-last.y)*2+Math.random()*6});
+    choices.push({n,score:Math.abs(d-13)+Math.abs(n.y-last.y)*2+e.game.random.bot()*6});
   }
   choices.sort((a,b)=>a.score-b.score);
   for(let i=0;i<Math.min(4,choices.length);i++) {

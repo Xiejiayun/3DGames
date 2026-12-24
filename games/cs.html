@@ -1304,6 +1304,7 @@ import { CoverPose } from './assets/cs/cover-pose.js';
 import { PlayerPose } from './assets/cs/player-pose.js';
 import { recordShot } from './assets/cs/replay-shots.js';
 import { PLAYER_ACCEL, movePlayer, Recoil, recoverSpread } from './assets/cs/handling.js';
+import { MatchRandom, mulberry32 } from './assets/cs/match-random.js';
 import { CameraSettings, Headroom, projectView } from './assets/cs/camera-settings.js';
 import { Reticle, showHit } from './assets/cs/reticle.js';
 import { BLAST, BlastIndicators, blastExposure, actorBlast, blastFlash } from './assets/cs/blast-warnings.js';
@@ -1356,23 +1357,11 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 const rand = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a));
-const randInt = (a, b) => Math.floor(a + Math.random() * (b - a + 1));
-const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const money = (n) => '$' + Math.round(n).toLocaleString('en-US');
 const formatTime = seconds => Math.floor(seconds / 60) + ':' + String(Math.floor(seconds) % 60).padStart(2, '0');
 const angDiff = (a, b) => { let d = (a - b) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
 const yawTo = (dx, dz) => Math.atan2(-dx, -dz);
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6D2B79F5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const CFG = {
   waterY: -2.6,
@@ -6794,7 +6783,7 @@ class Player {
       g.landing(b);
       if (drop > F.safe + 1e-6) {
         const dmg = (drop - F.safe) * F.perM; this.takeDamage(dmg, 'fall', null, '');
-        this.stagger = clamp(0.35 + dmg / 60, 0.4, 1.1); this.tiltKick = (Math.random() < 0.5 ? -1 : 1) * clamp(dmg / 220, 0.03, 0.13);
+        this.stagger = clamp(0.35 + dmg / 60, 0.4, 1.1); this.tiltKick = (g.random.motion() < 0.5 ? -1 : 1) * clamp(dmg / 220, 0.03, 0.13);
         g.sound.crunch(); if (this.alive) { g.ui.toast(tr('msg.fall', { v: Math.round(dmg) }), 'warn'); g.hint('fall', { h: F.safe }); }
       } else if (drop > F.hard) {
         this.stagger = Math.max(this.stagger, 0.2);
@@ -7333,7 +7322,7 @@ class WeaponSystem {
     st.mag--; this.cool = 60 / d.rpm; this.sinceShot = g.time - time; g.stats.shots++;
     g.input.pad.pulse(this.current);
     const F = cam.getWorldDirection(_v1), R = _v2.setFromMatrixColumn(cam.matrixWorld, 0), U = _v3.setFromMatrixColumn(cam.matrixWorld, 1);
-    const sp = this.currentSpread(d, bloom) * DEG, a = Math.random() * TAU, r = sp * Math.sqrt(Math.random());
+    const sp = this.currentSpread(d, bloom) * DEG, a = g.random.weapon() * TAU, r = sp * Math.sqrt(g.random.weapon());
     const dx0 = F.x + R.x * Math.cos(a) * r + U.x * Math.sin(a) * r, dy0 = F.y + R.y * Math.cos(a) * r + U.y * Math.sin(a) * r, dz0 = F.z + R.z * Math.cos(a) * r + U.z * Math.sin(a) * r;
     const il = 1 / Math.hypot(dx0, dy0, dz0), dx = dx0 * il, dy = dy0 * il, dz = dz0 * il;
     const ox = cam.position.x, oy = cam.position.y, oz = cam.position.z, maxD = 420;
@@ -7378,7 +7367,7 @@ class WeaponSystem {
     if(exit) g.fx.tracer(ox+dx*exit.t,oy+dy*exit.t,oz+dz*exit.t,ox+dx*endT,oy+dy*endT,oz+dz*endT,
       d.tracer,width*penMult,null,exit.t);
     const adsK = lerp(1, 0.72, this.ads), climb = 1 + Math.min(this.burst, 9) * 0.045;
-    P.addRecoil(d.recV * climb * adsK * (P.crouching ? 0.85 : 1), (Math.random() * 2 - 1) * d.recH * adsK + (d.auto ? Math.sin(this.burst * 0.9) * 0.12 : 0), time);
+    P.addRecoil(d.recV * climb * adsK * (P.crouching ? 0.85 : 1), (g.random.weapon() * 2 - 1) * d.recH * adsK + (d.auto ? Math.sin(this.burst * 0.9) * 0.12 : 0), time);
     this.burst++; this.peakBloom = Math.min(d.bloomMax, bloom + d.bloom);
     // The shot's kick starts at the trigger instant, not one step earlier.
     this.kickZ += d.kick * Math.exp(-15*this.sinceShot);
@@ -7412,7 +7401,7 @@ class WeaponSystem {
 
   ejectShell(mdl,audible,elapsed) {
     const g=this.game, origin=this.attachmentWorld(mdl.eject,_v4);
-    this.cases.eject(origin,g.camera.quaternion,g.player.body.vel,this.current,audible,elapsed);
+    this.cases.eject(origin,g.camera.quaternion,g.player.body.vel,this.current,audible,elapsed,g.random.motion);
   }
 
   // The hit falls on the first simulation step reaching 100 ms.
@@ -7775,7 +7764,7 @@ class GrenadeSystem {
     const blink = type === 'frag' ? this.attachBlink(mesh) : null;
     this.game.scene.add(mesh);
     const gr = { type, mesh, blink, x, y, z, vx, vy, vz, fuse: BLAST.frag.fuse, age: 0, popped: false, rest: false, dead: false, done: false, cloud: null, life: 0,
-      sx: rand(-9, 9), sz: rand(-9, 9), owner: owner || null, landed: false, px: x, py: y, pz: z, tickT: 0 };
+      sx: this.game.random.motion()*18-9, sz: this.game.random.motion()*18-9, owner: owner || null, landed: false, px: x, py: y, pz: z, tickT: 0 };
     gr.flight=new GrenadeFlight(gr,this.R);
     this.list.push(gr); return gr;
   }
@@ -8031,33 +8020,37 @@ class Enemy {
     this.speedMult = this.role === 'rusher' ? 1.18 : this.role === 'heavy' ? 0.88 : 1;
     this.alive = true; this.state = this.guard ? 'guard' : 'patrol';
     this.yaw = cfg.yaw || 0; this.faceYaw = this.yaw; this.aimPitch = 0;
-    this.alerted = false; this.sees = false; this.seeT = 0; this.lostT = 99; this.senseT = Math.random() * 0.15;
-    this.react = rand(0.4, 0.75) * this.lv.react * (this.role === 'sniper' ? 1.2 : 1);
+    this.alerted = false; this.sees = false; this.seeT = 0; this.lostT = 99; this.senseT = this.roll() * 0.15;
+    this.react = this.roll(0.4, 0.75) * this.lv.react * (this.role === 'sniper' ? 1.2 : 1);
     this.last = new THREE.Vector3(); this.hasLast = false;
     this.noise = new THREE.Vector3(); this.susp = 0; this.hearT = 0; this.checkT = 0; this.watchYaw = this.yaw; this.watchT = 0;
     this.aim = new THREE.Vector3();
-    this.burst = 0; this.shotT = 0; this.pauseT = rand(0.2, 0.8);
+    this.burst = 0; this.shotT = 0; this.pauseT = this.roll(0.2, 0.8);
     this.magMax = this.role === 'sniper' ? 5 : 30;
     this.mag = this.magMax; this.reloadT = 0; this.reloadStage = 0;
     this.frags = cfg.frags || 0; this.smokes = this.role === 'rusher' ? 1 : 0;
     this.throwT = 0; this.throwV = null; this.throwType = 'frag'; this.tryT = 0; this.job = null;
     this.path = null; this.pathI = 0; this.repathT = 0; this.pathTx = 0; this.pathTy = 0; this.pathTz = 0; this.pullT = 0;
-    this.plan = null; this.planT = 0; this.side = Math.random() < 0.5 ? -1 : 1;
+    this.plan = null; this.planT = 0; this.side = this.roll() < 0.5 ? -1 : 1;
     this.shiftAt = 0;
-    this.prefRange = this.role === 'rusher' ? rand(6, 12) : this.role === 'sniper' ? rand(26, 44) : rand(13, 28);
-    this.peekT = 0; this.coverPt = null; this.coverT = 0; this.coverCool = rand(3, 7); this.waitT = 0; this.retreatCool = 0; this.duckT = 0;
+    this.prefRange = this.role === 'rusher' ? this.roll(6, 12) : this.role === 'sniper' ? this.roll(26, 44) : this.roll(13, 28);
+    this.peekT = 0; this.coverPt = null; this.coverT = 0; this.coverCool = this.roll(3, 7); this.waitT = 0; this.retreatCool = 0; this.duckT = 0;
     this.dangers = []; this.threat = null; this.escape = null; this.evadeT = 0; this.replanT = 0;
     this.searchT = 0; this.lookT = 0; this.sweep = 0; this.stuckT = 0; this.sideT = 0; this.sideDir = 1;
     this.moveX = 0; this.moveZ = 0; this.speedNow = 0;
     this.sinceHit = 99; this.hpShow = 0; this.sayT = 0; this.regen=false;
-    this.flinch = 0; this.lastFire = -99; this.deadT = 0; this.walk = Math.random() * 6; this.kick = 0;
+    this.flinch = 0; this.lastFire = -99; this.deadT = 0; this.walk = this.roll() * 6; this.kick = 0;
     this.shotOrigin=new THREE.Vector3();
     this.muzzle=new THREE.Vector3();
-    this.scanPhase = Math.random() * 6; this.hipYaw = 0; this.look = 0;
+    this.scanPhase = this.roll() * 6; this.hipYaw = 0; this.look = 0;
     this.kneel = false; this.kneelK = 0; this.aimK = 0; this.fall = null;
     this.hitPose = new HitPose();
     this.pose = { walk: 0, stride: 0, run: 0, hip: 0, aim: 0, pitch: 0, kneel: 0, kick: 0, impact: null, lean: 0, look: 0, toss: 0 };
     this.build();
+  }
+
+  roll(min=0,max=1) {
+    return min+(max-min)*this.game.random.bot();
   }
 
   build() {
@@ -8094,7 +8087,7 @@ class Enemy {
     const g = this.game, P = g.player, b = this.body;
     if (this.sees) this.seeT += dt; else this.lostT += dt;
     this.senseT -= dt; if (this.senseT > 0) return;
-    this.senseT = 0.1 + Math.random() * 0.06;
+    this.senseT = 0.1 + this.roll() * 0.06;
     let vis = false;
     if (P.alive) {
       const ex = b.pos.x, ey = b.pos.y + 1.62 - this.kneelK * 0.42, ez = b.pos.z;
@@ -8110,7 +8103,7 @@ class Enemy {
       this.aimBand=exposedTorso(g,b.pos,b.pos.y+1.5-this.kneelK*.4,P.body);
       if (!this.sees) {
         this.seeT = 0; P.chest(this.aim);
-        this.aim.x += rand(-1.6, 1.6); this.aim.y += rand(-0.3, 0.9); this.aim.z += rand(-1.6, 1.6);
+        this.aim.x += this.roll(-1.6, 1.6); this.aim.y += this.roll(-0.3, 0.9); this.aim.z += this.roll(-1.6, 1.6);
       }
       this.sees = true; this.lostT = 0; this.last.copy(P.body.pos); this.hasLast = true;
       if (!this.alerted) { this.alerted = true; this.ai.raiseAlarm(this); this.ai.say(this, 'c.spot'); }
@@ -8127,7 +8120,7 @@ class Enemy {
     if (this.alerted) {
       if (kind !== 'clink') {
         const j = (1 - loud) * 2.5;
-        this.last.set(x + rand(-j, j), y, z + rand(-j, j)); this.hasLast = true; this.lostT = Math.min(this.lostT, 2.5);
+        this.last.set(x + this.roll(-j, j), y, z + this.roll(-j, j)); this.hasLast = true; this.lostT = Math.min(this.lostT, 2.5);
       }
       return;
     }
@@ -8143,15 +8136,15 @@ class Enemy {
     if (this.guard) {
       this.watchYaw = yawTo(x - b.pos.x, z - b.pos.z); this.watchT = 8;
       if (this.hearT <= 0) A.say(this, 'c.what');
-      this.hearT = rand(1.4, 2.2);
+      this.hearT = this.roll(1.4, 2.2);
     } else if (this.susp >= 1) {
       if (this.state !== 'investigate') {
-        this.state = 'investigate'; this.checkT = 0; this.lookT = 0; this.path = null; this.hearT = rand(0.5, 0.9);
+        this.state = 'investigate'; this.checkT = 0; this.lookT = 0; this.path = null; this.hearT = this.roll(0.5, 0.9);
         A.say(this, 'c.check');
       }
     } else {
       if (this.hearT <= 0) A.say(this, 'c.what');
-      this.hearT = rand(1.3, 2.1);
+      this.hearT = this.roll(1.3, 2.1);
     }
   }
 
@@ -8161,7 +8154,7 @@ class Enemy {
     const radius=(th.drum ? BLAST.drum : BLAST.frag).actorRadius;
     if (Math.hypot(th.px-p.x,y-p.y-1,th.pz-p.z)>=radius ||
         !blastExposure(this.game.world,th.px,y,th.pz,this.body,0,th.col)) return false;
-    const wait=quick ? rand(.1,.28) : Math.max(.15,rand(.28,.55)*this.lv.react+(Math.random()<.1 ? .35 : 0));
+    const wait=quick ? this.roll(.1,.28) : Math.max(.15,this.roll(.28,.55)*this.lv.react+(this.roll()<.1 ? .35 : 0));
     this.dangers.push({source:th,wait});
     this.threat??=th;
     return true;
@@ -8187,7 +8180,7 @@ class Enemy {
     const choice=findPatrolCover(this,far,CFG.ai.speed.run*this.speedMult);
     if(!choice) return false;
     const c=choice.point;
-    this.coverPt=c;this.coverT=0;this.waitT=rand(1.2,2.6);
+    this.coverPt=c;this.coverT=0;this.waitT=this.roll(1.2,2.6);
     setPatrolPath(this,c.x,c.y,c.z,choice.path);
     return true;
   }
@@ -8204,7 +8197,7 @@ class Enemy {
       return true;
     };
     if (b.pos.y > 0.5 && !this.sees && this.hasLast) { this.plan = { kind: 'advance' }; this.planT = 2.0; return; }
-    if (b.pos.y > 0.5) { hold(rand(0.8, 1.6)); return; }
+    if (b.pos.y > 0.5) { hold(this.roll(0.8, 1.6)); return; }
     if (!this.sees) {
       for (const s of [this.side, -this.side]) {
         for (const k of [2.0, 3.6]) {
@@ -8217,20 +8210,20 @@ class Enemy {
       }
       hold(0.5); return;
     }
-    if (distP > this.prefRange + 9) { this.plan = { kind: 'advance' }; this.planT = rand(1.3, 2.3); return; }
+    if (distP > this.prefRange + 9) { this.plan = { kind: 'advance' }; this.planT = this.roll(1.3, 2.3); return; }
     if (distP < 5.5 && step(-fx * 3, -fz * 3, S.fight, 1.4)) return;
-    const r = Math.random();
+    const r = this.roll();
     if (r < 0.32) {
-      hold(rand(0.9, 2.0), distP > 12 && r < 0.16 && g.world.lineClear(b.pos.x, b.pos.y + 1.2, b.pos.z, P.eye.x, P.eye.y - 0.06, P.eye.z));
+      hold(this.roll(0.9, 2.0), distP > 12 && r < 0.16 && g.world.lineClear(b.pos.x, b.pos.y + 1.2, b.pos.z, P.eye.x, P.eye.y - 0.06, P.eye.z));
       return;
     }
     if (r < 0.86) {
-      const s = Math.random() < 0.62 ? this.side : -this.side, k = rand(1.6, 3.6), f = rand(-0.8, 0.8);
+      const s = this.roll() < 0.62 ? this.side : -this.side, k = this.roll(1.6, 3.6), f = this.roll(-0.8, 0.8);
       if (step(px * s * k + fx * f, pz * s * k + fz * f, S.fight, 1.8)) { this.side = s; return; }
       if (step(-px * s * k + fx * f, -pz * s * k + fz * f, S.fight, 1.8)) { this.side = -s; return; }
-      hold(rand(0.6, 1.2)); return;
+      hold(this.roll(0.6, 1.2)); return;
     }
-    if (!step(fx * rand(2, 4), fz * rand(2, 4), S.push * 0.8, 1.6)) hold(rand(0.6, 1.2));
+    if (!step(fx * this.roll(2, 4), fz * this.roll(2, 4), S.push * 0.8, 1.6)) hold(this.roll(0.6, 1.2));
   }
 
   runPlan(dt, distP) {
@@ -8238,14 +8231,14 @@ class Enemy {
     if (!p) return;
     if (p.kind === 'hold') { this.kneel = p.kneel; return; }
     if (p.kind === 'advance') {
-      if (distP < this.prefRange + 3 && Math.abs(b.pos.y - this.last.y) < 1.5) { this.plan = { kind: 'hold' }; this.planT = rand(0.5, 1.2); return; }
+      if (distP < this.prefRange + 3 && Math.abs(b.pos.y - this.last.y) < 1.5) { this.plan = { kind: 'hold' }; this.planT = this.roll(0.5, 1.2); return; }
       const face = this.faceYaw;
       this.follow(this.last.x, this.last.z, S.push, dt, this.last.y);
       if (this.sees) this.faceYaw = face;
       return;
     }
     const dx = p.x - b.pos.x, dz = p.z - b.pos.z, d = Math.hypot(dx, dz);
-    if (d < 0.3 || ((b.hitX || b.hitZ) && this.speedNow < 0.4)) { this.plan = { kind: 'hold' }; this.planT = rand(0.4, 1.2); return; }
+    if (d < 0.3 || ((b.hitX || b.hitZ) && this.speedNow < 0.4)) { this.plan = { kind: 'hold' }; this.planT = this.roll(0.4, 1.2); return; }
     const sp = Math.min(p.speed, 1 + d * 5);
     this.moveX = (dx / d) * sp; this.moveZ = (dz / d) * sp;
   }
@@ -8254,12 +8247,12 @@ class Enemy {
     const b = this.body, A = this.ai, y = b.pos.y;
     let best = null, bs = -1;
     for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * TAU + Math.random() * 0.4, cx = Math.cos(a), cz = Math.sin(a);
+      const a = (i / 12) * TAU + this.roll() * 0.4, cx = Math.cos(a), cz = Math.sin(a);
       for (let k = 1.5; k <= reach + 0.01; k += 1.5) {
         const x = b.pos.x + cx * k, z = b.pos.z + cz * k;
         if (Math.hypot(x - this.home.x, z - this.home.z) > 4.2) break;
         if (!A.roofOk(x - cx * 0.75, z - cz * 0.75, y) || !A.roofOk(x, z, y)) break;
-        const score = Math.random();
+        const score = this.roll();
         if (score > bs) { bs = score; best = { x, z }; }
       }
     }
@@ -8309,7 +8302,7 @@ class Enemy {
     // a new sighting or reroll a bad bounce for a better shot.
     const arm=this.rig.throwArm, start=arm.launch(this);
     const {spread,liftSpread}=PATROL_THROW;
-    const vx=v.x*rand(1-spread,1+spread), vy=v.y*rand(1-liftSpread,1+liftSpread), vz=v.z*rand(1-spread,1+spread);
+    const vx=v.x*this.roll(1-spread,1+spread), vy=v.y*this.roll(1-liftSpread,1+liftSpread), vz=v.z*this.roll(1-spread,1+spread);
     const end=g.grenades.destination(type,start.x,start.y,start.z,vx,vy,vz);
     if(!this.ai.clearThrow(type,end) || (accept && !accept(end))) {
       arm.stowing=true;
@@ -8319,7 +8312,7 @@ class Enemy {
     if(type==='smoke') this.smokes--;
     else this.frags--;
     const grenade=g.grenades.spawn(type,start.x,start.y,start.z,vx,vy,vz,this);
-    if(!g.signalMode) this.ai.nadeCool=rand(9,14);
+    if(!g.signalMode) this.ai.nadeCool=this.roll(9,14);
     if(type==='frag') this.ai.say(this,'c.frag',true);
     g.sound.toss(start);
     return grenade;
@@ -8387,7 +8380,7 @@ class Enemy {
         const pt = this.route[this.routeI];
         if (this.follow(pt[0], pt[1], S.patrol, dt)) {
           this.routeI = (this.routeI + 1) % this.route.length; this.path = null;
-          if (Math.random() < 0.3) this.waitT = rand(0.8, 2.4);
+          if (this.roll() < 0.3) this.waitT = this.roll(0.8, 2.4);
         }
         break;
       }
@@ -8410,8 +8403,8 @@ class Enemy {
         }
         this.coverCool -= dt;
         if (this.coverCool <= 0) {
-          if ((this.hp < 70 || this.reloadT > 0 || this.flinch > 0.45 || Math.random() < 0.25) && this.pickCover(false)) { this.state = 'cover'; break; }
-          this.coverCool = rand(1.5, 3);
+          if ((this.hp < 70 || this.reloadT > 0 || this.flinch > 0.45 || this.roll() < 0.25) && this.pickCover(false)) { this.state = 'cover'; break; }
+          this.coverCool = this.roll(1.5, 3);
         }
         this.faceYaw = yawTo(toX, toZ);
         if (this.role === 'rusher' && this.smokes > 0 && distP > 14 && this.sees) this.tryThrow(true);
@@ -8438,7 +8431,7 @@ class Enemy {
             // throws must not keep restarting the wait behind cover.
             if (!this.sees && this.lostT > 1.3) this.tryThrow();
             if (this.job) break;
-            this.state = 'combat'; this.plan = null; this.planT = 0; this.peekT = 2.4; this.coverCool = rand(5, 9); this.path = null;
+            this.state = 'combat'; this.plan = null; this.planT = 0; this.peekT = 2.4; this.coverCool = this.roll(5, 9); this.path = null;
           }
         }
         break;
@@ -8452,7 +8445,7 @@ class Enemy {
           if (this.reloadT <= 0 && this.mag < this.magMax * 0.7) this.startReload();
           if (this.sees) this.fire(dt);
           if (this.hp >= 80 || this.coverT > 14 || (this.sees && distP < 9)) {
-            this.state = 'combat'; this.plan = null; this.planT = 0; this.peekT = 2.4; this.coverCool = rand(4, 8); this.path = null;
+            this.state = 'combat'; this.plan = null; this.planT = 0; this.peekT = 2.4; this.coverCool = this.roll(4, 8); this.path = null;
           }
         }
         break;
@@ -8477,14 +8470,14 @@ class Enemy {
   thinkGuard(dt, toX, toZ) {
     const b = this.body, S = CFG.ai.speed;
     this.duckT -= dt;
-    if (this.alerted && this.duckT <= -0.6 && (this.flinch > 0.5 || this.reloadT > 0)) this.duckT = rand(0.8, 1.6);
+    if (this.alerted && this.duckT <= -0.6 && (this.flinch > 0.5 || this.reloadT > 0)) this.duckT = this.roll(0.8, 1.6);
     const ducking = this.duckT > 0;
     if (ducking) { this.kneel = true; this.burst = 0; }
     if (this.sees) {
       this.state = 'combat'; this.faceYaw = yawTo(toX, toZ); this.planT -= dt;
       if (this.planT <= 0) {
-        this.planT = rand(2.5, 5);
-        const p = Math.random() < 0.7 ? this.roofStep(3) : null;
+        this.planT = this.roll(2.5, 5);
+        const p = this.roll() < 0.7 ? this.roofStep(3) : null;
         this.plan = p ? { kind: 'move', x: p.x, z: p.z, speed: S.fight } : null;
       }
       if (!ducking) this.fire(dt);
@@ -8560,18 +8553,18 @@ class Enemy {
         return;
       }
       if(!this.lensClear(_v1)) { this.pauseT=GLINT_LEAD; return; }
-      this.shoot(); this.pauseT = rand(1.4, 2.2); return;
+      this.shoot(); this.pauseT = this.roll(1.4, 2.2); return;
     }
     if (this.burst > 0) {
       this.shotT -= dt;
       if (this.shotT <= 1e-7) {
         this.shoot(); this.burst--; this.shotT += this.ai.shotGap;
-        if (this.burst === 0) this.pauseT = rand(0.55, 1.3);
+        if (this.burst === 0) this.pauseT = this.roll(0.55, 1.3);
       }
     } else {
       this.pauseT -= dt;
       if (this.pauseT <= 0) {
-        const bMax = this.role === 'heavy' ? randInt(4, 7) : randInt(3, 5);
+        const bMax = Math.floor(this.role==='heavy' ? this.roll(4,8) : this.roll(3,6));
         this.burst = Math.min(this.mag, bMax); this.shotT = dt;
       }
     }
@@ -8621,7 +8614,7 @@ class Enemy {
     const focus = clamp((this.seeT - 1) / 1.2, 0, 1);
     const aim = (1.2 + (1 - clamp(this.seeT / 2.2, 0, 1)) * 2.4) * (1 - .2 * focus);
     const sig = (aim + this.flinch * 2.6 + (this.speedNow > 1 ? 1.0 : 0) + (P.speed > 6 ? 0.9 : 0)) * DEG * this.lv.aim * (this.role === 'sniper' ? 0.55 : this.role === 'heavy' ? 1.15 : 1);
-    const g1 = (Math.random() + Math.random() + Math.random() - 1.5) * 2, g2 = (Math.random() + Math.random() + Math.random() - 1.5) * 2;
+    const g1 = (this.roll() + this.roll() + this.roll() - 1.5) * 2, g2 = (this.roll() + this.roll() + this.roll() - 1.5) * 2;
     const hl = Math.max(0.001, Math.hypot(dx, dz)), rx = -dz / hl, rz = dx / hl, ux = -dy * dx / hl, uy = hl, uz = -dy * dz / hl;
     dx += (rx * g1 + ux * g2 * 0.7) * sig; dy += uy * g2 * 0.7 * sig; dz += (rz * g1 + uz * g2 * 0.7) * sig;
     il = 1 / Math.hypot(dx, dy, dz); dx *= il; dy *= il; dz *= il;
@@ -8636,7 +8629,7 @@ class Enemy {
     if (tP >= 0) {
       end = tP;
       const fall = clamp(1 - (tP - 25) / 95, 0.6, 1);
-      const dmg = this.lv.dmg * (this.role === 'sniper' ? 1.85 : 1) * rand(0.85, 1.15) * fall;
+      const dmg = this.lv.dmg * (this.role === 'sniper' ? 1.85 : 1) * this.roll(0.85, 1.15) * fall;
       P.takeDamage(dmg, 'bullet', {x:ox,y:oy,z:oz}, this.name, this.role==='sniper' ? WEAPONS.sniper.short : RIFLES[this.ai.rifle].short, this, P.avatar.contact);
     }
     const water=tP<0 && ally==null && tW<0 ? g.fx.waterDistance(oy,oz,dy,dz,limit) : null;
@@ -8765,7 +8758,7 @@ class Enemy {
     }
     if (want > 1 && this.speedNow < expected * 0.25) {
       this.stuckT += dt;
-      if (this.stuckT > 0.7 && this.state!=='evade') { this.stuckT = 0; this.sideT = 0.6; this.sideDir = Math.random() < 0.5 ? -1 : 1; this.path = null; if (this.plan && this.plan.kind === 'move') this.plan = null; }
+      if (this.stuckT > 0.7 && this.state!=='evade') { this.stuckT = 0; this.sideT = 0.6; this.sideDir = this.roll() < 0.5 ? -1 : 1; this.path = null; if (this.plan && this.plan.kind === 'move') this.plan = null; }
     } else this.stuckT = Math.max(0, this.stuckT - dt * 2);
     const Y = this.game.map.bounds;
     if (b.pos.y < -15 || b.pos.x < Y.minX - 2 || b.pos.x > Y.maxX + 2 || b.pos.z < Y.minZ - 2 || b.pos.z > Y.maxZ + 2) {
@@ -8866,7 +8859,7 @@ class EnemyAI {
     const R0 = RIFLES[this.rifle];
     this.tune = { dmg: R0.dmg * L.dmg * D.dmg, aim: L.aim * D.aim, react: L.react * D.react, view: L.view, hear: D.hear };
     this.shotGap = (60 / R0.rpm) * 1.15;
-    this.nadeCool = rand(6, 10); this.scanT = 0; this.sayAt = -9; this.warnAt = -9; this.aware = 0; this.campT = 0; this.threats.length = 0;
+    this.nadeCool = 6+this.game.random.bot()*4; this.scanT = 0; this.sayAt = -9; this.warnAt = -9; this.aware = 0; this.campT = 0; this.threats.length = 0;
     this.camp.copy(g.player ? g.player.body.pos : map.spawn);
     if (g.rangeMode) return;
     if (g.signalMode) {
@@ -9244,7 +9237,7 @@ class LootSystem {
     for(const it of this.items) mark(it,it===focus);
   }
   roll() {
-    const P = this.game.player, W = this.game.weapons, r = Math.random();
+    const P = this.game.player, W = this.game.weapons, r = this.game.random.loot();
     let type = r < 0.5 ? 'cash' : r < 0.8 ? 'ammo' : 'armor';
     if (type === 'armor' && P.armor >= CFG.player.maxAp - 5) type = 'cash';
     if (type === 'ammo' && W.inv.ar.reserve >= WEAPONS.ar.reserveMax && W.inv.pistol.reserve >= WEAPONS.pistol.reserveMax && (!W.inv.sniper.owned || W.inv.sniper.reserve >= WEAPONS.sniper.reserveMax)) type = 'cash';
@@ -9252,8 +9245,8 @@ class LootSystem {
   }
   drop(x, y, z) {
     const type=this.roll();
-    const placement=supportPose(this.game.world,x,y,z,Math.random()*TAU);
-    const item={type,...placement,cash:randInt(6,16)*25};
+    const placement=supportPose(this.game.world,x,y,z,this.game.random.loot()*TAU);
+    const item={type,...placement,cash:(6+Math.floor(this.game.random.loot()*11))*25};
     this.cached=null;
     this.items.push(item);
     this.game.replay.tape.drop(this.game.time,item);
@@ -10741,6 +10734,7 @@ class UIManager {
 class Game {
   constructor(assets, pref) {
     this.assets = assets;
+    this.random = new MatchRandom();
     this.translate = tr;
     this.keyLabel = keyLabel;
     this.state = 'menu'; this.faction = 'ct'; this.mode = 'rescue';
@@ -11235,6 +11229,7 @@ class Game {
   }
 
   beginLevel(n, mode, run=null) {
+    this.random.begin();
     const P = this.player, W = this.weapons;
     this.signal.stop();
     this.range.stop();

@@ -75,14 +75,60 @@ export async function checkPerception(page) {
   });
   for (const [key,passed] of Object.entries(result)) assert.ok(passed,key);
   return {...result,cover:await checkCover(page),blasts:await checkBlastPerception(page),
-    lanes:await checkFiringLanes(page),walks:await checkPatrolWalks(page)};
+    lanes:await checkFiringLanes(page),walks:await checkPatrolWalks(page),random:await checkRoundRandom(page)};
+}
+
+// Warming a model in the lobby changes the number of object IDs
+// allocated during play. Exercise both paths against the same round.
+async function checkRoundRandom(page) {
+  return page.evaluate(async()=>{
+    const {Object3D}=await import('three');
+    const g=MIDNIGHT_PORT,p=g.player,w=g.weapons,i=g.input;
+    const {random,mode}=g,trace=g.fx.tracer;
+    const run=extra=>{
+      const lines=[],steps=[];
+      g.random=new random.constructor(31487);
+      if(extra) new Object3D();
+      g.beginLevel(4,'new');g.state='playing';
+      g.fx.tracer=function(...args) {
+        lines.push(args.slice(0,6));
+        return trace.apply(this,args);
+      };
+      const pos=p.body.pos;
+      w.give('ar');w.select('ar');
+      for(let n=0;n<60;n++) {
+        if(extra && n%3===0) new Object3D();
+        i.fire=true;i.firePressed=n===0;
+        if(n===10)g.loot.drop(pos.x+2,pos.y,pos.z);
+        g.step(1/30);
+        const bot=g.enemies.list[0];
+        steps.push([p.recY,p.recP,bot.senseT,bot.react,bot.yaw,...bot.body.pos.toArray()]);
+      }
+      const items=g.loot.items.map(item=>[item.type,item.cash,item.yaw]);
+      const shots=g.stats.shots;
+      g.state='paused';g.toMenu();
+      return {shots,lines,steps,items};
+    };
+    try {
+      g.setMode('classic');
+      const a=run(false),b=run(true);
+      if(!a.shots || !a.lines.length || !a.items.length || JSON.stringify(a)!==JSON.stringify(b))
+        throw Error('Creating a render object changed a shot, patrol or supply');
+      return {shots:a.shots,lines:a.lines.length,frames:a.steps.length};
+    } finally {
+      g.fx.tracer=trace;
+      if(g.state==='playing')g.state='paused';
+      if(g.state==='paused')g.toMenu();
+      g.setMode(mode);g.random=random;
+    }
+  });
 }
 
 // Exercise the game's own acceleration and cornering on the sections
 // where a route used to turn back at the foot of a ramp.
 async function checkPatrolWalks(page) {
   const rows=await page.evaluate(async()=>{
-    const g=MIDNIGHT_PORT,mode=g.mode,random=Math.random;
+    const g=MIDNIGHT_PORT,mode=g.mode,random=g.random.bot;
     const {route,lengthFrom}=await import('./assets/cs/rescue.js');
     const plans={
       pier:{walks:[[56,59],[59,56],[7,79]],cover:[74,79]},
@@ -140,9 +186,9 @@ async function checkPatrolWalks(page) {
           const target=nodes[cover[1]];
           e.prefRange=16;e.sees=false;e.hasLast=true;e.last.copy(target);
           let seed=91471+cover[0]*831+cover[1]*287;
-          Math.random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+          g.random.bot=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
           check(e.pickCover(false) && e.coverPt.y>1,'no cover on the upper route');
-          Math.random=random;
+          g.random.bot=random;
           e.state='cover';e.waitT=10;
           for(let tick=0;tick<5.5*hz;tick++) {
             e.update(dt);
@@ -157,7 +203,7 @@ async function checkPatrolWalks(page) {
         g.toMenu();
       }
     } finally {
-      Math.random=random;
+      g.random.bot=random;
       if(g.state==='paused') g.toMenu();
       g.setMode(mode);
     }
@@ -173,7 +219,7 @@ async function checkPatrolWalks(page) {
 async function checkFiringLanes(page) {
   return page.evaluate(()=>{
     const g=MIDNIGHT_PORT,p=g.player,ai=g.enemies,fx=g.fx;
-    const {world,mode}=g,random=Math.random,trace=fx.tracer;
+    const {world,mode}=g,random=g.random.bot,trace=fx.tracer;
     const checks=[];
     const check=(ok,name)=>{if(!ok)throw Error('Firing lane · '+name);checks.push(name);};
     const place=(e,x,z)=>{
@@ -192,7 +238,7 @@ async function checkFiringLanes(page) {
     fx.tracer=(x,y,z,tx,ty,tz)=>{endZ=tz;};
     try {
       g.setMode('classic');g.beginLevel(4,'new');g.state='playing';
-      newRange();Math.random=()=>.5;
+      newRange();g.random.bot=()=>.5;
       const [a,b]=ai.list,scope=ai.list.find(e=>e.role==='sniper');
       for(const e of ai.list) place(e,16+e.idx,0);
       player(0,-14);place(a,0,0);place(b,0,-6);
@@ -265,6 +311,7 @@ async function checkFiringLanes(page) {
         u.showBars=bars;g.grenades.clouds.length=0;
       }
       g.pause();g.toMenu();g.setMode('signal');g.beginLevel(1,'new');g.state='playing';
+      g.random.bot=()=>.5;
       newRange();
       const q=g.signal.squad;
       for(const e of q.actors)place(e,19,1);
@@ -287,7 +334,7 @@ async function checkFiringLanes(page) {
       }
       return checks;
     } finally {
-      Math.random=random;fx.tracer=trace;g.world=world;
+      g.random.bot=random;fx.tracer=trace;g.world=world;
       g.pause();g.toMenu();g.setMode(mode);
     }
   });

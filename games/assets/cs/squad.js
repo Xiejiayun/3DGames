@@ -14,7 +14,7 @@ const JOG=5.75, BURST_GAP=.12;
 const angle = (x,z) => Math.atan2(-x,-z);
 const delta = (a,b) => Math.atan2(Math.sin(a-b),Math.cos(a-b));
 const clamp = T.MathUtils.clamp;
-const jitter = () => Math.random()+Math.random()+Math.random()-1.5;
+const jitter = random => random()+random()+random()-1.5;
 const turnTowards = (a,b,step) => a+clamp(delta(b,a),-step,step);
 // Keep the normal centre unchanged. When it is obscured, move the aim
 // onto a visible part of the torso, respecting a crouched player's height.
@@ -302,7 +302,7 @@ export class Squad {
     }
     if (e.target!==best) {
       e.target=best; e.burst=0; e.sightShift=0;
-      e.react=e.rating.reaction*(.8+Math.random()*.5);
+      e.react=e.rating.reaction*(.8+this.game.random.bot()*.5);
     }
     e.sightGoal=goal;
     e.sees=!!best;
@@ -422,7 +422,7 @@ export class Squad {
     if (!dodge && e.repathT<=0 && b.onGround && (!follow || hero.body.onGround)) {
       const close=follow && range<7;
       const spot=close ? this.regroup(e) : null;
-      e.repathT=close && hero.speed>.5 ? .14 : (follow?.38:1.2)+Math.random()*.16;
+      e.repathT=close && hero.speed>.5 ? .14 : (follow?.38:1.2)+this.game.random.bot()*.16;
       if(spot) {
         // Preserve a turn already in progress across minor aim changes.
         if(!e.wing || e.wing.distanceToSquared(spot)>.18**2 || (!e.path.length && p.distanceTo(spot)>.38)) {
@@ -558,7 +558,7 @@ export class Squad {
     const focus=clamp(-e.react/1.15,0,1);
     const spread=e.rating.spread*(1-.35*focus+e.flinch+e.speedNow*.045);
     direction.normalize();
-    direction.x+=jitter()*spread; direction.z+=jitter()*spread; direction.y+=jitter()*spread*.75;
+    direction.x+=jitter(g.random.bot)*spread; direction.z+=jitter(g.random.bot)*spread; direction.y+=jitter(g.random.bot)*spread*.75;
     direction.normalize();
     const {x,y,z}=origin, {x:dx,y:dy,z:dz}=direction;
     const wall=g.world.raycast(x,y,z,dx,dy,dz,80), range=wall<0?80:wall;
@@ -587,7 +587,7 @@ export class Squad {
       else if(water!=null) g.fx.splash(end.x,end.z,dx,dy,dz,false,delay);
     }
     if (victim) {
-      const damage=e.rating.damage*(.85+.3*Math.random());
+      const damage=e.rating.damage*(.85+.3*this.game.random.bot());
       if (victim===hero) hero.takeDamage(damage,'bullet',origin,e.name,e.faction==='ct'?'M4A1':'AK-47',e,hero.avatar.contact);
       else victim.damage(damage,{by:e.name,weapon:e.faction==='ct'?'M4A1':'AK-47',dx,dz,zone:hit.zone,twist:hit.twist});
     }
@@ -599,7 +599,7 @@ export class Squad {
     g.fx.fieldCases.shot(e,g.time);
     e.lastFire=g.time; e.kick=1; e.mag--; e.burst--;
     e.shotOrigin.copy(p);
-    e.shotT=e.burst>0 ? BURST_GAP : .54+Math.random()*.52;
+    e.shotT=e.burst>0 ? BURST_GAP : .54+this.game.random.bot()*.52;
   }
 
   tick(e,dt) {
@@ -616,7 +616,7 @@ export class Squad {
     e.senseT-=dt;
     if (e.senseT<=0 || (e.target && (!e.target.alive || e.target.shield>0))) {
       this.acquire(e);
-      e.senseT=.105+Math.random()*.056;
+      e.senseT=.105+this.game.random.bot()*.056;
     }
     if(e.throwT>0 && this.smoke.wind(e,dt)) {
       e.crossT=0;
@@ -644,7 +644,7 @@ export class Squad {
         if (this.blocked(e,e.target)) { if(!e.dodge?.goal) this.reposition(e); }
         else {
           e.shield=0;
-          if (!e.burst) e.burst=3+Math.floor(Math.random()*2);
+          if (!e.burst) e.burst=3+Math.floor(this.game.random.bot()*2);
           this.shoot(e);
         }
       }

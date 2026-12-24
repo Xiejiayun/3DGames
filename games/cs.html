@@ -93,7 +93,7 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
     linear-gradient(currentColor,currentColor) center/2px 6px no-repeat,#091422}
 /* Clip a circular border at the current time. Four points spaced at
    most a quarter-turn apart put every outer chord beyond the ring. */
-#hp-wait i::before,.reticle.loading::after,.ni .ic::after{
+#hp-wait i::before,.reticle.loading::after,.ni .ic::after,.ally-dial::before{
   content:"";position:absolute;inset:0;box-sizing:border-box;border-radius:50%;
   --q1:min(var(--angle),.25turn);--q2:min(var(--angle),.5turn);--q3:min(var(--angle),.75turn);
   clip-path:polygon(50% 50%,50% -30%,
@@ -103,6 +103,8 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
     calc(50% + 80% * sin(var(--angle))) calc(50% - 80% * cos(var(--angle))))
 }
 #hp-wait i::before{--angle:var(--wait);--rim-size:2px;border:var(--rim-size) solid currentColor}
+.ally-dial::before{--angle:calc(var(--arc,1) * 1turn);--rim-size:2px;border:var(--rim-size) solid currentColor}
+.ally-dial.full::before{clip-path:none}
 .bar{position:relative;flex:1;height:9px;background:var(--c-track);border:1px solid var(--c-line);overflow:hidden;
   transform:skewX(-16deg)}
 .fill{position:absolute;left:0;top:0;bottom:0;width:100%;transform-origin:0 50%;transition:transform .16s ease-out}
@@ -276,11 +278,13 @@ html:lang(zh-CN) #center-msg,html:lang(zh-CN) .bn-sub,html:lang(zh-CN) #weapon-n
 .ni .ic::after{--angle:var(--fuse);border:3px solid currentColor}
 .ni .ic svg{position:relative;width:16px;height:16px}
 @supports not (width:calc(1px * sin(1turn))){
-  #hp-wait i::before,.reticle.loading::after,.ni .ic::after{
+  #hp-wait i::before,.reticle.loading::after,.ni .ic::after,.ally-dial:not(.full)::before{
     clip-path:none;border-color:transparent;
     background:conic-gradient(currentColor var(--angle),transparent var(--angle)) border-box no-repeat;
     mask:radial-gradient(closest-side,transparent calc(100% - var(--rim-size,3px)),#000 calc(101% - var(--rim-size,3px)))
   }
+  /* Keep the first percent visible on a small dial and hide the seam at zero. */
+  .ally-dial::before{--angle:max(.015turn,calc(var(--arc,1) * 1turn));opacity:calc(var(--arc,1) * 100)}
 }
 .ni b{position:relative;font:700 10px/11px var(--mono);letter-spacing:-.05em;color:#fff}
 .ni .count{position:absolute;top:-2px;right:-9px;padding:1px 3px;border-radius:5px;background:var(--warn);color:#101621;
@@ -10799,9 +10803,18 @@ class Game {
       }
       try {
         let root;
+        const gear = this.programKey + ':gear';
         if (this.rangeMode && !this.range.field) root = this.range.ensureField().root;
         else if (this.signalMode && !this.signal.field) root = this.signal.ensureField().root;
-        else if (!this.fx.prints.mesh) {
+        else if ((this.signalMode || this.throwDrill) && !this.warmed.has(gear)) {
+          // No patrols are present in these lobbies. The canister uses the
+          // same world material as both rifles, and its light uses the same
+          // sprite program as their muzzle glow. Keep it off the live scene.
+          const sample = this.kit.flightMesh('frag');
+          this.grenades.attachBlink(sample);
+          this.renderer.compile(sample, this.camera, this.scene);
+          this.warmed.add(gear);
+        } else if (!this.fx.prints.mesh) {
           this.fx.prints.build();
           root = this.fx.prints.mesh;
         } else if (!this.kit.prepareNextWeapon() && !this.ui.showcase.prepareNext()) return;
@@ -10813,13 +10826,15 @@ class Game {
     else setTimeout(next, 32);
   }
 
+  get programKey() { return this.map.key + (Quality.resolve() === 'low' ? ':low' : ':lit'); }
+
   warmUp(submitted = false) {
     this.prepareLobby();
     // Submit programs together before the first draw asks the driver for
     // their status. The districts have different light counts. Medium and
     // high share their shader variants, while low swaps materials and lights.
     this.needsWarmUp = false;
-    const key = this.map.key + (Quality.resolve() === 'low' ? ':low' : ':lit');
+    const key = this.programKey;
     if (submitted) this.warmed.add(key);
     if (this.warmed.has(key)) return;
     try {

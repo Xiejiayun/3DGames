@@ -1079,9 +1079,7 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
   --ink:#80edff;
   display:grid;place-items:center;position:absolute;top:var(--inset);
   width:var(--diameter);height:var(--diameter);border-radius:50%;
-  background:radial-gradient(closest-side,#061422 calc(100% - 2.5px),transparent calc(100% - 2px)),
-    conic-gradient(var(--ink) var(--arc,1turn),#324751 0);
-  box-shadow:0 0 0 1px #04101b,0 2px 4px #030b14aa;
+  background:#061422;box-shadow:inset 0 0 0 2px #324751,0 0 0 1px #04101b;
   color:var(--ink);font:700 clamp(11px,1.7vmin,14px)/1 var(--mono);
 }
 #ally-1{left:var(--inset)}

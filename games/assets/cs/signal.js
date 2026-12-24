@@ -361,7 +361,8 @@ export class SignalMatch {
       const {slot,alive}=ally, dial=ui.$('ally-'+slot);
       const hp=displayedHealth(ally.hp), fraction=alive ? hp/ally.maxHp : 1-ally.respawn/SIGNAL.respawn;
       ui.text('allySlot'+slot,dial,alive?String(slot):signalSeconds(ally.respawn)+'s');
-      ui.style('allyArc'+slot,dial,'--arc',fraction.toFixed(2)+'turn');
+      ui.style('allyArc'+slot,dial,'--arc',fraction.toFixed(2));
+      ui.cls('allyFull'+slot,dial,'full',fraction>=1);
       ui.cls('allyLow'+slot,dial,'low',alive && hp<=35);
       ui.cls('allyDown'+slot,dial,'down',!alive);
       ui.cls('allyScout'+slot,dial,'scout',this.scout===ally);

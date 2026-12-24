@@ -131,6 +131,7 @@ export async function checkStreaming(page) {
   const lobby=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT, {mode}=g, {fallback}=g.input;
     const pending=[],idle=window.requestIdleCallback;
+    const gear=[],{renderer}=g,compile=renderer.compile;
     const check=(ok,label)=>{if(!ok) throw Error('Lobby preparation · '+label);};
     const flush=()=>{
       for(let i=0;i<12 && pending.length;i++) pending.shift()();
@@ -142,17 +143,33 @@ export async function checkStreaming(page) {
       const geometry=g.kit.cache['w:sniper'];
       check(geometry && g.kit.worldMesh('sniper').geometry===geometry,'cached weapon');
       window.requestIdleCallback=fn=>pending.push(fn);
+      renderer.compile=function(root,camera,target) {
+        if(root.payload?.material===g.kit.mat.world) gear.push({
+          lit:this.shadowMap.enabled,
+          detached:!root.parent && camera===g.camera && target===g.scene,
+          blink:root.payload.children.some(child=>child.material===g.grenades.blinkMat),
+        });
+        return compile.call(this,root,camera,target);
+      };
       g.input.fallback=true;
       g.setMode('range');g.setMode('signal');
       check(pending.length===1,'duplicate job');
       pending.shift()({didTimeout:false,timeRemaining:()=>1});
       check(!g.signal.field && pending.length===1 && g.preparing,'short idle slot');
       pending.shift()({didTimeout:true,timeRemaining:()=>0});
-      check(g.signal.field,'idle timeout');
+      check(g.signal.field && !gear.length,'idle timeout');
       flush();
       const field=g.signal.field;
       check(!field.root.visible && !g.signal.active && !g.range.field,'cancelled selection');
-      g.setMode('range');
+      check(gear.length===1 && !gear[0].lit && gear[0].blink && gear[0].detached &&
+        !g.grenades.list.length && !g.signal.allies.length,'detached equipment');
+      g.setMode('range');g.setDrill('throw');flush();
+      check(gear.length===1 && !g.range.field.root.visible,'shared throwable material');
+      g.setQuality('med');g.render();flush();
+      g.setQuality('high');g.render();flush();
+      g.setQuality('low');g.render();flush();
+      check(gear.length===2 && gear[1].lit && gear[1].detached && gear[1].blink,'shared lighting program');
+      g.setDrill('shoot');
       pending.shift()({didTimeout:false,timeRemaining:()=>1});
       g.start();
       const live=g.range.field,round=g.range.round;
@@ -168,6 +185,7 @@ export async function checkStreaming(page) {
       if(g.state==='paused') g.toMenu();
       g.setMode(mode);
       g.input.fallback=fallback;
+      renderer.compile=compile;
       window.requestIdleCallback=idle;
       flush();
     }

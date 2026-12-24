@@ -699,8 +699,16 @@ export async function checkSignal(page) {
           two.shield=0;two.damage(130,{by:g.enemies.list[1].name,weapon:'test'});
           g.ui.update(.02);
           const dial=g.ui.$('ally-1'),down=g.ui.$('ally-2');
-          check(dial.textContent==='1' && dial.classList.contains('low') && dial.style.getPropertyValue('--arc')==='0.35turn','low ally health');
+          check(dial.textContent==='1' && !dial.classList.contains('full') && dial.classList.contains('low') &&
+            dial.style.getPropertyValue('--arc')==='0.35','low ally health');
           check(down.textContent==='3s' && down.classList.contains('down'),'reinforcement missing');
+          const arc=getComputedStyle(dial,'::before');
+          check(arc.content!=='none' && (arc.clipPath.startsWith('polygon(') ||
+            arc.backgroundImage.includes('conic-gradient')),'ally progress ring');
+          check(!down.classList.contains('full') && down.style.getPropertyValue('--arc')==='0.00','respawn arc at zero');
+          one.hp=1;m.showHud(g.ui);
+          check(dial.style.getPropertyValue('--arc')==='0.01' && arc.opacity==='1','last hit point');
+          one.hp=34.8;m.showHud(g.ui);
           i.keyDown({code:'Tab',preventDefault(){}});press('KeyQ');g.ui.update(.016);
           const notes=[...document.querySelectorAll('#help-board .ally-note')];
           check(m.ahead && notes[0].textContent.includes(g.translate('board.here',{tag:'A'})) &&
@@ -712,10 +720,14 @@ export async function checkSignal(page) {
             m.squad.tick(two,1/30);
             if(n%30===0) {
               m.showHud(g.ui);
+              if(n!==90) check(down.style.getPropertyValue('--arc')===(n/90).toFixed(2),'respawn arc');
               check(down.textContent===(n===90?'2':(3-n/30)+'s') && two.alive===(n===90),'reinforcement timing');
             }
           }
-          check(!down.classList.contains('down') && down.style.getPropertyValue('--arc')==='1.00turn','ally dial after return');
+          check(!down.classList.contains('down') && down.classList.contains('full') &&
+            down.style.getPropertyValue('--arc')==='1.00','ally dial after return');
+          const full=getComputedStyle(down,'::before');
+          check(full.clipPath==='none' && full.backgroundImage==='none' && full.borderTopWidth==='2px','full ally rim');
           const spawn=signalSpawn(g.map,g.faction,0,2);
           check(m.scout===two && two.body.pos.distanceTo(spawn)<.01 && atBeacon(two.goal,m.next) &&
             down.classList.contains('scout'),'scout changed reinforcement point or forgot order');

@@ -1,4 +1,5 @@
 import { RANGE } from './range-rules.js';
+import { MatchRecords, recordTransaction } from './record-store.js';
 
 const scoresKey='midnight-port.range';
 const paceKey=key=>'midnight-port.range.pace.v1.'+key;
@@ -45,61 +46,54 @@ function matches(pace,score) {
   return total===score;
 }
 
-// Keep the original numeric scores readable by older builds. A pace is
-// optional and independent for every course, side, difficulty and drill.
-export class RangeRecords {
-  constructor(storage=()=>localStorage) {
-    this.storage=storage;
-    this.scores=Object.create(null);
-    this.paces=new Map();
-    this.refresh();
+const transaction=recordTransaction('range');
+
+function betterScore(prev,value) {
+  const points=typeof value==='number' ? value : value?.points;
+  if(!Number.isInteger(points) || points<=0 || points>limit*3 || (prev && points<prev.points)) return prev;
+  if(points===prev?.points && (prev.pace || !value?.pace)) return prev;
+  return {points,pace:matches(value?.pace,points)?value.pace:null};
+}
+
+// Older builds use one numeric table and separate per-course timelines.
+// The transaction always pairs the score with its own timeline.
+export class RangeRecords extends MatchRecords {
+  constructor(storage,edit=transaction) {
+    super(scoresKey,betterScore,storage,edit);
   }
 
-  read(key) {
-    try { return JSON.parse(this.storage().getItem(key)); }
-    catch { return null; }
-  }
-
-  write(key,value) {
-    try { this.storage().setItem(key,JSON.stringify(value)); }
-    catch { /* The in-memory record still works if storage is blocked or full. */ }
-  }
-
-  refresh() {
-    const saved=this.read(scoresKey);
-    if(!saved || typeof saved!=='object' || Array.isArray(saved)) return;
-    for(const [key,score] of Object.entries(saved)) {
-      if(Number.isInteger(score) && score<=limit*3 && score>(this.scores[key]||0))
-        this.scores[key]=score;
-    }
+  get scores() {
+    return Object.fromEntries(Object.entries(this.values).map(([slot,v])=>[slot,v.points]));
   }
 
   snapshot(key) {
     this.refresh();
-    const score=this.scores[key];
-    if(!score) return null;
-    const saved=this.read(paceKey(key));
-    if(matches(saved,score)) {
-      this.paces.set(key,saved);
-      return saved;
+    const best=this.values[key];
+    if(!best) return null;
+    if(!best.pace) {
+      const pace=this.read(paceKey(key));
+      if(matches(pace,best.points)) this.saved[key]=this.values[key]={points:best.points,pace};
     }
-    const pace=this.paces.get(key);
-    return matches(pace,score) ? pace : null;
+    return this.values[key].pace;
   }
 
   finish(key,round) {
-    if(round.remaining || round.attempt) return false;
-    // Another tab may have improved the record since this run started.
-    const pace=this.snapshot(key),best=this.scores[key]||0;
-    const score=round.points;
-    if(!score || score<best || (score===best && pace) || !matches(round.pace,score)) return false;
-    if(score>best) {
-      this.scores[key]=score;
-      this.write(scoresKey,this.scores);
+    if(round.remaining || round.attempt || !matches(round.pace,round.points)) return false;
+    this.snapshot(key);
+    const value={points:round.points,pace:round.pace};
+    this.submit(key,prev=>{
+      // Matching a legacy score establishes its first known timeline.
+      round.record=value.points>(prev?.points||0);
+      return betterScore(prev,value);
+    });
+    return round.record;
+  }
+
+  persist() {
+    for(const {slot} of this.pending) {
+      const pace=this.values[slot].pace;
+      if(pace) this.write(paceKey(slot),pace);
     }
-    // Matching a legacy score establishes its first known timeline.
-    this.paces.set(key,round.pace);
-    this.write(paceKey(key),round.pace);
-    return score>best;
+    this.write(this.key,this.scores);
   }
 }

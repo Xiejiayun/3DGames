@@ -18,7 +18,8 @@ export class ShootingRange {
 
   get key() { return (this.game.throwDrill?'throw/':'')+this.game.scoreKey; }
   get records() { return this.book.scores; }
-  get best() { return this.records[this.key]||0; }
+  get best() { return this.book.values[this.key]?.points||0; }
+  get record() { return !!this.round?.record && this.round.points===this.best; }
 
   get field() { return this.game.throwDrill ? this.rings : this.plates; }
   ensureField() {
@@ -34,7 +35,6 @@ export class ShootingRange {
     this.samples=[];
     this.selection={slot:'',shot:null};
     this.ensureField().reset(g.map.key,this.round);
-    this.record=false;
     this.noticeUntil=0;
   }
 
@@ -151,7 +151,7 @@ export class ShootingRange {
   }
 
   finish() {
-    this.record=this.book.finish(this.key,this.round);
+    this.book.finish(this.key,this.round);
   }
 
   plot(plot) {
@@ -237,7 +237,7 @@ export class ShootingRange {
     ui.$('st-cash').textContent=String(r.longest);
     ui.$('st-dmg').textContent=String(g.stats.shots);
     ui.$('end-note').textContent=tr('range.split',{outer:r.hits-r.bulls,bulls:r.bulls});
-    ui.$('end-next').textContent=tr(this.record?'range.record':'range.best',{points:this.best});
+    ui.showMatchRecord();
     renderSplits(ui.$('range-splits'),r,this.previous,tr,g.replay);
     ui.$('btn-next').textContent=tr('range.again');
   }

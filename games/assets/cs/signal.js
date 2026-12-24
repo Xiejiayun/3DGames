@@ -6,8 +6,8 @@ import { Squad, signalSpawn } from './squad.js';
 import { SignalBoard } from './signal-board.js';
 import { displayedHealth } from './vitals.js';
 import { coveredRoute, playerRoute, routeTurn, runTime } from './signal-rotation.js';
+import { SignalRecords } from './record-store.js';
 
-const storageKey = 'midnight-port.signal.v1';
 const forwardColor=new T.Color(TINT.planned).getHex();
 
 export class SignalMatch {
@@ -15,19 +15,12 @@ export class SignalMatch {
     this.game=game;
     this.squad=new Squad(this);
     this.allies=[];
-    this.records={};
-    try {
-      const v=JSON.parse(localStorage.getItem(storageKey));
-      if (v && typeof v==='object' && !Array.isArray(v)) this.records=v;
-    } catch {}
+    this.book=new SignalRecords();
     this.stop();
   }
 
   get recordKey() { return this.game.scoreKey; }
-  get best() {
-    const r=this.records[this.recordKey];
-    return r && [r.wins,r.seconds].every(n=>Number.isSafeInteger(n) && n>=0) ? r : {wins:0,seconds:0};
-  }
+  get best() { return this.book.values[this.recordKey] || {wins:0,seconds:0}; }
   get spawn() {
     const g=this.game;
     return signalSpawn(g.map,g.faction,this.round.leg);
@@ -307,12 +300,7 @@ export class SignalMatch {
   }
 
   finish() {
-    const {wins,seconds}=this.best;
-    this.records[this.recordKey]={
-      wins:wins+Number(this.round.winner==='home'),
-      seconds:Math.max(seconds,Math.floor(this.round.personal+1e-7)),
-    };
-    try { localStorage.setItem(storageKey,JSON.stringify(this.records)); } catch {}
+    this.book.finish(this.recordKey,this.round.winner==='home',this.round.personal);
   }
 
   plot(plot,pins,alternate=null) {

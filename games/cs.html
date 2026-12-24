@@ -2406,7 +2406,7 @@ const I18N = {
     'signal.touch': 'Tap the order under the radar to regroup or attack. Respawn in 3s.',
     'signal.rules': 'The beacon moves every {interval}s. Both teams inside pause scoring. Stand at the same height as the ring. Every {rewardEvery}s of personal control pays ${rewardCash}.',
     'signal.tie': 'Tied at the end? Hold for two uninterrupted seconds in overtime. After 15s it’s a draw.',
-    'signal.best': '{wins} wins · Best hold {seconds}s',
+    'signal.best': 'Wins {wins} · Best hold {seconds}s',
     'signal.hotkeys': '<b>{bindE}</b> Squad order · <b>Tab</b> Map · <b>{bindB}</b> Shop · <b>{bindG}</b> Frag · <b>{bindV}</b> Smoke',
     'signal.command': 'Regroup / attack beacon',
     'signal.follow': 'Squad regrouping on you',
@@ -2470,8 +2470,8 @@ const I18N = {
     'classic.5': 'Last Stand',
     'classic.meta': '5 missions + endless',
     'classic.brief': 'Clear all <b>{n}</b> hostiles. Gear carries into the next mission. Press <b>{bindB}</b> for supplies.',
-    'classic.best': 'Best mission {n} · {kills} eliminations',
-    'classic.kills': '{kills} eliminations total',
+    'classic.best': 'Best mission {n} · Eliminations {kills}',
+    'classic.kills': 'Total eliminations {kills}',
     'classic.first': 'First timed clear', 'classic.fastest': 'Mission best',
     'classic.record': 'New mission best', 'classic.tied': 'Matched mission best',
     'classic.faster': '{n} s faster', 'classic.behind': '{n} s behind',
@@ -9924,6 +9924,7 @@ class UIManager {
     const touch = g.input?.touch.enabled;
     this.siteStatus();
     const brief = this.$('mission-brief');
+    if(g.mode!=='classic') g[g.mode].book.open();
     if (g.rangeMode) return g.range.brief(this);
     if (g.rescueMode) {
       this.$('mission-meta').textContent = tr(g.story + '.meta', {n: map.missions[g.faction].targets.length});
@@ -10436,6 +10437,24 @@ class UIManager {
     delta.textContent=delta.hidden?'':tr(change<0?'classic.faster':'classic.behind',{n:(Math.abs(change)/10).toFixed(1)});
   }
 
+  // A second tab may have committed while the results were opening.
+  // Update only the record so replay markers and focus stay put.
+  showMatchRecord() {
+    const g=this.game;
+    if(g.rangeMode) {
+      this.$('end-next').textContent=tr(g.range.record?'range.record':'range.best',{points:g.range.best});
+    } else if(g.signalMode) {
+      this.$('end-next').textContent=tr('signal.best',g.signal.best);
+    } else if(g.rescueMode && g.state==='won' && g.rescue.result) {
+      const op=g.rescue, {result}=op, best=op.best||result;
+      const record=result.record && result.stars===best.stars && result.seconds===best.seconds;
+      this.$('end-progress').textContent=tr(g.story+'.checklist',{
+        pickup:result.manifest ? '✓' : '○', clock:result.timely ? '✓' : '○', time:formatTime(op.par),
+      })+'  ·  '+(record ? tr('rescue.record') :
+        tr('rescue.best',{stars:'★'.repeat(best.stars),time:formatTime(best.seconds)}));
+    }
+  }
+
   showEnd(win,refresh=false) {
     if(!refresh) this.showBoard(false);
     this.$('btn-review').hidden = this.game.replay.tape.duration < .5 || this.game.replay.tape.recording;
@@ -10470,7 +10489,7 @@ class UIManager {
       this.$('st-kills').textContent=String(s.kills);
       this.$('st-time').textContent=formatTime(Math.round(r.elapsed));
       this.$('end-note').textContent=tr('signal.stats',{seconds:Math.floor(r.personal+1e-7),deaths:match.deaths,cash:match.rewards*SIGNAL.rewardCash});
-      this.$('end-next').textContent=tr('signal.best',match.best);
+      this.showMatchRecord();
       this.$('btn-next').textContent=tr('signal.replay');
     } else if (g.rescueMode && win) {
       const op = g.rescue, result = op.result;
@@ -10479,10 +10498,7 @@ class UIManager {
       this.$('st-time').textContent = formatTime(result.seconds);
       this.$('medals').hidden = false;
       this.$('end-stars').textContent = '★'.repeat(result.stars) + '☆'.repeat(3-result.stars);
-      this.$('end-progress').textContent = tr(g.story + '.checklist', {
-        pickup:result.manifest ? '✓' : '○', clock:result.timely ? '✓' : '○', time:formatTime(op.par),
-      }) + '  ·  ' +
-        (result.record ? tr('rescue.record') : tr('rescue.best', {stars:'★'.repeat(op.best.stars),time:formatTime(op.best.seconds)}));
+      this.showMatchRecord();
       this.$('end-note').innerHTML = tr(finale ? g.story + '.bonus' : 'end.reward', {v: money(g.lastBonus)});
       this.$('end-next').textContent = finale
         ? tr(g.story + '.total', {n:g.completed, stars:g.medals.reduce((a,b) => a+b, 0)})
@@ -10897,6 +10913,20 @@ class Game {
     this.search = new ClassicSearch(this);
     this.signal = new SignalMatch(this);
     this.range = new ShootingRange(this,GK);
+    for(const mode of ['signal','rescue','range']) {
+      const {book}=this[mode];
+      book.onChange=()=>{
+        if(!this.ui || this.mode!==mode) return;
+        if(this.state==='menu') this.ui.refreshStart();
+        else if(!this.contextLost && (this.state==='won'||this.state==='dead')) this.ui.showMatchRecord();
+      };
+      window.addEventListener('storage',event=>{
+        if(event.key!==book.key) return;
+        book.refresh();
+        book.onChange();
+      });
+      window.addEventListener('pagehide',()=>{if(book.pending.length) book.flush();});
+    }
     this.fitting = new FittingRoom(this.assets.cast);
     this.fitting.choose(this.actorName);
     this.fitting.onChange = () => { this.dirty = true; };

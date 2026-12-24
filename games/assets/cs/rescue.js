@@ -5,6 +5,7 @@ import { CoverPose } from './cover-pose.js';
 import { ESCORT_SPEED, spaceTeam, stepAside } from './spacing.js';
 import { TacticalPlot, drawDistrict } from './tactical-map.js';
 import { CUSTOMS_RAMPS, usedRamp, onGallery, pastWestRamp, customsLanding, customsCost } from './customs.js';
+import { CampaignRecords } from './record-store.js';
 
 // Connect moving endpoints to the baked walk graph. A floor test is essential
 // here: a straight line can cross the gap between a terrace and a bridge.
@@ -506,20 +507,14 @@ export class Rescue {
     exit.add(lights);
     this.gates=[exit,exit.clone(true)];
     group.add(...this.gates);
-    this.path=[]; this.result=null; this.records={};
-    try {
-      const records=JSON.parse(localStorage.getItem('midnight-port.extractions.v2'));
-      if (records && typeof records==='object' && !Array.isArray(records)) this.records=records;
-    } catch {}
+    this.path=[]; this.result=null;
+    this.book=new CampaignRecords();
     this.reset(false);
   }
 
   get par() { return this.game.mission.seconds; }
   get recordKey() { return this.game.scoreKey; }
-  get best() {
-    const v=this.records[this.recordKey];
-    if([1,2,3].includes(v?.stars) && Number.isFinite(v.seconds) && v.seconds>0) return v;
-  }
+  get best() { return this.book.values[this.recordKey]; }
 
   reset(enabled,stage=null) {
     const {mission,map}=this.game;
@@ -832,13 +827,8 @@ export class Rescue {
     const g=this.game;
     const stars=1+Number(g.manifest.found)+Number(g.elapsed<=this.par);
     const seconds=Math.max(1,Math.ceil(g.elapsed));
-    const prev=this.best;
-    const record=!prev || stars>prev.stars || (stars===prev.stars && seconds<prev.seconds);
-    this.result={stars,seconds,record,manifest:g.manifest.found,timely:g.elapsed<=this.par};
-    if (record) {
-      this.records[this.recordKey]={stars,seconds};
-      try { localStorage.setItem('midnight-port.extractions.v2',JSON.stringify(this.records)); } catch {}
-    }
+    this.result={stars,seconds,manifest:g.manifest.found,timely:g.elapsed<=this.par};
+    this.book.finish(this.recordKey,this.result);
   }
 
   // Use the same transform for the minimap and the route sheet on Tab.

@@ -1,5 +1,45 @@
 import assert from 'node:assert/strict';
 
+// Two renderers share IndexedDB but neither can write to Web Storage.
+// Reloading an empty document also drops every in-memory copy.
+export async function checkSharedRecords(browser,origin) {
+  const context=await browser.newContext();
+  try {
+    await context.route('**/games/test-scores',route=>route.fulfill({contentType:'text/html',body:'<!doctype html>'}));
+    const pages=await Promise.all([context.newPage(),context.newPage()]);
+    await Promise.all(pages.map(page=>page.goto(origin+'/games/test-scores')));
+    const exercise=(page,id)=>page.evaluate(async id=>{
+      const {CampaignRecords,SignalRecords}=await import('./assets/cs/record-store.js');
+      const {RangeRecords}=await import('./assets/cs/range-pace.js');
+      const full=()=>{throw Error('quota');};
+      const s=new SignalRecords(full),c=new CampaignRecords(full),r=new RangeRecords(full);
+      const books=[s,c,r],key='pier/t/easy';
+      await Promise.all(books.map(book=>book.open()));
+      if(id===null) return [s.values[key],c.values[key],r.snapshot(key),r.snapshot('throw/'+key)];
+      s.finish(key,true,21+id);
+      s.finish(key,true,8);
+      c.finish(key,{stars:3,seconds:47-id});
+      r.finish(key,id ? {points:3,pace:[[1,3]]} : {points:4,pace:[[0,3],[4,4]]});
+      r.finish('throw/'+key,id ? {points:3,pace:[[7,3]]} : {points:1,pace:[[5,1]]});
+      // A slower clear may already have lost to the other tab at open.
+      // Only a submitted result will generate a commit notification.
+      const commits=books.filter(book=>book.queued).map(book=>new Promise(resolve=>{book.onChange=resolve;}));
+      let timer;
+      try {
+        await Promise.race([Promise.all(commits),new Promise((_,reject)=>{
+          timer=setTimeout(()=>reject(Error('Score transaction timeout')),10000);
+        })]);
+      } finally {clearTimeout(timer);}
+      return books.every(book=>!!book.transaction && !book.pending.length);
+    },id);
+    assert.deepEqual(await Promise.all(pages.map(exercise)),[true,true]);
+    await pages[0].reload();
+    const restored=await exercise(pages[0],null);
+    assert.deepEqual(restored,[{wins:4,seconds:22},{stars:3,seconds:46},[[0,3],[4,4]],[[7,3]]]);
+    return restored;
+  } finally { await context.close(); }
+}
+
 // Use an isolated storage slot so the scripted times never affect
 // achievements from the campaign, range or other browser checks.
 export async function checkClassicRecords(page) {

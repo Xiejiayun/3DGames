@@ -46,7 +46,11 @@ export async function checkStreaming(page) {
   // Finish the level directly to isolate asset transitions from random AI.
   const reward = await page.evaluate(()=>{
     const g=MIDNIGHT_PORT;
-    g.beginLevel(1,'new'); g.beginPlay(); g.endWin=true; g.finish();
+    // Keep the artificial finish out of both persistent score stores.
+    g.beginLevel(1,'new'); g.beginPlay(); g.endWin=true;
+    const book=g.rescue.book;
+    g.rescue.book=new book.constructor(()=>null,null);
+    try {g.finish();} finally {g.rescue.book=book;}
     return g.player.cash;
   });
   await page.waitForFunction(()=>!MIDNIGHT_PORT.loading.size);
@@ -61,9 +65,6 @@ export async function checkStreaming(page) {
     const g=MIDNIGHT_PORT;
     const result=[g.state,g.level,g.player.cash];
     g.toMenu();
-    // The artificial finish above should not affect the gameplay record check.
-    g.rescue.records={};
-    localStorage.removeItem('midnight-port.extractions.v2');
     return result;
   }),['won',1,reward]);
 
@@ -207,7 +208,10 @@ export async function checkStreaming(page) {
       // It must not replace the scene or take control of the Next button.
       g.beginLevel(1,'new'); g.beginPlay();
       for (let i=0;i<20;i++) g.advancePlay(.035);
-      g.endWin=true; g.finish();
+      g.endWin=true;
+      const book=g.rescue.book;
+      g.rescue.book=new book.constructor(()=>null,null);
+      try {g.finish();} finally {g.rescue.book=book;}
       const pending=g.preview, cash=g.player.cash;
       g.ui.showEnd(true,true);
       check(pending?.map===souk && g.preview===pending,'duplicate intermission job');
@@ -222,8 +226,6 @@ export async function checkStreaming(page) {
       g.toMenu();
       check(!g.preview && !souk.scene.parent,'left intermission job');
       jobs.shift().resolve();
-      g.rescue.records={};
-      localStorage.removeItem('midnight-port.extractions.v2');
 
       const first=g.setSite('souk');
       await frame();

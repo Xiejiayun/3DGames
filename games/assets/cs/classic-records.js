@@ -1,3 +1,5 @@
+import { recordTransaction } from './record-store.js';
+
 // Keep the original totals readable by existing installations. Clear
 // times are local to a map, faction, difficulty and mission number.
 export const CLASSIC_TOTALS='midnight-port.best';
@@ -12,35 +14,13 @@ export function clearClock(tenths) {
 
 const earlier=(a,b)=>a && b ? Math.min(a,b) : a || b;
 
-// A lock alone does not force another renderer to refresh its Web Storage
-// cache. An IndexedDB read-write transaction sees the last committed book.
-// Keep the small localStorage mirror for immediate lobby reads, migration
-// and browsers that disable IndexedDB.
-let opening;
-async function editBook(edit,write=true) {
-  opening??=new Promise((resolve,reject)=>{
-    const request=indexedDB.open('midnight-port.classic',1);
-    request.onupgradeneeded=()=>request.result.createObjectStore('records');
-    request.onerror=request.onblocked=()=>reject();
-    request.onsuccess=()=>{
-      const db=request.result;
-      db.onversionchange=()=>{db.close();opening=null;};
-      resolve(db);
-    };
-  });
-  const db=await opening;
-  await new Promise((resolve,reject)=>{
-    const tx=db.transaction('records',write?'readwrite':'readonly');
-    tx.oncomplete=resolve;
-    tx.onabort=()=>reject(tx.error);
-    const store=tx.objectStore('records'),read=store.get('classic');
-    read.onsuccess=()=>{
-      const last=read.result,book={level:count(last?.level),kills:count(last?.kills),
-        times:{...last?.times}};
-      edit(book);
-      if(write) store.put(book,'classic');
-    };
-  });
+const transaction=recordTransaction('classic');
+function editBook(edit,write=true) {
+  return transaction(last=>{
+    const book={level:count(last?.level),kills:count(last?.kills),times:{...last?.times}};
+    edit(book);
+    return book;
+  },write);
 }
 
 export class ClassicRecords {

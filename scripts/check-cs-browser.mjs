@@ -15,7 +15,7 @@ import { checkStreaming } from './check-cs-streaming.mjs';
 import { checkShopLoading, checkShopInspection } from './check-cs-shop.mjs';
 import { checkBoot } from './check-cs-boot.mjs';
 import { checkSignal, checkPlayerRoutes, checkSignalHazards, checkSignalCover, checkSignalLane } from './check-cs-signal.mjs';
-import { checkProgress, checkClassicRecords } from './check-cs-progress.mjs';
+import { checkProgress, checkClassicRecords, checkSharedRecords } from './check-cs-progress.mjs';
 import { checkGait, checkRampSteps, checkFlight } from './check-cs-gait.mjs';
 import { checkFalls, checkFallingView } from './check-cs-fall.mjs';
 import { checkCoverPose, checkLowRoof } from './check-cs-cover.mjs';
@@ -116,6 +116,7 @@ try {
   report.lowRoof = await checkLowRoof(page);
   report.search = await checkSearch(page);
   report.classicRecords = await checkClassicRecords(page);
+  report.sharedRecords = await checkSharedRecords(browser,assetServer.origin);
   report.combat = await checkCombat(page);
   report.triggers = await checkTriggerTiming(page);
   report.coverShots = await checkCoverShots(page);

@@ -9,6 +9,7 @@ import { advanceTimer, atBeacon, occupiesBeacon, signalSeconds, SIGNAL, SignalRo
 import { RANGE, rangeSpawn, RangeRound, ThrowRound } from '../games/assets/cs/range-rules.js';
 import { RangeRecords, scoreAt, rangeSplits } from '../games/assets/cs/range-pace.js';
 import { ClassicRecords, clearClock } from '../games/assets/cs/classic-records.js';
+import { SignalRecords, CampaignRecords } from '../games/assets/cs/record-store.js';
 import { shotGroup, pickShot, shotOffsets, aimTrail, closestAim } from '../games/assets/cs/range-report.js';
 import { landingLabel, landingPlot } from '../games/assets/cs/throw-report.js';
 import { flightProfile, closestFlightMark } from '../games/assets/cs/flight-profile.js';
@@ -362,6 +363,94 @@ test('classic times and totals survive a full Web Storage mirror',async()=>{
   assert.equal(b.kills,1);
   assert.equal(b.fastest(key,9),663);
   assert.deepEqual(access,[true,true,false]);
+});
+
+function isolatedScores() {
+  const values=new Map();
+  return ()=>({getItem:key=>values.get(key)??null,setItem:(key,v)=>values.set(key,v)});
+}
+
+test('simultaneous beacon wins and campaign clears merge by course and ranking',()=>{
+  const a=isolatedScores(),b=isolatedScores(),key='pier/ct/normal',other='summit/t/hard';
+  const queue=[];
+  const edit=fn=>{queue.push(fn);return Promise.resolve();};
+  const x=new SignalRecords(a,edit),y=new SignalRecords(b,edit);
+  x.finish(key,true,21.9);x.finish(key,true,39);x.finish(key,false,40);
+  y.finish(key,true,24);y.finish(other,true,52);
+  assert.equal(queue.length,2);
+  assert.deepEqual(x.values[key],{wins:2,seconds:40});
+  let ledger=queue.pop()();
+  // Refreshing while a commit waits must not apply a win twice.
+  x.refresh(ledger);x.refresh(ledger);
+  assert.deepEqual(x.values[key],{wins:3,seconds:40});
+  ledger=queue.pop()(ledger);
+  assert.deepEqual(ledger[key],{wins:3,seconds:40});
+  assert.deepEqual(new SignalRecords(a).values[other],{wins:1,seconds:52});
+  y.finish(key,true,2);
+  y.flush(ledger);
+  assert.equal(queue.pop()(ledger)[key].wins,4);
+  const p=new CampaignRecords(a,edit),q=new CampaignRecords(b,edit);
+  const first={stars:3,seconds:72},faster={stars:3,seconds:68};
+  p.finish(key,first);q.finish(key,faster);q.finish(other,{stars:2,seconds:35});
+  assert.ok(first.record && faster.record);
+  ledger=queue.pop()();
+  ledger=queue.pop()(ledger);
+  assert.ok(!first.record && faster.record);
+  assert.deepEqual(ledger[key],{stars:3,seconds:68});
+  const worse={stars:2,seconds:9};
+  p.finish(key,worse);
+  assert.equal(worse.record,false);
+  assert.deepEqual(new CampaignRecords(a).values[other],{stars:2,seconds:35});
+  assert.equal(queue.length,0);
+});
+
+test('practice commits points and a matching timeline together, preserving the opening comparison',()=>{
+  const a=isolatedScores(),b=isolatedScores(),queue=[],id='souk/t/easy';
+  const edit=fn=>{queue.push(fn);return Promise.resolve();};
+  const p=new RangeRecords(a,edit),q=new RangeRecords(b,edit);
+  const first={points:3,pace:[[1,3]]},second={points:6,pace:[[0,3],[3,6]]};
+  assert.equal(p.finish(id,first),true);
+  const prior=p.snapshot(id);
+  assert.equal(q.finish(id,second),true);
+  q.finish('throw/'+id,{points:1,pace:[[.4,1]]});
+  let ledger=queue.pop()();
+  ledger=queue.pop()(ledger);
+  assert.equal(first.record,false);
+  assert.deepEqual(prior,[[1,3]]);
+  assert.equal(ledger[id].points,6);
+  assert.deepEqual(ledger[id].pace,second.pace);
+  assert.deepEqual(new RangeRecords(a).snapshot(id),second.pace);
+  assert.deepEqual(p.snapshot('throw/'+id),[[.4,1]]);
+  assert.equal(p.finish(id,{points:6,pace:[[1,3],[3,6]]}),false);
+  assert.deepEqual(p.snapshot(id),second.pace);
+  assert.equal(queue.length,0);
+});
+
+test('mode records restore without Web Storage and ignore malformed legacy values',async()=>{
+  const storage=isolatedScores(),id='pier/ct/easy',blocked=()=>{throw Error('quota');};
+  storage().setItem('midnight-port.signal.v1',JSON.stringify({[id]:{wins:'1',seconds:6}}));
+  storage().setItem('midnight-port.extractions.v2',JSON.stringify({[id]:{stars:4,seconds:1}}));
+  assert.equal(new SignalRecords(storage).values[id],undefined);
+  assert.equal(new CampaignRecords(storage).values[id],undefined);
+  for(const [Records,finish,expected] of [
+    [SignalRecords,b=>b.finish(id,true,29.75),{wins:1,seconds:29}],
+    [CampaignRecords,b=>b.finish(id,{stars:3,seconds:91}),{stars:3,seconds:91}],
+    [RangeRecords,b=>b.finish(id,{points:3,pace:[[2,3]]}),{points:3,pace:[[2,3]]}]
+  ]) {
+    let cache;
+    const edit=async(fn,write=true)=>{const next=fn(cache);if(write)cache=next;};
+    finish(new Records(blocked,edit));
+    const book=new Records(blocked,edit);
+    await book.open();
+    assert.deepEqual(book.values[id],expected);
+    const offline=new Records(storage,async()=>{throw Error('denied');});
+    finish(offline);
+    await Promise.resolve();
+    assert.deepEqual(offline.values[id],expected);
+    const reloaded=new Records(storage);
+    if(Records===RangeRecords) assert.deepEqual(reloaded.snapshot(id),expected.pace);
+    else assert.deepEqual(reloaded.values[id],expected);
+  }
 });
 
 test('practice records preserve legacy bests and compare against a fixed snapshot across tabs',()=>{

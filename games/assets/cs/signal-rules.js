@@ -42,6 +42,24 @@ export function advanceTimer(left,dt) {
   return left-dt>EPS ? left-dt : 0;
 }
 
+export function reinforcementLeg(round,delay) {
+  const moving=round.leg+1<SIGNAL.legs && delay+EPS>=round.left;
+  return round.leg+Number(moving);
+}
+
+// Advance all six clocks before this step's first hit. A new death
+// gets the full delay. When a return and a rotation share a step,
+// ties go to the new station, but an earlier return stays at the old one.
+export function advanceLife(actor,clock,round,dt) {
+  if (actor.alive) {
+    actor.shield=advanceTimer(actor.shield,dt);
+    return;
+  }
+  const due=clock.respawn;
+  clock.respawn=advanceTimer(due,dt);
+  if (!clock.respawn) clock.returnLeg=reinforcementLeg(round,due);
+}
+
 export function signalSeconds(left) {
   return Math.max(0,Math.ceil(left-EPS));
 }

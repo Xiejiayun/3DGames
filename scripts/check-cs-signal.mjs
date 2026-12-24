@@ -346,7 +346,7 @@ export async function checkSignal(page) {
     const g = MIDNIGHT_PORT, m = g.signal, i = g.input, p = g.player;
     const { signalSpawn } = await import('./assets/cs/squad.js');
     const { route, lengthFrom } = await import('./assets/cs/rescue.js');
-    const { atBeacon } = await import('./assets/cs/signal-rules.js');
+    const { atBeacon, SIGNAL } = await import('./assets/cs/signal-rules.js');
     const original = {random:g.random,fallback:i.fallback,audio:g.sound.ready,init:g.sound.init};
     const check = (ok,msg) => {
       if (!ok) throw new Error([g.map.key,g.faction,m.round.leg,msg].join(' · '));
@@ -358,6 +358,45 @@ export async function checkSignal(page) {
     const originalCue=g.sound.beacon;
     const oldBest=JSON.stringify(g.best);
     let seed=305,reviews=0;
+    // Fire on the step of a lethal blast, then bring back both teams
+    // exactly at the A → B boundary. Neither the shot nor the old spawn
+    // should carry into the next life.
+    const returnAtRotation=()=>{
+      const random=g.random,dt=1/30;
+      g.random=new random.constructor(1157);
+      g.start();
+      p.health=2;p.armor=0;p.shield=1;
+      const pos=p.body.pos;
+      g.grenades.spawn('frag',pos.x,pos.y+.95,pos.z,0,0,0).fuse=dt;
+      i.firePressed=i.fire=true;
+      g.step(dt);i.firePressed=i.fire=false;
+      check(g.stats.shots===1 && !p.alive && m.respawn===SIGNAL.respawn,'lost shot or short return timer');
+      m.round.elapsed=SIGNAL.interval-SIGNAL.respawn;
+      for(const e of m.squad.actors) {
+        e.shield=0;
+        e.damage(999,{by:'test',weapon:'test'});
+      }
+      m.squad.sendAhead(m.allies[1]);
+      const players=[p,...m.squad.actors];
+      for(let j=0;j<89;j++) g.step(dt);
+      check(players.every(e=>!e.alive) && !m.round.leg,'early return');
+      g.step(dt);
+      check(m.round.leg===1 && !m.scout,'stale station order');
+      for(const e of players) {
+        const spawn=signalSpawn(g.map,e===p?g.faction:e.faction,1,e===p?0:e.slot);
+        check(e.alive && e.shield===SIGNAL.grace && e.body.pos.distanceTo(spawn)<.001,'wrong B reinforcement');
+      }
+      check(m.field.shields.every((mesh,j)=>mesh.visible &&
+        Math.abs(mesh.position.x-players[j+1].body.pos.x)<.001),'stale field shields');
+      const tape=g.replay.tape, frame=tape.at(tape.count-1);
+      check(frame.alive && frame.time===g.time && p.eye.distanceTo(g.sound.listener)<1e-5 &&
+        p.body.pos.distanceTo(p.avatar.rig.root.position)<1e-5,'stale return pose');
+      g.step(dt);
+      check(Math.abs(p.shield-(SIGNAL.grace-dt))<1e-6,'last shot cancelled new shield');
+      g.pause();g.toMenu();
+      g.random=random;
+    };
+
     // The opposing leader normally keeps the gun up. Give it a short,
     // open approach where staying at firing speed would lose overtime.
     const denyHold=()=>{
@@ -825,6 +864,7 @@ export async function checkSignal(page) {
           g.pause(); g.toMenu();
           check(!m.field.root.visible && !m.allies.length && actors.every(e=>!e.group.parent),'squad leaked into lobby');
           check(!m.radarLabels.size,'previous squad on radar');
+          returnAtRotation();
         }
       }
       check(pushing.has('home') && pushing.has('away'),'no advance between bursts');

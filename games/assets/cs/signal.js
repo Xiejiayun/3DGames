@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { lengthFrom, route } from './rescue.js';
-import { advanceTimer, atBeacon, occupiesBeacon, signalSeconds, SIGNAL, SIGNAL_ROUTES, SignalRound } from './signal-rules.js';
+import { advanceLife, atBeacon, occupiesBeacon, signalSeconds, SIGNAL, SIGNAL_ROUTES, SignalRound } from './signal-rules.js';
 import { SignalField, TINT, letter, plotSignal, signalClock, signalControl, showSignalPoints } from './signal-field.js';
 import { Squad, signalSpawn } from './squad.js';
 import { SignalBoard } from './signal-board.js';
@@ -48,7 +48,7 @@ export class SignalMatch {
     this.path=[]; this.respawn=0; this.follow=false; this.ahead=false;
     this.viaCover=false;this.pathStart=null;
     this.scout=null; this.reported=false;
-    this.deaths=0; this.shots=0; this.rewards=0;
+    this.deaths=0; this.stepping=false; this.rewards=0;
     this.notice=''; this.noticeT=0;
     this.heard='neutral'; this.cueAt=0; this.counted=0;
   }
@@ -243,18 +243,19 @@ export class SignalMatch {
     }
   }
 
+  beginStep(dt) {
+    this.stepping=true;
+    advanceLife(this.game.player,this,this.round,dt);
+    for (const e of this.squad.actors) advanceLife(e,e,this.round,dt);
+  }
+
   tick(dt) {
     const g=this.game, hero=g.player, r=this.round;
+    if (!this.stepping) this.beginStep(dt);
     this.noticeT-=dt;
-    if (!hero.alive) {
-      this.respawn=advanceTimer(this.respawn,dt);
-      if (this.respawn<=0) this.revive();
-    } else {
-      hero.shield=advanceTimer(hero.shield,dt);
-      if (g.stats.shots!==this.shots || g.weapons.throwT>=0 || g.weapons.slashT>=0) hero.shield=0;
-      this.shots=g.stats.shots;
-    }
+    if (!hero.alive && !this.respawn && this.returnLeg===r.leg) this.revive();
     this.squad.update(dt);
+    this.stepping=false;
     if(!this.reported && this.waiting) {
       this.reported=true;
       this.notice='signal.ready';
@@ -283,6 +284,10 @@ export class SignalMatch {
         this.ahead=false;this.viaCover=false;this.pathStart=null;
         this.field.place(this.point,r.leg);
         this.squad.changePoint();
+        // Returns that fell on the far side of this boundary use the
+        // new spawn, facing and orders together, including on the tape.
+        if (!hero.alive && !this.respawn) this.revive();
+        for (const e of this.squad.actors) if (!e.alive && !e.respawn) this.squad.respawn(e);
         this.guide();
         this.notice=r.overtime?'signal.overtime':'signal.moved';
         this.noticeT=2.35;

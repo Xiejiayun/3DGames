@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { decodeStudio, studioFile, studioSize } from '../games/assets/cs/studio-light.js';
 import { prepareOpening } from '../games/assets/cs/map-preview.js';
-import { advanceTimer, atBeacon, occupiesBeacon, signalSeconds, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
+import { advanceLife, advanceTimer, atBeacon, occupiesBeacon, reinforcementLeg, signalSeconds, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
 import { RANGE, rangeSpawn, spreadFootprint, RangeRound, ThrowRound } from '../games/assets/cs/range-rules.js';
 import { RangeRecords, scoreAt, rangeSplits } from '../games/assets/cs/range-pace.js';
 import { ClassicRecords, clearClock } from '../games/assets/cs/classic-records.js';
@@ -1221,6 +1221,32 @@ test('signal reinforcements and shield timers turn over on the displayed tick',(
   assert.equal(advanceTimer(2,3),0);
 });
 
+test('a return belongs to the station active when the timer expires, even within one step',()=>{
+  for(const hz of [25,30,60,120,144,240]) for(const leg of [0,1,2]) {
+    const dt=1/hz, r=new SignalRound();
+    r.leg=leg;r.elapsed=(leg+1)*SIGNAL.interval-dt*.6;
+    for(const [part,moved] of [[.3,false],[.6,true],[.8,true]]) {
+      const delay=dt*part, expected=Math.min(leg+Number(moved),2);
+      const hero={alive:false},match={respawn:delay},ally={alive:false,respawn:delay};
+      assert.equal(reinforcementLeg(r,delay),expected);
+      advanceLife(hero,match,r,dt);
+      advanceLife(ally,ally,r,dt);
+      assert.equal(match.returnLeg,expected);
+      assert.equal(ally.returnLeg,expected);
+      assert.equal(ally.respawn,0);
+      assert.equal(match.respawn,0);
+    }
+    const player={alive:true,shield:dt*2};
+    advanceLife(player,{},r,dt);
+    assert.ok(player.shield>0);
+    advanceLife(player,{},r,dt);
+    assert.equal(player.shield,0);
+  }
+  const overtime=new SignalRound();
+  overtime.leg=2;overtime.overtime=true;overtime.elapsed=134;
+  assert.equal(reinforcementLeg(overtime,SIGNAL.respawn),2);
+});
+
 test('a squad member must be able to contest the active beacon to show up on point',()=>{
   const pos={x:2,y:3,z:4}, point={...pos};
   const ally={body:{pos,onGround:true},alive:true,shield:0};
@@ -1931,6 +1957,34 @@ test('rotation estimates account for protection and wait for the real reinforcem
   guard.respawn=.5;
   assert.ok(Math.abs(eta-squad.estimate(guard)-1.5)<1e-6);
   match.next=null;
+  assert.equal(squad.estimate(guard),Infinity);
+});
+
+test('a scout returning as the beacon moves uses the new post and the regular approach pace',()=>{
+  const {game,match,squad,guard}=signalRange();
+  game.world.addBox(-60,-1,-60,60,0,60,{ground:true});
+  match.next=new Vector3(.8,0,-13);
+  guard.faction='ct';
+  guard.alive=false;guard.respawn=2;
+  squad.sendAhead(guard);
+  const goal=guard.goal.clone(),path=guard.path,pos=guard.body.pos.clone();
+  match.round.elapsed=37.99;
+  const old=squad.estimate(guard);
+  match.round.elapsed=38;
+  const eta=squad.estimate(guard);
+  assert.ok(old>eta+2);
+  assert.ok(eta>5.4 && eta<6.2);
+  assert.equal(match.scout,guard);
+  assert.equal(guard.path,path);
+  assert.deepEqual(guard.goal,goal);
+  assert.deepEqual(guard.body.pos,pos);
+  match.round.elapsed=39.75;
+  assert.equal(squad.estimate(guard),eta);
+  squad.sendAhead(null);
+  assert.equal(squad.estimate(guard),eta);
+  guard.respawn=3;
+  assert.ok(Math.abs(squad.estimate(guard)-eta-1)<1e-6);
+  game.world.walkableLink=()=>false;
   assert.equal(squad.estimate(guard),Infinity);
 });
 

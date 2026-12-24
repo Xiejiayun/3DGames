@@ -11748,14 +11748,18 @@ class Game {
       this.range.tick(elapsed,dt);
       if(this.state!=='playing') return;
     } else if (this.endT <= 0) this.elapsed += elapsed;
+    if (this.signalMode) this.signal.beginStep(dt);
     const shots = this.stats.shots;
     this.player.update(dt,dragX,dragY);
-    this.weapons.update(dt); this.grenades.update(dt);
+    this.weapons.update(dt);
+    const attacked=this.stats.shots!==shots || this.weapons.slashT>=0 || this.weapons.throwT>=0;
+    if (this.signalMode && attacked) this.player.shield=0;
+    this.grenades.update(dt);
     this.player.avatar.update(this.weapons.released ? 0 : dt);
     this.map.tick(dt);
     if (this.arrival > 0) {
       this.arrival = Math.min(this.arrival - dt, this.player.moving ? 1.25 : Infinity);
-      if (this.input.fire || this.weapons.slashT>=0 || this.weapons.throwT>=0 || this.stats.shots !== shots) this.arrival = 0;
+      if (this.input.fire || attacked) this.arrival = 0;
     }
     if (this.signalMode) this.signal.tick(dt);
     else if (!this.rangeMode && this.arrival <= 0) this.enemies.update(dt);

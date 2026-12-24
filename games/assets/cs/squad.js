@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { route, lengthFrom } from './rescue.js';
-import { advanceTimer, atBeacon, SIGNAL_ROUTES, SIGNAL } from './signal-rules.js';
+import { advanceLife, atBeacon, reinforcementLeg, SIGNAL_ROUTES, SIGNAL } from './signal-rules.js';
 import { inView, clearView, teammateBlocks } from './perception.js';
 import { Acoustics } from './acoustics.js';
 import { recoverActor } from './vitals.js';
@@ -11,6 +11,7 @@ import { tracerContact } from './replay-tracer.js';
 import { SCOUT_PACE, runTime, scoutRoute, stagingSpot } from './signal-rotation.js';
 
 const JOG=5.75, AIM_PACE=3.65, BURST_GAP=.12;
+const DASH_RANGE=21, DASH_RAMP=3;
 const angle = (x,z) => Math.atan2(-x,-z);
 const delta = (a,b) => Math.atan2(Math.sin(a-b),Math.cos(a-b));
 const clamp = T.MathUtils.clamp;
@@ -71,16 +72,16 @@ const sprintAligned=(e,dx,dz)=> -Math.sin(e.yaw)*dx-Math.cos(e.yaw)*dz>=.7*Math.
 function approachPace(e,match,cruise,dx,dz,gap) {
   const p=e.body.pos;
   if(!e.slot || !e.body.onGround || (match.scout!==e && match.round.owner===e.team) ||
-     gap<=.025 || p.distanceToSquared(e.goal)>=21**2) return cruise;
+     gap<=.025 || p.distanceToSquared(e.goal)>=DASH_RANGE**2) return cruise;
   const facing=(-Math.sin(e.yaw)*dx-Math.cos(e.yaw)*dz)/gap;
   if(facing<=.35) return cruise;
   const remaining=lengthFrom(p,e.path);
-  if(remaining>=21) return cruise;
+  if(remaining>=DASH_RANGE) return cruise;
   // Leave a full interval between rounds at shooting pace. This also
   // prevents a new acceleration on every shot in a three-round burst.
   const ready=e.sees ? Math.max(e.react,e.shotT,e.reloadT) : 1;
-  const dash=T.MathUtils.lerp(JOG,8,T.MathUtils.smoothstep(ready,BURST_GAP,BURST_GAP+.15));
-  const push=T.MathUtils.smoothstep(facing,.35,.7)*T.MathUtils.smoothstep(21-remaining,0,3);
+  const dash=T.MathUtils.lerp(JOG,SCOUT_PACE,T.MathUtils.smoothstep(ready,BURST_GAP,BURST_GAP+.15));
+  const push=T.MathUtils.smoothstep(facing,.35,.7)*T.MathUtils.smoothstep(DASH_RANGE-remaining,0,DASH_RAMP);
   return T.MathUtils.lerp(cruise,dash,push);
 }
 
@@ -155,14 +156,26 @@ export class Squad {
   estimate(actor) {
     const m=this.match;
     if(!m.next || (actor.alive && !actor.body.onGround)) return Infinity;
-    const assigned=actor===m.scout;
     const wait=actor.alive ? 0 : actor.respawn;
     const shield=actor.alive ? actor.shield : SIGNAL.grace;
-    const goal=assigned ? actor.goal : stagingSpot(m,actor,stationOffset(m,actor,m.next));
+    const leg=actor.alive ? m.round.leg : reinforcementLeg(m.round,wait);
     const body=actor.alive ? actor.body : {...actor.body,pos:new T.Vector3().copy(
-      signalSpawn(this.game.map,actor.faction,m.round.leg,actor.slot))};
-    const path=scoutRoute(m,{body,goal,path:assigned && actor.alive ? actor.path : []},wait);
-    return wait+Math.max(shield,runTime(body.pos,path,m.next));
+      signalSpawn(this.game.map,actor.faction,leg,actor.slot))};
+    const assigned=actor===m.scout;
+    const station=assigned && leg===m.round.leg ? actor.goal : stationOffset(m,actor,m.next);
+    // At activation the scout order ends. A later reinforcement runs
+    // from the new spawn straight to its post, without a staging detour.
+    const path=leg!==m.round.leg ? route(this.game.map,body.pos,station,body.radius)
+      : scoutRoute(m,{body,goal:assigned ? station : stagingSpot(m,actor,station),
+          path:assigned && actor.alive ? actor.path : []},wait);
+    const metres=runTime(body.pos,path,m.next,1);
+    if(!Number.isFinite(metres)) return Infinity;
+    // Sprint while the order lasts, jog on the long approach after
+    // activation and accelerate again over the last stretch.
+    const lead=Math.max(0,m.round.left-wait)*SCOUT_PACE;
+    const jog=Math.max(0,lengthFrom(body.pos,path)-lead-DASH_RANGE+DASH_RAMP/2);
+    const cruise=Math.min(metres,jog);
+    return wait+Math.max(shield,cruise/JOG+(metres-cruise)/SCOUT_PACE);
   }
 
   approach(e) {
@@ -628,13 +641,12 @@ export class Squad {
   }
 
   tick(e,dt,contest=false) {
+    if (!this.match.stepping) advanceLife(e,e,this.match.round,dt);
     if (!e.alive) {
       e.update(dt);
-      e.respawn=advanceTimer(e.respawn,dt);
-      if (e.respawn<=0) this.respawn(e);
+      if (!e.respawn && e.returnLeg===this.match.round.leg) this.respawn(e);
       return;
     }
-    e.shield=advanceTimer(e.shield,dt);
     e.hpShow-=dt;
     recoverActor(e,dt,6,10);
     e.flinch=Math.max(0,e.flinch-dt*1.35);

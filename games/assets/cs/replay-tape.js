@@ -250,6 +250,7 @@ export class ReplayTape extends ReplayTrack {
     this.hero=null;
     this.mission=null;
     this.lastLead=0;
+    this.interruption=null;
     this.nodes=[];
     this.grips=[];
     this.supports=[];
@@ -494,16 +495,18 @@ export class ReplayTape extends ReplayTrack {
     const lead=Math.sign(round.home-round.away);
     const reversal=lead && this.lastLead===-lead;
     if(lead) this.lastLead=lead;
-    let key;
+    const stop=round.interruption;
+    let key,held;
     if(previous) {
       if(final && round.winner && (round.overtime || Math.max(round.home,round.away)===SIGNAL.limit))
         key=round.winner==='draw' ? 'signal.draw' : lead>0 ? 'signal.win' : 'signal.loss';
       else if(round.overtime && !previous.overtime) key='signal.overtime';
       else if(round.leg!==previous.leg) key='review.beacon';
       else if(round.overtime) {
-        // Only a sustained hold matters. Ignore short entries and exits.
-        if(previous.owner!==round.owner && previous.tenths>=10)
-          key=previous.owner==='home'?'review.homeReset':'review.awayReset';
+        if(stop && stop!==this.interruption) {
+          key=stop.owner==='home'?'review.homeReset':'review.awayReset';
+          held=(stop.hundredths/100).toFixed(2);
+        }
       } else if(lead!==Math.sign(previous.home-previous.away)) {
         if(!lead) key=previous.home<previous.away?'review.homeTie':'review.awayTie';
         else if(reversal) key=lead>0?'review.homePass':'review.awayPass';
@@ -513,10 +516,11 @@ export class ReplayTape extends ReplayTrack {
     // A shot can replace the previous frame. Read it before recycling
     // that score object and keep the marked pose for the next jump.
     frame.score=round.snapshot(frame.score);
+    this.interruption=stop;
     frame.color=g.signal.field.glow.color.getHex();
     if(key) {
       frame.pinned=true;
-      this.event(g.time,'objective',{key,tag:BEACONS[round.leg]});
+      this.event(g.time,'objective',{key,tag:BEACONS[round.leg],held});
     }
   }
 
@@ -557,7 +561,11 @@ export class ReplayTape extends ReplayTrack {
       pin=true;
     }
     const prev=this.count ? this.at(this.count-1) : null;
-    if(g.signalMode) trackShield(this.activeShields,g.player,time);
+    if(g.signalMode) {
+      trackShield(this.activeShields,g.player,time);
+      const stop=g.signal.round.interruption;
+      if(stop && stop!==this.interruption) pin=true;
+    }
     // A chain reaction can light or shorten a fuse just before another
     // protected pose. Keep that first warning if the deadline moved up.
     if(prev && !pin) for(const d of g.map.drums) {

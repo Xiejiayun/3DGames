@@ -6,13 +6,13 @@ import { ESCORT_SPEED, spaceTeam, stepAside } from './spacing.js';
 import { TacticalPlot, drawDistrict } from './tactical-map.js';
 import { CUSTOMS_RAMPS, usedRamp, onGallery, pastWestRamp, customsLanding, customsCost } from './customs.js';
 import { CampaignRecords } from './record-store.js';
+import { entryAt, inZone as near } from './objective-zone.js';
 
 // Connect moving endpoints to the baked walk graph. A floor test is essential
 // here: a straight line can cross the gap between a terrace and a bridge.
 const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 const point = ([x,z,y=0]) => new T.Vector3(x,y,z);
-const gateRadius=4,floorBand=.85;
-const near = (a,b,r) => Math.abs(a.y-b.y)<floorBand && Math.hypot(a.x-b.x,a.z-b.z)<=r;
+const gateRadius=4;
 
 const useRadius=2.65,useSeconds=.68,clockEpsilon=1e-7;
 
@@ -39,28 +39,6 @@ export function lengthFrom(start,path) {
   return length;
 }
 
-// Intersect each walk segment with both the gate's circle and its floor
-// band. A path can enter and leave the circle before the next waypoint.
-function entryAt(a,b,gate,radius=gateRadius) {
-  const x=a.x-gate.x,y=a.y-gate.y,z=a.z-gate.z;
-  const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
-  const h=dx*dx+dz*dz,k=x*x+z*z-radius*radius;
-  let lo=0,hi=1;
-  if(h>1e-12) {
-    const dot=x*dx+z*dz,disc=dot*dot-h*k;
-    if(disc<0) return Infinity;
-    const root=Math.sqrt(disc);
-    lo=Math.max(0,(-dot-root)/h);
-    hi=Math.min(1,(-dot+root)/h);
-  } else if(k>0) return Infinity;
-  if(Math.abs(dy)>1e-9) {
-    const mid=-y/dy,reach=floorBand/Math.abs(dy);
-    if(hi<=mid-reach || lo>=mid+reach) return Infinity;
-    lo=Math.max(lo,mid-reach);
-  } else if(Math.abs(y)>=floorBand) return Infinity;
-  return lo<=hi ? lo : Infinity;
-}
-
 // The caller has already checked the end of the step. Only the part
 // after entering the volume and touching down can count as a hold.
 function timeInside(dt,from,to,centre,radius,landing=0) {
@@ -72,7 +50,7 @@ export function gateDistance(start,path,gate) {
   if(near(start,gate,gateRadius)) return 0;
   let total=0;
   for(const end of path) {
-    const f=entryAt(start,end,gate),span=distance(start,end);
+    const f=entryAt(start,end,gate,gateRadius),span=distance(start,end);
     // Zero is reserved for a guest already inside. A foot exactly at
     // the (open) height limit still has to take one step into the band.
     if(Number.isFinite(f)) return Math.max(1e-7,total+f*span);

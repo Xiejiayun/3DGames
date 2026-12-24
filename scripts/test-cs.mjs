@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { decodeStudio, studioFile, studioSize } from '../games/assets/cs/studio-light.js';
 import { prepareOpening } from '../games/assets/cs/map-preview.js';
-import { advanceLife, advanceTimer, atBeacon, occupiesBeacon, reinforcementLeg, signalSeconds, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
+import { advanceLife, advanceTimer, atBeacon, BeaconControl, occupiesBeacon, reinforcementLeg, signalSeconds, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
 import { RANGE, rangeSpawn, spreadFootprint, RangeRound, ThrowRound } from '../games/assets/cs/range-rules.js';
 import { RangeRecords, scoreAt, rangeSplits } from '../games/assets/cs/range-pace.js';
 import { ClassicRecords, clearClock } from '../games/assets/cs/classic-records.js';
@@ -6855,6 +6855,83 @@ test('signal capture is floor-aware and only one team can score', () => {
   assert.equal(game.away,3);
 });
 
+function controlStep() {
+  const player=(x,team)=>({
+    team,alive:true,shield:0,faction:team==='away'?'t':'ct',
+    body:{pos:new Vector3(x,0,0),onGround:true,landed:0},
+  });
+  const hero=player(0),ally=player(6,'home'),foe=player(6,'away');
+  const board=new SignalBoard(hero,[ally],[foe]),round=new SignalRound();
+  const control=new BeaconControl(hero,[ally],[foe]);
+  const score=(dt=.04,points=[new Vector3()])=>{
+    let steps=0;
+    for(let at=0;at<dt-1e-7 && !round.winner;) {
+      assert.ok(++steps<12);
+      at+=control.advance(round,board,points[round.leg],dt,at);
+    }
+  };
+  return {hero,ally,foe,round,score,control,held:a=>board.rows.get(a).held};
+}
+
+test('beacon control splits one frame at team handoffs, grazes and individual entry times',()=>{
+  const {hero,ally,foe,round,control,score,held}=controlStep();
+  const r=SIGNAL.radius;
+  // Hero holds from 0 to 30 ms, ally joins at 10 ms and a rival steps in
+  // at 20 ms. The overlapping defenders earn one team point per second.
+  hero.body.pos.x=r-.15;
+  ally.body.pos.x=-r-.05;
+  foe.body.pos.x=r+.1;
+  control.begin();
+  hero.body.pos.x+=.2;
+  ally.body.pos.x+=.2;
+  foe.body.pos.x-=.2;
+  score();
+  assert.equal(round.owner,'contested');
+  assert.ok(Math.abs(round.held.home-.02)<1e-9 && Math.abs(held(ally)-.01)<1e-9);
+  assert.ok(Math.abs(held(hero)-.02)<1e-9 && held(hero)===round.personal && !held(foe));
+  // A short chord can have both endpoints outside the circle.
+  const z=Math.sqrt(r*r-.05**2);
+  foe.body.pos.set(-.1,0,z);hero.body.pos.x=0;
+  control.begin();foe.body.pos.x=.1;
+  score();
+  assert.ok(Math.abs(round.held.home-.04)<1e-9 && Math.abs(held(ally)-.03)<1e-9);
+  assert.ok(Math.abs(held(hero)-.04)<1e-9 && held(hero)===round.personal && !held(foe));
+});
+
+test('last-second beacon defense only interrupts a hold before its deadline',()=>{
+  for(const overtime of [false,true]) for(const dt of [1/25,1/60,1/144,1/240]) for(const delta of [-.001,0,.001]) {
+    const {hero,foe,round,control,score,held}=controlStep(),due=dt/2;
+    round.leg=2;round.owner='home';round.elapsed=overtime?125:110;
+    round.overtime=overtime;
+    if(overtime) round.streak=SIGNAL.decider-due;
+    else round.held.home=SIGNAL.limit-due;
+    foe.body.pos.x=SIGNAL.radius+5*(due+delta);
+    control.begin();foe.body.pos.x-=5*dt;
+    score(dt,[null,null,new Vector3()]);
+    assert.equal(round.winner,delta<0?null:'home');
+    assert.equal(round.owner,delta<0?'contested':'home');
+    if(delta<0) assert.equal(round.streak,0);
+    assert.ok(Math.abs(held(hero)-Math.min(due,due+delta))<1e-9);
+  }
+});
+
+test('a new beacon counts from activation, floor contact and protection expiry, whichever comes last',()=>{
+  const {hero,ally,foe,round,control,score,held}=controlStep();
+  const points=[new Vector3(-20,0,0),new Vector3()];
+  round.elapsed=39.987;
+  hero.body.onGround=false;hero.body.pos.set(3,0,0);
+  ally.body.pos.x=0;ally.shield=.017;
+  foe.body.pos.y=2;
+  control.begin();
+  hero.body.pos.x=2.8;hero.body.onGround=true;hero.body.landed=4;hero.body.landAfter=.029;
+  ally.shield=0;foe.body.pos.x=0;
+  score(.04,points);
+  assert.equal(round.leg,1);
+  assert.ok(Math.abs(held(hero)-.011)<1e-9 && Math.abs(held(ally)-.023)<1e-9);
+  assert.ok(Math.abs(round.held.home-.023)<1e-9);
+  assert.ok(!held(foe) && !round.away);
+});
+
 test('the signal rotates at the exact boundary and stops scoring at victory', () => {
   const round = new SignalRound();
   assert.equal(round.advance(48,true,false,true),SIGNAL.interval);
@@ -7452,6 +7529,10 @@ test('map previews stop at the first supported height and measure horizontal run
   assert.equal(runTime(point,[],point),0);
   const above=new Vector3(0,5.6,2);
   assert.ok(Math.abs(runTime(above,[point],point)-(2-2*.85/1.6)/8)<.001);
+  const east=new Vector3(8,4,0),west=new Vector3(-8,4,0);
+  assert.ok(Math.abs(runTime(west,[east],point)-(8-SIGNAL.radius)/8)<1e-9);
+  const lower=new Vector3(-8,0,0);
+  assert.equal(runTime(lower,[new Vector3(8,0,0)],point),Infinity);
   assert.deepEqual(path,[b,point]);
 });
 
@@ -9865,16 +9946,33 @@ test('signal replay bookmarks preserve lead changes, held ties and same-slot sho
   record(.10,1,1);
   Object.assign(round,{owner:'away',streak:.95});
   record(.15,1,1);
-  Object.assign(round,{owner:'contested',streak:0});
+  round.occupy(true,true);
   record(.20,1,1);
   Object.assign(round,{owner:'away',streak:1.3});
   record(.25,1,1);
-  Object.assign(round,{owner:'neutral',streak:0});
+  round.occupy(false,false);
   record(.30,1,1);
   round.winner='draw';
   record(.31,1,1,false,true);
   assert.deepEqual(marks(),[[.05,'review.awayLead'],[.10,'signal.overtime'],
     [.30,'review.awayReset'],[.31,'signal.draw']]);
+  assert.equal(tape.events.find(e=>e.key==='review.awayReset').held,'1.30');
+
+  // The same team still holds the ring at both 20 Hz samples, but a
+  // defender crossed it after the first second and before the next frame.
+  tape.start(g);
+  Object.assign(round,{winner:null,owner:'home',streak:.995,elapsed:122,interruption:null});
+  record(0,1,1);
+  round.advance(.006,true,false,true);
+  round.advance(.002,true,true,true);
+  round.advance(.002,true,false,true);
+  record(.01,1,1);
+  record(.05,1,1);
+  record(.10,1,1,false,true);
+  assert.deepEqual(marks(),[[.01,'review.homeReset']]);
+  assert.equal(tape.events.find(e=>e.key==='review.homeReset').held,'1.00');
+  const reset=tape.sample(.01,[]).a;
+  assert.ok(reset.pinned && reset.time===.01 && reset.score.owner==='home' && !reset.score.tenths);
 });
 
 test('the strongest exchange survives repeated wraps without pinning the whole match',()=>{

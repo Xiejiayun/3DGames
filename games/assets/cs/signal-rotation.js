@@ -1,5 +1,6 @@
 import { lengthFrom, route } from './rescue.js';
-import { atBeacon } from './signal-rules.js';
+import { atBeacon, SIGNAL } from './signal-rules.js';
+import { entryAt } from './objective-zone.js';
 import { PLAYER_ACCEL } from './handling.js';
 
 export const SCOUT_PACE=8;
@@ -127,19 +128,8 @@ export function runTime(from,path,point,pace=SCOUT_PACE,velocity=null) {
       delay+=loss*Math.max(0,ramp*.5-(metres ? .4/pace : 0));
       vx=x;vz=z;
     }
-    if(atBeacon(to,point)) {
-      let lo=0,hi=1;
-      const p={};
-      for(let i=0;i<9;i++) {
-        const k=(lo+hi)*.5;
-        p.x=from.x+(to.x-from.x)*k;
-        p.y=from.y+(to.y-from.y)*k;
-        p.z=from.z+(to.z-from.z)*k;
-        if(atBeacon(p,point)) hi=k;
-        else lo=k;
-      }
-      return (metres+step*hi)/pace+delay;
-    }
+    const entry=entryAt(from,to,point,SIGNAL.radius);
+    if(Number.isFinite(entry)) return (metres+step*entry)/pace+delay;
     metres+=step;from=to;
   }
   return Infinity;

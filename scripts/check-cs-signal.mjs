@@ -434,6 +434,21 @@ export async function checkSignal(page) {
       check(!dial.hidden && !dial.classList.contains('protected') &&
         dial.getAttribute('aria-label')===g.translate('hud.recoverIn',{n:3}) &&
         dial.textContent===seconds,'shield remained on the recovery timer');
+      // Return to the mat halfway through a live simulation step. Only
+      // the remaining time belongs on the scoreboard and the roster.
+      const held=m.round.personal, row=m.board.rows.get(p), stood=row.held;
+      const touch=dt*.4;
+      pos.copy(m.point);pos.y+=4*touch+.5*g.world.gravity*touch*touch;
+      p.body.vel.set(0,-4,0);p.body.onGround=false;
+      g.step(dt);
+      check(p.body.onGround && Math.abs(p.body.landAfter-touch)<1e-6 &&
+        Math.abs(m.round.personal-held-(dt-touch))<1e-6 &&
+        Math.abs(row.held-stood-(dt-touch))<1e-6,'credited before landing');
+      // Cross the edge three quarters into the next step.
+      pos.copy(m.point);pos.x+=SIGNAL.radius+.09;
+      m.beginStep(dt);pos.x-=.12;m.tick(dt);
+      check(Math.abs(m.round.personal-held-(dt-touch+dt*.25))<1e-6 &&
+        Math.abs(row.held-stood-(dt-touch+dt*.25))<1e-6,'credited before entry');
       g.pause();g.toMenu();
       g.random=random;
     };

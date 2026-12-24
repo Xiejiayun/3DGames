@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { lengthFrom, route } from './rescue.js';
-import { advanceLife, atBeacon, occupiesBeacon, reinforcementLeg, signalSeconds, SIGNAL, SIGNAL_ROUTES, SignalRound } from './signal-rules.js';
+import { advanceLife, BeaconControl, atBeacon, occupiesBeacon, reinforcementLeg, signalSeconds, SIGNAL, SIGNAL_ROUTES, SignalRound } from './signal-rules.js';
 import { SignalField, TINT, letter, plotSignal, signalClock, signalControl, showSignalPoints } from './signal-field.js';
 import { Squad, signalSpawn } from './squad.js';
 import { SignalBoard } from './signal-board.js';
@@ -51,6 +51,7 @@ export class SignalMatch {
     this.squad.actors.length=0;
     this.squad.home=[];
     this.board=null;
+    this.control=null;
     this.radarLabels=new Map();
     this.round=new SignalRound();
     this.path=[]; this.respawn=0; this.follow=false; this.ahead=false;
@@ -71,6 +72,7 @@ export class SignalMatch {
     this.field.place(this.point,0);
     this.squad.deploy(create);
     this.board=new SignalBoard(g.player,this.allies,g.enemies.list);
+    this.control=new BeaconControl(g.player,this.allies,g.enemies.list);
     this.protect();
     this.guide();
     this.field.update(this);
@@ -254,6 +256,7 @@ export class SignalMatch {
 
   beginStep(dt) {
     this.stepping=true;
+    this.control.begin();
     advanceLife(this.game.player,this,this.round,dt);
     for (const e of this.squad.actors) advanceLife(e,e,this.round,dt);
   }
@@ -282,14 +285,9 @@ export class SignalMatch {
       if(this.path.length===1) this.viaCover=false;
     }
 
-    for (let left=dt;left>1e-7 && !r.winner;) {
-      const beacon=this.point;
-      const inside=e=>occupiesBeacon(e,beacon);
-      const leg=r.leg, overtime=r.overtime, personal=inside(hero);
-      const home=personal||this.allies.some(inside), away=g.enemies.list.some(inside);
-      const step=r.advance(left,home,away,personal);
-      if(home!==away) this.board.hold(home?'home':'away',step,inside);
-      left-=step;
+    for(let at=0;at<dt-1e-7 && !r.winner;) {
+      const leg=r.leg, overtime=r.overtime;
+      at+=this.control.advance(r,this.board,this.point,dt,at);
       if (leg!==r.leg || overtime!==r.overtime) {
         this.ahead=false;this.viaCover=false;this.pathStart=null;
         this.field.place(this.point,r.leg);
@@ -305,6 +303,12 @@ export class SignalMatch {
         // A return on this step already plays the same three notes.
         if (!returning) g.sound.pickup();
       }
+    }
+    // A foot reaching the edge on the final instant changes the HUD
+    // immediately, without awarding time before contact.
+    if(!r.winner) {
+      const inside=e=>occupiesBeacon(e,this.point);
+      r.occupy(inside(hero)||this.allies.some(inside),g.enemies.list.some(inside));
     }
     this.cues();
     if (this.scout && this.returnsNext(this.scout)) this.squad.sendAhead(null);

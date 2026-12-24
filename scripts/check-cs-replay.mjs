@@ -911,6 +911,7 @@ export async function checkSignalReplay(page) {
       check(flag.top>=hit.bottom && Math.abs(flag.left+1-hit.left)<.1,'displaced damage mark');
       seek(2399);marker(2400,'signal.overtime');
       r.jump(1);marker(2440,'review.homeReset');
+      check($('replay-event').textContent.includes('1.95'),'lost the duration of the interrupted hold');
       seek(799);marker(800,'review.beacon');
       check(sign.position.distanceTo(m.beacons[1])<.001 && $('replay-clock').textContent===live[800][1],'jump to B');
       r.switchTrack(false);

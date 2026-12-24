@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { caseSweep, placeCase, casePlane, edgeMotion, guardTurn, settleSeam } from './case-contact.js';
 
 const lifetime=5, gravity=9.81, step=1/120, capacity=32;
 const zAxis=new T.Vector3(0,0,1);
@@ -23,6 +24,9 @@ export class Cases {
     }));
     this.dir=new T.Vector3();
     this.normal=new T.Vector3();
+    this.previous=new T.Vector3();
+    this.before=new T.Quaternion();
+    this.axis=new T.Vector3();
     this.turn=new T.Quaternion();
     this.matrix=new T.Matrix4();
     this.tick=0;
@@ -63,6 +67,7 @@ export class Cases {
     const list=frame.brass??=[];
     list.length=0;
     frame.brassTick=this.tick;
+    frame.brassTime=this.tick+Math.max(0,this.remainder)/step;
     for(const c of this.pool) {
       if(c.age>=lifetime) continue;
       c.track??={keys:[segment(c,this.tick)],scale:c.scale.clone(),end:Infinity,port};
@@ -71,46 +76,79 @@ export class Cases {
     }
   }
 
-  advance(c,map,sound,tick) {
+  advance(c,map,sound,tick,lag) {
     if (c.rest) {
       if (c.rest.maxY===c.supportHeight) return;
       c.rest=null; // A fuel drum collapsed under the case.
       if(c.track) c.track.keys.push(segment(c,tick-1));
     }
-    const p=c.pos,v=c.velocity,d=this.dir, w=map.world;
-    const radius=c.scale.x;
+    const p=c.pos,v=c.velocity,d=this.dir,w=map.world;
+    const from=this.previous.copy(p),before=this.before.copy(c.spin);
     c.spin.multiply(this.turn.setFromAxisAngle(tumble,c.rate*step));
     v.y-=gravity*step*.5;
-    const length=v.length()*step;
-    d.copy(v).normalize();
-    const hit=w.raycast(p.x,p.y,p.z,d.x,d.y,d.z,length+1e-6);
+    p.addScaledVector(v,step);
     v.y-=gravity*step*.5;
-    if (hit<0) {
-      p.addScaledVector(d,length);
-      if (p.y<-3) c.age=lifetime;
+    let hit=caseSweep(w,from,p,before,c.spin,c.scale);
+    if(!hit) {
+      if(p.y<-3) c.age=lifetime;
       return;
     }
-    const {nx,ny,nz,col}=w.hit;
-    const n=this.normal.set(nx,ny,nz);
-    p.addScaledVector(d,hit).addScaledVector(n,radius+.0003);
-    const speed=-v.dot(n);
-    const mat=map.footMaterial({pos:p,groundCol:col});
-    const soft=mat==='snow'||mat==='wood';
-    if (c.audible && speed>.7 && c.chimes<2 && c.age-c.last>.08) {
-      sound.shell(c.heavy,p,mat,Math.min(1,speed*.29)*(c.chimes?.45:1));
-      c.chimes++; c.last=c.age;
+    const planes=[];
+    let support;
+    for(let i=0;hit && i<6;i++) {
+      const {nx,ny,nz,col}=hit;
+      const n=this.normal.set(nx,ny,nz);
+      const speed=Math.max(0,-v.dot(n));
+      // A grazing side contact must still let gravity slide the case down.
+      if(!i && (ny || speed>.2)) p.lerpVectors(from,p,hit.time);
+      const mat=map.footMaterial({pos:p,groundCol:col});
+      const soft=mat==='snow'||mat==='wood';
+      if(c.audible && speed>.7 && c.chimes<2 && c.age-c.last>.08) {
+        sound.shell(c.heavy,p,mat,Math.min(1,speed*.29)*(c.chimes?.45:1),undefined,lag);
+        c.chimes++;c.last=c.age;
+      }
+      v.addScaledVector(n,1.45*speed).multiplyScalar(soft?.39:.66);
+      c.rate*=.55;
+      const settle=ny>.56 && (speed<.85 || soft || c.rate<2);
+      const seam=settle && support && settleSeam(p,c.spin,c.scale,support.plane,hit);
+      const edge=settle && !seam && edgeMotion(d,p,col,w,c.spin,c.scale);
+      if(edge) c.rest=null;
+      if(seam) {
+        c.rest=col.kind===1 ? support.col : col;
+        c.supportHeight=c.rest.maxY;
+        v.set(0,0,0);
+      } else if(edge==='slot') {
+        // In a very tight channel keep the downward component without
+        // kicking the case from one side of the gap to the other.
+        v.addScaledVector(d,-v.dot(d));
+        v.y=Math.min(0,v.y);
+        c.rate=0;
+      } else if(edge) {
+        // Leave enough tangential speed to roll over a narrow metal lip.
+        const slip=Math.max(0,.32-v.dot(d));
+        v.addScaledVector(d,slip);
+        v.y=Math.max(v.y,.115);
+        p.addScaledVector(d,step*slip*.5);
+      } else if(settle) {
+        d.copy(zAxis).applyQuaternion(c.spin).projectOnPlane(n);
+        if(d.lengthSq()<1e-6) d.set(1,0,0).projectOnPlane(n);
+        // Only tip the case down onto its support. Rebuilding this
+        // orientation from scratch adds an arbitrary twist in slow motion.
+        const longAxis=this.axis.copy(zAxis).applyQuaternion(c.spin);
+        c.spin.premultiply(this.turn.setFromUnitVectors(longAxis,d.normalize()));
+        c.rest=col;c.supportHeight=col.maxY;
+        v.set(0,0,0);
+      }
+      const plane=casePlane(hit,planes,c.scale);
+      if(!seam) placeCase(p,c.spin,c.scale,plane,c.rest===col);
+      if(ny>.56) support={col,plane};
+      planes.push(plane);
+      hit=caseSweep(w,from,p,before,c.spin,c.scale,c.rest ? 0 : undefined);
     }
-    v.addScaledVector(n,1.45*speed).multiplyScalar(soft?.39:.66);
-    c.rate*=.55;
-    if (ny>.56 && (speed<.85 || soft || c.rate<2)) {
-      // Lay the long axis along the supporting face, including on a ramp.
-      d.copy(zAxis).applyQuaternion(c.spin).projectOnPlane(n);
-      if (d.lengthSq()<1e-6) d.set(1,0,0).projectOnPlane(n);
-      c.spin.setFromUnitVectors(zAxis,d.normalize());
-      c.rest=col; c.supportHeight=col.maxY;
-      v.set(0,0,0);
+    if(c.track) {
+      if(c.rest || planes.length>1 || c.rate<2) guardTurn(w,from,p,before,c.spin,c.scale,planes);
+      c.track.keys.push({...segment(c,tick),planes});
     }
-    if(c.track) c.track.keys.push(segment(c,tick));
   }
 
   update(dt,map,sound,still) {
@@ -128,7 +166,9 @@ export class Cases {
       for (let i=start;i<ticks && c.age<lifetime;i++) {
         c.age+=step;
         const tick=this.tick+i+1;
-        this.advance(c,map,sound,tick);
+        // A slow display frame may contain several contact ticks.
+        const lag=Math.max(0,(ticks-i-1)*step+this.remainder);
+        this.advance(c,map,sound,tick,lag);
         if(c.track && c.age>=lifetime) c.track.end=tick;
       }
       if (still || c.age>=lifetime) continue;
@@ -171,17 +211,18 @@ function worldLaunch(path,world) {
     velocity.y+=gravity*duration*.5;
     if(velocity.distanceTo(first.velocity)>3) return first;
   }
-  const result={}, arc={...first,pos:port,velocity};
-  const at=new T.Vector3(), prev=port.clone();
-  if(world.sphereContact(port.x,port.y,port.z,path.scale.x,result)) return first;
-  // Parameterise each segment over [0,1]. lineClear's endpoint margin
-  // is longer than a typical case step. Keep the live hit record untouched.
-  const blocked=(a,b)=>world.raycast(a.x,a.y,a.z,b.x-a.x,b.y-a.y,b.z-a.z,1,null,result)>=0;
-  if(blocked(first.pos,port)) return first;
+  // Check the full turning rim on the corrected arc, including at the
+  // shoulder port itself. Do not replace the gameplay world's hit record.
+  const arc={...first,pos:port,velocity};
+  const at=new T.Vector3(),prev=port.clone();
+  const spin=new T.Quaternion(),before=first.spin.clone(),turn=new T.Quaternion();
+  if(caseSweep(world,first.pos,port,before,before,path.scale,0)) return first;
   for(let n=1;n<=ticks;n++) {
     flight(at,arc,n*step);
-    if(blocked(prev,at)) return first;
-    prev.copy(at);
+    if(hit && n===ticks) spin.copy(hit.spin);
+    else spin.copy(first.spin).multiply(turn.setFromAxisAngle(tumble,first.rate*n*step));
+    if(caseSweep(world,prev,at,before,spin,path.scale,0)) return first;
+    prev.copy(at);before.copy(spin);
   }
   return arc;
 }
@@ -201,23 +242,31 @@ export class CaseReplay {
     this.launches=new WeakMap();
   }
 
-  seek({a,b,t},still,world=null) {
+  seek({a,b,t,fraction=t},still,world=null) {
     const {mesh,pos,spin,turn,matrix}=this;
     mesh.count=0;
     mesh.visible=false;
     if(still || !a.brass?.length) return;
-    const tick=T.MathUtils.lerp(a.brassTick,b.brassTick,t);
+    const clock=T.MathUtils.lerp(a.brassTime,b.brassTime,fraction);
     for(const path of a.brass) {
-      if(tick>=path.end) continue;
+      if(clock>=path.end) continue;
       const {keys}=path;
       let i=keys.length-1;
-      while(i>0 && keys[i].tick>tick) i--;
+      while(i>0 && keys[i].tick>clock+1e-7) i--;
       let k=keys[i];
       const next=keys[i+1];
+      // Live snapshots show whole ticks, while the chime plays on the
+      // precise contact between them. Interpolate up to each bounce and
+      // away from it separately, retaining the original sampled poses.
+      const from=k.tick>a.brassTick ? k.tick : a.brassTime;
+      const to=next && next.tick<=b.brassTick ? next.tick : b.brassTime;
+      const lo=Math.max(a.brassTick,k.tick),hi=Math.min(b.brassTick,next?.tick??Infinity);
+      const tick=to>from ? T.MathUtils.lerp(lo,hi,T.MathUtils.clamp((clock-from)/(to-from),0,1)) : lo;
       if(world && i===0 && path.port) {
         let entry=this.launches.get(path);
-        if(!entry || entry.drums!==a.drums) {
-          entry={drums:a.drums,key:worldLaunch(path,world)};
+        const end=keys[1]?.tick??path.last;
+        if(!entry || entry.drums!==a.drums || entry.end!==end) {
+          entry={drums:a.drums,end,key:worldLaunch(path,world)};
           this.launches.set(path,entry);
         }
         k=entry.key;
@@ -233,6 +282,7 @@ export class CaseReplay {
         const blend=tick-next.tick+1;
         pos.lerp(next.pos,blend);
         spin.slerp(next.spin,blend);
+        if(next.planes) for(const plane of next.planes) placeCase(pos,spin,path.scale,plane);
       }
       mesh.setMatrixAt(mesh.count++,matrix.compose(pos,spin,path.scale));
     }

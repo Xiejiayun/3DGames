@@ -3140,6 +3140,149 @@ test('shoulder-view brass leaves the world weapon only if it can reach the origi
   assert.deepEqual({...world.contact},oldContact);
 });
 
+test('both ends of spinning brass clear a sheet and a step on each live and replay tick',()=>{
+  const matrix=new Matrix4(),pt=new Vector3();
+  for(const [weapon,length] of [['pistol',.019],['ar',.041],['sniper',.051]]) {
+    for(const ledge of [false,true]) {
+      const {world,cases,map,sound}=caseRange();
+      const floor=world.addBox(-4,-1,-4,4,0,4,{mat:'concrete',ground:true});
+      world.addBox(.2,0,-2,ledge?1:.204,ledge ? .9 : 3,2,{mat:'metal'});
+      const orientation=new Quaternion().setFromUnitVectors(new Vector3(0,0,1),new Vector3(1,0,0));
+      const c=cases.eject(new Vector3(ledge ? .196 : 0,1.2,0),orientation,new Vector3(),weapon,true,0);
+      c.velocity.set(ledge?0:9,0,0);c.rate=ledge?0:29;
+      const copy=new CaseReplay(new Scene(),cases.mesh);
+      const verify=mesh=>{
+        mesh.getMatrixAt(0,matrix);
+        const pos=mesh.geometry.attributes.position;
+        for(let i=0;i<pos.count;i++) {
+          pt.fromBufferAttribute(pos,i).applyMatrix4(matrix);
+          assert.ok(pt.y>-.00001 && (pt.x<=.20001 || (ledge && pt.y>=.89999)),
+            'a rim entered the panel or the floor');
+        }
+      };
+      const frames=[];
+      for(let tick=0;tick<=240;tick++) {
+        cases.update(tick?1/120:0,map,sound,false);
+        verify(cases.mesh);
+        const f={};cases.capture(f);frames.push(f);
+        if(c.rest) break;
+      }
+      assert.equal(c.rest,floor,'a projecting end alone cannot support the centre');
+      assert.ok(c.pos.x<.2-length/2);
+      for(let i=frames.length-2;i>=0;i--) for(const t of [.75,.5,.25]) {
+        copy.seek({a:frames[i],b:frames[i+1],t},false);
+        verify(copy.mesh);
+      }
+    }
+  }
+});
+
+test('a long casing tips into the pier slot and slides down without rattling in place',()=>{
+  for(const width of [.05,.041,.025,.015,.011,.008]) {
+    const {world,cases,map,sound}=caseRange();
+    const floor=world.addBox(-4,-1,-4,4,0,4,{mat:'metal'});
+    world.addBox(-4,0,-1,4,7,0,{mat:'metal'});
+    const ledge=world.addBox(-4,0,width,4,2.6,1,{mat:'metal'});
+    const long=width>=.015;
+    const c=cases.eject(new Vector3(0,3,Math.max(.008,width*.5)),new Quaternion(),new Vector3(),
+      long?'sniper':'pistol',true,0);
+    c.spin.setFromAxisAngle(new Vector3(1,0,0),Math.PI*.5);
+    c.rate=0;c.velocity.set(0,-2,0);
+    const frame={};cases.capture(frame);
+    for(let i=0;i<400 && !c.rest;i++) cases.update(1/120,map,sound,false);
+    assert.equal(c.rest,width===.008?ledge:floor,'slot '+width);
+    assert.ok(frame.brass[0].keys.length<24);
+    const matrix=new Matrix4();
+    cases.mesh.getMatrixAt(0,matrix);
+    const pos=cases.mesh.geometry.attributes.position,v=new Vector3();
+    for(let j=0;j<pos.count;j++) {
+      v.fromBufferAttribute(pos,j).applyMatrix4(matrix);
+      assert.ok(v.z>=0 && (v.y>=2.6 || v.z<width),'a rim protruded into the wall');
+    }
+  }
+});
+
+test('brass settles along the seam between the apron and a station ramp',()=>{
+  for(const axis of [0,2]) for(const sign of [-1,1]) {
+    const {world,cases,map,sound}=caseRange();
+    const slab=world.addBox(-20,-1,-20,20,0,20,{mat:'concrete'});
+    const slope=world.addRamp(axis===0 && sign>0?0:-14,axis===2 && sign>0?0:-14,
+      axis===0 && sign<0?0:14,axis===2 && sign<0?0:14,0,0,4.5,axis,sign,{mat:'metal'});
+    const long=new Vector3().setComponent(axis,sign);
+    const c=cases.eject(new Vector3(0,.04,0).setComponent(axis,.002*sign),
+      new Quaternion().setFromUnitVectors(new Vector3(0,0,1),long),new Vector3(),'sniper',false);
+    c.velocity.set(0,-1,0);c.rate=0;
+    const replay=new CaseReplay(new Scene(),cases.mesh);
+    let prev={};cases.capture(prev);
+    const v=new Vector3(),matrix=new Matrix4(),pos=cases.mesh.geometry.attributes.position;
+    for(let i=0;i<20 && !c.rest;i++) {
+      cases.update(1/120,map,sound,false);
+      const frame={};cases.capture(frame);
+      for(const t of [.2,.4,.6,.8,1]) {
+        replay.seek({a:prev,b:frame,t},false);
+        replay.mesh.getMatrixAt(0,matrix);
+        for(let j=0;j<pos.count;j++) {
+          v.fromBufferAttribute(pos,j).applyMatrix4(matrix);
+          assert.ok(v.y>=world.hAt(slope,v.x,v.z)-.00001);
+        }
+      }
+      prev=frame;
+    }
+    assert.equal(c.rest,slab);
+    const settled=new Vector3(0,0,1).applyQuaternion(c.spin);
+    assert.ok(Math.abs(settled.y)<1e-6 && Math.abs(settled.dot(long))<1e-6);
+  }
+});
+
+test('a shell rings on its collision tick, even between two slow display frames',()=>{
+  for(const hz of [20,25,30,50,60,90,144,240]) {
+    const {world,cases,map,emit}=caseRange();
+    world.addBox(-10,-1,-10,10,0,10,{mat:'concrete'});
+    world.addBox(.5,0,-3,.504,3,3,{mat:'metal'});
+    const c=emit(0,1.5,0);
+    c.velocity.set(4,1,0);c.rate=19;
+    const frames=[{time:0}],copy=new CaseReplay(new Scene(),cases.mesh);
+    cases.capture(frames[0]);
+    let time=0;
+    const times=[],sound={shell:(_h,_p,mat,_k,_f,lag)=>times.push([time-lag,mat])};
+    for(let i=1;i<=hz*2;i++) {
+      time=i/hz;cases.update(1/hz,map,sound,false);
+      if(time-frames.at(-1).time>=.045) {
+        const sample={time,pos:c.pos.clone()};
+        cases.capture(sample);frames.push(sample);
+      }
+    }
+    const check=(a,b,t,pos)=>{
+      copy.seek({a,b,t},false);
+      const actual=new Vector3().fromArray(copy.mesh.instanceMatrix.array,12);
+      assert.ok(actual.distanceTo(pos)<1e-6,'shell position at '+hz+' Hz');
+    };
+    assert.deepEqual(times.map(row=>row[1]),['metal','concrete']);
+    for(let i=0;i<times.length;i++) {
+      const hit=frames[0].brass[0].keys[i+1],at=times[i][0];
+      assert.ok(Math.abs(at-hit.tick/120)<1e-7);
+      const j=frames.findIndex(f=>f.time>=at),a=frames[j-1],b=frames[j];
+      check(a,b,(at-a.time)/(b.time-a.time),hit.pos);
+    }
+    for(let j=frames.length-1;j>0;j--) check(frames[j-1],frames[j],1,frames[j].pos);
+  }
+});
+
+test('a follow-view port rejects a collision at the rim even with a clear central path',()=>{
+  const {world,cases,map,sound,emit}=caseRange();
+  world.addBox(-3,-1,-3,3,0,3,{mat:'wood'});
+  world.addBox(.225,1,-.4,.23,2,.4,{mat:'metal'});
+  const c=emit(0,1.5,0);c.rate=0;
+  c.spin.setFromUnitVectors(new Vector3(0,0,1),new Vector3(1,0,0));
+  c.velocity.set(0,.2,1);
+  const port=new Vector3(.21,1.5,0),a={drums:0},b={drums:0};
+  cases.capture(a,port);
+  cases.update(1,map,sound,false);cases.capture(b);
+  const replay=new CaseReplay(new Scene(),cases.mesh);
+  replay.seek({a,b,t:0},false,world);
+  assert.equal(replay.mesh.instanceMatrix.array[12],0);
+});
+
 test('case replay follows every physics tick through contacts, rest and a collapsed support',()=>{
   const {world,cases,map,sound,emit}=caseRange();
   world.addBox(-6,-1,-6,6,0,6,{mat:'wood'});

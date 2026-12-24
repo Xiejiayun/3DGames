@@ -6,7 +6,7 @@ import { ThrowTrack, flightSeconds } from './replay-flight.js';
 import { DamageCues } from './damage-cues.js';
 import { BlastIndicators } from './blast-warnings.js';
 import { TINT, pointProgress, showSignalPoints, signalClock, signalControl } from './signal-field.js';
-import { allyVitals, bookmark } from './replay-team.js';
+import { signalVitals, bookmark } from './replay-team.js';
 import { nearestObserver, observerSlot } from './replay-patrol.js';
 import { groupEvents, nextEvent, hitDetails, bindMarkerTaps, closestMarker } from './replay-moments.js';
 import { recordedShots, nearestShot, shotLabel, shotDetails, markShot } from './replay-shots.js';
@@ -661,11 +661,11 @@ export class RoundReplay {
     steps.drawReview(this.stepDial,active ? steps.review(this.track.footsteps,time,a.life,
       this.stepDial.width/2,this.world.view.rotation.y) : [],tr);
     const range=recent?.range!=null && recent.kind!=='notice' ? ' · '+recent.range+' m' : '';
-    let text='';
+    let text='',vitals='';
     if(g.rangeMode) {
       // Score the exact shot even if its bookmark falls between poses.
       const points=recent && recent.time>a.time ? recent.points : a.rangePoints;
-      $('replay-vitals').textContent=tr('range.score',{points});
+      vitals=tr('range.score',{points});
       if(g.throwDrill) {
         if(recent && (!shot || shot.flight.shot===recent.shot)) {
           const s=g.range.samples[recent.shot];
@@ -689,12 +689,12 @@ export class RoundReplay {
         if(!flag) text+=range+(recent.through?' · '+tr('review.through'):'');
       }
       if(ally) {
-        $('replay-vitals').textContent=allyVitals(ally,time-a.time,wound,tr);
+        vitals=signalVitals(ally,time-a.time,wound?.hp,tr);
         if(!text && ally.order && ally.hp) text=tr(ally.staged?'review.staged':'review.dispatch',{tag:ally.order});
         if(!text && ally.here) text=tr('board.here',{tag:ally.here});
       } else {
         const prefix=(this.rival || shot) && follow ? tr('you')+' · ' : '';
-        $('replay-vitals').textContent=prefix+(hp??a.hp)+' HP';
+        vitals=prefix+(a.score ? signalVitals(a,time-a.time,hp,tr) : (hp??a.hp)+' HP');
       }
       if(follow || !a.alive || (hp??a.hp)<=0) this.blasts.clear();
       else this.blasts.review(this.world);
@@ -709,6 +709,8 @@ export class RoundReplay {
       }
     }
     if(note.textContent!==text) note.textContent=text;
-    this.scrub.setAttribute('aria-valuetext',[clock+status,text,detail].filter(Boolean).join(', '));
+    const health=$('replay-vitals');
+    if(health.textContent!==vitals) health.textContent=vitals;
+    this.scrub.setAttribute('aria-valuetext',[clock+status,a.score&&vitals,text,detail].filter(Boolean).join(', '));
   }
 }

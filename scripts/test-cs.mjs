@@ -75,7 +75,7 @@ import { ReplayTape, reviewTargets, nearestShooter } from '../games/assets/cs/re
 import { PatrolNotes, nearestObserver, observerSlot } from '../games/assets/cs/replay-patrol.js';
 import { recordShot, recordedShots, nearestShot, shotLabel, shotDetails, markShot } from '../games/assets/cs/replay-shots.js';
 import { ShotPath } from '../games/assets/cs/shot-path.js';
-import { allyTarget, allyVitals, bookmark, recordAllies } from '../games/assets/cs/replay-team.js';
+import { allyTarget, bookmark, recordAllies, recordLife, signalVitals } from '../games/assets/cs/replay-team.js';
 import { groupEvents, nextEvent, hitDetails, bindMarkerTaps, closestMarker } from '../games/assets/cs/replay-moments.js';
 import { replayGrips } from '../games/assets/cs/replay-grip.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
@@ -8184,8 +8184,8 @@ test('ally markers track grounded entry, protection, return, and wounds before t
   };
   const tr=(key,params)=>params?String(params.n):key;
   const first=step(0);
-  assert.equal(allyVitals(first,0,null,tr),'board.shield · 72 HP');
-  assert.equal(allyVitals(first,.3,{hp:18},tr),'18 HP');
+  assert.equal(signalVitals(first,0,null,tr),'board.shield 1s · 72 HP');
+  assert.equal(signalVitals(first,.3,18,tr),'18 HP');
   ally.shield=0;ally.body.onGround=false;
   assert.equal(step(.4).here,'');
   ally.body.onGround=true;
@@ -8194,13 +8194,35 @@ test('ally markers track grounded entry, protection, return, and wounds before t
   step(.55);
   ally.alive=false;ally.respawn=3;
   const down=step(.6);
-  assert.equal(allyVitals(down,.99,null,tr),'3');
-  assert.equal(allyVitals(down,2.99999,null,tr),'1');
+  assert.equal(signalVitals(down,.99,null,tr),'3');
+  assert.equal(signalVitals(down,2.99999,null,tr),'1');
   ally.alive=true;ally.respawn=0;ally.shield=2.4;
   step(3.6);
   assert.deepEqual(tape.events.map(e=>[e.ally,e.action,e.time]),[[1,'arrive',.5],[1,'back',3.6]]);
   assert.equal(down.hp,0);
   assert.equal(first.hp,72);
+});
+
+test('signal replay remembers the return station and the shield on each life',()=>{
+  const r=new SignalRound(),actor={alive:false,shield:0},row={};
+  const tr=(key,args)=>args ? args.tag+' / '+args.n : key;
+  r.elapsed=37;
+  recordLife(row,actor,r,3);
+  r.leg=1;r.elapsed=79;
+  assert.equal(signalVitals(row,.35,null,tr),'B / 3');
+  assert.equal(signalVitals(row,1,null,tr),'B / 2');
+  assert.equal(signalVitals(row,2.9999,null,tr),'B / 1');
+  recordLife(row,actor,r,.95);
+  assert.equal(row.base,'B');
+  recordLife(row,actor,r,1);
+  assert.equal(row.base,'C');
+  actor.alive=true;actor.shield=2.4;
+  recordLife(row,actor,r,0);row.hp=100;
+  assert.equal(row.base,'');
+  assert.equal(signalVitals(row,.3999,null,tr),'board.shield 3s · 100 HP');
+  assert.equal(signalVitals(row,.4,null,tr),'board.shield 2s · 100 HP');
+  assert.equal(signalVitals(row,2.4,null,tr),'100 HP');
+  assert.equal(signalVitals(row,.25,80,tr),'80 HP');
 });
 
 test('only accepted scout orders, staging and real active entries are bookmarked',()=>{
@@ -8236,6 +8258,11 @@ test('only accepted scout orders, staging and real active entries are bookmarked
   assert.ok(tape.events.every(e=>!bookmark(e,0) && !bookmark(e,3-e.ally)));
   const track={events:tape.events,startTime:0,end:7,duration:7};
   assert.equal(allyTarget(track,2).event.time,5);
+  // Automatic cancellation on a lethal hit must not add a second
+  // bookmark claiming the player issued a recall.
+  m.scout=b;tick(8);
+  b.alive=false;b.respawn=3;m.scout=null;tick(8.05);
+  assert.equal(tape.events.at(-1).action,'dispatch');
 });
 
 test('a fallen teammate keeps the same heading without moving towards the coming respawn',()=>{
@@ -9089,7 +9116,7 @@ test('nearby reinforcements switch whole rigs on the actual tick without freezin
 });
 
 test('clustered return ticks keep twelve seconds of shots and a highlight across the ring boundary',()=>{
-  for(const hz of [25,60,144,240]) {
+  for(const hz of [25,60,144,240]) for(const period of [3.7,6.1]) {
     const actors=Array.from({length:5},()=>({group:new Object3D(),alive:true,aimPitch:0,kneelK:0}));
     const tape=new ReplayTape(),camera=new PerspectiveCamera(),hero=new Scene();
     const g={camera,time:0,signalMode:true,manifest:{group:new Scene()},
@@ -9098,14 +9125,17 @@ test('clustered return ticks keep twelve seconds of shots and a highlight across
       signal:{round:new SignalRound(),allies:actors.slice(3),deaths:0,
         field:{root:new Scene(),shields:[],letters:[],glow:{opacity:1,color:{getHex:()=>0}}}},
       map:{drums:[]},grenades:{list:[],clouds:[]}};
+    const squad=g.signal.squad={actors:[...g.signal.allies,...g.enemies.list]};
+    g.signal.field.shields=squad.actors.map(()=>({material:{opacity:.8}}));
     tape.start(g);
     let next=0,mag=30;
     const shots=[];
     for(let step=0;step<=32*hz;step++) {
       const now=g.time=step/hz;
       for(let i=0;i<actors.length;i++) {
-        const phase=Math.max(0,(step-i)/hz-.35)%6.1;
+        const phase=Math.max(0,(step-i)/hz-.35)%period;
         actors[i].alive=phase<.4 || phase>=3.4;
+        actors[i].shield=phase>=3.4 ? Math.max(0,5.8-phase) : 0;
       }
       if(now+1e-7>=next) {
         shots.push(now);
@@ -9115,6 +9145,10 @@ test('clustered return ticks keep twelve seconds of shots and a highlight across
       }
       if(step===12*hz) tape.event(now,'kill',{value:80});
       tape.record(g,step===32*hz);
+      const glass=tape.at(tape.count-1).shields;
+      for(let k=0;k<squad.actors.length;k++) {
+        assert.equal(glass[k]?.end>now,squad.actors[k].shield>0);
+      }
       if(tape.count>1) assert.ok(tape.end-tape.at(tape.count-2).time<=.100001);
       if(now>13) assert.ok(tape.duration>=11.99999);
     }

@@ -1034,7 +1034,19 @@ export async function checkAllyReplay(page) {
           two.group.position.copy(p.body.pos);
           two.group.position.x+=(i-285)/40;
         } else two.group.visible=true;
+        if(i===303) p.takeDamage(200,'bullet',foe.body.pos,foe.name,'AK-47',foe);
+        if(i>=303 && i<=363) {
+          m.respawn=(363-i)/20;
+          if(!m.respawn) m.revive();
+        }
+        if(i>363) p.shield=i>=382 ? 0 : Math.max(0,p.shield-.05);
         m.field.update(m);t.record(g);
+        if(i===273) {
+          // Between recorded poses the teammate fires and loses
+          // protection. Rewinding must restore the glass and timer.
+          g.time+=.012;one.shield=0;
+          m.field.update(m);t.record(g);
+        }
       }
       m.round.winner='draw';g.finish();g.ui.showBoard(true);
       const button=n=>$('end-board').querySelector('[data-ally="'+n+'"]');
@@ -1062,16 +1074,29 @@ export async function checkAllyReplay(page) {
       check(r.world.following && focus.visible && Math.abs(focus.position.x-10.265)<1e-4,'hidden teammate skipped');
       $('replay-ally').click();update();
       check(!r.orbit.enabled && !focus.visible && $('replay-marks').querySelector('.hurt'),'personal markers');
+      for(const [time,value] of [[15.15,tr('signal.baseTime',{tag:'A',n:3})],
+        [18.149,tr('signal.baseTime',{tag:'A',n:1})],[18.15,tr('board.shield')+' 3s · 100 HP'],
+        [19.1,'100 HP'],[19.099,tr('board.shield')+' 2s · 100 HP'],[16.4,tr('signal.baseTime',{tag:'A',n:2})]]) {
+        seek(time);
+        check($('replay-vitals').textContent===value &&
+          $('replay-scrub').getAttribute('aria-valuetext').includes(value),'personal life at '+time);
+      }
+      for(const at of [13.661,13.662,13.7,13.661]) {
+        seek(at);
+        check(r.world.squad[0].shield.visible===(at<13.662),'first-person shield at '+at);
+      }
       seek(9.1);
       check(badges.every(tag=>tag.visible),'personal view lost ally signs');
       press('KeyQ');
-      for(const time of [9.25,9.4,10.75,12.399,12.4,17,12.4,10.75,9.25]) {
+      for(const time of [9.25,9.4,10.75,12.399,12.4,13.661,13.662,17,13.662,13.661,12.4,10.75,9.25]) {
         seek(time);
         check(r.world.following && r.orbit.ally===1,'lost camera');
         const status=$('replay-vitals').textContent;
         if(time===9.25) check(status==='65 HP','health');
-        else if(time<12.4) check(status===tr('board.back',{n:Math.ceil(12.4-time-1e-7)}),'return timer');
-        else if(time===12.4) check(status.includes(tr('board.shield')) && $('replay-event').textContent===tr('review.backIn'),'shield');
+        else if(time<12.4) check(status===tr('signal.baseTime',{tag:'A',n:Math.ceil(12.4-time-1e-7)}),'return timer');
+        else if(time===12.4) check(status.includes(tr('board.shield')+' 3s') && $('replay-event').textContent===tr('review.backIn'),'shield');
+        else if(time===13.661 || time===13.662)
+          check(status.includes(tr('board.shield'))===(time<13.662),'ally shield at '+time);
         const pos=r.world.view.position,old=seen.find(x=>x.time===time);
         if(old) check(old.pos.distanceTo(pos)<1e-6,'reverse drift');
         seen.push({time,pos:pos.clone()});
@@ -1098,7 +1123,7 @@ export async function checkAllyReplay(page) {
       g.sound.init=saved.init;g.sound.ready=saved.ready;
     }
   });
-  assert.equal(result.steps,9);
+  assert.equal(result.steps,13);
   return result;
 }
 

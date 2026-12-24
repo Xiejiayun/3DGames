@@ -473,7 +473,12 @@ export class ReplayWorld {
     for(const trail of this.trails) trail.visible=false;
     for(const color of this.colors) color.setHex(a.color);
     for(let i=0;i<this.fades.length;i++) this.fades[i].opacity=a.fades[i];
-    if(this.following && this.squad) this.squadMarkers(foe);
+    if(this.squad) {
+      for(let i=0;i<this.squad.length;i++) {
+        if(a.shields[i]?.end<=time+1e-7) this.squad[i].shield.visible=false;
+      }
+      if(this.following) this.squadMarkers(foe);
+    }
     if(this.beaconTicks) beaconTicks(this.beaconTicks,a.score,g.reduceMotion.matches);
     if(this.glow && g.reduceMotion.matches && a.score.owner==='contested') this.glow.opacity=.7;
     if(a.drums!==this.drums) {

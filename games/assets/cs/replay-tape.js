@@ -6,7 +6,7 @@ import { replayGrips, replayReloads } from './replay-grip.js';
 import { HitSamples, replayHits } from './replay-hits.js';
 import { ActionSamples, replayAction, slideAt } from './weapon-action.js';
 import { watchFeet, recordFeet, replayFeet } from './replay-feet.js';
-import { recordAllies } from './replay-team.js';
+import { recordAllies, recordLife, trackShield } from './replay-team.js';
 import { PatrolNotes } from './replay-patrol.js';
 import { displayedHealth } from './vitals.js';
 import { RANGE } from './range-rules.js';
@@ -256,6 +256,7 @@ export class ReplayTape extends ReplayTrack {
     this.hitSamples=new HitSamples();
     this.feet=[];
     this.squad=[];
+    this.activeShields=new Map();
     this.playerRanges=[];
     this.head=this.count=this.next=0;
   }
@@ -485,6 +486,10 @@ export class ReplayTape extends ReplayTrack {
   // Track the last team in front through a tie, including when its lead
   // predates the clip. A normal scoring tick does not need a bookmark.
   recordSignal(g,frame,previous,final) {
+    recordLife(frame,g.player,g.signal.round,g.signal.respawn,this.activeShields);
+    const glass=frame.shields??=[];
+    for(let i=0;i<g.signal.field.shields.length;i++)
+      glass[i]=this.activeShields.get(g.signal.squad.actors[i]);
     const round=g.signal.round;
     const lead=Math.sign(round.home-round.away);
     const reversal=lead && this.lastLead===-lead;
@@ -541,12 +546,14 @@ export class ReplayTape extends ReplayTrack {
     // A returning squad member can be just a few steps from the spawn.
     // Cut the entire rig, including its arms, even when the root barely moves.
     for(const slot of this.squad) {
+      trackShield(this.activeShields,slot.actor,time);
       if(slot.alive===slot.actor.alive) continue;
       slot.alive=slot.actor.alive;
       if(slot.alive) (cuts??=[]).push(slot.range);
       pin=true;
     }
     const prev=this.count ? this.at(this.count-1) : null;
+    if(g.signalMode) trackShield(this.activeShields,g.player,time);
     // A chain reaction can light or shorten a fuse just before another
     // protected pose. Keep that first warning if the deadline moved up.
     if(prev && !pin) for(const d of g.map.drums) {

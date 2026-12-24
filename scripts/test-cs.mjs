@@ -40,7 +40,7 @@ import { HitPose, hitTwist } from '../games/assets/cs/hit-pose.js';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Footprints } from '../games/assets/cs/footprints.js';
 import { sprayAt, sampleGrain } from '../games/assets/cs/foot-spray.js';
-import { CaseReplay, Cases } from '../games/assets/cs/cases.js';
+import { CaseReplay, Cases, FieldCases } from '../games/assets/cs/cases.js';
 import { movePuff, moveSpark, placePuff, riseFrom } from '../games/assets/cs/particles.js';
 import { PierRain, rainStop } from '../games/assets/cs/weather.js';
 import { HarbourLaunch, launchPeriod } from '../games/assets/cs/harbour-launch.js';
@@ -3037,6 +3037,124 @@ function caseRange() {
   const emit=(x,y,z)=>cases.eject(new Vector3(x,y,z),new Quaternion(),new Vector3(),'ar',true);
   return {world,events,cases,map,sound,emit};
 }
+
+function fieldRange() {
+  const range=caseRange();
+  const field=new FieldCases(new Scene(),null);
+  const copy=new CaseReplay(new Scene(),field.mesh);
+  range.world.addBox(-30,-1,-30,30,0,30,{mat:'metal'});
+  const gun=new Object3D();
+  gun.position.set(0,1.5,0);
+  const actor={role:'rifle',mag:30,alive:true,body:{vel:new Vector3()},
+    rig:{gun,support:{parts:{eject:[.03,.012,-.02]}}}};
+  const frame=time=>{
+    const fieldCases={};field.capture(fieldCases);
+    return {time,fieldCases};
+  };
+  const seek=(a,b,time,still=false)=>{
+    copy.seekField({a,b,time,fraction:(time-a.time)/(b.time-a.time)},still);
+    return copy.mesh;
+  };
+  return {...range,field,actor,frame,seek};
+}
+
+test('squad and patrol brass inherits the posed weapon and stride without changing shot spread',t=>{
+  const {field,cases,map,sound,events,actor,emit}=fieldRange();
+  const {gun,support}=actor.rig;
+  const own=emit(0,1.5,0);
+  t.mock.method(Math,'random',()=>assert.fail('field ejections consumed combat randomness'));
+  field.shot(actor,0);
+  gun.rotation.y=Math.PI/2;
+  gun.position.x=3;
+  actor.body.vel.set(1,0,0);
+  field.update(.03,map,sound,false,0);
+  const first=field.pool[0];
+  assert.deepEqual(first.pos,gun.localToWorld(new Vector3(...support.parts.eject)));
+  assert.ok(first.velocity.z<-1.44 && first.velocity.x>1.2);
+  assert.equal(first.age,0);
+  for(const mag of [29,28,1]) {
+    actor.mag=mag;
+    field.shot(actor,.03);
+  }
+  field.update(.03,map,sound,true,.03);
+  assert.equal(field.mesh.visible,false);
+  field.update(2,map,sound,true,2.03);
+  assert.equal(events.length,3);
+  assert.ok(events.every(e=>e.mat==='metal' && e.gain<=.55 && !e.heavy));
+  field.update(0,map,sound,false,2.03);
+  assert.equal(field.mesh.count,4);
+  assert.equal(cases.next,1);
+  assert.equal(own.age,0);
+});
+
+test('a delayed rifle case comes from the new bolt position, never a fallen or blocked gun',()=>{
+  const {field,world,map,sound,actor,events}=fieldRange();
+  actor.role='sniper';
+  const {gun}=actor.rig;
+  field.shot(actor,0);
+  field.update(.49,map,sound,false,.49);
+  assert.equal(field.mesh.count,0);
+  gun.position.x=4;
+  field.update(.01,map,sound,false,.5);
+  assert.equal(field.mesh.count,1);
+  const c=field.pool[0];
+  assert.equal(c.pos.x,4.03);
+  assert.equal(c.scale.z,.051);
+  assert.equal(c.track.born,.5);
+  field.shot(actor,.6);
+  actor.alive=false;
+  field.update(.2,map,sound,false,.8);
+  actor.alive=true;
+  field.update(1,map,sound,false,1.8);
+  assert.equal(field.mesh.count,1);
+  assert.equal(events.length,1);
+  assert.ok(events[0].heavy);
+  field.shot(actor,2);
+  world.addBox(3,1,-.1,5,2,.1);
+  field.update(.7,map,sound,false,2.5);
+  assert.equal(field.next,1);
+  field.shot(actor,2.6);
+  field.reset();
+  assert.equal(field.pending.length,0);
+  assert.equal(field.ejections.get(actor),undefined);
+  assert.equal(field.mesh.count,0);
+});
+
+test('a volley replaces only the corresponding field cases at each exact launch between poses',()=>{
+  for(const hz of [25,60,90,144,240]) {
+    const {field,map,sound,actor,frame,seek}=fieldRange();
+    const dt=1/hz;
+    for(let i=0;i<32;i++)field.shot(actor,0);
+    field.update(0,map,sound,false,0);
+    const a=frame(0);
+    const ports=[];
+    for(let i=1;i<=4;i++) {
+      actor.rig.gun.position.x=i;
+      field.shot(actor,i*dt);
+      field.update(dt,map,sound,false,i*dt);
+      ports.push(field.pool[i-1].pos.clone());
+    }
+    const b=frame(4*dt);
+    const count=(time,x)=>{
+      const mesh=seek(a,b,time);
+      let n=0;
+      assert.equal(mesh.count,32);
+      for(let j=0;j<mesh.count;j++) if(mesh.instanceMatrix.array[16*j+12]>=x)n++;
+      return n;
+    };
+    field.reset();
+    for(const i of [3,0,2,1,3]) {
+      const time=(i+1)*dt;
+      assert.equal(count(time-.0001,.7),i);
+      assert.equal(count(time,.7),i+1);
+      const mesh=seek(a,b,time);
+      const at=new Vector3().fromArray(mesh.instanceMatrix.array,31*16+12);
+      assert.ok(at.distanceTo(ports[i])<1e-6);
+      assert.equal(seek(a,b,time,true).visible,false);
+    }
+    assert.equal(count(0,.7),0);
+  }
+});
 
 test('new brass only advances through complete ticks after the shot, older cases still fly',()=>{
   const {cases,map,sound,emit}=caseRange();

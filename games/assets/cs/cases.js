@@ -13,9 +13,19 @@ function caseGeometry() {
   return new T.LatheGeometry(profile.map(p=>new T.Vector2(...p)),8).rotateX(Math.PI/2);
 }
 
+function sizeCase(scale,weapon) {
+  const heavy=weapon==='sniper',pistol=weapon==='pistol';
+  const radius=heavy ? .006 : pistol ? .0049 : .0046;
+  scale.set(radius,radius,heavy ? .051 : pistol ? .019 : .041);
+}
+
+function trackCase(c,tick,port=null) {
+  return {keys:[segment(c,tick)],scale:c.scale.clone(),end:Infinity,port};
+}
+
 export class Cases {
-  constructor(scene,material) {
-    const mesh=this.mesh=new T.InstancedMesh(caseGeometry(),material,capacity);
+  constructor(scene,material,geometry=caseGeometry()) {
+    const mesh=this.mesh=new T.InstancedMesh(geometry,material,capacity);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     mesh.frustumCulled=false;
     scene.add(mesh);
@@ -42,19 +52,18 @@ export class Cases {
     for (const c of this.pool) { c.age=lifetime; c.rest=null; c.track=null; }
   }
 
-  eject(origin,orientation,velocity,weapon,audible,elapsed) {
+  eject(origin,orientation,velocity,weapon,audible,elapsed,random=Math.random) {
     const c=this.pool[this.next];
     this.next=(this.next+1)%capacity;
     this.ejected=true;
-    const pistol=weapon==='pistol', heavy=weapon==='sniper';
-    const radius=heavy?.006:pistol?.0049:.0046;
-    c.scale.set(radius,radius,heavy?.051:pistol?.019:.041);
+    sizeCase(c.scale,weapon);
+    c.field=false;
     c.pos.copy(origin);
-    c.velocity.set(1.45+Math.random()*.75,1.05+Math.random()*.65,.22+Math.random()*.53)
+    c.velocity.set(1.45+random()*.75,1.05+random()*.65,.22+random()*.53)
       .applyQuaternion(orientation).add(velocity);
     c.spin.copy(orientation);
-    c.rate=18+Math.random()*17;
-    c.heavy=heavy; c.audible=audible; c.chimes=0; c.last=-1;
+    c.rate=18+random()*17;
+    c.heavy=weapon==='sniper'; c.audible=audible; c.chimes=0; c.last=-1;
     c.firstStep=elapsed;
     c.age=0; c.rest=null; c.track=null;
     return c;
@@ -70,7 +79,7 @@ export class Cases {
     frame.brassTime=this.tick+Math.max(0,this.remainder)/step;
     for(const c of this.pool) {
       if(c.age>=lifetime) continue;
-      c.track??={keys:[segment(c,this.tick)],scale:c.scale.clone(),end:Infinity,port};
+      c.track??=trackCase(c,this.tick,port);
       c.track.last=this.tick;
       list.push(c.track);
     }
@@ -103,8 +112,9 @@ export class Cases {
       if(!i && (ny || speed>.2)) p.lerpVectors(from,p,hit.time);
       const mat=map.footMaterial({pos:p,groundCol:col});
       const soft=mat==='snow'||mat==='wood';
-      if(c.audible && speed>.7 && c.chimes<2 && c.age-c.last>.08) {
-        sound.shell(c.heavy,p,mat,Math.min(1,speed*.29)*(c.chimes?.45:1),undefined,lag);
+      if(c.audible && speed>.7 && c.chimes<(c.field?1:2) && c.age-c.last>.08) {
+        const gain=c.field ? .55 : c.chimes ? .45 : 1;
+        sound.shell(c.heavy,p,mat,Math.min(1,speed*.29)*gain,undefined,lag);
         c.chimes++;c.last=c.age;
       }
       v.addScaledVector(n,1.45*speed).multiplyScalar(soft?.39:.66);
@@ -181,6 +191,57 @@ export class Cases {
   }
 }
 
+// Other weapons use their own pool so a patrol burst cannot evict the
+// player's cases. Sample the posed gun after each actor has animated.
+export class FieldCases extends Cases {
+  constructor(scene,material) {
+    super(scene,material);
+    this.origin=new T.Vector3();
+    this.orientation=new T.Quaternion();
+    this.size=new T.Vector3();
+    this.random=()=>((this.seed=Math.imul(this.seed,1664525)+1013904223>>>0)/4294967296);
+  }
+
+  reset() {
+    super.reset();
+    this.pending=[];
+    this.ejections=new WeakMap();
+    this.seed=74659;
+  }
+
+  shot(actor,time) {
+    const heavy=actor.role==='sniper';
+    this.pending.push({actor,heavy,at:time+(heavy ? .5 : 0),audible:heavy || actor.mag%2===0 || actor.mag===1});
+  }
+
+  update(dt,map,sound,still,time) {
+    const clock=this.tick+(this.remainder+dt)/step;
+    const tick=this.tick+Math.floor((this.remainder+dt+1e-8)/step);
+    let count=0;
+    for(const shot of this.pending) {
+      const {actor,heavy,at,audible}=shot;
+      if(heavy && !actor.alive) continue;
+      if(time<at-1e-7) { this.pending[count++]=shot; continue; }
+      const {gun,support}=actor.rig;
+      if(!gun.visible || !support.parts.eject) continue;
+      const pos=gun.localToWorld(this.origin.fromArray(support.parts.eject));
+      const spin=gun.getWorldQuaternion(this.orientation).normalize();
+      sizeCase(this.size,heavy ? 'sniper' : 'ar');
+      if(caseSweep(map.world,pos,pos,spin,spin,this.size,0)) continue;
+      const old=this.pool[this.next];
+      if(old.track) old.track.until=time;
+      const c=this.eject(pos,spin,actor.body.vel,heavy ? 'sniper' : 'ar',audible,0,this.random);
+      this.ejections.set(actor,time);
+      c.field=true;
+      c.track=trackCase(c,tick);
+      c.track.born=time;
+      c.track.clock=clock;
+    }
+    this.pending.length=count;
+    super.update(dt,map,sound,still);
+  }
+}
+
 // A flying case follows an exact parabola between 120 Hz contacts. Record
 // a new segment only when that motion changes, independent of the 20 Hz
 // pose rate. No scene objects or collision handles enter the recording.
@@ -240,15 +301,31 @@ export class CaseReplay {
     this.turn=new T.Quaternion();
     this.matrix=new T.Matrix4();
     this.launches=new WeakMap();
+    this.active=[];
   }
 
-  seek({a,b,t,fraction=t},still,world=null) {
+  // A group of actors can fire more often than the recorder samples a
+  // pose. Bring in new paths between frames without pinning every shot.
+  seekField({a,b,time,fraction},still) {
+    const left=a.fieldCases,right=b.fieldCases;
+    const paths=this.active;
+    paths.length=0;
+    if(!still) {
+      for(const path of left.brass) if(path.until==null || time<path.until-1e-7) paths.push(path);
+      if(a!==b) for(const path of right.brass) {
+        if(path.born>a.time+1e-7 && path.born<=time+1e-7) paths.push(path);
+      }
+    }
+    this.seek({a:left,b:right,t:fraction},still,null,paths);
+  }
+
+  seek({a,b,t,fraction=t},still,world=null,paths=a.brass) {
     const {mesh,pos,spin,turn,matrix}=this;
     mesh.count=0;
     mesh.visible=false;
-    if(still || !a.brass?.length) return;
+    if(still || !paths?.length) return;
     const clock=T.MathUtils.lerp(a.brassTime,b.brassTime,fraction);
-    for(const path of a.brass) {
+    for(const path of paths) {
       if(clock>=path.end) continue;
       const {keys}=path;
       let i=keys.length-1;
@@ -258,7 +335,8 @@ export class CaseReplay {
       // Live snapshots show whole ticks, while the chime plays on the
       // precise contact between them. Interpolate up to each bounce and
       // away from it separately, retaining the original sampled poses.
-      const from=k.tick>a.brassTick ? k.tick : a.brassTime;
+      const from=i===0 && path.clock!=null ? Math.max(path.clock,a.brassTime) :
+        k.tick>a.brassTick ? k.tick : a.brassTime;
       const to=next && next.tick<=b.brassTick ? next.tick : b.brassTime;
       const lo=Math.max(a.brassTick,k.tick),hi=Math.min(b.brassTick,next?.tick??Infinity);
       const tick=to>from ? T.MathUtils.lerp(lo,hi,T.MathUtils.clamp((clock-from)/(to-from),0,1)) : lo;

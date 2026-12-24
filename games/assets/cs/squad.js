@@ -596,6 +596,7 @@ export class Squad {
     if(e.team==='away' && victim!==hero && hero.alive) g.fx.watchMiss(line);
     g.sound.shot(e.faction==='ct'?'m4':'ak',e.muzzle);
     this.hear(e.team,p,e.faction==='ct'?46:50,'shot');
+    g.fx.fieldCases.shot(e,g.time);
     e.lastFire=g.time; e.kick=1; e.mag--; e.burst--;
     e.shotOrigin.copy(p);
     e.shotT=e.burst>0 ? BURST_GAP : .54+Math.random()*.52;

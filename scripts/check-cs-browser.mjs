@@ -23,7 +23,7 @@ import { checkAudio } from './check-cs-audio.mjs';
 import { checkSpatialSound, checkStepCues, checkLandingAudio, checkGroundContacts } from './check-cs-spatial.mjs';
 import { checkActorDetail } from './check-cs-detail.mjs';
 import { checkActorShadows, checkFlashShadows } from './check-cs-shadows.mjs';
-import { checkRoundReplay, checkCloseShot, checkMuzzleReplay, checkBlastReplay, checkFuseReplay, checkSignalReplay, checkAllyReplay, checkMissionReplay, checkReplayHighlights, checkFirstContactReplay } from './check-cs-replay.mjs';
+import { checkRoundReplay, checkCloseShot, checkMuzzleReplay, checkFieldCases, checkBlastReplay, checkFuseReplay, checkSignalReplay, checkAllyReplay, checkMissionReplay, checkReplayHighlights, checkFirstContactReplay } from './check-cs-replay.mjs';
 import { checkFullscreen, checkFreeLook } from './check-cs-screen.mjs';
 import { checkMotion, checkStrideView, checkTurnSway, checkContact, checkIdleRendering } from './check-cs-motion.mjs';
 import { checkKeys } from './check-cs-keys.mjs';
@@ -80,6 +80,7 @@ try {
   report.shotReview = await checkShotReview(page);
   report.closeShot = await checkCloseShot(page);
   report.muzzleReplay = await checkMuzzleReplay(page);
+  report.fieldCases = await checkFieldCases(page);
   report.blastReplay = await checkBlastReplay(page);
   report.fuseReplay = await checkFuseReplay(page);
   report.drumMarks = await checkDrumMarks(page);

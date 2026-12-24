@@ -291,6 +291,93 @@ export async function checkCloseShot(page) {
   return data;
 }
 
+// Actors fire between the regular 20 Hz poses. A fast turn should not
+// leave the freshly ejected case hanging beside the weapon in slow motion.
+export async function checkFieldCases(page) {
+  const result=await page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,{mode,world,map,player:p,fx,replay:r,sound}=g;
+    const field=fx.fieldCases,t=r.tape,motion=g.reduceMotion.mode;
+    const {ready,init}=sound;
+    const check=(ok,key)=>{if(!ok)throw Error('Field cases · '+key)};
+    const report=[];
+    try {
+      sound.ready=false;sound.init=()=>{};
+      for(const test of ['classic','signal']) {
+        g.setMode(test);g.beginLevel(5,'new');g.state='playing';
+        g.ui.hide('start');g.ui.show('hud');g.reduceMotion.mode='full';
+        const floor=g.world=map.world=new world.constructor();
+        floor.addBox(-80,-1,-80,80,0,80,{ground:true,mat:'metal'});
+        const shooters=test==='classic' ? [g.enemies.list[0],g.enemies.list.find(e=>e.role==='sniper')]
+          : [g.signal.allies[0],g.enemies.list[0]];
+        check(shooters.every(Boolean) && !field.mesh.count && field.pending.length===0,'new round');
+        for(const e of [...g.enemies.list,...g.signal.allies]) e.alive=shooters.includes(e);
+        for(const [i,e] of shooters.entries()) {
+          e.body.pos.set(-3+i*4,0,-3);e.body.vel.set(1.4,0,0);e.body.onGround=true;
+          e.aim.set(e.body.pos.x,1.4,-50);e.target={body:{pos:e.aim}};e.sightShift=0;
+          Object.assign(e,{yaw:0,mag:4,burst:3,shield:0,aimK:1,kneelK:0,seeT:2,react:0,sees:true});
+        }
+        p.body.pos.set(5,0,4);p.applyCamera();p.avatar.update(0);
+        const releases=[],live=field.mesh;
+        for(let n=0;n<=120;n++) {
+          g.time=n/60;
+          for(const e of shooters) {
+            if(n===5) test==='classic' ? e.shoot() : g.signal.squad.shoot(e);
+            e.yaw=Math.sin(n*.31)*.44;
+            e.body.pos.x+=1.4/60;
+            e.animate(1/60);
+          }
+          fx.update(n?1/60:0);t.record(g);
+          for(const e of shooters) if(n===(e.role==='sniper'?35:5)) {
+            const at=e.rig.gun.localToWorld(e.aim.clone().fromArray(e.rig.support.parts.eject));
+            const i=releases.length;
+            const pos=at.clone().fromArray(live.instanceMatrix.array,i*16+12);
+            check(live.count>i && pos.distanceTo(at)<.00001,'live port');
+            releases.push({i,e,time:g.time,at});
+          }
+        }
+        check(!g.weapons.cases.mesh.count && live.count===2,'independent pool');
+        const cues=t.sounds.filter(s=>s.kind==='shell');
+        check(cues.length===2 && cues.every(s=>!s.local && s.amount<=.55),'single quiet contact');
+        g.finish();r.open();r.play(false);
+        const {world:scene}=r,mesh=scene.fieldCases.mesh;
+        check(mesh.geometry===g.weapons.cases.mesh.geometry && mesh.material===live.material &&
+          mesh.instanceMatrix!==live.instanceMatrix,'shared model');
+        const seek=time=>{r.seek(time);r.update(performance.now(),'low')};
+        for(const {e,i,time,at} of releases.slice().reverse()) {
+          const gun=scene.targets[t.nodes.indexOf(e.rig.gun)];
+          const step=()=> {
+            seek(time);
+            const origin=gun.localToWorld(at.clone().fromArray(e.rig.support.parts.eject));
+            const pos=at.clone().fromArray(mesh.instanceMatrix.array,i*16+12);
+            check(mesh.visible && mesh.count>i && pos.distanceTo(origin)<.00001 &&
+              pos.distanceTo(at)<.00001,'replayed port');
+          };
+          step();r.view(true);step();r.view(false);
+          seek(time-.0001);
+          check(mesh.count===releases.filter(x=>x.time<time).length,'early case');
+        }
+        g.reduceMotion.mode='reduced';seek(1.5);
+        check(!mesh.visible && !mesh.count,'reduced motion');
+        g.reduceMotion.mode='full';seek(1.5);
+        check(mesh.visible && mesh.count===2 && !scene.brass.mesh.count,'restored');
+        let disposed=false;
+        mesh.addEventListener('dispose',()=>{disposed=true});
+        r.close();check(disposed && live.count===2,'closed');
+        report.push({test,launches:releases.length,contacts:cues.length});
+        g.world=map.world=world;g.state='paused';g.toMenu();
+      }
+    } finally {
+      if(g.state==='replay')r.close();
+      g.world=map.world=world;g.reduceMotion.mode=motion;
+      if(g.state!=='menu'){g.state='paused';g.toMenu()}
+      g.setMode(mode);sound.init=init;sound.ready=ready;
+    }
+    return report;
+  });
+  assert.equal(result.length,2);
+  return result;
+}
+
 export async function checkMuzzleReplay(page) {
   const result=await page.evaluate(()=>{
     const g=MIDNIGHT_PORT,{mode,world,map,player:p,fx,replay:r}=g;

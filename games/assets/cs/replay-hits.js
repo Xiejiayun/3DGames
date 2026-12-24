@@ -1,8 +1,8 @@
 import { Quaternion } from 'three';
 
-// A reaction peaks in roughly one regular (20 Hz) frame. Sample only
-// the moving joints between full frames, starting at the actual hit.
-// This preserves the length of the recording during a busy firefight.
+// A hit or a kick can peak between two regular (20 Hz) poses. Keep
+// the moving joints at contact, firing and ejection without shortening
+// the recording or capturing the whole scene for each shot.
 const from=new Quaternion(),to=new Quaternion(),stride=7;
 
 export class HitSamples {
@@ -14,16 +14,20 @@ export class HitSamples {
   watch(actor,rig,nodes,root) {
     if(!actor?.hitPose) return;
     const joints=[rig.hips,rig.spine,rig.head,rig.arms];
+    // The gun is rigidly mounted on the arms. Include the shooter's
+    // root so a turn or a sidestep doesn't separate it from the case.
+    if(actor.rig===rig) joints.unshift(rig.root);
     for(const leg of rig.gait.legs) joints.push(leg.upper,leg.lower,leg.boot);
     const ids=joints.map(joint=>nodes.indexOf(joint,root));
     this.slots.push({actor,joints,ids,previous:-1});
   }
 
-  record(time) {
+  record(time,ejections) {
     for(const slot of this.slots) {
       const {actor,joints,ids}=slot,at=actor.hitPose.last;
-      if(!actor.alive || time-at>.28 || time===slot.previous) continue;
-      if(time!==at && time-slot.previous+1e-7<1/60) continue;
+      const firing=actor.lastFire===time || ejections?.get(actor)===time;
+      if(time===slot.previous) continue;
+      if(!firing && (!actor.alive || time-at>.28 || (time!==at && time-slot.previous+1e-7<1/60))) continue;
       slot.previous=time;
       const groups=this.pending??=new Map();
       if(!groups.has(ids)) groups.set(ids,[]);

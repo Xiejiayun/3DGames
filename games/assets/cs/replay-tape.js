@@ -566,7 +566,7 @@ export class ReplayTape extends ReplayTrack {
     // Keep the 20 Hz clock after a burst of pinned frames, but spread the
     // catch-up over several samples instead of leaving a long gap.
     const due=time+1e-7>=this.next || (this.extra && prev && time-prev.time+1e-7>=1.5/fps);
-    this.hitSamples.record(time);
+    this.hitSamples.record(time,g.fx?.fieldCases?.ejections);
     if(!due && !final && !pin) return;
     // Move the nearest 20 Hz sample without replacing earlier shots,
     // the first pose, objective changes or respawn boundaries.
@@ -639,6 +639,7 @@ export class ReplayTape extends ReplayTrack {
     frame.confirmation=confirmation;
     const brass=g.weapons.cases;
     brass?.capture(frame,brass.ejected && frame.alive ? g.player.avatar.ejectionPort() : null);
+    g.fx?.fieldCases?.capture(frame.fieldCases??={});
     // Shots pin a pose. Retain the remaining time (including a partial
     // automatic-fire step) so the lamp can fade between the 20 Hz poses.
     frame.flashT=g.weapons.flashT||0;

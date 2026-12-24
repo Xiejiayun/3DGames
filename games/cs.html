@@ -1290,7 +1290,7 @@ import { ImpactClock } from './assets/cs/effect-time.js';
 import { tracerArrival, tracerContact, tracerGeometry, tracerMaterial, tracerSpan, sizeTracer, trackPass } from './assets/cs/replay-tracer.js';
 import { movePuff, moveSpark, placePuff } from './assets/cs/particles.js';
 import { Detonations } from './assets/cs/detonations.js';
-import { Cases } from './assets/cs/cases.js';
+import { Cases, FieldCases } from './assets/cs/cases.js';
 import { Acoustics, canPlayEffects, NoiseMeter, SpatialLimiter } from './assets/cs/acoustics.js';
 import { reflectShot } from './assets/cs/shot-reflections.js';
 import { overlapsDrum, drumSpan, drumContact, clearDrumGap, crossedDrumGap, slideDrums } from './assets/cs/drum-collision.js';
@@ -1800,7 +1800,9 @@ class SoundManager {
   shell(heavy,pos,mat,strength,frequency=heavy?2600:this.ready?this.variation(4200,5400):4800,lag=0) {
     this.capture?.('shell',pos,{heavy,mat,frequency},strength,false,undefined,lag);
     if (!canPlayEffects(this)) return;
-    const t=this.ctx.currentTime, bus=this._bus(this._sp(pos,5),.08);
+    const sp=this._sp(pos,5);
+    if(sp.vol<.04) return;
+    const t=this.ctx.currentTime,bus=this._bus(sp,.08);
     const f=frequency, gain=strength*(heavy?.11:.07);
     if (mat==='snow' || mat==='wood') {
       this._nz(bus,{t,dur:.055,type:'bandpass',f0:mat==='snow'?1500:950,q:1.5,peak:gain*.65});
@@ -6016,6 +6018,7 @@ class Effects {
     }
     this.puffI = 0;
     this.impacts=new ImpactClock();
+    this.fieldCases=new FieldCases(scene,game.kit.mat.brass);
     this.decals=new SurfaceMarks(scene,tf.bulletHole(),64);
     this.scratches=new SurfaceMarks(scene,tf.scratch(),24);
     this.scorches=new SurfaceMarks(scene,tf.scorch(),6,.85);
@@ -6038,6 +6041,7 @@ class Effects {
     for(const t of this.tracers) { t.on=t.passing=t.mesh.visible=false; t.event=null; }
     for (const p of this.puffs) { p.on = false; p.sprite.visible = false; }
     this.impacts.reset();
+    this.fieldCases.reset();
     this.decals.reset();
     this.scratches.reset();
     this.flames.length = 0;
@@ -6167,6 +6171,7 @@ class Effects {
     const g=this.game, still=g.reduceMotion.matches;
     const time=this.surfaceTime;
     this.impacts.advance(time);
+    this.fieldCases.update(dt,g.map,g.sound,still,g.time);
     this.splashes.update(time);
     this.fragments.update(g.world,time,g.camera.position,g.grenades.clouds);
     clearLights(this.lights);
@@ -6836,7 +6841,7 @@ class WeaponSystem {
     this.vmRim = rim;
     this.vmFlash = new THREE.PointLight(0xffc27a, 0, 3, 2); game.vmScene.add(this.vmFlash);
     this.worldFlash = new THREE.PointLight(0xffc27a, 0, 24, 1.8); game.scene.add(this.worldFlash);
-    this.cases=new Cases(game.scene,game.kit.mat.brass);
+    this.cases=new Cases(game.scene,game.kit.mat.brass,game.fx.fieldCases.mesh.geometry);
     this.builtFor = null;
     this.buildModels();
     this.reset();
@@ -8466,6 +8471,7 @@ class Enemy {
     const line=g.fx.tracer(mx, my, mz, bx, by, bz, this.role === 'sniper' ? 0xff6b5a : 0xffb070, this.role === 'sniper' ? 0.04 : 0.026);
     if(tP<0 && P.alive) g.fx.watchMiss(line);
     g.sound.shot(this.role === 'sniper' ? 'sniper' : this.ai.rifle, this.muzzle);
+    g.fx.fieldCases.shot(this,g.time);
     this.mag--; this.kick = 1; this.lastFire = g.time;
     this.shotOrigin.copy(b.pos);
   }

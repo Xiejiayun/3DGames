@@ -56,7 +56,8 @@ export class ReplayWorld {
     }
     this.smoke=new SmokeVolumes(world);
     this.brass=new CaseReplay(world,game.weapons.cases.mesh);
-    this.disposables.push(this.brass.mesh);
+    this.fieldCases=new CaseReplay(world,game.fx.fieldCases.mesh);
+    this.disposables.push(this.brass.mesh,this.fieldCases.mesh);
     this.surfaces={};
     for(const kind of Object.keys(tape.surfaces)) {
       if(!tape.surfaces[kind].length && !tape.highlight?.surfaces[kind].length &&
@@ -467,6 +468,7 @@ export class ReplayWorld {
     g.map.animateAt(frame.clock,this.view,this.collision,quality);
     this.showSupplies(frame,quality);
     this.brass.seek(frame,g.reduceMotion.matches,this.following ? this.collision : null);
+    this.fieldCases.seekField(frame,g.reduceMotion.matches);
     for(const {beam,glare,root,i} of this.patrols) {
       if(!root.visible) continue;
       const h=a.sights[i*2],next=b.sights[i*2];

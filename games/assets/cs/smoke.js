@@ -2,7 +2,7 @@ import { VolumePool } from './volume-pool.js';
 import { CELL, SIDE, HEIGHT, fitSmoke, sampleSpace } from './smoke-space.js';
 
 // A moving canister carries the source with it while the cloud grows.
-export const SMOKE=Object.freeze({timeout:5,grow:2.4,life:18,radius:5.8});
+export const SMOKE=Object.freeze({timeout:5,grow:2.4,life:18,radius:5.8,rise:2.3});
 
 // The density tapers quadratically to zero on the ellipsoid. The renderer
 // samples it in view-aligned layers. Open space has an exact line integral.

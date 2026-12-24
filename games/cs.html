@@ -7881,13 +7881,19 @@ class GrenadeSystem {
   }
   // Share the end of the arc between the player's dots and the patrol's
   // decision. Bounces give exact contact points, only full ticks give time.
-  destination(type,x,y,z,vx,vy,vz,sample) {
+  destination(type,x,y,z,vx,vy,vz,sample,live) {
     if(type!=='smoke') return this.simulate(x,y,z,vx,vy,vz,BLAST.frag.fuse,sample);
-    return this.simulate(x,y,z,vx,vy,vz,SMOKE.timeout+SMOKE.grow,(point,bounce,time)=>{
+    // A teammate can call a throw in flight. Resume from the last
+    // completed physics tick without restarting its fuse or expansion.
+    const elapsed=live ? live.age-(live.remainder||0) : 0;
+    const opens=live?.popped ? live.age-live.cloud.age : SMOKE.timeout;
+    return this.simulate(x,y,z,vx,vy,vz,opens+SMOKE.grow-elapsed,(point,bounce,time)=>{
       sample?.(point,bounce,time);
       if(bounce) return;
-      if(point.landed || point.rest) point.opens=Math.min(point.opens,time);
-      return time+1e-9<point.opens+SMOKE.grow;
+      const age=time+elapsed;
+      if(point.landed || point.rest) point.opens=Math.min(point.opens,age);
+      point.opens=Math.min(point.opens,opens);
+      return age+1e-9<point.opens+SMOKE.grow;
     });
   }
   pop(gr, firstStep) {
@@ -7989,7 +7995,7 @@ class GrenadeSystem {
       // of continuing to inflate it above the water for 18 seconds.
       const remaining=c.sunk==null ? 1 : Math.max(0,1-(c.age-c.sunk)/.75);
       c.r=SMOKE.radius*(c.sunk==null ? grow : smooth(c.sunk/SMOKE.grow))*fade*remaining;
-      c.cy=c.y+Math.min(2.3,c.r*.5);
+      c.cy=c.y+Math.min(SMOKE.rise,c.r*.5);
       if(c.age>=c.life || !remaining) this.clouds.splice(i,1);
     }
     this.smoke.update(this.clouds,Quality.resolve(),g.reduceMotion.matches,g.world);

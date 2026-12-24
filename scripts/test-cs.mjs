@@ -1342,19 +1342,79 @@ test('signal squads coordinate smoke without seeing enemy throws or clouds throu
   const {game,match,guard}=signalRange();
   guard.body.pos.z=22;
   const smoke=new SmokeSupport(match), mark=new Vector3(0,.16,8);
-  const gr={x:0,z:21,vx:0,vz:-12,type:'smoke',owner:null};
-  Object.assign(game.grenades,{list:[gr],clouds:[]});
+  const gr={x:0,y:1.6,z:21,vx:0,vy:5.6,vz:-10,type:'smoke',owner:null,age:0};
+  game.grenades=Object.assign(Object.create(Grenades.prototype),{game,R:.085,list:[gr],clouds:[]});
   assert.ok(smoke.covered(guard,mark),'teammate called a throw');
-  gr.z=38;
+  game.grenades.list=[{...gr,z:38}];
   assert.ok(!smoke.covered(guard,mark),'a distant friendly throw should not cancel support');
+  game.grenades.list=[gr];
   gr.z=8;gr.owner={team:'away'};
   assert.ok(!smoke.covered(guard,mark),'hidden opposing throw');
   gr.popped=true;gr.life=12;
   game.grenades.clouds.push({x:0,cy:2,z:8,r:5});
-  game.grenades.blocks=(...p)=>smokeBlocks(game.grenades.clouds,...p);
   assert.ok(smoke.covered(guard,mark),'already screened');
   game.world.addBox(-8,0,16,8,3,16.2);
   assert.ok(!smoke.covered(guard,mark),'hidden by wall');
+});
+
+test('a friendly call only covers the route on its own side of a deck or wall',()=>{
+  for(const obstacle of ['deck','wall','open','near wall']) {
+    const {game,match,guard}=signalRange();
+    const smoke=new SmokeSupport(match),W=game.world;
+    const deck=obstacle==='deck',h=deck?3.6:0;
+    const mark=new Vector3(0,h+.16,8);
+    match.point.y=h;guard.body.pos.set(0,h,22);
+    if(deck) W.addBox(-14,3,-6,14,3.6,26);
+    if(obstacle==='wall') W.addBox(-1,0,-6,-.96,7,26);
+    if(obstacle==='near wall') W.addBox(-1,0,7,-.96,.65,10);
+    const gr={x:-2,y:.085,z:8,type:'smoke',rest:true,owner:null};
+    Object.assign(game.grenades,{list:[gr],clouds:[]});
+    const expected=obstacle==='open'||obstacle==='near wall';
+    assert.equal(smoke.covered(guard,mark),expected,obstacle);
+    const c=smoke.friendlySmoke(gr);
+    assert.equal(smoke.friendlySmoke(gr),c,'reuse fixed coverage while growing');
+    gr.cloud={...c,age:SMOKE.grow};gr.popped=true;gr.life=13;
+    assert.equal(smoke.covered(guard,mark),expected);
+    gr.cloud.r=1;
+    assert.ok(!smoke.covered(guard,mark),'shrinking smoke no longer reaches the mark');
+  }
+});
+
+test('a call follows a bouncing canister and never reveals an enemy trajectory',()=>{
+  const {game,match,guard}=signalRange(),smoke=new SmokeSupport(match);
+  guard.body.pos.z=22;
+  const mark=new Vector3(0,.16,8);
+  const gr={x:0,y:1.6,z:21,vx:0,vy:5.6,vz:-10,type:'smoke',owner:null,age:0};
+  const grenades=game.grenades=Object.assign(Object.create(Grenades.prototype),
+    {game,R:.085,list:[gr],clouds:[]});
+  let attempts=0;
+  const destination=grenades.destination.bind(grenades);
+  grenades.destination=(...v)=>{attempts++;return destination(...v);};
+  assert.ok(smoke.covered(guard,mark));
+  assert.ok(smoke.covered(guard,mark));
+  assert.equal(attempts,1);
+  game.world.addBox(-12,0,16,12,5,16.1);
+  assert.ok(!smoke.covered(guard,mark),'a wall sends the throw back toward the player');
+  assert.equal(attempts,2);
+  grenades.list=[{...gr,owner:{team:'away'}}];
+  assert.ok(!smoke.covered(guard,mark));
+  assert.equal(attempts,2);
+  grenades.list=[{...gr,y:-2.7,z:8}];
+  assert.ok(!smoke.covered(guard,mark),'a sinking throw cannot screen a push');
+});
+
+test('a smoke call leaves a collapsing barrel before the next movement tick',()=>{
+  const {game,match}=signalRange(), support=new SmokeSupport(match);
+  const floor=game.world.addBox(-.35,0,7.65,.35,.9,8.35);
+  game.grenades=Object.assign(Object.create(Grenades.prototype),{game,R:.085});
+  const gr={x:0,y:.985,z:8,vx:0,vy:0,vz:0,type:'smoke',age:1.7,popped:true,cloud:{age:.52},
+    rest:true,support:floor,supportHeight:floor.maxY};
+  const still=support.friendlySmoke(gr);
+  assert.equal(still.y,gr.y);
+  floor.maxY=.42;
+  const falling=support.friendlySmoke(gr);
+  assert.ok(Math.abs(falling.y-(floor.maxY+.085))<1e-7);
+  assert.ok(gr.rest && gr.y===.985,'the forecast must not move the actual canister');
 });
 
 test('support only follows continuous enemy control and stops for shields, orders, reloads and emergencies',()=>{
@@ -5252,6 +5312,31 @@ test('a rolling canister reaches the preview point when smoke finishes expanding
     assert.ok(Math.abs(gr.cloud.r-SMOKE.radius)<1e-7);
     assert.equal(grenades.clouds.length,1);
     assert.ok(guide.end.distanceTo(gr)<1e-6);
+  }
+});
+
+test('calling a moving smoke grenade preserves the first bounce and the full-size tick',()=>{
+  for(const path of [
+    {x:0,y:8,z:0,vx:18,vy:16,vz:0},
+    {x:0,y:800,z:0,vx:4,vy:0,vz:0},
+    {x:0,y:1.6,z:21,vx:0,vy:5.6,vz:-10},
+  ]) for(const hz of [25,60,144]) {
+    const {grenades,gr}=throwFixture(path,'smoke');
+    const predict=()=>grenades.destination('smoke',gr.x,gr.y,gr.z,gr.vx,gr.vy,gr.vz,null,gr);
+    const expected={...predict()};
+    const t=expected.opens+SMOKE.grow;
+    let moving=0;
+    for(let i=0;gr.age<t-1e-8 && i<2000;i++) {
+      if(!gr.rest && i%Math.ceil(hz/4)===0) {
+        const end=predict();
+        assert.ok(new Vector3().copy(end).distanceTo(expected)<1e-6);
+        assert.ok(Math.abs(end.opens-expected.opens)<1e-7);
+        if(gr.popped) moving++;
+      }
+      grenades.update(Math.min(i===0?.0043:1/hz,t-gr.age));
+    }
+    assert.ok(moving>0 && Math.abs(gr.cloud.r-SMOKE.radius)<1e-7);
+    assert.ok(new Vector3().copy(gr).distanceTo(expected)<1e-6);
   }
 });
 

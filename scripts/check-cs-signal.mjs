@@ -150,25 +150,28 @@ export async function checkSignalCover(page) {
       g.setMode('signal');
       for(const [team,action,hz] of [['home','throw',30],['away','throw',120],['home','order',60],
           ['away','dodge',30],['home','down',60],['away','contest',60],['home','rotate',30],
-          ['home','dispatch',60]]) {
+          ['home','dispatch',60],['home','deck',60],['home','same',30],['home','lane',120],
+          ['home','rival',60]]) {
         g.beginLevel(1,'new');g.state='playing';
         const level=g.map,original=level.world,dt=1/hz;
         const check=(ok,msg)=>{if(!ok) throw Error([team,action,msg].join(' · '));};
         try {
           const world=g.world=level.world=new original.constructor();
-          const floor=world.addBox(-70,-1,-70,70,0,70,{ground:true});
+          const base=world.addBox(-70,-1,-70,70,0,70,{ground:true});
+          const y=action==='deck'?4.8:0;
+          const floor=y ? world.addBox(-15,4,-8,15,y,33) : base;
           const e=s.actors.find(a=>a.slot===2 && a.team===team);
           const {body,rig}=e,arm=rig.throwArm,item=arm.items.smoke;
           for(const actor of s.actors) {
             actor.body.pos.set(40,0,40);
             check(actor.smokes===Number(actor.slot===2),'initial supply');
           }
-          m.point.set(0,0,0);
+          m.point.set(0,y,0);
           m.round.owner=team==='home'?'away':'home';
-          g.player.body.pos.set(5,0,20);g.player.applyCamera();g.player.shield=0;
+          g.player.body.pos.set(5,y,20);g.player.applyCamera();g.player.shield=0;
           Object.assign(e,{shield:0,yaw:0,faceYaw:0,senseT:50,repathT:50,sees:false,
             goal:m.point.clone(),path:[m.point.clone()]});
-          body.pos.set(0,0,22);body.groundCol=floor;
+          body.pos.set(0,y,22);body.groundCol=floor;
           const cooldown=ai.nadeCool,stock=w.smokes;
           const step=()=>{
             g.time+=dt;g.clock+=dt;
@@ -189,8 +192,18 @@ export async function checkSignalCover(page) {
           if(action==='down') e.die({self:true,weapon:'P',zone:'body'});
           if(action==='contest') m.round.owner='contested';
           if(action==='rotate') {m.round.leg++;m.round.owner='neutral';s.changePoint();}
+          // Another smoke leaves a hand on the last step. A call from
+          // our team can cancel a throw before the first visible puff.
+          let other;
+          if(action==='deck' || action==='same' || action==='rival' || action==='lane') {
+            const owner=action==='rival' ? s.away[1] : null;
+            other=g.grenades.spawn('smoke',0,1.6,action==='lane'?15:8,0,0,0,owner);
+          }
           step();
-          const ok=action==='throw', gr=g.grenades.list[0];
+          const ok=['throw','deck','rival'].includes(action);
+          const gr=g.grenades.list.find(p=>p.owner===e);
+          check(g.grenades.list.length===Number(ok)+Number(!!other),'incorrect projectile count');
+          if(other) check(!other.popped && !other.cloud,'waited for smoke to appear');
           check(Boolean(gr)===ok && e.smokes===Number(!ok),'bad debit or late throw');
           check((m.notice==='signal.cover')===(ok && team==='home'),'incorrect radio call');
           if(action==='order') check(m.notice==='signal.follow','order overwritten');
@@ -219,7 +232,7 @@ export async function checkSignalCover(page) {
           check(screens.length===Number(ok && team==='home') && screens.every(event=>
             event.ally===2 && event.time===releases[0].time),'wrong squad smoke bookmark');
           check(pins.length===1 && !pins[0].local && releases.length===Number(ok) &&
-            sounds('smoke').length===Number(ok),'audio mismatch');
+            sounds('smoke').length===Number(ok)+Number(!!other?.popped),'audio mismatch');
           const seek=time=>{
             const frame=tape.sample(time-tape.startTime,scene.targets,scene.chase);
             scene.collision=scene.chase.coverAt(frame.a.drums);
@@ -249,7 +262,7 @@ export async function checkSignalCover(page) {
     }
     return {thrown,canceled,samples};
   });
-  assert.ok(result.thrown===2 && result.canceled===6 && result.samples>100,JSON.stringify(result));
+  assert.ok(result.thrown===4 && result.canceled===8 && result.samples>100,JSON.stringify(result));
   return result;
 }
 

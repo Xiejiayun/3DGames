@@ -3,8 +3,8 @@ import * as T from 'three';
 // The pier has both instanced cargo and textured structures. The depth
 // pass uses linear output and no fog. Compile one representative of each
 // kind without allocating another full-size shadow map or drawing a pixel.
-async function preparePierShadows(renderer,camera,scene,parts) {
-  const depth=new T.Scene(), seen=new Set();
+async function preparePierShadows(renderer,camera,scene,retired) {
+  const depth=new T.Scene(),seen=new Set(),parts=[];
   scene.traverseVisible(node=>{
     if(node.isLight) depth.children.push(node);
     if(!node.isMesh || !node.castShadow || !node.material.visible) return;
@@ -21,16 +21,27 @@ async function preparePierShadows(renderer,camera,scene,parts) {
     depth.add(sample);
   });
   const previous=renderer.getRenderTarget(), target=new T.WebGLRenderTarget(1,1);
+  let linking;
   try {
     renderer.setRenderTarget(target);
-    return renderer.compileAsync(depth,camera);
+    linking=renderer.compileAsync(depth,camera);
+    return linking;
   } finally {
     renderer.setRenderTarget(previous);
     target.dispose();
+    // A resize, another map or the first draw may retire this preview while
+    // the driver still checks link status. Never delete a program under it.
+    // Other view jobs can fail or hang without holding up this cleanup.
+    Promise.allSettled([retired,linking]).then(()=>{
+      for(const part of parts) {
+        part.material.dispose();
+        part.dispose?.();
+      }
+    });
   }
 }
 
-async function prepareView(game,map,parts) {
+async function prepareView(game,map,retired) {
   const {renderer,camera,scene}=game;
   // Opening a replay before this frame defers the work until the
   // scorecard is shown again. Don't keep a skipped job in the cache.
@@ -45,7 +56,7 @@ async function prepareView(game,map,parts) {
   view.fog=map.fog;
   view.children=scene.children.map(node=>node===game.map.scene ? map.scene : node);
   const ready=renderer.compileAsync(view,camera);
-  const shadows=map.key==='pier' ? preparePierShadows(renderer,camera,view,parts) : null;
+  const shadows=map.key==='pier' ? preparePierShadows(renderer,camera,view,retired) : null;
   await Promise.all([ready,shadows,uploadTextures(renderer,map)]);
 }
 
@@ -64,14 +75,17 @@ async function uploadTextures(renderer,map) {
 
 // Use the same temporary depth programs as a district change, but submit
 // all three cameras together. The HTML lobby can take input immediately.
-export function prepareOpening(game) {
+export function prepareOpening(game,upgrade=false) {
   const {renderer:r,scene,camera,map}=game;
   if(!r.extensions.has('KHR_parallel_shader_compile')) return null;
-  return previewTask(map,async parts=>{
+  return previewTask(map,async retired=>{
     const views=[[scene,camera],[game.vmScene,game.vmCamera],[game.fitting.scene,game.fitting.camera]];
+    // After an anisotropy change, submit texture updates before queuing a
+    // new batch of programs. Some drivers make uploads wait for shader links.
+    const upload=upgrade ? uploadTextures(r,map) : null;
     const jobs=views.map(async ([view,eye])=>r.compileAsync(view,eye));
-    if(r.shadowMap.enabled && map.key==='pier') jobs.push(preparePierShadows(r,camera,scene,parts));
-    await Promise.all([...jobs,uploadTextures(r,map)]);
+    if(r.shadowMap.enabled && map.key==='pier') jobs.push(preparePierShadows(r,camera,scene,retired));
+    await Promise.all([...jobs,upload??uploadTextures(r,map)]);
   },true);
 }
 
@@ -81,12 +95,12 @@ export function preparePreview(game,map) {
   const r=game.renderer;
   if(map===game.map || game.contextLost || !r.shadowMap.enabled ||
      game.warmed.has(map.key+':lit') || !r.extensions.has('KHR_parallel_shader_compile')) return null;
-  return previewTask(map,parts=>prepareView(game,map,parts));
+  return previewTask(map,retired=>prepareView(game,map,retired));
 }
 
 function previewTask(map,run,immediate=false) {
-  const parts=[];
-  let finish,pending=true;
+  let finish,retire,pending=true;
+  const retired=new Promise(resolve=>{retire=resolve;});
   const ready=new Promise(resolve=>{
     let frame;
     finish=()=>{
@@ -97,17 +111,12 @@ function previewTask(map,run,immediate=false) {
       resolve();
     };
     const timer=setTimeout(finish,1200);
-    const submit=()=>run(parts).then(finish,finish);
+    const submit=()=>run(retired).then(finish,finish);
     if(immediate) submit();
     else frame=requestAnimationFrame(submit);
   });
   return {map,ready,get pending(){return pending;},release(){
     finish();
-    // Keep the programs referenced until the first draw acquires them.
-    for(const part of parts) {
-      part.material.dispose();
-      part.dispose?.();
-    }
-    parts.length=0;
+    retire();
   }};
 }

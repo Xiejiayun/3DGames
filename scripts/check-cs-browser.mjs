@@ -13,7 +13,7 @@ import { checkCrossfire, checkHitTiming, checkRecoveryTimer, checkReloadCue, che
 import { checkTouch } from './check-cs-touch.mjs';
 import { checkStreaming } from './check-cs-streaming.mjs';
 import { checkShopLoading, checkShopInspection } from './check-cs-shop.mjs';
-import { checkBoot } from './check-cs-boot.mjs';
+import { checkBoot, checkQualityChange } from './check-cs-boot.mjs';
 import { checkSignal, checkPlayerRoutes, checkSignalHazards, checkSignalCover, checkSignalLane } from './check-cs-signal.mjs';
 import { checkProgress, checkClassicRecords, checkSharedRecords } from './check-cs-progress.mjs';
 import { checkGait, checkRampSteps, checkFlight } from './check-cs-gait.mjs';
@@ -487,6 +487,7 @@ try {
   report.aim = await checkAim(page);
   report.camera = await checkCameraSettings(page);
   report.reticle = await checkReticle(page);
+  report.quality = await checkQualityChange(page);
   report.gamepad = await checkGamepad(browser,assetServer.origin);
   report.recovery = await checkBoot(browser,assetServer.origin);
   assert.deepEqual(errors, []);

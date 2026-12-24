@@ -2,6 +2,62 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { studioFile } from '../games/assets/cs/studio-light.js';
 
+// Run after the final low-quality reload. Use the released bytes with a
+// controllable response so the cancellation test is independent of latency.
+export async function checkQualityChange(page) {
+  const result=await page.evaluate(async file=>{
+    const g=MIDNIGHT_PORT,r=g.renderer,original=window.fetch,set=g.setQuality;
+    const button=value=>document.querySelector('#start-qual [data-qual="'+value+'"]');
+    if(g.state!=='menu' || g.envTex || r.shadowMap.enabled) throw Error('Expected a low quality lobby');
+    const data=await (await fetch('/games/assets/cs/'+file)).arrayBuffer();
+    let count=0,cancelled=false,applied,timer;
+    const ready=new Promise((resolve,reject)=>{
+      applied=resolve;
+      timer=setTimeout(()=>reject(new Error('No response to the quality choice')),10000);
+    });
+    try {
+      window.fetch=(url,options)=>{
+        if(!String(url).endsWith(file)) return original(url,options);
+        if(++count===1) return new Promise((resolve,reject)=>{
+          options.signal.addEventListener('abort',()=>{cancelled=true;reject(options.signal.reason);});
+        });
+        return Promise.resolve(new Response(data));
+      };
+      button('med').click();
+      const busy=button('med').getAttribute('aria-busy')==='true';
+      button('low').click();
+      if(!cancelled || g.lightRequest || g.qualityView) throw Error('Upgrade not cancelled');
+      g.setQuality=function(...args) {
+        set.apply(g,args);
+        applied();
+      };
+      button('high').click();
+      button('med').click();
+      await ready;
+      const view=g.qualityView;
+      const queued=!!view===r.extensions.has('KHR_parallel_shader_compile');
+      button('high').click();
+      const shared=g.qualityView===view;
+      await view?.ready;
+      g.render();
+      const s=g.ui.showcase;
+      const lit=g.envTex?.isDataTexture && s.envTex?.image.data===g.envTex.image.data &&
+        g.scene.environment===g.envTex && r.shadowMap.enabled && !g.qualityView &&
+        !document.querySelector('[data-qual][aria-busy]') &&
+        document.querySelectorAll('[data-qual=high][aria-pressed=true]').length===2 &&
+        localStorage.getItem('midnight-port.qual')==='high';
+      return {count,cancelled,busy,queued,shared,lit:!!lit};
+    } finally {
+      clearTimeout(timer);
+      window.fetch=original;
+      g.setQuality=set;
+      g.setQuality('low');
+    }
+  },studioFile);
+  assert.deepEqual(result,{count:2,cancelled:true,busy:true,queued:true,shared:true,lit:true});
+  return result;
+}
+
 // Exercise failure and recovery on the built page in its own storage
 // context. A dependency failure can occur before the entry module runs.
 export async function checkBoot(browser,origin) {

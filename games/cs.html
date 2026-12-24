@@ -447,6 +447,7 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
   font-size:12px;color:var(--c-dim)}
 .lang button:hover,.seg button:hover{border-color:var(--c-cool);color:var(--c-fg)}
 .lang button.on,.seg button.on{color:var(--c-bg);background:var(--c-fg);border-color:var(--c-fg)}
+.seg button[data-qual][aria-busy="true"]{cursor:progress;box-shadow:inset 0 -3px #17859a}
 .diffs button{flex:1;padding:8px 10px;font-size:13px;font-weight:700;letter-spacing:.06em}
 .diff-desc{margin-top:7px;font-size:12px;line-height:1.5;color:var(--c-dim)}
 .diff-desc:empty{display:none}
@@ -1477,10 +1478,12 @@ const Quality = {
   },
   set(v) {
     if (!['auto', 'high', 'med', 'low'].includes(v)) return;
-    this.pref = v;
+    this.pref = v; this.remember(v);
+  },
+  remember(v) {
     try { window.localStorage.setItem('midnight-port.qual', v); } catch (err) { /* storage blocked */ }
   },
-  resolve() { return this.pref === 'auto' ? (this.isSoftware ? 'low' : window.matchMedia('(pointer:coarse)').matches ? 'med' : 'high') : this.pref; },
+  resolve(pref=this.pref) { return pref === 'auto' ? (this.isSoftware ? 'low' : window.matchMedia('(pointer:coarse)').matches ? 'med' : 'high') : pref; },
   cfg() { return this.presets[this.resolve()]; },
 };
 
@@ -9700,7 +9703,7 @@ class UIManager {
     }));
     this.reticle=new Reticle(this);
     document.querySelectorAll('#set-qual button, #start-qual button').forEach((b) => b.addEventListener('click', () => {
-      game.setQuality(b.dataset.qual); game.sound.ui(1);
+      game.chooseQuality(b.dataset.qual); game.sound.ui(1);
     }));
     document.querySelectorAll('.lang button').forEach((b) => b.addEventListener('click', () => { this.setLang(b.dataset.lang, true); game.sound.ui(1); }));
     this.sens = $('set-sens'); this.vol = $('set-vol');
@@ -10098,6 +10101,16 @@ class UIManager {
     }
   }
 
+  syncQuality() {
+    const g=this.game,pref=g.lightRequest?.pref??Quality.pref;
+    this.markChoice('qual',pref);
+    for(const b of document.querySelectorAll('button[data-qual]')) {
+      if(b.dataset.qual===pref && (g.lightRequest || g.qualityView)) b.setAttribute('aria-busy','true');
+      else b.removeAttribute('aria-busy');
+    }
+    this.$('qual-hint').textContent=pref==='auto' && Quality.isSoftware ? tr('qual.swHint') : '';
+  }
+
   syncSettings() {
     const g = this.game;
     this.sens.value = String(g.sensK); this.$('set-sens-val').textContent = g.sensK.toFixed(2) + '×';
@@ -10117,9 +10130,7 @@ class UIManager {
       this.markChoice('invert', Number(g.input.invertY));
     }
     this.reticle.sync();
-    this.markChoice('qual', Quality.pref);
-    const qh = this.$('qual-hint');
-    if (qh) qh.textContent = (Quality.pref === 'auto' && Quality.isSoftware) ? tr('qual.swHint') : '';
+    this.syncQuality();
     this.$('set-diff-val').textContent = tr('diff.' + Difficulty.current);
   }
 
@@ -11086,6 +11097,8 @@ class Game {
       this.replay.close();
       this.releasePreview();
       this.opening?.release();
+      if(this.lightRequest) Quality.set(this.lightRequest.pref);
+      this.cancelQuality(); this.ui.syncQuality();
       // Discard old render targets while their context is lost. Releasing
       // them after restoration would delete handles in a different context.
       this.actorShadows.release();
@@ -11857,8 +11870,38 @@ class Game {
     this.camera.lookAt(tx,ty,tz);
   }
 
-  setQuality(pref) {
+  // Low quality never downloads reflections. On the first upgrade, let
+  // both renderers share the same bake without blocking the button handler.
+  chooseQuality(pref) {
+    if(this.contextLost || this.qualityView || this.envTex || Quality.resolve(pref)==='low') {
+      this.setQuality(pref,true);
+      return;
+    }
+    if(this.lightRequest) this.lightRequest.pref=pref;
+    else {
+      const request=this.lightRequest={pref,controller:new AbortController()};
+      prepareStudioLight(request.controller,400).then(()=>{
+        if(request!==this.lightRequest) return;
+        this.lightRequest=null;
+        this.setQuality(request.pref,true);
+      });
+    }
+    Quality.remember(pref);
+    this.ui.syncQuality();
+  }
+
+  cancelQuality() {
+    this.lightRequest?.controller.abort();
+    this.lightRequest=null;
+    this.qualityView?.release();
+    this.qualityView=null;
+  }
+
+  setQuality(pref,background=false) {
+    const programs=this.programKey;
     Quality.set(pref);
+    // Medium and high share the same shaders. Don't restart work in flight.
+    if(!background || this.qualityView?.map!==this.map || programs!==this.programKey) this.cancelQuality();
     const q = Quality.cfg(), r = this.renderer;
     this.tex.setAnisotropy(Math.min(q.aniso, r.capabilities.getMaxAnisotropy()));
     this.grenades.smoke.update(this.grenades.clouds,Quality.resolve(),this.reduceMotion.matches,this.world);
@@ -11876,7 +11919,11 @@ class Game {
     }
     this.fitting.scene.environment = this.scene.environment;
     this.needsWarmUp = true;
-    this.resetPerformance();
+    // Changing pixel ratio clears the drawing buffer. Leave the previous
+    // frame on screen until the new programs are ready for their first draw.
+    if(background && !this.qualityView && !this.contextLost && !this.opening && !this.warmed.has(this.programKey))
+      this.qualityView=prepareOpening(this,true);
+    if(!this.qualityView) this.resetPerformance();
     this.ui.showcase.setQuality();
     this.ui.syncSettings();
     this.dirty = true;
@@ -11902,6 +11949,10 @@ class Game {
     requestAnimationFrame(this._frame);
     if (this.contextLost) return;
     this.input.pad.poll(now);
+    // A click to start or resume takes priority over graphics preparation.
+    const idle=this.state==='menu' || this.state==='paused';
+    if(this.lightRequest && !idle) this.setQuality(this.lightRequest.pref);
+    if(idle && this.qualityView?.pending && this.qualityView.map===this.map) return;
     // Keep polling controllers while the lobby poster is visible. Starting
     // a match or switching districts can take the first draw immediately.
     if (this.state === 'menu' && this.opening?.pending && this.map === this.opening.map) return;
@@ -11925,15 +11976,17 @@ class Game {
     // Keep the final view under the scorecard. Poll the pad above even
     // while idle, and repaint on resize, focus, or return from replay.
     const result = this.state === 'dead' || this.state === 'won';
+    // The modal owns input. Keep its backdrop fixed, including on a resize.
+    const editing=this.editor.dialog.open;
     // During precompilation keep the old district on screen. Drawing it
     // again can stall the same GPU queue. Input and explicit redraws still run.
-    if (!this.dirty && (result || (this.state === 'menu' && (this.still || this.readySite)))) return;
+    if (!this.dirty && (result || editing || (this.state === 'menu' && (this.still || this.readySite)))) return;
     const first = this.last < 0;
     const cap = this.state === 'playing' ? Quality.cfg().fpsCap : 30;
     const raw = this.frameDelta(now, cap);
     if (raw < 0) return;
     const help = this.state === 'playing' && this.input.down('Tab');
-    const frozen = result || help || this.state === 'shop' || this.state === 'paused';
+    const frozen = result || editing || help || this.state === 'shop' || this.state === 'paused';
     const active = this.state === 'playing' && !help;
     const dt = active ? this.advancePlay(raw) : clamp(raw, 0, .05);
     if(active) this.input.pad.rumble.flush(now);
@@ -11954,7 +12007,8 @@ class Game {
     const r = this.renderer;
     if (r.getContext().isContextLost()) return;
     // Coalesce changes between frames, including rapid lobby selections.
-    if (this.needsWarmUp) this.warmUp();
+    if(this.qualityView) this.resetPerformance();
+    if (this.needsWarmUp) this.warmUp(this.qualityView?.map===this.map);
     this.grenades.guide.update(this);
     if(this.throwDrill && this.range.round) {
       this.range.field.prepareView(this);
@@ -11979,6 +12033,10 @@ class Game {
     }
     if (this.state === 'menu') this.fitting.render(r, this.reduceMotion.matches ? 0 : this.clock, this.dirty);
     else if (this.player.alive) { r.clearDepth(); r.render(this.vmScene, this.vmCamera); }
+    if(this.qualityView) {
+      this.cancelQuality();
+      this.ui.syncQuality();
+    }
     if (this.opening) {
       this.opening.release();
       this.opening = null;
@@ -12040,6 +12098,10 @@ class Game {
     this.ui.compactRadar=w<1024 || h<650;
     if (this.input.touch.contacts.size) this.input.release();
     this.ui.inspection.cancel();
+    if(this.qualityView) {
+      this.cancelQuality();
+      this.ui.syncQuality();
+    }
     this.resetPerformance();
     this.renderer.setSize(w, h, false); this.camera.aspect = w / h; projectView(this.camera,this.player?.headroom.tight);
     this.vmCamera.aspect = w / h; this.vmCamera.fov = viewmodelFov(w / h); this.vmCamera.updateProjectionMatrix(); this.ui.drawScope(); this.dirty = true;

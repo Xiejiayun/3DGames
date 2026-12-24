@@ -24,15 +24,16 @@ export function decodeStudio(buffer) {
 
 // The local bake below is always available. A slow or missing optional
 // download must never keep the launch screen waiting or change a live frame.
-export async function prepareStudioLight() {
-  if (typeof DecompressionStream !== 'function' || THREE.REVISION !== '186') return;
-  const request = new AbortController();
-  const timeout = setTimeout(()=>request.abort(),5000);
+export async function prepareStudioLight(request,limit=5000) {
+  if (samples || typeof DecompressionStream !== 'function' || THREE.REVISION !== '186') return;
+  request??=new AbortController();
+  const timeout = setTimeout(()=>request.abort(),limit);
   try {
     const response = await fetch(new URL(studioFile,import.meta.url),{signal:request.signal});
     if (!response.ok || !response.body) return;
     const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
-    samples = decodeStudio(await new Response(stream).arrayBuffer());
+    const data = decodeStudio(await new Response(stream).arrayBuffer());
+    if(data && !request.signal.aborted) samples=data;
   } catch { /* Use the same light rig on the local renderer. */ }
   finally { clearTimeout(timeout); }
 }

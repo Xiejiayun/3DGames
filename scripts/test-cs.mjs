@@ -162,6 +162,39 @@ test('opening submits all views together and can be abandoned before the driver 
 });
 
 
+test('retired pier shadow samples live through linking independently of the other views',async()=>{
+  for(const phase of ['cancel','linked','failed']) {
+    const scene=new Scene(),caster=new Mesh(),screen={};
+    caster.castShadow=true;
+    caster.material.map={isTexture:true};
+    scene.add(caster);
+    let target=screen,resolve,reject,disposals=0;
+    const renderer={
+      extensions:{has:()=>true},shadowMap:{enabled:true},initTexture(){},
+      getRenderTarget:()=>target,setRenderTarget:t=>{target=t;},
+      compileAsync(view) {
+        if(target===screen) return new Promise(()=>{});
+        const depth=view.children.find(node=>node.isMesh);
+        depth.material.addEventListener('dispose',()=>disposals++);
+        return new Promise((yes,no)=>{resolve=yes;reject=no;});
+      },
+    };
+    const task=prepareOpening({renderer,scene,map:{key:'pier',scene},fitting:{}},true);
+    assert.equal(target,screen);
+    if(phase==='linked') resolve();
+    else task.release();
+    await new Promise(done=>setImmediate(done));
+    assert.equal(disposals,0);
+    if(phase==='failed') reject(new Error('optional depth shader failed'));
+    else resolve();
+    task.release();
+    await task.ready;
+    await new Promise(done=>setImmediate(done));
+    assert.equal(disposals,1);
+    assert.equal(task.pending,false);
+  }
+});
+
 test('range waits for a shot, counts only the lit plate and closes before a late shot',()=>{
   const r=new RangeRound('pier','normal');
   r.advance(120);
@@ -8037,6 +8070,7 @@ test('the first play frame starts the clock after drawing, even if a tick is alr
     const map={animateAt(){}};
     const game=Object.assign(new Tick(),{
       state:'menu',last:-1,clock:0,map,opening:{map,pending:true},
+      editor:{dialog:{open:false}},
       reduceMotion:{matches:false},still:false,ui:{update(){}},
       input:{mdx:0,mdy:0,down:()=>false,pad:{poll:()=>polls++,rumble:{flush(){}}}},
       step(dt,wall){ elapsed+=wall; },tunePerformance(){},

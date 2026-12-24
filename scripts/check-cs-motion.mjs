@@ -340,6 +340,20 @@ export async function checkIdleRendering(page) {
       pad.poll=()=>polls++;
       g.render=function(){draws++;render.call(this);};
       s.render=function(angle){previews++;shop.call(this,angle);};
+      // The key editor only needs the backdrop to be redrawn on demand.
+      g.reduceMotion.mode='system';
+      tick(5);
+      document.querySelector('#start [data-edit-keys]').click();
+      const clock=g.clock;
+      draws=polls=0;
+      tick(30);
+      check(g.editor.dialog.open && !draws && polls===30 && g.clock===clock,'edit keys');
+      g.resize();tick(10);
+      check(draws===1 && g.clock===clock && !g.dirty,'resize behind editor');
+      g.editor.dialog.close();tick(5);
+      check(g.still || (draws>1 && g.clock>clock),'close editor');
+      g.reduceMotion.mode='reduced';
+      tick(3);
       for(const win of [false,true]) {
         g.beginLevel(1,'new');g.beginPlay();
         g.advancePlay(.05);tick(1);
@@ -378,6 +392,6 @@ export async function checkIdleRendering(page) {
       g.setMode(mode);
     }
   });
-  assert.equal(report.length,14);
+  assert.equal(report.length,17);
   return report;
 }

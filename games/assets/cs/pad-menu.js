@@ -4,7 +4,7 @@ const rows={
   menu:[
     '#start-audio,#lang-start button','.modes button','#range-drills button','.locations button',
     '.sides button','#diffs button','#start-qual button','.start-keys summary',
-    '#btn-continue,#btn-deploy',
+    '#btn-continue,#btn-cancel-run,#btn-deploy',
   ],
   paused:[
     '#btn-resume','#btn-retry,#btn-restart,#btn-menu',
@@ -19,7 +19,7 @@ const rows={
     '#end-board [data-flight-mark]','#end-board :is([data-ally],[data-opponent])','#btn-next,#btn-board,#btn-end-restart,#btn-end-menu'],
 };
 const defaultFocus={
-  menu:'#btn-continue:not([hidden]),#btn-deploy', paused:'#btn-resume', shop:'.shop-item.sel',
+  menu:'#btn-continue:not([hidden]),#btn-cancel-run,#btn-deploy', paused:'#btn-resume', shop:'.shop-item.sel',
   result:'#btn-next', route:'#guide-options [aria-pressed=true],#guide-switch',
 };
 const controls=selector=>[...document.querySelectorAll(selector)].filter(el=>
@@ -113,7 +113,7 @@ export class PadMenu {
       else if(scene==='paused') g.resume();
       else if(scene==='route') g.input.release();
       else if(scene==='result' && (hit&B.crouch)) g.toMenu();
-      else if(scene==='menu' && (hit&B.menu)) controls(defaultFocus.menu)[0]?.click();
+      else if(scene==='menu' && (hit&B.menu) && !g.pendingRun) controls(defaultFocus.menu)[0]?.click();
       else if(scene==='menu' && (hit&B.crouch)) {
         g.cancelLaunch();
         document.querySelector('.start-keys').open=false;

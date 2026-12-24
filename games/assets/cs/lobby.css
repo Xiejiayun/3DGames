@@ -240,8 +240,11 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 #btn-continue:not([hidden])~#btn-deploy:hover{background:#235061}
 #btn-continue:not([hidden])~#btn-deploy::after{display:none}
 #btn-continue strong,#btn-continue span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#btn-continue span{font:12px var(--mono);color:#33301e}
+#btn-continue span{white-space:normal;text-wrap:balance;font:12px var(--mono);color:#33301e}
 #btn-continue:disabled{cursor:default;opacity:.65}
+#btn-cancel-run{flex:none;min-width:44px;min-height:44px;padding:6px 5px;
+  font-size:12px;font-weight:700;cursor:pointer;color:var(--ice);background:#173649ab;border:1px solid #64cadd75;border-radius:3px}
+#btn-cancel-run:hover{background:#235061}
 #btn-deploy[aria-busy=true],#btn-continue[aria-busy=true]{cursor:progress;opacity:.8}
 #btn-deploy[aria-busy=true]::after{display:none}
 @media(max-width:850px){

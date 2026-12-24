@@ -1186,6 +1186,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
       <button type="button" id="btn-continue" hidden>
         <strong id="continue-label"></strong><span id="continue-site"></span>
       </button>
+      <button type="button" id="btn-cancel-run" hidden data-i18n="run.cancel">Cancel</button>
       <button type="button" class="btn" id="btn-reload" hidden data-i18n="boot.retry">Retry / 重试</button>
       <button type="button" class="btn" id="btn-deploy" disabled data-i18n="btn.deploy">Deploy</button>
     </div>
@@ -2586,6 +2587,7 @@ const I18N = {
     'boot.prepare': 'Preparing the scene…',
     'run.continue': 'Continue · {n}/3',
     'run.fromStart': 'Start over',
+    'run.loading': 'Loading…', 'run.cancel': 'Cancel',
     'run.saved': 'Checkpoint saved on this device',
     'run.session': 'Temporary checkpoint · Lost on reload',
     'run.retry': 'Retry loading',
@@ -3055,6 +3057,7 @@ const I18N = {
     'boot.prepare': '正在准备场景…',
     'run.continue': '继续行动 · {n}/3',
     'run.fromStart': '从头出发',
+    'run.loading': '正在载入…', 'run.cancel': '取消',
     'run.saved': '检查点已保存到本机',
     'run.session': '检查点仅在当前页面有效',
     'run.retry': '重新载入进度',
@@ -6524,7 +6527,7 @@ class Input {
     const el = e.target, onControl = !!(el?.closest?.('button, input, a, summary') && el.getClientRects().length);
     if (g.state === 'paused') { if (!e.repeat && !onControl && (code === 'Enter' || code === 'Space')) { e.preventDefault(); g.resume(); } return; }
     if (g.state === 'menu') {
-      if (code === 'Escape' && g.queuedLaunch) { e.preventDefault(); g.cancelLaunch(); return; }
+      if (code === 'Escape' && (g.queuedLaunch || g.pendingRun)) { e.preventDefault(); g.cancelLaunch(); return; }
       if (!e.repeat && !onControl && code === 'Enter') {
         e.preventDefault();
         if (g.ui.$('btn-continue').hidden) g.start();
@@ -9552,6 +9555,11 @@ class UIManager {
     $('shop-close').addEventListener('click', () => game.closeShop());
     $('btn-deploy').addEventListener('click', () => game.start());
     $('btn-continue').addEventListener('click', () => game.continueRun());
+    $('btn-cancel-run').addEventListener('click', () => {
+      if (!game.pendingRun) return;
+      game.cancelLaunch();
+      $('btn-continue').focus({preventScroll:true});
+    });
     $('btn-resume').addEventListener('click', () => game.resume());
     $('btn-capture').addEventListener('click', () => {
       if (game.state!=='paused' || !game.input.freeLook || game.pendingPlay || game.contextLost) return;
@@ -9897,10 +9905,11 @@ class UIManager {
     resume.hidden = !run || waiting || error;
     resume.disabled = !!g.pendingRun || !!g.queuedLaunch;
     resume.setAttribute('aria-busy', String(!!g.pendingRun || g.queuedLaunch === 'continue'));
+    this.$('btn-cancel-run').hidden = !g.pendingRun;
     if (!resume.hidden) {
       const site = tr('site.' + SITES[g.siteFor(run.level)]);
-      this.$('continue-label').textContent = g.pendingRun ? tr('boot.site',{site})
-        : g.queuedLaunch === 'continue' ? tr('boot.enter')
+      this.$('continue-label').textContent = g.queuedLaunch === 'continue' ? tr('boot.enter')
+        : g.pendingRun ? tr('run.loading')
         : g.runError ? tr('run.retry') : tr('run.continue',{n:run.level});
       this.$('continue-site').textContent = site + (run.stage ? ' · ' + formatTime(run.stage.elapsed) : '') +
         (g.progress.temporary ? ' · '+tr('run.tab') : '');
@@ -10936,6 +10945,13 @@ class Game {
       });
       window.addEventListener('pagehide',()=>{if(book.pending.length) book.flush();});
     }
+    window.addEventListener('storage',event=>{
+      if (!this.ui || this.state!=='menu' || !this.rescueMode || this.progress.temporary ||
+          (event.key!==null && event.key!==this.progress.key)) return;
+      // A delayed event may refer to an older change than the current click.
+      if (this.pendingRun && this.pendingRun.source!==this.progress.source) this.cancelLaunch();
+      else { this.runError=false; this.ui.siteStatus(); }
+    });
     this.fitting = new FittingRoom(this.assets.cast);
     this.fitting.choose(this.actorName);
     this.fitting.onChange = () => { this.dirty = true; };
@@ -11151,16 +11167,16 @@ class Game {
   }
 
   cancelLaunch() {
-    if (!this.queuedLaunch) return;
+    if (!this.queuedLaunch && !this.pendingRun) return;
+    this.pendingRun = null; this.runError = false;
     this.queuedLaunch = null; this.pendingPlay = false;
     this.unlock();
     this.ui.siteStatus();
   }
 
   cancelContinue() {
-    this.cancelLaunch();
-    this.pendingRun = null;
     this.runError = false;
+    this.cancelLaunch();
   }
 
   saveDeployment() {
@@ -11217,10 +11233,11 @@ class Game {
       await preview.ready;
       if (this.siteRequest !== request || this.state !== 'menu') return;
     }
-    // A save can be removed in a second tab while the shaders link.
-    if (document.hidden || (this.queuedLaunch === 'continue' && !this.progress.read())) this.cancelLaunch();
+    // A second tab may change or remove the chosen checkpoint while
+    // the preview compiles, before this tab receives its storage event.
+    if (document.hidden || (this.pendingRun && this.pendingRun.source!==this.progress.source)) this.cancelLaunch();
     const launch = this.queuedLaunch;
-    this.queuedLaunch = null;
+    this.queuedLaunch = this.pendingRun = null;
     this.selectSite(index);
     if (launch === 'start') this.start();
     if (launch === 'continue') this.continueRun();
@@ -11229,18 +11246,19 @@ class Game {
   // Accept the click now, including pointer lock while the gesture is live.
   // The round starts after the pending preview, so the first draw won't
   // force the driver to link unfinished shaders on the main thread.
-  deployReady(action) {
+  deployReady(action, request=null) {
     if (this.state !== 'menu' || this.ui.el.start.hasAttribute('data-boot') || this.contextLost || this.pendingRun || this.queuedLaunch ||
         this.renderer.getContext().isContextLost()) return false;
     if (!this.pendingSite) return true;
     if (!this.readySite) return false;
-    if (action === 'continue' && this.progress.read()?.level > 1) {
+    if (request?.run.level > 1) {
       // A later checkpoint is on a different map. Skip the lobby preview.
       ++this.siteRequest;
       this.selectSite(this.startIndex);
       return true;
     }
     this.queuedLaunch = action;
+    this.pendingRun = request;
     this.ui.siteStatus();
     this.enterPlay();
     return false;
@@ -11330,23 +11348,28 @@ class Game {
   }
 
   async continueRun() {
-    if (!this.rescueMode || !this.deployReady('continue')) return;
-    const run = this.progress.read();
+    if (!this.rescueMode || this.state!=='menu') return;
+    const source=this.progress.source, run=this.progress.read(source);
     if (!run) { this.ui.siteStatus(); return; }
+    const request={source,run};
+    if (!this.deployReady('continue',request)) return;
     this.sound.init();
     const index = this.siteFor(run.level);
     if (!this.maps[index]) {
-      this.pendingRun = run;
+      this.pendingRun = request; this.runError = false;
       this.ui.siteStatus();
       try { await this.loadMap(index); }
       catch {
-        if (this.pendingRun===run) {
-          this.pendingRun = null; this.runError = true; this.ui.siteStatus();
+        if (this.pendingRun===request) {
+          this.pendingRun = null; this.runError = this.progress.source===source; this.ui.siteStatus();
         }
         return;
       }
-      if (this.pendingRun!==run) return;
-      this.cancelContinue(); this.ui.siteStatus();
+      // A cancelled request can still fill the map cache. A retry for the
+      // same save shares the download but has its own request identity.
+      if (this.pendingRun!==request) return;
+      this.pendingRun = null; this.ui.siteStatus();
+      if (this.progress.source!==source) return;
       // Pointer lock needs a fresh gesture if the download took too long.
       if (this.state!=='menu' || document.hidden || this.contextLost ||
           (!this.input.pad.active && !this.input.touch.enabled && !this.input.fallback && navigator.userActivation?.isActive===false)) return;

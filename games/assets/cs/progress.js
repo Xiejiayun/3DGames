@@ -66,10 +66,14 @@ export class CampaignProgress {
 
   get temporary() { return this.memory.has(this.key); }
 
-  read() {
+  get source() {
     const key=this.key;
+    try { return this.memory.has(key) ? this.memory.get(key) : localStorage.getItem(key); }
+    catch { return null; }
+  }
+
+  read(text=this.source) {
     try {
-      const text=this.memory.has(key) ? this.memory.get(key) : localStorage.getItem(key);
       const run=JSON.parse(text);
       if (validRun(run,this.weapons)) return run;
     } catch { /* A malformed slot must never prevent a new deployment. */ }

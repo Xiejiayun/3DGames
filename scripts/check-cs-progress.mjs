@@ -211,14 +211,34 @@ export async function checkProgress(page) {
   await page.waitForFunction(()=>MIDNIGHT_PORT.runError);
   assert.ok(await page.locator('#btn-continue').isEnabled());
   const canceled=await page.evaluate(async ()=>{
-    const g=MIDNIGHT_PORT;
-    const pending=g.continueRun(); g.setMode('classic');
-    await pending;
-    const state=[g.state,g.map.key,g.progress.read()?.checkpoint.cash,g.pendingRun];
-    g.setMode('rescue');
-    return state;
+    const g=MIDNIGHT_PORT, resume=g.ui.$('btn-continue'), cancel=g.ui.$('btn-cancel-run');
+    const pending=[];
+    // Each attempt shares the same cold map download. Only an outstanding
+    // request for the same checkpoint may start a level when it resolves.
+    for (const action of ['mode','button','escape','focus']) {
+      pending.push(g.continueRun());
+      if (!g.pendingRun || !resume.disabled || cancel.hidden) throw Error('missing cancel '+action);
+      if (action==='mode') { g.setMode('classic'); g.setMode('rescue'); }
+      if (action==='button') cancel.click();
+      if (action==='escape') document.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape'}));
+      if (action==='focus') {
+        window.dispatchEvent(new Event('blur'));
+        window.dispatchEvent(new Event('focus'));
+      }
+      if (g.pendingRun || resume.disabled || !cancel.hidden || g.runError) throw Error('still pending '+action);
+    }
+    const key=g.progress.key, saved=localStorage.getItem(key);
+    try {
+      pending.push(g.continueRun());
+      localStorage.removeItem(key);
+      await Promise.all(pending);
+      return [g.state,g.map.key,g.pendingRun,resume.hidden,cancel.hidden];
+    } finally {
+      localStorage.setItem(key,saved);
+      g.ui.siteStatus();
+    }
   });
-  assert.deepEqual(canceled,['menu','souk',payout.cash,null]);
+  assert.deepEqual(canceled,['menu','souk',null,true,true]);
   await page.locator('#btn-continue').click();
   await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');
   assert.deepEqual(await page.evaluate(()=>{

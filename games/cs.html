@@ -6449,6 +6449,11 @@ class Input {
     if (g.state==='replay') return g.replay.key(e,code);
     const typing = e.target && e.target.tagName === 'INPUT';
     const inGame = g.state === 'playing' || g.state === 'resuming';
+    if (g.state==='resuming' && raw==='Escape') {
+      e.preventDefault();
+      g.pause();
+      return;
+    }
     if (code==='KeyM' && !typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
       g.ui.toggleAudio(); return;
     }
@@ -10852,6 +10857,7 @@ class Game {
     this.queuedLaunch = null;
     this.elapsed = 0;
     this.clock = 0; this.time = 0; this.last = -1; this.pendingPlay = false; this.resumeT = 0; this.endT = 0; this.endWin = false; this.dirty = true;
+    this.unlocking = false;
     this.stats = { shots: 0, hits: 0, headshots: 0, kills: 0, damageTaken: 0 }; this.hints = {};
     this.sensK = 1;
     try { const s = parseFloat(window.localStorage.getItem('midnight-port.sens')); if (s >= 0.25 && s <= 4) this.sensK = s; } catch (err) { /* storage blocked */ }
@@ -10965,7 +10971,7 @@ class Game {
       disposeEnvMap(this.envTex);
       this.scene.environment = this.vmScene.environment = this.fitting.scene.environment = this.envTex = null;
       this.input.release(); this.pause();
-      if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+      this.unlock();
       this.cancelContinue(); this.ui.graphicsStatus();
     });
     this.canvas.addEventListener('webglcontextrestored', () => {
@@ -11147,7 +11153,7 @@ class Game {
   cancelLaunch() {
     if (!this.queuedLaunch) return;
     this.queuedLaunch = null; this.pendingPlay = false;
-    if (document.pointerLockElement === this.canvas) document.exitPointerLock?.();
+    this.unlock();
     this.ui.siteStatus();
   }
 
@@ -11236,7 +11242,7 @@ class Game {
     }
     this.queuedLaunch = action;
     this.ui.siteStatus();
-    if (this.needsLock) { this.pendingPlay = true; this.lock(); }
+    this.enterPlay();
     return false;
   }
 
@@ -11445,7 +11451,7 @@ class Game {
     this.combat=null;
     this.state = 'menu'; this.pendingPlay = false; this.input.release();
     this.sound.setShelter(false);
-    if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+    this.unlock();
     this.level = 1; this.checkpoint = null; this.stage = null; this.endT = 0;
     this.signal.stop();
     this.range.stop();
@@ -11466,24 +11472,51 @@ class Game {
   }
   enterPlay() {
     if (this.contextLost) return;
-    if (!this.needsLock) this.beginPlay();
-    else if (!this.pendingPlay) { this.pendingPlay = true; this.lock(); }
+    // Once the level exists, lobby actions must not replace its mode,
+    // roster or equipment while pointer lock is still pending. A queued
+    // map preview is cancellable and has no live level yet.
+    if (this.state==='menu' && !this.queuedLaunch && (this.unlocking || this.needsLock)) {
+      this.state='resuming';this.resumeT=0;
+      this.ui.hide('start');this.ui.show('hud');
+    }
+    // The browser can clear pointerLockElement before dispatching
+    // the unlock event. Wait for it before starting a new capture.
+    if (this.unlocking) { this.pendingPlay = true; return; }
+    if (!this.needsLock) {
+      if (!this.queuedLaunch) this.beginPlay();
+    } else if (!this.pendingPlay) { this.pendingPlay = true; this.lock(); }
   }
   beginPlay() {
     this.pendingPlay = false; this.state = 'playing'; this.last = -1; this.input.release(); this.ui.hideOverlays(); this.sound.resume();
     if (this.bannerDue) { this.bannerDue = false; this.ui.banner(); this.sound.ui(1); }
+  }
+  unlock() {
+    if (this.unlocking || document.pointerLockElement !== this.canvas || !document.exitPointerLock) return;
+    this.unlocking = true;
+    document.exitPointerLock();
   }
   lock() {
     const c = this.canvas; if (!c.requestPointerLock) { this.onLockFailed(); return; }
     try { const p = c.requestPointerLock(); if (p && typeof p.catch === 'function') p.catch(() => { if (!this.input.locked) this.onLockFailed(); }); } catch (err) { this.onLockFailed(); }
   }
   onLocked() {
+    if (this.unlocking) return;
     this.ui.el.toasts.querySelector('.look')?.remove();
     if (this.queuedLaunch && !this.contextLost && !document.hidden) return;
     if (this.pendingPlay && !this.contextLost && !document.hidden) this.beginPlay();
-    else if (this.state !== 'playing' && document.exitPointerLock) document.exitPointerLock();
+    else if (this.state !== 'playing') this.unlock();
   }
-  onUnlocked() { this.cancelLaunch(); if (this.state === 'playing') this.pause(); }
+  onUnlocked() {
+    if (this.unlocking) {
+      this.unlocking = false;
+      const resume = this.pendingPlay;
+      this.pendingPlay = false;
+      if (resume && !this.contextLost && !document.hidden) this.enterPlay();
+      return;
+    }
+    this.cancelLaunch();
+    if (this.state === 'playing') this.pause();
+  }
   onLockFailed() {
     if (this.input.locked || (!this.pendingPlay && this.state!=='playing')) return;
     // The API can both reject its promise and fire pointerlockerror.
@@ -11501,7 +11534,7 @@ class Game {
   pause(note) {
     if (this.state !== 'playing' && this.state !== 'resuming') return;
     this.pendingPlay = false; this.state = 'paused'; this.input.release(); this.ui.pauseNote(note || tr('msg.released')); this.ui.syncSettings(); this.ui.hide('help'); this.ui.show('pause');
-    if (document.pointerLockElement === this.canvas) document.exitPointerLock();
+    this.unlock();
   }
   resume() { if (this.state === 'paused') this.enterPlay(); }
   openShop() {
@@ -11516,7 +11549,7 @@ class Game {
     const selected=this.ui.shopItems[this.ui.shopSel];
     if(!this.input.touch.enabled) selected.focus({preventScroll:true});
     if(sidearm || dry) selected.scrollIntoView({block:'nearest'});
-    if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+    this.unlock();
   }
   closeShop() {
     if (this.state !== 'shop') return;
@@ -11599,7 +11632,7 @@ class Game {
     const win = this.signalMode ? this.signal.round.winner === 'home' : this.rangeMode || (this.endWin && this.player.alive);
     this.state = win ? 'won' : 'dead'; this.input.release();
     this.dirty = true;
-    if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+    this.unlock();
     if (this.rangeMode) {
       this.lastBonus=0;
       this.range.finish();

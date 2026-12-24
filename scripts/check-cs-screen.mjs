@@ -103,7 +103,9 @@ export async function checkFreeLook(page) {
       g.pause();
       // Test event-based implementations without depending on the test
       // runner allowing real mouse capture in a background window.
+      let captures=0;
       c.requestPointerLock=()=>{
+        captures++;
         Object.defineProperty(document,'pointerLockElement',{value:c,configurable:true});
         document.dispatchEvent(new Event('pointerlockchange'));
       };
@@ -112,6 +114,24 @@ export async function checkFreeLook(page) {
       result.retry=i.locked && !i.freeLook && !i.down('ArrowRight') &&
         g.state==='playing' && !document.querySelector('.toast.look');
       key('keyup','ArrowRight');
+      // Chrome clears the element before the change event arrives.
+      // Reopening the game in that gap must wait for a fresh lock.
+      const changed=()=>document.dispatchEvent(new Event('pointerlockchange'));
+      document.exitPointerLock=()=>{delete document.pointerLockElement;};
+      i.fire=i.ads=true;i.keys.add('KeyW');
+      g.openShop();g.closeShop();
+      const waiting=g.state==='resuming' && g.pendingPlay && captures===1 && !i.fire && !i.ads && !i.keys.size;
+      changed();
+      result.fastShop=waiting && g.state==='playing' && i.locked && captures===2 && !g.pendingPlay;
+      g.pause();g.resume();
+      changed();
+      result.fastResume=g.state==='playing' && i.locked && captures===3 && !g.pendingPlay;
+      g.openShop();g.closeShop();
+      window.dispatchEvent(new Event('blur'));
+      changed();
+      result.cancelReturn=g.state==='paused' && !i.locked && !g.pendingPlay && captures===3;
+      window.dispatchEvent(new Event('focus'));
+      g.resume();
       delete document.pointerLockElement;
       document.dispatchEvent(new Event('pointerlockchange'));
       result.unlock=g.state==='paused' && ui.$('free-look').hidden;
@@ -120,7 +140,26 @@ export async function checkFreeLook(page) {
       result.unavailable=g.state==='playing' && i.freeLook;
       g.pause();
       result.noRetry=retry.hidden && !ui.$('free-look').hidden;
+
+      // A delayed grant must not leave the lobby active after spawning,
+      // or reopen a round the player has already paused.
+      g.toMenu();i.fallback=false;
+      const mode=g.mode;
+      let requests=0;
+      c.requestPointerLock=()=>{requests++};
+      g.start();
+      const actor=g.enemies.list[0];
+      g.setMode('range');g.start();
+      result.singleStart=g.state==='resuming' && g.mode===mode && requests===1 &&
+        g.pendingPlay && g.time===0 && g.enemies.list[0]===actor;
+      key('keydown','Escape');
+      Object.defineProperty(document,'pointerLockElement',{value:c,configurable:true});
+      changed();
+      const released=!document.pointerLockElement;
+      changed();
+      result.cancelStart=released && g.state==='paused' && !i.locked && !g.pendingPlay && g.time===0;
     } finally {
+      delete document.exitPointerLock;
       delete c.requestPointerLock;
       delete document.pointerLockElement;
       g.pause(); g.toMenu();

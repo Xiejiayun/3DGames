@@ -8884,6 +8884,7 @@ class EnemyAI {
       if(e.beam.geometry!==this.geo.unlit) e.beam.geometry.dispose();
     }
     this.list.length = 0;
+    this._hit.enemy = null;
     const L = (this.level = g.roster(n || g.level || 1)), D = Difficulty.def;
     this.faction = g.faction === 't' ? 'ct' : 't'; this.rifle = this.faction === 'ct' ? 'm4' : 'ak';
     const R0 = RIFLES[this.rifle];

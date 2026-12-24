@@ -120,7 +120,13 @@ export async function checkSignalHazards(page) {
             for(let i=0;i<85;i++) {g.time+=dt;q.update(dt);}
             const returned=survivors.filter(e=>atBeacon(e.body.pos,c)).length;
             data.push({site:map.key,side,leg,smoke,landed,react,move,miss,spacing,returned});
+            // Exit during a second live throw, before the next scan can clear it.
+            const frag=g.grenades.spawn('frag',c.x,c.y+.15,c.z,0,0,0);
+            frag.landed=true;
+            g.time+=.12;q.hazards.update(g,q.away,c);
+            if(!q.hazards.sources.some(h=>h.source===frag)) throw Error('Missing live hazard');
             g.state='paused';g.toMenu();
+            if(q.hazards?.sources.length) throw Error('Squad retained a live grenade in lobby');
           }
         }
       }

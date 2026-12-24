@@ -113,7 +113,9 @@ export async function checkActorDetail(page) {
     finally { r.render=render; }
     const clean=full(front) && full(back) && restored() && !detail.swapped.length;
     replay.close();
-    g.toMenu(); g.setMode(mode);
+    g.toMenu();
+    if(g.enemies._hit.enemy!==null) throw Error('Previous hit target still held in lobby');
+    g.setMode(mode);
     return {close,distant,ok,head,scoped,fallback,recovered,statuses,clean,moving,assembled};
   });
   assert.equal(result.close.drawn,result.close.full);

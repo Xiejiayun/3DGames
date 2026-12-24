@@ -39,6 +39,7 @@ export class SignalMatch {
 
   stop() {
     this.squad.smoke.reset();
+    this.squad.hazards=null;
     this.active=false;
     if (this.field) this.field.root.visible=false;
     for (const e of this.allies) {

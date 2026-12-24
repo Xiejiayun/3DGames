@@ -16,6 +16,7 @@ import { RangeRails } from '../games/assets/cs/range-rails.js';
 import { validRun, stageFits } from '../games/assets/cs/progress.js';
 import { SMOKE, SmokeVolumes, smokeDepth, smokeDensity, smokeBlocks } from '../games/assets/cs/smoke.js';
 import { ThrowGuide } from '../games/assets/cs/throw-guide.js';
+import { ThrowPlan } from '../games/assets/cs/patrol-throw.js';
 import { SLASH, poseBladeView } from '../games/assets/cs/knife-pose.js';
 import { clearReach, THROW } from '../games/assets/cs/throw-pose.js';
 import { SignalBoard } from '../games/assets/cs/signal-board.js';
@@ -5002,6 +5003,77 @@ function throwFixture(path,type) {
   Object.assign(grenades,{game,guide,R:.085,list:[gr],clouds:[],smoke:{update(){}}});
   return {world,grenades,game,gr,guide,contacts};
 }
+
+test('patrol throws lead the uphill roll on both axes and use the actual endpoint to score it',()=>{
+  for(const [type,from,mark] of [['frag',6,-3],['smoke',15,-1]]) {
+    for(const axis of [0,2]) for(const dir of [-1,1]) {
+      const path={x:0,y:1.6,z:0};
+      const {game,world,grenades,gr}=throwFixture(path,type);
+      const along=axis===0?'x':'z',across=axis===0?'z':'x';
+      const halfX=axis===0?7:2.9,halfZ=axis===0?2.9:7;
+      const ramp=world.addRamp(-halfX,-halfZ,halfX,halfZ,0,0,5.2,axis,dir);
+      const target=new Vector3();
+      target[along]=dir*mark;
+      target.y=world.hAt(ramp,target.x,target.z)+.25;
+      gr[along]=from*dir;gr[across]=9;
+      const plan=new ThrowPlan(world,gr.x,gr.y,gr.z,target.x,target.y,target.z,type);
+      const solve=grenades.destination.bind(grenades);
+      let queries=0;
+      grenades.destination=(...a)=>{queries++;return solve(...a);};
+      const ai={game,clearThrow:(_,p)=>!p.dead};
+      for(let i=0;i<9;i++) {
+        const before=queries,done=plan.advance(ai);
+        assert.ok(queries-before<=1);
+        if(done) break;
+        assert.ok(i<8);
+      }
+      const v=plan.best;
+      assert.ok(v && queries<=9 && plan.err<2);
+      const lead=dir*(gr[along]+v[along]*(9/-v[across])-target[along]);
+      assert.ok(lead>1 && lead<=.3*Math.hypot(from-mark,9)+1e-7);
+      const end=solve(type,gr.x,gr.y,gr.z,v.x,v.y,v.z);
+      Object.assign(gr,{vx:v.x,vy:v.y,vz:v.z});
+      grenades.advance(gr,type==='frag'?BLAST.frag.fuse:end.opens+SMOKE.grow);
+      assert.ok(new Vector3().copy(end).distanceTo(gr)<1e-7);
+      const error=Math.hypot(gr.x-target.x,2*(gr.y-target.y),gr.z-target.z);
+      assert.ok(Math.abs(error-plan.err)<1e-7);
+    }
+  }
+});
+
+test('a slope plan checks a weaker throw on a later tick without changing the chosen velocity',()=>{
+  for(const mode of ['clear','short','teammate','covered','flat']) {
+    const world=new PhysicsWorld(),calls=[];
+    world.addRamp(-7,-3,7,3,0,0,5.2,0,1);
+    if(mode==='covered') world.addBox(-1,3.3,-1,1,3.5,1);
+    if(mode==='flat') world.addBox(-2,2.6,-2,2,2.7,2);
+    const plan=new ThrowPlan(world,0,1.6,12,0,2.85,0,'frag');
+    const grenades={destination(type,ox,oy,oz,x,y,z) {
+      calls.push({x,y,z});
+      const off=mode==='short' && calls.length%2===0;
+      return {x:off?6:0,y:2.85,z:0};
+    }};
+    const ai={game:{world,grenades},clearThrow:()=>mode!=='teammate'||calls.length%2===1};
+    const done=plan.advance(ai);
+    assert.equal(calls.length,1);
+    assert.equal(done,mode==='flat');
+    if(mode==='flat') { assert.ok(plan.best);continue; }
+    assert.equal(plan.best,null);
+    for(let tick=1;tick<9;tick++) {
+      const before=calls.length;
+      const finished=plan.advance(ai);
+      assert.ok(calls.length-before<=1);
+      if(finished) break;
+      assert.ok(tick<8);
+    }
+    assert.ok(calls.length<=9);
+    if(mode==='clear') {
+      assert.equal(calls.length,2);
+      assert.ok(calls[1].y<calls[0].y && Math.abs(calls[1].z)<Math.abs(calls[0].z));
+      assert.deepEqual(plan.best,calls[0]);
+    } else assert.equal(plan.best,null);
+  }
+});
 
 test('sphere clearance follows the finite ramp face, rim and underside in either direction',()=>{
   for(const axis of [0,2]) for(const dir of [-1,1]) {

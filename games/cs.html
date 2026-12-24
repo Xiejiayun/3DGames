@@ -1288,7 +1288,7 @@ import { CombatReport } from './assets/cs/combat-report.js';
 import { ThrowGuide } from './assets/cs/throw-guide.js';
 import { THROW, attachDigits, bindDigits, clearReach, poseThrow, resetThrow } from './assets/cs/throw-pose.js';
 import { SLASH, poseBladeView } from './assets/cs/knife-pose.js';
-import { PatrolThrow, PATROL_THROW } from './assets/cs/patrol-throw.js';
+import { PatrolThrow, PATROL_THROW, ThrowPlan } from './assets/cs/patrol-throw.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from './assets/cs/grenade-flight.js';
 import { RELOAD_BEATS, poseReload, resetReload } from './assets/cs/reload-pose.js';
 import { Gait, landingCompression, stepLength } from './assets/cs/gait.js';
@@ -7997,7 +7997,6 @@ class GrenadeSystem {
 }
 
 /* ───────────────────────────────── EnemyAI ────────────────────────────────── */
-const THROW_TRIALS = [[0.78, 40], [0.78, 54], [0.62, 40], [0.78, 66], [0.62, 54], [1, 54], [1, 66], [0.62, 66], [1, 40]];
 const ROOF_PROBE = [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]];
 const FIELD_RELOAD = 2.1;
 const GLINT_LEAD = .5;
@@ -8295,7 +8294,8 @@ class Enemy {
     // Use this frame's hand and the original spread. Never steer toward
     // a new sighting or reroll a bad bounce for a better shot.
     const arm=this.rig.throwArm, start=arm.launch(this);
-    const vx=v.x*rand(.97,1.03), vy=v.y*rand(.98,1.02), vz=v.z*rand(.97,1.03);
+    const {spread,liftSpread}=PATROL_THROW;
+    const vx=v.x*rand(1-spread,1+spread), vy=v.y*rand(1-liftSpread,1+liftSpread), vz=v.z*rand(1-spread,1+spread);
     const end=g.grenades.destination(type,start.x,start.y,start.z,vx,vy,vz);
     if(!this.ai.clearThrow(type,end) || (accept && !accept(end))) {
       arm.stowing=true;
@@ -9001,7 +9001,7 @@ class EnemyAI {
     }
   }
   throwJob(ox,oy,oz,tx,ty,tz,type='frag') {
-    return {ox,oy,oz,tx,ty,tz,type,i:0,best:null,err:3};
+    return new ThrowPlan(this.game.world,ox,oy,oz,tx,ty,tz,type);
   }
   clearThrow(type,point) {
     if(point.dead) return false;
@@ -9012,23 +9012,7 @@ class EnemyAI {
     }
     return true;
   }
-  solveStep(job) {
-    const G = 20, dx = job.tx - job.ox, dz = job.tz - job.oz, D = Math.hypot(dx, dz), h = job.ty - job.oy;
-    while (job.i < THROW_TRIALS.length && D >= 1) {
-      const tr0 = THROW_TRIALS[job.i++], d = D * tr0[0], a = tr0[1] * DEG, c = Math.cos(a), den = 2 * c * c * (d * Math.tan(a) - h);
-      if (den <= 0.05) continue;
-      const v = Math.sqrt((G * d * d) / den); if (v > 22 || v < 6) continue;
-      const vx = (dx / D) * v * c, vz = (dz / D) * v * c, vy = v * Math.sin(a);
-      const r = this.game.grenades.destination(job.type,job.ox, job.oy, job.oz, vx, vy, vz);
-      const err = r.dead ? 99 : Math.hypot(r.x - job.tx, (r.y - job.ty) * 2, r.z - job.tz);
-      if(err<job.err && Math.hypot(r.x-job.ox,r.z-job.oz)>7 && this.clearThrow(job.type,r)) {
-        job.err=err;
-        job.best={x:vx,y:vy,z:vz};
-      }
-      return job.err < 1.6 || job.i >= THROW_TRIALS.length;
-    }
-    return true;
-  }
+  solveStep(job) { return job.advance(this); }
   roofOk(x, z, y) {
     const W = this.game.world;
     for (const o of ROOF_PROBE) if (Math.abs(W.groundAt(x + o[0], z + o[1], 0.02, y + 0.3) - y) > 0.06) return false;

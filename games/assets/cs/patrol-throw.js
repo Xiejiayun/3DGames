@@ -3,9 +3,86 @@ import { ThrowArm } from './throw-arm.js';
 import { THROW, clearReach } from './throw-pose.js';
 
 const {smoothstep}=T.MathUtils;
-export const PATROL_THROW={duration:.6,recovery:.22};
+export const PATROL_THROW={duration:.6,recovery:.22,spread:.03,liftSpread:.02};
 const hand=new T.Vector3(), end=new T.Vector3(), eye=new T.Vector3(), probe={};
 const sideAxis=new T.Vector3(),forward=new T.Vector3(0,0,-1);
+
+// Each row gives a fraction of the range and an elevation. On ramps,
+// also try aiming a little uphill to allow for the roll after contact.
+const flatArcs=[
+  [.78,40],[.78,54],[.62,40],[.78,66],[.62,54],[1,54],[1,66],[.62,66],[1,40]
+];
+const rampArcs=[
+  [.62,40],[.78,54],[.78,54,4],[.78,66,2],[.9,54,4],[1,54,6],[.9,66,6],[.78,40],[.78,66]
+];
+
+// Keep the original sighting (or smoke screen mark) fixed. No new
+// information about the target enters the search during the wind-up.
+export class ThrowPlan {
+  constructor(world,ox,oy,oz,tx,ty,tz,type) {
+    Object.assign(this,{ox,oy,oz,tx,ty,tz,type});
+    const floor=world.groundAt(tx,tz,.01,ty+.25);
+    this.ramp=world._gcol?.kind===1 && ty-floor<.75 ? world._gcol : null;
+    this.range=Math.hypot(tx-ox,tz-oz);
+    this.i=this.used=0;
+    this.best=this.pending=null;
+    this.err=3;
+  }
+
+  error(p) {
+    return Math.hypot(p.x-this.tx,(p.y-this.ty)*2,p.z-this.tz);
+  }
+
+  // One forecast per game tick, up to nine including stability checks.
+  advance(ai) {
+    const {ox,oy,oz,type,ramp}=this,arcs=ramp?rampArcs:flatArcs;
+    if(this.pending) {
+      // A marginal hit on a step or rail can reverse the whole path.
+      // Test the short side of the existing spread without drawing it.
+      const {v,err}=this.pending;
+      this.pending=null;
+      this.used++;
+      const side=1-.6*PATROL_THROW.spread, lift=1-.6*PATROL_THROW.liftSpread;
+      const p=ai.game.grenades.destination(type,ox,oy,oz,v.x*side,v.y*lift,v.z*side);
+      if(!p.dead && this.error(p)<=4.5 && ai.clearThrow(type,p)) {
+        this.best=v;this.err=err;
+      }
+    } else {
+      this.tryNext(ai,arcs);
+    }
+    // Only start another slope attempt if both checks still fit.
+    return !this.pending && (this.err<1.6 || this.range<1 || this.i>=arcs.length ||
+      this.used+(ramp?2:1)>arcs.length);
+  }
+
+  tryNext(ai,arcs) {
+    const {ox,oy,oz,tx,ty,tz,type,ramp}=this, {world,grenades}=ai.game;
+    while(this.i<arcs.length && this.range>=1) {
+      const [fraction,degrees,uphill=0]=arcs[this.i++];
+      // Limit the departure angle relative to the direction of the arm.
+      const shift=ramp ? ramp.dir*Math.min(uphill,.3*this.range) : 0;
+      const dx=tx-ox+(ramp?.axis===0?shift:0), dz=tz-oz+(ramp?.axis===0?0:shift);
+      const range=shift ? Math.hypot(dx,dz) : this.range;
+      const d=range*fraction,a=degrees*T.MathUtils.DEG2RAD,c=Math.cos(a);
+      const den=2*c*c*(d*Math.tan(a)-(ty-oy));
+      if(den<=.05) continue;
+      const speed=Math.sqrt(20*(d*d)/den);
+      if(speed>22 || speed<6) continue;
+      const x=dx/range*speed*c,y=speed*Math.sin(a),z=dz/range*speed*c;
+      const p=grenades.destination(type,ox,oy,oz,x,y,z);
+      this.used++;
+      const err=this.error(p);
+      if(!p.dead && err<this.err && Math.hypot(p.x-ox,p.z-oz)>7 && ai.clearThrow(type,p)) {
+        if(!ramp) {
+          this.best={x,y,z};this.err=err;
+        } else if(world.lineClear(p.x,p.y+(type==='smoke'?1:0),p.z,tx,ty+.9,tz)) {
+          this.pending={v:{x,y,z},err};
+        }
+      }
+      return;
+    }
+  }
+}
 
 // A patrol keeps the rifle supported with the left hand. Only the right
 // sleeve changes, using the same outfit, hand socket and damage zones as

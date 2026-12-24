@@ -1291,7 +1291,7 @@ import { deployment, downloadStats } from './assets/cs/model-files.js';
 import { SITES, SUITS, blink, FittingRoom, loadScenes, loadSite, detailSurfaces, districtQuality, buildDistrict, placeStructures, populate, animateLocation } from './assets/cs/scenes.js';
 import { prepareOpening, preparePreview } from './assets/cs/map-preview.js';
 import { buildEnvMap, disposeEnvMap, prepareStudioLight } from './assets/cs/studio-light.js';
-import { Rescue, missionFor, lengthFrom, routeFloor } from './assets/cs/rescue.js';
+import { Rescue, missionSeconds, missionFor, lengthFrom, routeFloor } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
 import { ShopInspection } from './assets/cs/shop-inspection.js';
 import { GamepadInput, PAD_LABELS, PAD_LEGEND, PAD_TEXT } from './assets/cs/gamepad.js';
@@ -9949,7 +9949,7 @@ class UIManager {
 
   stageInfo(key) {
     const g = this.game;
-    return tr('stage.' + key, {zone:g.zone(g.stage.spawn), time:formatTime(g.stage.elapsed)});
+    return tr('stage.' + key, {zone:g.zone(g.stage.spawn), time:formatTime(missionSeconds(g.stage.elapsed))});
   }
 
   storyText(key) {
@@ -10053,7 +10053,7 @@ class UIManager {
       this.$('continue-label').textContent = g.queuedLaunch === 'continue' ? tr('boot.enter')
         : g.pendingRun ? tr('run.loading')
         : g.runError ? tr('run.retry') : tr('run.continue',{n:run.level});
-      this.$('continue-site').textContent = site + (run.stage ? ' · ' + formatTime(run.stage.elapsed) : '') +
+      this.$('continue-site').textContent = site + (run.stage ? ' · ' + formatTime(missionSeconds(run.stage.elapsed)) : '') +
         (g.progress.temporary ? ' · '+tr(g.progress.saving ? 'run.saving' : 'run.tab') : '');
     }
     const deploy = this.$('btn-deploy');
@@ -10665,7 +10665,7 @@ class UIManager {
     accuracy.parentElement.setAttribute('aria-label',tr('st.acc')+' · '+counts);
     const clear=g.mode==='classic' && win ? g.clearResult : null;
     this.showClearTime(clear);
-    this.$('st-time').textContent = clear ? clearClock(clear.time) : formatTime(g.elapsed);
+    this.$('st-time').textContent = clear ? clearClock(clear.time) : formatTime(g.rescueMode ? missionSeconds(g.elapsed) : g.elapsed);
     this.$('st-cash').textContent = money(g.player.cash); this.$('st-dmg').textContent = String(Math.round(s.damageTaken));
     for(const [id,key] of [['kills','hits'],['hs','bulls'],['cash','longest'],['dmg','shots']]) {
       const label=this.$('st-'+id).nextElementSibling;
@@ -10882,7 +10882,7 @@ class UIManager {
       if (opening) this.helpPanel.scrollTop = 0;
     }
     if (g.state !== 'playing' || help) return;
-    const seconds = g.rescueMode ? Math.ceil(g.elapsed) : Math.floor(g.elapsed);
+    const seconds = g.rescueMode ? missionSeconds(g.elapsed) : Math.floor(g.elapsed);
     if (!g.rangeMode && seconds !== this.cache.seconds) {
       this.cache.seconds = seconds;
       E.timer.textContent = formatTime(seconds);
@@ -11892,6 +11892,7 @@ class Game {
     } else if (this.endT <= 0) this.elapsed += elapsed;
     if (this.signalMode) this.signal.beginStep(dt);
     const shots = this.stats.shots;
+    const start=this.rescueMode ? this.rescue.beginStep() : null;
     this.player.update(dt,dragX,dragY);
     this.weapons.update(dt);
     const attacked=this.stats.shots!==shots || this.weapons.slashT>=0 || this.weapons.throwT>=0;
@@ -11906,7 +11907,7 @@ class Game {
     if (this.signalMode) this.signal.tick(dt);
     else if (!this.rangeMode && this.arrival <= 0) this.enemies.update(dt);
     this.loot.update(); this.manifest.update(); this.fx.update(dt);
-    if (this.rescueMode) this.rescue.update(dt);
+    if (this.rescueMode) this.rescue.update(dt,start);
     else if (this.mode==='classic') this.search.update(dt);
     const eye=this.camera.position;
     this.sound.setShelter(this.world.skySurface(eye.x,eye.z)>eye.y+.1);

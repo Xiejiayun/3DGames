@@ -14,6 +14,13 @@ const point = ([x,z,y=0]) => new T.Vector3(x,y,z);
 const gateRadius=4,floorBand=.85;
 const near = (a,b,r) => Math.abs(a.y-b.y)<floorBand && Math.hypot(a.x-b.x,a.z-b.z)<=r;
 
+const useRadius=2.65,useSeconds=.68,clockEpsilon=1e-7;
+
+// HUD, checkpoint labels and medal decisions share the same whole second.
+export function missionSeconds(elapsed) {
+  return Math.max(0,Math.ceil(elapsed-clockEpsilon));
+}
+
 // Blender exports waypoint triples as X,Z,height and starts as X,Z,heading.
 export function missionFor(map, faction) {
   const {plan}=map, delivery=faction==='t';
@@ -34,10 +41,10 @@ export function lengthFrom(start,path) {
 
 // Intersect each walk segment with both the gate's circle and its floor
 // band. A path can enter and leave the circle before the next waypoint.
-function entryAt(a,b,gate) {
+function entryAt(a,b,gate,radius=gateRadius) {
   const x=a.x-gate.x,y=a.y-gate.y,z=a.z-gate.z;
   const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
-  const h=dx*dx+dz*dz,k=x*x+z*z-gateRadius*gateRadius;
+  const h=dx*dx+dz*dz,k=x*x+z*z-radius*radius;
   let lo=0,hi=1;
   if(h>1e-12) {
     const dot=x*dx+z*dz,disc=dot*dot-h*k;
@@ -52,6 +59,13 @@ function entryAt(a,b,gate) {
     lo=Math.max(lo,mid-reach);
   } else if(Math.abs(y)>=floorBand) return Infinity;
   return lo<=hi ? lo : Infinity;
+}
+
+// The caller has already checked the end of the step. Only the part
+// after entering the volume and touching down can count as a hold.
+function timeInside(dt,from,to,centre,radius,landing=0) {
+  const entry=near(from,centre,radius) ? 0 : entryAt(from,to,centre,radius)*dt;
+  return Math.max(0,dt-Math.max(entry,landing));
 }
 
 export function gateDistance(start,path,gate) {
@@ -508,6 +522,8 @@ export class Rescue {
     this.gates=[exit,exit.clone(true)];
     group.add(...this.gates);
     this.path=[]; this.result=null;
+    this.playerStart=new T.Vector3();
+    this.escortStart=new T.Vector3();
     this.book=new CampaignRecords();
     this.reset(false);
   }
@@ -602,7 +618,7 @@ export class Rescue {
     return this.delivery ? 'deliver' : 'escort';
   }
 
-  get actionProgress() { return Math.min(1,this.atExit ? this.extraction : this.hold/.68); }
+  get actionProgress() { return Math.min(1,this.atExit ? this.extraction : this.hold/useSeconds); }
 
   // Save primitive values so a later pickup cannot change an earlier clip.
   snapshot(out={}) {
@@ -758,7 +774,11 @@ export class Rescue {
     if(this.linked<this.count) g.saveStage();
   }
 
-  update(dt) {
+  beginStep() {
+    return this.playerStart.copy(this.game.player.body.pos);
+  }
+
+  update(dt,from=this.game.player.body.pos) {
     const g=this.game, b=g.player.body;
     if(!this.group.visible || !g.player.alive || g.endT>0) return;
     const player=b.pos;
@@ -775,27 +795,34 @@ export class Rescue {
     if(b.onGround && !this.atExit) {
       if(this.locked) pin=this.relay;
       else for(const item of this.targets) {
-        if(item.pin.visible && near(player,item.pos,2.65)) { pin=item.pin; break; }
+        if(item.pin.visible && near(player,item.pos,useRadius)) { pin=item.pin; break; }
       }
       if(pin) {
         const target=pin.position;
-        if(!near(player,target,2.65) || !g.world.lineClear(player.x,player.y+1.05,player.z,
+        if(!near(player,target,useRadius) || !g.world.lineClear(player.x,player.y+1.05,player.z,
             target.x,target.y+(this.delivery && !this.locked ? .38 : 1.26),target.z)) pin=null;
       }
     }
     if(pin!==this.interaction) this.hold=0;
     this.interaction=pin; this.close=!!pin;
-    if(pin && g.input.down('KeyE')) this.hold+=dt;
-    else this.hold=0;
-    if(pin && this.actionProgress>=1) this.interact(pin);
-    let rank=0;
+    const landing=b.landed>0 ? b.landAfter : 0;
+    if(pin && g.input.down('KeyE')) {
+      this.hold+=timeInside(dt,from,player,pin.position,useRadius,landing);
+      if(this.hold>=useSeconds-clockEpsilon) this.interact(pin);
+    } else this.hold=0;
+    const gate=this.atExit && this.exit.position;
+    let rank=0,gathered=gate ? timeInside(dt,from,player,gate,gateRadius,landing) : 0;
     this.inside=this.delivery ? (this.atExit ? this.linked : 0) : this.evacuated;
     for(const who of this.people) {
       if(!who.active || who.safe) continue;
+      if(gate && who.follow) this.escortStart.copy(who.pos);
       who.move(g,dt,rank);
       if(who.follow) {
         rank++;
-        if(this.atExit && near(who.pos,this.exit.position,gateRadius)) this.inside++;
+        if(gate && near(who.pos,gate,gateRadius)) {
+          this.inside++;
+          gathered=Math.min(gathered,timeInside(dt,this.escortStart,who.pos,gate,gateRadius));
+        }
       }
     }
     this.trail.mesh.visible=(!this.close || this.focus!==this.interaction) && !this.atExit;
@@ -803,9 +830,13 @@ export class Rescue {
       this.extraction=0;
       return;
     }
-    this.extraction+=dt;
+    const held=this.extraction+gathered;
+    this.extraction=held>=1-clockEpsilon ? 1 : held;
     if(this.extraction<1) return;
     if(this.inside===this.count) {
+      // End at the hold boundary. Retain wall time lost to a stall and
+      // remove only the unused tail of this final simulation step.
+      g.elapsed=Math.max(0,g.elapsed-Math.max(0,held-1));
       g.endWin=true;
       g.finish();
     } else {
@@ -825,9 +856,9 @@ export class Rescue {
 
   finish() {
     const g=this.game;
-    const stars=1+Number(g.manifest.found)+Number(g.elapsed<=this.par);
-    const seconds=Math.max(1,Math.ceil(g.elapsed));
-    this.result={stars,seconds,manifest:g.manifest.found,timely:g.elapsed<=this.par};
+    const seconds=Math.max(1,missionSeconds(g.elapsed)),timely=seconds<=this.par;
+    const stars=1+Number(g.manifest.found)+Number(timely);
+    this.result={stars,seconds,manifest:g.manifest.found,timely};
     this.book.finish(this.recordKey,this.result);
   }
 

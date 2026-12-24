@@ -174,10 +174,11 @@ export async function checkRescue(page) {
     const arrivals=[];
     let splitTrip=-1;
     const tick = (x=0,z=0) => {
+      const start=op.beginStep();
       g.elapsed += dt; g.time += dt;
       player.vel.x=x; player.vel.z=z;
       g.world.moveBody(player,dt);
-      g.manifest.update(); op.update(dt);
+      g.manifest.update(); op.update(dt,start);
       if(splitTrip===arrivals.length && op.phase==='wait') {
         const who=op.people[splitTrip],frame=op.snapshot(),ui=g.ui;
         const name=op.escortName(who);
@@ -234,6 +235,9 @@ export async function checkRescue(page) {
       document.querySelector('#btn-next').click();
       check(g.state==='playing' && op.linked===linked && !op.locked, 'retry lost mission state');
       check(Math.abs(g.elapsed-stage.elapsed)<.001 && g.manifest.found===stage.manifest, 'retry timing or manifest');
+      g.ui.update(0);
+      const time=g.ui.$('obj-time').textContent;
+      check(time.length>=4 && g.ui.stageInfo('info').includes(time),'checkpoint time differs from HUD');
       check(player.pos.distanceTo(p)<.05 && g.player.cash===stage.cash && g.enemies.aliveCount===alive,'retry duplicated rewards');
       check(op.targets.every(t=>!stage.taken.includes(t.index) || !t.pin.visible),'restored pickup still active');
       check(op.trail.mesh.count && op.path.length, 'missing guidance on retry');

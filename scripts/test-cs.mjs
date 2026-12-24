@@ -29,7 +29,7 @@ import { coveredRoute, crossingCost, playerRoute, routeTurn, runTime, stagingSpo
 import { screenPoint, coversRoute, SmokeSupport } from '../games/assets/cs/signal-cover.js';
 import { blastRisk, dodgeTraffic, HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
 import { PATROL_BRAKE, planEscape, escapeStep, reactToBlasts } from '../games/assets/cs/patrol-escape.js';
-import { Rescue, gateDistance, route, Trail } from '../games/assets/cs/rescue.js';
+import { Rescue, missionSeconds, gateDistance, route, Trail } from '../games/assets/cs/rescue.js';
 import { CUSTOMS_RAMPS, customsCost, customsLanding, onGallery, pastWestRamp, patrolPosts, usedRamp } from '../games/assets/cs/customs.js';
 import { impactPath, patrolPath, patrolStep, patrolSweep, setPatrolPath } from '../games/assets/cs/patrol-route.js';
 import { patrolCoverPoints, findPatrolCover } from '../games/assets/cs/patrol-cover.js';
@@ -2283,6 +2283,64 @@ test('evacuation distance follows bends, stops at the ring, and respects its flo
   assert.equal(distance(p(-6,0,2),p(6,0,2)),Infinity);
   assert.equal(distance(p(0,5),p(0,4.01)),Infinity);
   assert.equal(distance(p(0,4.2)),Infinity);
+});
+
+test('a campaign star depends on the last person inside and touchdown, not the display rate',()=>{
+  const centre=new Vector3(),exit={position:centre,visible:true};
+  for(const hz of [25,30,59.94,60,75,90,120,144,240]) for(const gap of [-.002,0,.002]) {
+    for(const [cross,guest,land] of [[0,0,0],[.4,.7,0],[.9,.2,0],[.2,.4,.8]]) {
+      const dt=1/hz,delay=Math.max(cross,guest,land)*dt;
+      const body={pos:new Vector3(4+cross,0,0),onGround:!land};
+      const person={active:true,follow:true,safe:false,pos:new Vector3(0,0,4+guest),move(){this.pos.z=3+guest;}};
+      const op=Object.assign(Object.create(Rescue.prototype),{
+        group:{visible:true},trail:{mesh:{}},path:[],exit,exits:[exit],atExit:true,nextGuide:5,
+        count:1,people:[person],taken:new Set([0]),focus:exit,extraction:0,
+        playerStart:new Vector3(),escortStart:new Vector3(),book:{finish(){}},
+      });
+      const g=op.game={player:{alive:true,body},mission:{seconds:90},manifest:{found:true},
+        elapsed:89+gap-delay,finish:()=>op.finish()};
+      let time=0;
+      while(!op.result && time<1.1) {
+        const start=op.beginStep();
+        body.pos.x=3+cross;
+        body.landed=!body.onGround ? 4 : 0;
+        body.onGround=true;body.landAfter=land*dt;
+        time+=dt;g.elapsed+=dt;
+        op.update(dt,start);
+        assert.equal(!!op.result,time>=1+delay-1e-7,[hz,gap,cross,guest,land,time].join('/'));
+      }
+      assert.ok(Math.abs(g.elapsed-90-gap)<1e-7);
+      assert.equal(op.result.stars,gap>0 ? 2 : 3);
+      assert.equal(op.result.seconds,gap>0 ? 91 : 90);
+      assert.equal(missionSeconds(g.elapsed),op.result.seconds);
+      assert.equal(op.snapshot().complete,true);
+    }
+  }
+});
+
+test('holding interact starts inside the radius and a release or jump breaks the hold',()=>{
+  const relay={position:new Vector3()},body={pos:new Vector3(2.75,0,0),onGround:true};
+  let pressed=true,uses=0;
+  const op=Object.assign(Object.create(Rescue.prototype),{
+    group:{visible:true},trail:{mesh:{}},path:[],focus:relay,relay,locked:true,
+    exits:[],atExit:false,nextGuide:6,people:[],playerStart:new Vector3(),
+    interact(pin){assert.equal(pin,relay);uses++;},
+    game:{player:{alive:true,body},manifest:{},world:{lineClear:()=>true},input:{down:()=>pressed}},
+  });
+  const start=op.beginStep();
+  body.pos.x=2.55;
+  op.update(.04,start);
+  assert.ok(Math.abs(op.hold-.02)<1e-7);
+  pressed=false;op.update(.04);
+  assert.equal(op.hold,0);
+  pressed=true;op.update(.04);
+  body.onGround=false;op.update(.04);
+  assert.equal(op.hold,0);
+  body.onGround=true;
+  for(let i=0;i<16;i++) op.update(.04);
+  assert.equal(uses,0);
+  op.update(.04);
+  assert.equal(uses,1);
 });
 
 test('the last escort is the one with the longest walk to the gate, not the furthest pin',()=>{

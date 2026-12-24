@@ -13,7 +13,7 @@ import { checkCrossfire, checkHitTiming, checkRecoveryTimer, checkReloadCue, che
 import { checkTouch } from './check-cs-touch.mjs';
 import { checkStreaming } from './check-cs-streaming.mjs';
 import { checkBoot } from './check-cs-boot.mjs';
-import { checkSignal, checkSignalHazards, checkSignalCover, checkSignalLane } from './check-cs-signal.mjs';
+import { checkSignal, checkPlayerRoutes, checkSignalHazards, checkSignalCover, checkSignalLane } from './check-cs-signal.mjs';
 import { checkProgress } from './check-cs-progress.mjs';
 import { checkGait, checkRampSteps, checkFlight } from './check-cs-gait.mjs';
 import { checkFalls, checkFallingView } from './check-cs-fall.mjs';
@@ -140,6 +140,7 @@ try {
   report.signalHazards = await checkSignalHazards(page);
   report.signalCover = await checkSignalCover(page);
   report.signalLane = await checkSignalLane(page);
+  report.playerRoutes = await checkPlayerRoutes(page);
   report.signal = await checkSignal(page);
   report.range = await checkRange(page);
   report.throwDrill = await checkThrowDrill(page);

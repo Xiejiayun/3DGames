@@ -116,9 +116,9 @@ function aroundCorner(map,end,nearby,radius,walk,reverse) {
 
 // A nonnegative symmetric cost in metres can steer an actor away from
 // a busy area without changing the shared walk graph or other routes.
-export function route(map, start, target, radius=.36, penalty=null, maxWalk=Infinity) {
+export function route(map, start, target, radius=.36, penalty=null, maxWalk=Infinity, stepOff=0) {
   const {world,nav} = map, nodes=nav.nodes, n=nodes.length;
-  const walk = (a,b) => world.walkableLink(a,b,radius,1.8);
+  const walk = (a,b) => world.walkableLink(a,b,radius,1.8,a===start ? stepOff : 0);
   const bounded=maxWalk<Infinity;
   if(bounded && distance(start,target)>maxWalk) return [];
   if(distance(start,target)<.2) return [target];
@@ -878,7 +878,7 @@ export class Rescue {
     }
   }
 
-  sheet(canvas) {
+  sheet(canvas,alternate=null) {
     const {map,player}=this.game, ctx=canvas.getContext('2d');
     const s=canvas.width/map.mapCanvas.width;
     // Exclude the non-playable strip of sea used by the rotating pier radar.
@@ -892,7 +892,7 @@ export class Rescue {
     const plot=new TacticalPlot(ctx,project,player.guidePosition,null,scale), k=plot.size;
     this.sheetPins=[];
     this.game.loot.plotRoute(plot);
-    if (this.game.signalMode) this.game.signal.plot(plot,this.sheetPins);
+    if (this.game.signalMode) this.game.signal.plot(plot,this.sheetPins,alternate);
     else if (this.game.rangeMode) this.game.range.plot(plot);
     else if (this.game.mode==='classic') this.game.search.draw(plot,map.mapScale*s);
     else this.plot(plot);

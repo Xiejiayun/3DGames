@@ -19,7 +19,7 @@ import { SignalBoard } from '../games/assets/cs/signal-board.js';
 import { CombatReport, reviewContacts } from '../games/assets/cs/combat-report.js';
 import { hitLife, showHit } from '../games/assets/cs/reticle.js';
 import { Squad } from '../games/assets/cs/squad.js';
-import { crossingCost, runTime, stagingSpot } from '../games/assets/cs/signal-rotation.js';
+import { coveredRoute, crossingCost, playerRoute, routeTurn, runTime, stagingSpot } from '../games/assets/cs/signal-rotation.js';
 import { screenPoint, coversRoute, SmokeSupport } from '../games/assets/cs/signal-cover.js';
 import { blastRisk, dodgeTraffic, HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
 import { PATROL_BRAKE, planEscape, escapeStep, reactToBlasts } from '../games/assets/cs/patrol-escape.js';
@@ -5756,6 +5756,73 @@ test('map previews stop at the first supported height and measure horizontal run
   const above=new Vector3(0,5.6,2);
   assert.ok(Math.abs(runTime(above,[point],point)-(2-2*.85/1.6)/8)<.001);
   assert.deepEqual(path,[b,point]);
+});
+
+test('personal sprint estimates account for the equipped speed, starting velocity and sharp turns',()=>{
+  const start=new Vector3(),end=new Vector3(0,0,-31);
+  const rest=new Vector3(),pace=9,forward=new Vector3(0,0,-pace);
+  const moving=runTime(start,[end],end,pace,forward);
+  assert.ok(Math.abs(moving-(31-SIGNAL.radius)/pace)<.01);
+  const standing=runTime(start,[end],end,pace,rest);
+  assert.ok(standing>moving && standing<runTime(start,[end],end,pace,forward.clone().negate()));
+  assert.ok(standing>runTime(start,[end],end,10.26,rest));
+  const via=new Vector3(0,0,-15),corner=new Vector3(16,0,-15);
+  assert.ok(runTime(start,[via,corner],corner,pace,rest)>standing);
+  assert.equal(runTime(end,[end],end,pace,rest),0);
+  assert.deepEqual(forward.toArray(),[0,0,-pace]);
+});
+
+test('the optional personal route requires a real sight line benefit and preserves the regular route',()=>{
+  const world=new PhysicsWorld(),point=new Vector3();
+  world.addBox(-50,-1,-50,50,0,50,{ground:true});
+  const makeMap=()=>({world,nav:new NavGraph(world,[[-16,-24],[-16,-30],[0,-30],[16,-30],[16,-24]])});
+  const from=new Vector3(-16,0,-24),to=new Vector3(16,0,-24);
+  const body={pos:from,radius:.36,height:1.8},direct=[to];
+  assert.equal(coveredRoute(makeMap(),point,from,to,body,direct),null);
+  world.addBox(-14.5,0,-26.5,14.5,5,-26);
+  const path=coveredRoute(makeMap(),point,from,to,body,direct);
+  assert.ok(path.some(p=>p.z===-30));
+  assert.equal(path.at(-1),to);
+  assert.equal(coveredRoute(makeMap(),point,to,to,body,direct),null);
+  assert.deepEqual(direct,[to]);
+  assert.deepEqual(from.toArray(),[-16,0,-24]);
+});
+
+test('a runner can rejoin ahead after overshooting a corner but cannot jump floors',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-20,-1,-20,20,0,20,{ground:true});
+  const body={pos:new Vector3(2,0,1.25),radius:.36};
+  const start=new Vector3(),end=new Vector3(14,0,0);
+  assert.equal(routeTurn(world,body,start,end),end);
+  world.addBox(6,0,.65,9,3,2);
+  assert.ok(!world.walkableLink(body.pos,end,body.radius,1.8));
+  const bend=routeTurn(world,body,start,end);
+  assert.ok(bend && bend.x>body.pos.x && bend.x<6);
+  assert.ok(world.walkableLink(body.pos,bend,body.radius,1.8));
+  assert.ok(world.walkableLink(bend,end,body.radius,1.8));
+  body.pos.z=4;
+  assert.equal(routeTurn(world,body,start,end),null);
+  world.addBox(-1,3,-2,15,3.3,2);
+  body.pos.set(2,3.3,0);
+  assert.equal(routeTurn(world,body,start,end),null);
+});
+
+test('personal directions can leave a low stack without accepting a distant drop or crossing a wall',()=>{
+  const world=new PhysicsWorld();
+  world.addBox(-20,-1,-20,20,0,20,{ground:true});
+  const start=new Vector3(0,.66,0),end=new Vector3(12,0,0);
+  const body={pos:start,radius:.36},map={world,nav:{nodes:[]}};
+  world.addBox(-1,0,-.5,.6,.66,.5);
+  assert.equal(world.walkableLink(start,end,body.radius,1.8),false);
+  assert.equal(routeTurn(world,body,new Vector3(-2,0,0),end),end);
+  assert.deepEqual(playerRoute(map,start,end,body),[end]);
+  assert.equal(world.walkableLink(end,start,body.radius,1.8),false);
+  world.addBox(1,0,-2,2,2,2);
+  assert.deepEqual(playerRoute(map,start,end,body),[]);
+  world.addBox(-1,0,3,5,.66,5);
+  assert.deepEqual(playerRoute(map,new Vector3(0,.66,4),new Vector3(12,0,4),body),[]);
+  world.addBox(-1,0,7,1,1,9);
+  assert.deepEqual(playerRoute(map,new Vector3(0,1,8),new Vector3(12,0,8),body),[]);
 });
 
 test('scouts choose supported cover from public sight lines and leave a safe post alone',()=>{

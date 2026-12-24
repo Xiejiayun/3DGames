@@ -5,6 +5,7 @@ import { SignalField, TINT, letter, plotSignal, signalClock, signalControl } fro
 import { Squad, signalSpawn } from './squad.js';
 import { SignalBoard } from './signal-board.js';
 import { displayedHealth } from './vitals.js';
+import { coveredRoute, playerRoute, routeTurn, runTime } from './signal-rotation.js';
 
 const storageKey = 'midnight-port.signal.v1';
 const forwardColor=new T.Color(TINT.planned).getHex();
@@ -51,6 +52,7 @@ export class SignalMatch {
     this.radarLabels=new Map();
     this.round=new SignalRound();
     this.path=[]; this.respawn=0; this.follow=false; this.ahead=false;
+    this.viaCover=false;this.pathStart=null;
     this.scout=null; this.reported=false;
     this.deaths=0; this.shots=0; this.rewards=0;
     this.notice=''; this.noticeT=0;
@@ -109,6 +111,7 @@ export class SignalMatch {
   heroDown(by,weapon) {
     const g=this.game;
     this.respawn=SIGNAL.respawn;
+    this.viaCover=false;this.pathStart=null;
     this.board.down(g.player,by,this.round.elapsed);
     this.deaths++;
     g.input.release();
@@ -162,20 +165,67 @@ export class SignalMatch {
     g.sound.ui(1);
   }
 
+  // The map pauses play. Offer both choices from the same position,
+  // without changing the live trail or consuming a waypoint.
+  paths() {
+    const {map,player:p}=this.game,from=p.guidePosition;
+    if(!this.next || !p.alive || !p.body.onGround) return null;
+    const direct=this.ahead && !this.viaCover ? this.path : playerRoute(map,from,this.next,p.body);
+    const cover=this.viaCover ? this.path : coveredRoute(map,this.point,from,this.next,p.body,direct);
+    return {direct,cover};
+  }
+
+  estimate(path,goal=this.next) {
+    const {player:p,weapons}=this.game;
+    if(!goal || !path?.length || !p.alive || !p.body.onGround) return null;
+    const seconds=runTime(p.body.pos,path,goal,weapons.sprintSpeed(),p.body.vel);
+    return Number.isFinite(seconds) ? Math.max(p.shield,seconds) : null;
+  }
+
   // Personal guidance never changes orders, scoring or reinforcements.
   selectRoute(ahead) {
+    if(this.ahead!==ahead) this.setRoute(ahead,null);
+  }
+
+  toggleCover() {
     const g=this.game;
-    if(this.ahead===ahead || !this.active || !this.next || !g.input.down('Tab')) return;
+    if(!this.active || !this.next || !g.input.down('Tab') || g.state!=='playing') return;
+    if(this.viaCover) this.setRoute(true,null);
+    else {
+      const cover=this.paths()?.cover;
+      if(cover) this.setRoute(true,cover);
+    }
+  }
+
+  setRoute(ahead,cover) {
+    const g=this.game;
+    if(!this.active || !this.next || !g.input.down('Tab') || g.state!=='playing') return;
     this.ahead=ahead;
+    this.viaCover=!!cover;
+    this.pathStart=cover ? g.player.guidePosition.clone() : null;
+    if(cover) this.path=cover;
     this.guide();
     this.field.update(this);
-    g.ui.helpKey='';
+    g.ui.helpKey='';g.ui.radarT=0;
     g.sound.ui(1);
   }
 
   guide() {
-    const g=this.game,from=g.player.guidePosition;
-    this.path=route(g.map,from,this.destination);
+    const g=this.game,from=g.player.guidePosition,body=g.player.body;
+    // A fresh search from the middle of an edge can choose a junction
+    // behind the player. Retain the planned turns while still on course.
+    const turn=this.ahead && this.pathStart && this.path.at(-1)===this.destination &&
+      routeTurn(g.world,body,this.pathStart,this.path[0]);
+    if(turn && turn!==this.path[0]) {
+      this.path.unshift(turn);
+      this.pathStart=from.clone();
+    } else if(!turn) {
+      const direct=playerRoute(g.map,from,this.destination,body);
+      const cover=this.ahead && this.viaCover && coveredRoute(g.map,this.point,from,this.next,body,direct);
+      this.viaCover=!!cover;
+      this.path=cover||direct;
+      this.pathStart=this.ahead ? from.clone() : null;
+    }
     this.field.trail.update(g.world,from,this.path,this.ahead?forwardColor:0xffce65);
     this.repath=.3;
   }
@@ -219,7 +269,13 @@ export class SignalMatch {
     this.repath-=dt;
     if (this.repath<=0 && hero.body.onGround && hero.alive) this.guide();
     const pos=hero.body.pos;
-    while (this.path.length>1 && pos.distanceTo(this.path[0])<.65) this.path.shift();
+    while(this.path.length>1 && pos.distanceTo(this.path[0])<.65) {
+      // Wait for the whole shoulder to clear the turn before advancing.
+      if(this.ahead && !g.world.walkableLink(pos,this.path[1],hero.body.radius,1.8)) break;
+      const turn=this.path.shift();
+      if(this.ahead) this.pathStart=turn;
+      if(this.path.length===1) this.viaCover=false;
+    }
 
     for (let left=dt;left>1e-7 && !r.winner;) {
       const beacon=this.point;
@@ -230,7 +286,7 @@ export class SignalMatch {
       if(home!==away) this.board.hold(home?'home':'away',step,inside);
       left-=step;
       if (leg!==r.leg || overtime!==r.overtime) {
-        this.ahead=false;
+        this.ahead=false;this.viaCover=false;this.pathStart=null;
         this.field.place(this.point,r.leg);
         this.squad.changePoint();
         this.guide();
@@ -258,7 +314,8 @@ export class SignalMatch {
     try { localStorage.setItem(storageKey,JSON.stringify(this.records)); } catch {}
   }
 
-  plot(plot,pins) {
+  plot(plot,pins,alternate=null) {
+    if(!plot.clip && alternate) plot.route(alternate,'#b49bd9',plot.player,true);
     const e=this.scout;
     if(!plot.clip && e?.alive && !this.waiting) {
       plot.route(this.squad.approach(e),TINT.home,e.body.pos);
@@ -290,10 +347,16 @@ export class SignalMatch {
     ui.$('guide-turn').hidden=onPoint;
     ui.style('bearing',ui.$('guide-turn'),'transform','rotate('+turn.toFixed(2)+'rad)');
     const target=this.ahead
-      ? onPoint ? tr('signal.wait',{n:r.seconds}) : tr('signal.next',{tag:nextTag,site:g.zone(next)})
+      ? onPoint ? tr('signal.wait',{n:r.seconds}) : tr(this.viaCover?'signal.via':'signal.next',{tag:nextTag,site:g.zone(next)})
       : g.zone(point);
     ui.text('target',ui.$('guide-name'),target);
-    ui.text('party',ui.$('guide-party'),this.allies.filter(e=>e.alive).length+'/2');
+    const eta=this.ahead && !onPoint ? this.estimate(this.path) : null;
+    const late=eta!=null && eta>r.left;
+    const party=ui.$('guide-party');
+    ui.cls('sEta',party,'timing',eta!=null);
+    ui.cls('sLate',party,'late',late);
+    ui.text('party',party,eta==null ? this.allies.filter(e=>e.alive).length+'/2'
+      : '≈'+signalSeconds(eta)+'s'+(late?' !':''));
     for(const ally of this.allies) {
       const {slot,alive}=ally, dial=ui.$('ally-'+slot);
       const hp=displayedHealth(ally.hp), fraction=alive ? hp/ally.maxHp : 1-ally.respawn/SIGNAL.respawn;

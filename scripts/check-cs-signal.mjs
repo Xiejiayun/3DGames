@@ -253,6 +253,75 @@ export async function checkSignalCover(page) {
   return result;
 }
 
+// Follow the actual guide with normal acceleration and collision, but
+// without rifle duels. In particular the market corner can flip a turn
+// backwards if a new graph search is started while overshooting it.
+export async function checkPlayerRoutes(page) {
+  const runs=await page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT,p=g.player,w=g.weapons,m=g.signal,i=g.input;
+    const {atBeacon}=await import('./assets/cs/signal-rules.js');
+    const saved={site:g.map.key,side:g.faction,mode:g.mode,fallback:i.fallback,
+      init:g.sound.init,ready:g.sound.ready,update:m.squad.update};
+    const runs=[];
+    try {
+      i.fallback=true;g.sound.ready=false;g.sound.init=()=>{};
+      m.squad.update=()=>{};g.setMode('signal');
+      await Promise.all(g.maps.map((_,j)=>g.loadMap(j)));
+      for(const [site,side,leg,cover] of [['souk','t',0,true],['souk','t',0,false],
+        ['pier','ct',1,true],['summit','ct',0,true],['pier','t',1,false],
+        ['souk','ct',1,false]]) {
+        await g.setSite(site);g.setFaction(side);g.start();
+        const b=p.body;
+        for(const e of m.squad.actors)e.alive=false;
+        m.round.leg=leg;m.round.elapsed=40*leg;m.squad.changePoint();m.field.place(m.point,leg);
+        // A sidestep out of the second pier start can put the player on
+        // a low stack just as the first direction update is due.
+        const pillar=site==='souk' && side==='ct';
+        const moving=site==='pier' && side==='t';
+        for(const [weapon,hz] of pillar ? [['sniper',25]] : moving ? [['knife',144]] : [['knife',25],['sniper',30],['ar',60]]) {
+          m.round.elapsed=40*leg;m.round.owner='away';
+          b.pos.copy(m.spawn);b.vel.set(0,0,0);b.onGround=true;b.groundCol=null;p.shield=0;
+          if(moving) b.vel.set(1.7774,0,-4.9496);
+          if(pillar) { b.pos.set(-8,0,-35);b.vel.set(2.8977,0,-3.6227); }
+          i.release();w.inv[weapon].owned=true;w.current=weapon;w.resetTransient();p.applyCamera();
+          i.keys.add('Tab');
+          m.selectRoute(false);
+          if(cover) m.toggleCover();else m.selectRoute(true);
+          i.keys.delete('Tab');
+          if(!m.ahead || m.viaCover!==cover || m.scout) throw Error('Personal route · '+site+' '+weapon);
+          const time=m.estimate(m.path),dt=1/hz;
+          const previous=b.pos.clone(),delta=b.vel.clone(),step=delta.clone();
+          let actual=0,reversed=false;
+          i.keys.add('ShiftLeft');i.keys.add('KeyW');
+          while(!atBeacon(b.pos,m.next) && actual<time+1) {
+            m.round.owner=Math.floor(actual/.9)%2?'home':'away';
+            const q=m.path[0];
+            if(!q || !m.ahead || m.round.leg!==leg) throw Error('Lost route · '+site+' '+weapon);
+            p.yaw=-Math.atan2(q.x-b.pos.x,b.pos.z-q.z);
+            g.time+=dt;p.update(dt);m.tick(dt);actual+=dt;
+            step.subVectors(b.pos,previous);
+            if(step.dot(delta)<-.0002) reversed=true;
+            previous.copy(b.pos);delta.copy(step);
+          }
+          runs.push({site,side,leg,cover,hz,weapon,time,actual,reversed,
+            arrived:atBeacon(b.pos,m.next) && b.onGround && m.round.leg===leg});
+        }
+        g.pause();g.toMenu();
+      }
+    } finally {
+      m.squad.update=saved.update;i.release();i.fallback=saved.fallback;
+      if(g.state==='playing') g.pause();
+      if(g.state!=='menu') g.toMenu();
+      g.setMode(saved.mode);g.setFaction(saved.side);await g.setSite(saved.site);
+      g.sound.init=saved.init;g.sound.ready=saved.ready;
+    }
+    return runs;
+  });
+  assert.equal(runs.length,14);
+  for(const r of runs)assert.ok(r.arrived && !r.reversed && Math.abs(r.time-r.actual)<.5,JSON.stringify(r));
+  return runs;
+}
+
 export async function checkSignal(page) {
   const result = await page.evaluate(async () => {
     const g = MIDNIGHT_PORT, m = g.signal, i = g.input, p = g.player;
@@ -487,7 +556,26 @@ export async function checkSignal(page) {
           press('Digit1');g.ui.update(.016);
           check(m.scout===leader && atBeacon(leader.goal,m.next) && atBeacon(wing.goal,m.point) &&
             orders[0].getAttribute('aria-pressed')==='true' && !m.ahead,'single scout');
-          i.keyDown({code:'Digit1',repeat:true});press('Digit3');press('Digit0');
+          const alt=g.ui.$('guide-flank'),personalRoute=g.ui.$('guide-self');
+          if(g.map.key==='souk' && faction==='t') {
+            const {direct,cover}=m.paths();
+            check(cover && !alt.hidden && alt.querySelector('small')?.textContent.includes('≈'),'missing covered route');
+            const clock=m.round.elapsed,arrival=m.estimate(cover);
+            check(arrival>m.estimate(direct),'unexpected shortcut');
+            press('Digit3');g.ui.update(.02);
+            i.keyDown({code:'Digit3',repeat:true});
+            check(m.ahead && m.viaCover && m.path.at(-1)===m.next && m.scout===leader,'personal detour affected scout');
+            check(!personalRoute.hidden && personalRoute.textContent.includes('≈'+Math.ceil(arrival)+'s') &&
+              alt.textContent.includes(g.translate('signal.direct',{tag:'B'})),'wrong active route');
+            alt.click();g.ui.update(.02);
+            check(!m.viaCover && m.ahead && m.scout===leader && m.round.elapsed===clock,'direct route skipped');
+            toggle.click();g.ui.update(.02);
+            check(!m.ahead && personalRoute.hidden && g.weapons.current===oldWeapon,'regular route not restored');
+          } else if(alt.hidden) {
+            press('Digit3');g.ui.update(.02);
+            check(!m.ahead && !m.viaCover,'offered a route without cover');
+          }
+          i.keyDown({code:'Digit1',repeat:true});press('Digit4');press('Digit0');
           i.keyDown({code:'Digit2',altKey:true});
           check(m.scout===leader && g.weapons.current===oldWeapon,'held or invalid order');
           const ground=p.body.pos.y;
@@ -663,8 +751,8 @@ export async function checkSignal(page) {
           }
           i.keyDown({code:'Tab',preventDefault(){}});g.ui.update(.016);
           press('KeyQ');press('Digit1');i.keyUp({code:'Tab'});
-          check(toggle.hidden && !m.ahead && !m.scout && g.ui.$('guide-options').hidden &&
-            g.ui.$('rotation-clock').hidden,'planned past the last beacon');
+          check(toggle.hidden && alt.hidden && personalRoute.hidden && !m.viaCover && !m.ahead && !m.scout &&
+            g.ui.$('guide-options').hidden && g.ui.$('rotation-clock').hidden,'planned past the last beacon');
           g.pause(); g.toMenu();
           check(!m.field.root.visible && !m.allies.length && actors.every(e=>!e.group.parent),'squad leaked into lobby');
           check(!m.radarLabels.size,'previous squad on radar');

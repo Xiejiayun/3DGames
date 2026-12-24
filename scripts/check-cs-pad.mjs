@@ -320,10 +320,16 @@ export async function checkGamepad(browser, origin) {
         document.activeElement.textContent.includes('RB') && g.signal.ahead,'switch scout and preserve route');
       tap(0);g.ui.update(0);tick();
       check(!g.signal.scout && document.activeElement.dataset.dispatch==='2' && w.current===initial,'A recalls without changing weapon or focus');
-      tap(15);check(document.activeElement===$('guide-switch'),'right to adjacent personal route');
-      tap(15);check(document.activeElement.dataset.dispatch==='1','wrap around compact orders');
+      tap(15);check(document.activeElement.dataset.dispatch==='1','wrap around squad orders');
+      tap(13);check(document.activeElement===$('guide-switch'),'down to personal route');
+      tap(15);check(document.activeElement===$('guide-flank'),'right to sheltered route');
+      tick([3]);tick([3]);g.ui.update(0);tick();
+      check(g.signal.viaCover && g.signal.ahead && g.signal.follow!==previous &&
+        $('guide-flank').textContent.includes('Y') && !g.signal.scout,'one route change on held Y');
+      tap(0);g.ui.update(0);tick();
+      check(g.signal.ahead && !g.signal.viaCover && w.current===initial,'A selects the direct path');
       tap(2);g.ui.update(0);
-      check(!g.signal.ahead,'restore active beacon');
+      check(!g.signal.ahead && $('guide-self').hidden,'restore active beacon');
       tap(8);
       check(g.state==='playing' && !i.down('Tab') && !controller.locks,'no pointer lock');
       frames(55);g.signal.round.winner='draw';g.finish();tick();

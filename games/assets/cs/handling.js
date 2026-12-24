@@ -1,5 +1,7 @@
 import { spaceTeam } from './spacing.js';
 
+export const PLAYER_ACCEL=58;
+
 // Both live practice and combat review describe the stance at the
 // trigger, before the weapon advances the burst and applies recoil.
 export function firingPose({player:p,weapons:w}) {

@@ -1,5 +1,6 @@
 import { lengthFrom, route } from './rescue.js';
 import { atBeacon } from './signal-rules.js';
+import { PLAYER_ACCEL } from './handling.js';
 
 export const SCOUT_PACE=8;
 
@@ -111,11 +112,21 @@ export function scoutRoute(m,e,wait=0) {
 
 // A runner moves at a horizontal speed, including on ramps. Stop at
 // the edge of the playable ring, before the final positioning steps.
-export function runTime(from,path,point) {
+export function runTime(from,path,point,pace=SCOUT_PACE,velocity=null) {
   if(atBeacon(from,point)) return 0;
-  let metres=0;
+  let metres=0,delay=0,vx=velocity?.x,vz=velocity?.z;
   for(const to of path) {
-    const step=Math.hypot(to.x-from.x,to.z-from.z);
+    const dx=to.x-from.x,dz=to.z-from.z,step=Math.hypot(dx,dz);
+    if(velocity && step>.01) {
+      // Player movement accelerates through a turn. Project the mean
+      // speed onto the next leg, allowing for cutting the last 40 cm
+      // of a corner. The scout can change velocity in a single step.
+      const x=pace*dx/step,z=pace*dz/step;
+      const loss=Math.max(0,1-(vx*x+vz*z)/(pace*pace));
+      const ramp=Math.hypot(x-vx,z-vz)/PLAYER_ACCEL;
+      delay+=loss*Math.max(0,ramp*.5-(metres ? .4/pace : 0));
+      vx=x;vz=z;
+    }
     if(atBeacon(to,point)) {
       let lo=0,hi=1;
       const p={};
@@ -127,13 +138,65 @@ export function runTime(from,path,point) {
         if(atBeacon(p,point)) hi=k;
         else lo=k;
       }
-      return (metres+step*hi)/SCOUT_PACE;
+      return (metres+step*hi)/pace+delay;
     }
     metres+=step;from=to;
   }
   return Infinity;
 }
+const LOW_COVER=.7;
+export function playerRoute(map,from,to,body,cost=null) {
+  return route(map,from,to,body.radius,cost,Infinity,LOW_COVER);
+}
 
+// Only offer a second route if it saves a significant stretch of
+// exposed ground. Leave the time trade-off to the player.
+export function coveredRoute(map,point,from,to,body,direct) {
+  const length=lengthFrom(from,direct);
+  if(length<15 || atBeacon(from,to)) return null;
+  const visible=visibleLength(map,point),risk=(a,b)=>crossingCost(a,b,point);
+  const open=costAlong(from,direct,visible),near=costAlong(from,direct,risk);
+  if(open<4) return null;
+  const limit=Math.min(length+40,length*1.65);
+  const hit={};
+  const check=(a,b)=>sightDistance(map.world,point,a,b,hit,1);
+  let best=null,score=0;
+  for(const cost of [(a,b)=>risk(a,b)*.75+4*visible(a,b),risk]) {
+    const path=playerRoute(map,from,to,body,cost);
+    const d=lengthFrom(from,path);
+    if(!path.length || d>limit || costAlong(from,path,risk)>near+.1 ||
+       costAlong(from,path,visible)>open-3) continue;
+    const saved=costAlong(from,direct,check)-costAlong(from,path,check);
+    const value=4*saved-(d-length);
+    if(saved<4 || value<=score || !moreSheltered(map.world,point,from,direct,path,body)) continue;
+    best=path;score=value;
+  }
+  return best;
+}
+
+// Keep the chosen turns through changes in ownership or time left.
+// If the player leaves the corridor, choose again from their new floor.
+export function routeTurn(world,body,from,to) {
+  const {pos,radius}=body;
+  const x=to.x-from.x,z=to.z-from.z;
+  const d=Math.hypot(x,z);
+  const f=Math.max(0,Math.min(1,((pos.x-from.x)*x+(pos.z-from.z)*z)/Math.max(.001,d*d)));
+  if((pos.x-from.x-f*x)**2+(pos.z-from.z-f*z)**2>2.5**2) return null;
+  if(world.walkableLink(pos,to,radius,1.8,LOW_COVER)) return to;
+  // Sprint momentum can carry the player a step past a corner. Rejoin
+  // the next corridor ahead instead of doubling back to its junction.
+  if(d<.2) return null;
+  const bend=pos.clone();
+  for(const reach of [3,1.5,.75,.3,.12,0]) {
+    const t=f+reach/d;
+    if(t>=1) continue;
+    bend.set(from.x+x*t,from.y+(to.y-from.y)*t,from.z+z*t);
+    bend.y=world.groundAt(bend.x,bend.z,radius,bend.y+.55);
+    if(bend.distanceTo(pos)<.1 || Math.abs(bend.y-pos.y)>2.5) continue;
+    if(world.walkableLink(pos,bend,radius,1.8,LOW_COVER) && world.walkableLink(bend,to,radius,1.8)) return bend;
+  }
+  return null;
+}
 // From public terrain alone, find a supported waiting spot with cover
 // from the active ring. Check the shoulders too, as the runner can stop
 // a fraction of a step to either side of the goal.

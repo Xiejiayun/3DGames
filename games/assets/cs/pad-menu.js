@@ -13,7 +13,7 @@ const rows={
     ...['bars','crouch','ads','invert','cross','pattern','weight','qual'].map(k=>'#set-'+k+' button'),
   ],
   shop:['.shop-item','#shop-close'],
-  route:['#guide-options button','#guide-switch','#map-supplies button'],
+  route:['#guide-options button','#guide-switch,#guide-flank','#map-supplies button'],
   result:['#btn-review','#range-splits button','#end-board .shot-filters button','#end-board .shot-nav button',
     '#end-board [data-flight-mark]','#end-board :is([data-ally],[data-opponent])','#btn-next,#btn-board,#btn-end-restart,#btn-end-menu'],
 };
@@ -138,6 +138,11 @@ export class PadMenu {
     if(scene==='route' && (hit&B.jump) && el?.hasAttribute('data-ramp')) {
       el.click();
       if(!g.rescue.ramp) this.focus(controls('#guide-options button')[0]);
+      return;
+    }
+    if(scene==='route' && g.signalMode && (hit&B.use)) {
+      const button=controls('#guide-flank')[0];
+      if(button) { this.focus(button); button.click(); }
       return;
     }
     if(scene==='route' && g.signalMode && (hit&(B.prev|B.next))) {

@@ -88,13 +88,14 @@ export async function checkTouch(page) {
     await tap('[data-pad="map"]');
     await page.locator('#help').waitFor({state:'visible'});
     const frozen = await page.evaluate(()=>MIDNIGHT_PORT.time);
+    const mapSized=()=>page.waitForFunction(()=>{
+      const el=document.querySelector('#route-sheet'), g=MIDNIGHT_PORT;
+      const scale=Math.min(el.clientWidth/el.width,el.clientHeight/el.height);
+      const ruler=20*g.map.mapScale*el.width*scale/g.map.mapCanvas.width;
+      return Math.abs(document.querySelector('#map-scale').getBoundingClientRect().width-ruler)<1;
+    });
     const checkSheet=async()=>{
-      await page.waitForFunction(()=>{
-        const el=document.querySelector('#route-sheet'), g=MIDNIGHT_PORT;
-        const scale=Math.min(el.clientWidth/el.width,el.clientHeight/el.height);
-        const ruler=20*g.map.mapScale*el.width*scale/g.map.mapCanvas.width;
-        return Math.abs(document.querySelector('#map-scale').getBoundingClientRect().width-ruler)<1;
-      });
+      await mapSized();
       const layout=await page.evaluate(()=>{
         const g=MIDNIGHT_PORT, el=document.querySelector('#route-sheet'), ctx=el.getContext('2d');
         const scale=Math.min(el.clientWidth/el.width,el.clientHeight/el.height);
@@ -246,6 +247,51 @@ export async function checkTouch(page) {
     await page.locator('#start').waitFor({state:'visible'});
     await tap('[data-site="pier"]');
     await page.waitForFunction(()=>MIDNIGHT_PORT.map.key==='pier');
+    // Put a supply on each ramp at the same coordinates in world
+    // space. Tapping a route must not displace the adjacent supply pin.
+    await tap('[data-suit="Ember"]');
+    await tap('#btn-deploy');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing' && MIDNIGHT_PORT.rescue.delivery);
+    await tap('[data-pad="map"]');
+    await page.locator('#guide-options [data-ramp]').first().waitFor();
+    await page.evaluate(()=>{
+      const g=MIDNIGHT_PORT,loot=g.loot,roll=loot.roll;
+      try {
+        loot.roll=()=>'cash';
+        loot.drop(-34,2.4,-56);
+        loot.drop(34,2.4,-56);
+      } finally {loot.roll=roll;}
+      g.ui.helpKey='';
+    });
+    await page.locator('[data-supply="cash"]:enabled').waitFor();
+    await page.setViewportSize({width:510,height:288});
+    await mapSized();
+    const pins=await page.evaluate(()=>{
+      const g=MIDNIGHT_PORT,c=document.querySelector('#route-sheet'),panel=g.ui.helpPanel;
+      panel.scrollTop=0;
+      const r=c.getBoundingClientRect(),k=Math.min(r.width/c.width,r.height/c.height);
+      const screen=q=>({x:r.x+r.width/2+(q.x-c.width/2)*k,y:r.y+r.height/2+(q.y-c.height/2)*k,id:1});
+      const west=g.rescue.sheetPins.find(q=>q.id===8),cash=g.rescue.sheetPins.find(q=>q.supply===g.loot.items[0]);
+      const visible=[...document.querySelectorAll('#guide-options button,#guide-switch')].every(b=>
+        b.getBoundingClientRect().bottom<=panel.getBoundingClientRect().bottom+.5 && b.scrollWidth<=b.clientWidth+1);
+      return {west:screen(west),cash:screen(cash),time:g.time,visible};
+    });
+    assert.ok(pins.visible && Math.hypot(pins.west.x-pins.cash.x,pins.west.y-pins.cash.y)>=24,'compact customs map '+JSON.stringify(pins));
+    await send('touchStart',pins.west);await send('touchEnd');
+    await page.locator('[data-destination="8"][aria-pressed=true]').waitFor();
+    await send('touchStart',pins.cash);await send('touchEnd');
+    await page.locator('[data-supply="cash"][aria-pressed=true]').waitFor();
+    assert.ok(await page.evaluate(t=>MIDNIGHT_PORT.time===t && MIDNIGHT_PORT.rescue.ramp===8 &&
+      MIDNIGHT_PORT.loot.pinned===MIDNIGHT_PORT.loot.items[0],pins.time));
+    await tap('[data-destination="0"]');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.rescue.ramp===0);
+    await tap('#touch-back');
+    await page.setViewportSize({width:390,height:844});
+    await tap('[data-pad="pause"]');
+    await page.locator('#pause').waitFor({state:'visible'});
+    await tap('#btn-menu');
+    await page.locator('#start').waitFor({state:'visible'});
+    await tap('[data-suit="Osprey"]');
     await tap('[data-mode="signal"]');
     await tap('#btn-deploy');
     await page.waitForFunction(()=>MIDNIGHT_PORT.signal.active && MIDNIGHT_PORT.state==='playing');
@@ -421,7 +467,7 @@ export async function checkTouch(page) {
     await page.waitForFunction(()=>document.activeElement.matches('[data-flight-mark]'));
     await tap('#btn-end-menu');
     await tap('[data-drill="shoot"]');
-    return {walk,quiet:true,multitouch:true,map:true,destinations:true,escort:true,orders:true,throwGuide:true,dragAim:true,roster:true,mirrored:true,rotation:true,throwDrill:true};
+    return {walk,quiet:true,multitouch:true,map:true,customs:true,destinations:true,escort:true,orders:true,throwGuide:true,dragAim:true,roster:true,mirrored:true,rotation:true,throwDrill:true};
   } finally {
     await enable(false);
     await cdp.detach();

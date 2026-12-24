@@ -4,6 +4,7 @@ import { stepLength } from './gait.js';
 import { CoverPose } from './cover-pose.js';
 import { ESCORT_SPEED, leaveRoom, stepAside } from './spacing.js';
 import { TacticalPlot, drawDistrict } from './tactical-map.js';
+import { CUSTOMS_RAMPS, usedRamp, onGallery, pastWestRamp, customsLanding, customsCost } from './customs.js';
 
 // Connect moving endpoints to the baked walk graph. A floor test is essential
 // here: a straight line can cross the gap between a terrace and a bridge.
@@ -199,6 +200,12 @@ export function route(map, start, target, radius=.36, penalty=null, maxWalk=Infi
   if(first) path.push(first);
   path.reverse();
   return bounded && lengthFrom(start,path)>maxWalk ? [] : path;
+}
+
+function guideRoute(map,start,goal,landing,penalty) {
+  const line=route(map,landing||start,goal,.36,penalty);
+  if(landing && line.length) line.unshift(landing);
+  return line;
 }
 
 function marker(tf, label, color) {
@@ -525,6 +532,7 @@ export class Rescue {
     this.count=mission.targets.length;
     this.taken=new Set(stage?.taken);
     this.inside=0; this.focus=null; this.cacheRoute=false; this.preferred=null;
+    this.ramp=0;this.rampChoices=null;
     this.interaction=null;
     this.locked=!!mission.relay && !stage;
     this.hold=0; this.extraction=0; this.atExit=false;
@@ -641,6 +649,16 @@ export class Rescue {
   selectDestination(id) {
     const g=this.game;
     if(!this.group.visible || !g.input.down('Tab')) return;
+    if(id===8 || id===9) {
+      if(!this.rampChoices) this.guide();
+      if(!this.rampChoices?.some(item=>item.gate.id===id)) return;
+      this.ramp=this.ramp===id?0:id;
+      this.guide();
+      g.sound.ui(1);
+      g.ui.helpKey='';
+      return;
+    }
+    if(!id) this.ramp=0;
     const target=this.destinations.find(d=>d.id===id);
     if(id!==0 && !target) return;
     this.preferred=target?.node && (this.preferred!==target.node || this.cacheRoute) ? target.node : null;
@@ -651,10 +669,43 @@ export class Rescue {
     g.ui.helpKey='';
   }
 
+  // The selected approach lasts for this leg. Acquiring the case opens
+  // a fresh choice for the return. A manifest detour only suspends it.
+  customsPaths(start,goal,path,landing) {
+    const {map,input}=this.game;
+    this.rampChoices=null;
+    if(this.atExit) this.ramp=0;
+    if(map.key!=='pier' || (!this.delivery && !this.linked) ||
+        this.atCache || this.atExit || !path.length) return path;
+    const sheet=input.down('Tab');
+    if(!sheet && !this.ramp) return path;
+    const crossing=onGallery(start)!==onGallery(goal);
+    const returning=this.delivery && this.linked;
+    const shipyard=returning && this.ramp===8 && pastWestRamp(start);
+    if(!crossing && !shipyard) {
+      this.ramp=0;
+      return path;
+    }
+    const choices=[];
+    let selected=path;
+    for(const gate of CUSTOMS_RAMPS) {
+      if((!sheet || !crossing) && gate.id!==this.ramp) continue;
+      const line=guideRoute(map,start,goal,landing,customsCost(gate.id,this.delivery));
+      if(!line.length || (crossing && usedRamp(start,line)!==gate)) continue;
+      if(gate.id===this.ramp) selected=line;
+      if(sheet) choices.push({gate,path:line,range:this.distanceLabel(lengthFrom(start,line))});
+    }
+    if(sheet && (choices.length===2 || choices.some(v=>v.gate.id===this.ramp))) {
+      this.rampChoices=choices;
+    }
+    return selected;
+  }
+
   // Automatic routes favor the current destination by four metres. A pinned
   // route survives a detour to the manifest, and a gate can always be entered.
   guide() {
     const g=this.game, p=g.player.guidePosition, m=g.manifest;
+    const landing=g.map.key==='pier' ? customsLanding(g.world,p,g.player.body.radius) : null;
     if(m.found) this.cacheRoute=false;
     const allowSplit=!this.delivery && this.exits.length>1 && this.linked>this.evacuated;
     const ready=this.linked===this.count;
@@ -670,7 +721,7 @@ export class Rescue {
 
     let next=null, best=Infinity, path=[];
     for(const target of choices) {
-      const line=route(g.map,p,target.position);
+      const line=guideRoute(g.map,p,target.position,landing);
       const length=line.length ? lengthFrom(p,line) : 1000+distance(p,target.position);
       const score=length-(this.focus===target ? 4 : 0);
       if(score<best) { next=target; best=score; path=line; }
@@ -678,13 +729,15 @@ export class Rescue {
     if(this.focus!==next) { this.focus=next; this.hold=0; this.close=false; }
     const exiting=this.exits.includes(next);
     if(exiting) this.exit=next;
+    if(next) path=this.customsPaths(p,next.position,path,landing);
     this.path=path;
-    this.trail.update(g.world,p,path,this.atCache ? 0x69e5ff : exiting ? 0x69ffb2 : 0xffc553);
+    this.trail.update(g.world,landing||p,path,this.atCache ? 0x69e5ff : exiting ? 0x69ffb2 : 0xffc553);
     this.nextGuide=.33;
   }
 
   interact(pin=this.focus) {
     const g=this.game, tr=g.translate;
+    this.ramp=0;
     let message;
     if(this.locked) {
       this.locked=false;
@@ -798,6 +851,11 @@ export class Rescue {
       if(who.follow && this.escortDistance(who)>(this.atExit?0:4))
         plot.route(who.path,'#98fff1',who.pos,true);
     }
+    const ramps=!plot.clip && this.rampChoices;
+    const through=ramps && usedRamp(this.game.player.guidePosition,this.path);
+    if(through) for(const option of ramps) {
+      if(option.gate!==through) plot.route(option.path,'#8cb8da',plot.player,true);
+    }
     plot.route(this.path,this.atCache?'#69e5ff':this.exits.includes(this.focus)?'#8dffbe':'#ffdd8c');
     if(this.locked) plot.pin(this.relay.position,this.relay.userData.label,'#ffcd63',16);
     else {
@@ -813,6 +871,10 @@ export class Rescue {
       }
       for(const w of this.people) if(w.follow)
         plot.pin(w.pos,plot.clip?'':String(w.index+1),'#98fff1',plot.clip?8:13);
+      if(through) for(const {gate} of ramps) {
+        const at=plot.pin(gate,String(gate.id),gate===through?'#ffdb93':'#9fcff4',14,gate===through,null,19);
+        this.sheetPins.push({id:gate.id,...at});
+      }
     }
   }
 

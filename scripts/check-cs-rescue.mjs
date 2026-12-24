@@ -23,6 +23,7 @@ export async function checkRescue(page) {
   assert.equal(await zoom.getAttribute('aria-pressed'), 'false');
   const report = await page.evaluate(async () => {
     const { route } = await import('./assets/cs/rescue.js');
+    const { usedRamp } = await import('./assets/cs/customs.js');
     const g = window.MIDNIGHT_PORT, op = g.rescue;
     const player = g.player.body;
     const check = (condition, reason) => {
@@ -261,6 +262,17 @@ export async function checkRescue(page) {
             'map marked a solid block as a two-level crossing');
         }
         check(g.enemies.list.length===[4,5,7][index], 'campaign roster');
+        if(site.key==='pier') {
+          const watch=g.enemies.list.map(e=>e.body.pos);
+          check(watch.every(p=>free(p,g.world) && p.distanceTo(player.pos)>35),'blocked or nearby watch');
+          check(watch[0].x===(delivery?81:-43) && watch[3].y===(delivery?5.2:7.8),'wrong pier watch');
+        }
+        if(site.key!=='pier' || !delivery) {
+          key('Tab',true);g.ui.update(dt);
+          key('Digit8',true);key('Digit8',false);
+          check(!op.ramp && !op.rampChoices,'premature approach choice');
+          key('Tab',false);g.ui.update(dt);
+        }
         check(player.pos.distanceTo(plan.spawn)<.01 && free(player.pos,g.world),'spawn');
         check(op.group.visible && op.path.length && op.trail.mesh.count, 'no guidance');
         check(op.delivery===delivery && op.par===plan.seconds,'wrong story or par');
@@ -388,11 +400,47 @@ export async function checkRescue(page) {
     const audio=g.sound.ready, guided=[];
     let longestWait=0, maxGap=0, playerGap=Infinity, pairGap=Infinity;
     g.sound.ready=false;
-    for(const suit of ['Osprey','Dune']) for(const {key:site} of sites) {
+    function pickRamp(id) {
+      const {elapsed}=g,current=g.weapons.current;
+      key('Tab',true);g.ui.update(dt);
+      const pressed=()=>Number(document.querySelector('#guide-options [aria-pressed=true]')?.dataset.destination);
+      const tap=code=>{key(code,true);key(code,false);g.ui.update(dt);};
+      check(!op.ramp && pressed()===0,'old ramp on new leg');
+      for(const n of [8,9]) {
+        check(op.sheetPins.some(p=>p.id===n),'missing slope on sheet');
+        const line=op.rampChoices.find(c=>c.gate.id===n);
+        check(line.range===document.querySelector('[data-destination="'+n+'"] small')?.textContent,'distance label');
+      }
+      tap('Digit8');tap('Digit8');check(pressed()===0,'second press should unpin');
+      tap('Digit9');tap('Digit0');check(pressed()===0,'auto shortcut');
+      tap('Digit'+id);
+      const length=op.metres;
+      check(pressed()===id && usedRamp(player.pos,op.path)?.id===id,'wrong approach');
+      if(!g.manifest.found) {
+        tap('KeyQ');tap('Digit'+(id===8?9:8));
+        check(op.atCache && op.ramp===id && !op.rampChoices,'detour changed the approach');
+        tap('KeyQ');
+        check(!op.atCache && pressed()===id && op.metres===length,'detour lost the approach');
+      }
+      key('Tab',false);g.ui.update(dt);
+      check(g.weapons.current===current && !g.weapons.pending && elapsed===g.elapsed,'approach key leaked');
+    }
+    const trips=['Osprey','Dune'].flatMap(suit=>sites.map(({key})=>[suit,key,[]]));
+    trips.push(['Osprey','pier',[9]],['Dune','pier',[9,8]],['Dune','pier',[8,9]],['Dune','pier',[8,8]]);
+    for(const [suit,site,gates] of trips) {
       click('suit',suit); click('site',site); g.start();
-      let wait=0;
+      let wait=0,leg=-1;
+      const crossed=[];
       for(const e of g.enemies.list) { e.alive=false; e.deadT=11; e.group.visible=false; }
       for(let frame=0;g.state==='playing' && frame<3000;frame++) {
+        const next=op.delivery?op.linked:op.linked-1;
+        if(gates.length && next>=0 && next!==leg) {
+          leg=next;
+          pickRamp(gates[leg]);
+        }
+        const {x,y,z}=player.pos;
+        if(gates.length && leg>=0 && Math.abs(z+56)<4 && Math.abs(Math.abs(x)-34)<.5 && y>2)
+          crossed[leg]=x<0?8:9;
         g.input.keys.clear();
         if(op.close) g.input.keys.add('KeyE');
         else if(!op.atExit) {
@@ -413,7 +461,8 @@ export async function checkRescue(page) {
       }
       longestWait=Math.max(longestWait,wait);
       check(g.state==='won','HUD led to a dead end on the '+g.story+' route');
-      guided.push([suit,site,op.result.seconds]);
+      check(crossed.join()===gates.join(),'did not use requested ramps '+gates+' / '+crossed);
+      guided.push([suit,site,op.result.seconds,crossed]);
       g.toMenu();
     }
     g.sound.ready=audio;

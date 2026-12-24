@@ -340,6 +340,20 @@ export async function checkGamepad(browser, origin) {
       tap(13);check(document.activeElement.dataset.ally==='2','second teammate');
       tap(2);tap(1);
       check(g.state==='menu','exit squad results');
+      g.setMode('rescue');await g.setSite('pier');g.start();tick();
+      const mapPress=b=>{tick([b]);g.ui.update(0);tick();g.ui.update(0);tick();};
+      const ramp=id=>g.rescue.ramp===id && document.activeElement.dataset.destination===String(id) &&
+        document.activeElement.getAttribute('aria-pressed')==='true';
+      const mapStart=g.time;
+      mapPress(8);check(ramp(0),'automatic customs route');
+      mapPress(15);mapPress(0);check(ramp(8),'west ramp');
+      mapPress(2);check(g.rescue.atCache && g.rescue.ramp===8,'keep west during detour');
+      mapPress(2);check(!g.rescue.atCache && ramp(8),'focus west after detour');
+      mapPress(15);mapPress(0);check(ramp(9),'east ramp');
+      mapPress(15);check(document.activeElement===$('guide-switch'),'manifest on the same row');
+      mapPress(14);mapPress(0);check(ramp(0),'clear ramp');
+      mapPress(1);check(!i.down('Tab') && !i.fire && g.time===mapStart,'close customs map');
+      g.pause();g.toMenu();
       g.setMode('range');g.start();tick();frames(10);
       tick([7]);frames(2);tick();frames(10);
       w.select('pistol');frames(32);

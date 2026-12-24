@@ -23,6 +23,7 @@ import { crossingCost, runTime, stagingSpot } from '../games/assets/cs/signal-ro
 import { screenPoint, coversRoute, SmokeSupport } from '../games/assets/cs/signal-cover.js';
 import { HazardWatch, RETREAT_SPEED } from '../games/assets/cs/blast-escape.js';
 import { Rescue, gateDistance, route, Trail } from '../games/assets/cs/rescue.js';
+import { CUSTOMS_RAMPS, customsCost, customsLanding, onGallery, pastWestRamp, patrolPosts, usedRamp } from '../games/assets/cs/customs.js';
 import { patrolPath, patrolStep, patrolSweep, setPatrolPath } from '../games/assets/cs/patrol-route.js';
 import { patrolCoverPoints, findPatrolCover } from '../games/assets/cs/patrol-cover.js';
 import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
@@ -4842,6 +4843,73 @@ test('signal overtime needs uninterrupted control, with a bounded draw', () => {
   while (!tie.winner) tie.advance(1,true,true,false);
   assert.equal(tie.winner,'draw');
   assert.equal(tie.elapsed,135);
+});
+
+test('customs gates agree on the midpoint, travel direction and the lower street',()=>{
+  for(const gate of CUSTOMS_RAMPS) {
+    const sign=Math.sign(gate.x);
+    const outside=new Vector3(43*sign,0,-56),inside=new Vector3(25*sign,4.8,-56);
+    const half=new Vector3(gate.x,2.508,-53);
+    assert.ok(!onGallery(outside) && onGallery(inside) && onGallery(half));
+    assert.equal(usedRamp(outside,[half,inside]),gate);
+    assert.equal(usedRamp(inside,[half,outside]),gate);
+    assert.equal(usedRamp(half,[inside]),null);
+    assert.equal(usedRamp(outside,[new Vector3(0,0,-56)]),null);
+    assert.equal(usedRamp(new Vector3(0,0,-56),[outside]),null);
+    assert.equal(onGallery(new Vector3(0,0,-56)),false);
+    assert.equal(usedRamp(new Vector3(43*sign,0,-64),[new Vector3(25*sign,4.8,-64)]),null);
+    for(const delivery of [true,false]) {
+      const cost=customsCost(gate.id,delivery),other=customsCost(gate.id===8?9:8,delivery);
+      for(const [from,to] of [[outside,inside],[inside,outside],[outside,half],[half,outside]]) {
+        assert.equal(cost(from,to),0);
+        assert.ok(other(from,to)>0);
+      }
+    }
+  }
+  assert.equal(customsCost(0,true),null);
+});
+
+test('the customs handrail offers a short drop without making a walk link for patrols',()=>{
+  const w=new PhysicsWorld();
+  w.addBox(-44,-1,-68,44,0,-45,{ground:true});
+  w.addBox(-26,4.24,-59.7,26,4.8,-52.3);
+  w.addBox(-26,4.8,-59.67,26,5.92,-59.53);
+  const pos=new Vector3(0,5.92,-59.6),radius=.36;
+  const step=customsLanding(w,pos,radius);
+  assert.deepEqual(step,{x:0,y:4.8,z:-56});
+  assert.equal(w.walkableLink(pos,step,radius,1.8),false);
+  assert.equal(customsLanding(w,step,radius),null);
+  assert.equal(customsLanding(w,new Vector3(0,0,-59.6),radius),null);
+  const body={pos:pos.clone(),vel:new Vector3(0,0,6),radius,height:1.8,onGround:true,step:.55,airStep:.34,snap:.42};
+  for(let f=0;f<18;f++) w.moveBody(body,1/30);
+  assert.ok(body.onGround && body.pos.distanceTo(step)<1e-6);
+  w.addBox(-2,4.8,-58,2,7.5,-57);
+  assert.equal(customsLanding(w,pos,radius),null,'obstruction in the way');
+});
+
+test('the west archive detour keeps the southern return lane out of the cargo yard',()=>{
+  const west=customsCost(8,true),south=new Vector3(26,0,8),yard=new Vector3(12,0,-22);
+  assert.equal(west(south,yard),west(yard,south));
+  assert.ok(west(south,yard)>0);
+  assert.equal(customsCost(8,false)(south,yard),0);
+  assert.equal(customsCost(9,true)(south,yard),0);
+  assert.equal(west(new Vector3(-35,0,8),new Vector3(-41,0,-28)),0);
+  assert.ok(pastWestRamp(south) && pastWestRamp(new Vector3(-42,0,-56)));
+  assert.ok(!pastWestRamp(new Vector3(42,0,-56)));
+});
+
+test('the pier archive watch reuses existing posts without moving other rosters',()=>{
+  const patrols=[{pts:[[-43,8]],start:0},{pts:[[0,-22]],start:0},{pts:[[65,-40],[81,-35]],start:1}];
+  const guardPosts=[{x:-14,z:8},{x:28,z:5},{x:10.4,y:5.2,z:-39.6,yaw:3.1}];
+  const map={key:'pier',patrols,guardPosts},original=structuredClone(map);
+  const watch=patrolPosts(map,true);
+  assert.deepEqual(watch.patrols,[patrols[2],patrols[1],patrols[0]]);
+  assert.deepEqual(watch.guardPosts,[{...guardPosts[2],yaw:Math.atan2(10.4-43,56-39.6)},guardPosts[1],guardPosts[0]]);
+  assert.deepEqual(patrolPosts(map,true),watch);
+  assert.deepEqual(map,original);
+  assert.equal(patrolPosts(map,false),map);
+  const other={...map,key:'souk'};
+  assert.equal(patrolPosts(other,true),other);
 });
 
 test('navigation follows supported ramps in both directions', () => {

@@ -1276,6 +1276,7 @@ import { inView, clearView, exposedTorso, teammateBlocks } from './assets/cs/per
 import { placeBars } from './assets/cs/foe-bars.js';
 import { spaceTeam } from './assets/cs/spacing.js';
 import { patrolStep, setPatrolPath, patrolSweep } from './assets/cs/patrol-route.js';
+import { patrolPosts } from './assets/cs/customs.js';
 import { patrolCoverPoints, findPatrolCover, COVER_STOP, coverSeconds } from './assets/cs/patrol-cover.js';
 import { displayedHealth, recover, recoverActor } from './assets/cs/vitals.js';
 import { SupportArm, clipMuzzle, flashGain, alignSight, makeReticle } from './assets/cs/weapon-pose.js';
@@ -2462,6 +2463,9 @@ const I18N = {
     'guide.sweep': 'The last two opponents trigger an orange search area every 7 s. Red pings mark where shots were fired.',
     'guide.cancel': 'Stop tracking manifest',
     'guide.choose': 'Choose a destination',
+    'guide.ramps': 'Customs approach', 'guide.west': 'West', 'guide.east': 'East',
+    'guide.archiveRoute': 'Choose a route for each leg. West skirts the cargo yard. East runs past the warehouses.',
+    'guide.pilotRoute': 'Once the pilot joins you, choose the west or east ramp on the map.',
     'guide.auto': 'Auto',
     'guide.evac': 'Exit',
     'guide.search': 'Search {zone}', 'guide.cache': 'Route to manifest', 'guide.story': 'Return to main route',
@@ -2904,6 +2908,9 @@ const I18N = {
     'guide.sweep': '剩下两名对手时，橙圈每 7 秒更新一次大致搜索区域。红点标记最近的开火位置。',
     'guide.cancel': '取消货单导航',
     'guide.choose': '指定目的地',
+    'guide.ramps': '海关路线', 'guide.west': '西线', 'guide.east': '东线',
+    'guide.archiveRoute': '去程和回程可分别选路。西线绕过货场，东线途经仓库。',
+    'guide.pilotRoute': '接到领航员后，可在地图上选择西坡或东坡。',
     'guide.auto': '自动',
     'guide.evac': '撤离',
     'guide.search': '搜索{zone}', 'guide.cache': '导航到货单', 'guide.story': '返回主线导航',
@@ -6366,10 +6373,10 @@ class Input {
         g.loot.select(SUPPLY_KEYS[Number(code.at(-1))-5]);
         return;
       }
-      if (!e.repeat && /^Digit[0-4]$/.test(code)) {
+      if (!e.repeat && /^Digit[0-489]$/.test(code)) {
         const id=Number(code.at(-1));
-        if(g.signalMode) g.signal.dispatch(id);
-        else g.rescue.selectDestination(id);
+        if(g.signalMode && id<5) g.signal.dispatch(id);
+        else if(g.rescueMode) g.rescue.selectDestination(id);
       }
       if (raw === 'ArrowDown' || raw === 'ArrowUp') g.ui.helpPanel.scrollTop += raw === 'ArrowDown' ? 64 : -64;
       if (code === 'Escape' && (this.fallback || this.touch.enabled)) g.pause();
@@ -8658,9 +8665,10 @@ class EnemyAI {
       return;
     }
     const rank = g.rescueMode ? SITES.indexOf(map.key)+1 : n || 1;
-    const names = CALLSIGNS[this.faction], R = map.patrols.length; let i = 0;
+    const {patrols,guardPosts}=patrolPosts(map,g.rescueMode && g.faction==='t');
+    const names = CALLSIGNS[this.faction], R = patrols.length; let i = 0;
     for (let k = 0; k < L.patrol; k++) {
-      const p = map.patrols[k % R], si = p.start;
+      const p = patrols[k % R], si = p.start;
       const s0 = p.pts[si], n1 = p.pts[(si + 1) % p.pts.length];
       const role = k % 4 === 1 ? 'rusher' : k % 5 === 3 && rank >= 2 ? 'heavy' : 'rifle';
       this.list.push(new Enemy(this, i, names[i % names.length], {
@@ -8668,8 +8676,8 @@ class EnemyAI {
       }));
       i++;
     }
-    for (let k = 0; k < L.guards && k < map.guardPosts.length; k++) {
-      const gp = map.guardPosts[k];
+    for (let k = 0; k < L.guards && k < guardPosts.length; k++) {
+      const gp = guardPosts[k];
       const role = k === 0 && rank >= 2 ? 'sniper' : 'rifle';
       this.list.push(new Enemy(this, i, names[i % names.length], { x: gp.x, y: gp.y, z: gp.z, yaw: gp.yaw, guard: true, drop: gp.drop, role }));
       i++;
@@ -9734,6 +9742,35 @@ class UIManager {
       }
       return;
     }
+    if(g.rescueMode && op.rampChoices) {
+      options.hidden=false;
+      options.setAttribute('aria-label',tr('guide.ramps'));
+      // A supply pin also refreshes the map. Keep the route buttons
+      // mounted so it cannot interrupt a second tap or move focus.
+      const legs=[{gate:{id:0,key:'guide.auto'}},...op.rampChoices];
+      if(!options.firstElementChild?.hasAttribute('data-ramp') || options.childElementCount!==legs.length) {
+        options.replaceChildren();
+        for(const {gate} of legs) {
+          const button=document.createElement('button');
+          button.type='button';button.dataset.destination=gate.id;button.dataset.ramp='';
+          options.append(button);
+        }
+      }
+      for(const [index,{gate,range}] of legs.entries()) {
+        const button=options.children[index],key=document.createElement('b');
+        button.setAttribute('aria-pressed',String(gate.id===op.ramp));
+        key.textContent=String(gate.id);
+        const label=document.createElement('span');
+        label.textContent=tr(gate.key);
+        if(range) {
+          const metres=document.createElement('small');
+          metres.textContent=range;
+          label.append(metres);
+        }
+        button.replaceChildren(key,label);
+      }
+      return;
+    }
     const choices=op.destinations;
     options.replaceChildren();
     options.hidden=!g.rescueMode || choices.length<2;
@@ -9849,6 +9886,7 @@ class UIManager {
         row(tr('guide.here'), g.zone(g.player.body.pos) + '  →  ' + g.zone(op.focus.position)) +
         '<ol class="itinerary">' + steps + '</ol>' +
         row(tr('help.objective'), this.storyText('help')) +
+        (g.map.key==='pier' ? row(tr('guide.ramps'),tr(op.delivery?'guide.archiveRoute':'guide.pilotRoute')) : '') +
         row(tr('manifest.label'), g.manifest.brief()) +
         row(tr('help.win'), tr(g.story + '.goals', {time:formatTime(op.par)}) + '<br>' + tr('guide.time')) +
         (g.stage ? row(tr('stage.saved'),this.stageInfo('info')) : '');

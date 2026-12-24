@@ -363,6 +363,12 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 #guide-options button:first-child{--accent:#b4e2ff}
 #guide-options button:is(:hover,[aria-pressed=true]){color:var(--accent);border-color:currentColor;background:#213548}
 #guide-options b{border-radius:50%;background:var(--accent);color:#102032;font:800 12px/19px var(--mono);min-width:19px;text-align:center}
+#guide-options:has([data-ramp]):not([hidden]){display:grid;grid-template-columns:auto repeat(2,minmax(0,1fr))}
+#guide-options:has([data-ramp]:last-child:nth-child(2)){grid-template-columns:auto 1fr}
+#guide-options button[data-ramp]{min-width:0;justify-content:center;padding:3px 5px;gap:4px}
+#guide-options [data-ramp] small{display:block;font:700 11px/1.1 var(--mono);color:var(--accent);white-space:nowrap}
+#guide-options button[data-ramp]:not([aria-pressed=true]){--accent:#a3ccec}
+#guide-options button[data-ramp][aria-pressed=true]{--accent:#ffdb93;background:#362f27}
 #guide-options:has([data-dispatch]):not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 #guide-options button[data-dispatch]{--accent:#83dfec;justify-content:center;min-width:0;padding-inline:4px}
 #guide-options button[data-dispatch][aria-pressed=true]{background:#163f50}
@@ -407,6 +413,25 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
   .help-panel:has([data-dispatch]){padding-top:7px}
   .touch-mode .help-panel:has([data-dispatch])+.help-foot{padding:4px 8px}
   .touch-mode #route-sheet:has(~#guide-switch.signal-route:not([hidden])){max-height:min(60vh,100vh - 166px)}
+}
+/* Keep both customs distances and the manifest toggle within thumb
+   reach in landscape. The three route choices share one control row. */
+@media(max-height:660px){
+  .route-pane:has([data-ramp]):has(#guide-switch:not([hidden])){display:grid;grid-template-columns:minmax(168px,2.15fr) minmax(0,1fr);column-gap:4px}
+  .route-pane:has([data-ramp])>:not(#guide-options,#guide-switch){grid-column:1/-1}
+  #guide-options:has([data-ramp]){gap:3px}
+  #guide-options button[data-ramp]{gap:3px;padding:3px 2px;font-size:11px}
+  #guide-options [data-ramp] b{font:800 11px/16px var(--mono);min-width:16px}
+  #guide-options [data-ramp] small{font-size:10px}
+  #guide-options:has([data-ramp])+#guide-switch{margin-bottom:8px;padding:3px 1px;letter-spacing:normal;font-size:11px;text-wrap:balance}
+  .help-panel:has([data-ramp]){padding-top:7px}
+  .touch-mode .help-panel:has([data-ramp])+.help-foot{padding:4px 8px}
+  .touch-mode #route-sheet:has(+ #guide-options [data-ramp]){max-height:min(60vh,100vh - 166px);margin-bottom:5px}
+}
+@media(max-height:660px) and (max-width:539px),(max-height:660px) and (max-width:760px) and (orientation:portrait){
+  /* The supplies are also selectable on the map. Keep both slopes
+     and the manifest together above the scrolling list on short phones. */
+  .help-panel:has([data-ramp]):has(#map-supplies:not([hidden])){grid-template-areas:"map" "kit" "brief"}
 }
 .itinerary{
   display:flex;flex-wrap:wrap;list-style:none;gap:4px 15px;

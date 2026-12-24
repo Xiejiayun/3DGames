@@ -1,6 +1,60 @@
 const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));
 const soleHeight=.12;
 
+// Catch peaks left by the compressor during simultaneous shots and blasts.
+// Keep the normal mix linear and round off only the loudest transients.
+// WaveShaper clamps its input at ±1, so feed it half-scale and restore
+// the amplitude in the curve. The centre sample must remain exactly zero.
+export function peakCurve() {
+  const curve=new Float32Array(2049);
+  for(let i=0;i<curve.length;i++) {
+    const x=(i-1024)/512,a=Math.abs(x);
+    curve[i]=a<=.84 ? x : Math.sign(x)*(.84+.14*Math.tanh((a-.84)/.14));
+  }
+  return curve;
+}
+
+// Set the user level last. Otherwise reducing volume also reduces gain
+// compression, and sound already in the lookahead buffer escapes a mute.
+export function connectOutput(ctx,master) {
+  const compressor=ctx.createDynamicsCompressor();
+  compressor.threshold.value=-16;
+  compressor.knee.value=20;
+  compressor.ratio.value=8;
+  compressor.attack.value=.002;
+  compressor.release.value=.22;
+  const scale=ctx.createGain(),limit=ctx.createWaveShaper(),output=ctx.createGain();
+  scale.gain.value=.5;
+  limit.curve=peakCurve();
+  output.gain.value=0;
+  master.connect(compressor);
+  compressor.connect(scale);
+  scale.connect(limit);
+  limit.connect(output);
+  // A scheduled gain change alone can land one sample late. Keep the
+  // graph running through a silent sink so the compressor also drains
+  // during mute instead of replaying its buffered attack on unmute.
+  const silence=ctx.createGain();
+  silence.gain.value=0;
+  silence.connect(ctx.destination);
+  let target=ctx.destination;
+  output.connect(target);
+  return {
+    gain:output.gain,
+    setLevel(level) {
+      const now=ctx.currentTime, next=level>0 ? ctx.destination : silence;
+      if(next!==target) {
+        output.disconnect();
+        output.connect(next);
+        target=next;
+      }
+      output.gain.cancelScheduledValues(now);
+      if(level>0) output.gain.setTargetAtTime(level,now,.015);
+      else output.gain.setValueAtTime(0,now);
+    },
+  };
+}
+
 // A suspended live context freezes currentTime. Queuing a burst then
 // would play it all at once on resume. Offline mixes schedule ahead.
 export function canPlayEffects(sound) {

@@ -60,7 +60,7 @@ import { PressureFront, pressureFootprint } from '../games/assets/cs/pressure-fr
 import { FlashShadows } from '../games/assets/cs/flash-shadows.js';
 import { PatrolBeam, patrolLamp } from '../games/assets/cs/patrol-beam.js';
 import { GrenadeFlight, grenadeBlink, THROW_STEP } from '../games/assets/cs/grenade-flight.js';
-import { Acoustics, NoiseMeter, SpatialLimiter, canPlayEffects } from '../games/assets/cs/acoustics.js';
+import { Acoustics, NoiseMeter, SpatialLimiter, canPlayEffects, peakCurve } from '../games/assets/cs/acoustics.js';
 import { shotReflections } from '../games/assets/cs/shot-reflections.js';
 import { HarbourDrums } from '../games/assets/cs/harbour-drums.js';
 import { overlapsDrum, drumSpan, drumContact, clearDrumGap, crossedDrumGap, slideDrums } from '../games/assets/cs/drum-collision.js';
@@ -2351,6 +2351,19 @@ test('smoke flows around ramps and doorways and gives both observers the same vi
     assert.ok(Math.abs(depth-smokeDepth(c,...b,...a))<1e-8);
   }
   smoke.dispose();
+});
+
+test('the stereo output curve leaves quiet cues alone and rounds off full-scale peaks',()=>{
+  const curve=peakCurve(),mid=(curve.length-1)/2;
+  assert.equal(curve[mid],0);
+  for(let i=1;i<=mid;i++) {
+    const level=2*i/mid,y=curve[mid+i];
+    assert.equal(curve[mid-i],-y);
+    assert.ok(y>=curve[mid+i-1] && y<=.981);
+    assert.ok(y-curve[mid+i-1]<=2/mid+1e-7);
+    if(level<=.84) assert.equal(y,level);
+    if(level>=1) assert.ok(y<level && y>.94);
+  }
 });
 
 test('radar step hints follow the availability of live audio without changing their preference',()=>{

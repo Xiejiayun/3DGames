@@ -1334,7 +1334,7 @@ import { tracerArrival, tracerContact, tracerGeometry, tracerMaterial, tracerSpa
 import { movePuff, moveSpark, placePuff } from './assets/cs/particles.js';
 import { Detonations } from './assets/cs/detonations.js';
 import { Cases, FieldCases } from './assets/cs/cases.js';
-import { Acoustics, canPlayEffects, NoiseMeter, SpatialLimiter } from './assets/cs/acoustics.js';
+import { Acoustics, canPlayEffects, connectOutput, NoiseMeter, SpatialLimiter } from './assets/cs/acoustics.js';
 import { reflectShot } from './assets/cs/shot-reflections.js';
 import { overlapsDrum, drumSpan, drumContact, clearDrumGap, crossedDrumGap, slideDrums } from './assets/cs/drum-collision.js';
 import { HarbourDrums } from './assets/cs/harbour-drums.js';
@@ -1532,13 +1532,8 @@ class SoundManager {
       this.rifles.reset();
       this.footfalls.reset();
       this.master = ctx.createGain();
-      this.master.gain.value = 0;
+      this.output=connectOutput(ctx,this.master);
       this.applyVolume();
-      const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -16; comp.knee.value = 20; comp.ratio.value = 8;
-      comp.attack.value = 0.002; comp.release.value = 0.22;
-      this.master.connect(comp);
-      comp.connect(ctx.destination);
       this.white = this._noise(2.0, false);
       this.brown = this._noise(3.0, true);
       this.reverb = ctx.createConvolver();
@@ -1572,11 +1567,7 @@ class SoundManager {
   }
 
   applyVolume() {
-    if (!this.master) return;
-    const gain=this.master.gain, now=this.ctx.currentTime;
-    gain.cancelScheduledValues(now);
-    if (this.muted || this.background) gain.setValueAtTime(0,now);
-    else gain.setTargetAtTime(this.volume,now,.015);
+    this.output?.setLevel(this.muted || this.background ? 0 : this.volume);
   }
 
   setBackground(hidden) {
@@ -1659,7 +1650,7 @@ class SoundManager {
     const g = ctx.createGain();
     g.gain.value = sp ? sp.vol : 1;
     let node = g;
-    if (sp && sp.lp < 17000) {
+    if (sp && sp.lp < Math.min(17000,ctx.sampleRate*.5)) {
       const f = ctx.createBiquadFilter();
       f.type = 'lowpass'; f.frequency.value = sp.lp; f.Q.value = 0.3;
       node.connect(f); node = f;
@@ -1688,8 +1679,9 @@ class SoundManager {
     const f = ctx.createBiquadFilter();
     f.type = o.type || 'bandpass';
     f.Q.value = o.q === undefined ? 1 : o.q;
-    f.frequency.setValueAtTime(Math.max(20, o.f0), t);
-    if (o.f1 && o.f1 !== o.f0) f.frequency.exponentialRampToValueAtTime(Math.max(20, o.f1), t + dur);
+    const top=ctx.sampleRate*.49;
+    f.frequency.setValueAtTime(clamp(o.f0,20,top), t);
+    if (o.f1 && o.f1 !== o.f0) f.frequency.exponentialRampToValueAtTime(clamp(o.f1,20,top), t + dur);
     const g = ctx.createGain(), a = o.attack === undefined ? 0.002 : o.attack;
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(Math.max(0.0002, o.peak), t + a);
@@ -1703,8 +1695,9 @@ class SoundManager {
     const ctx = this.ctx, t = Math.max(o.t, ctx.currentTime);
     const osc = ctx.createOscillator();
     osc.type = o.type || 'sine';
-    osc.frequency.setValueAtTime(Math.max(10, o.f0), t);
-    if (o.f1 && o.f1 !== o.f0) osc.frequency.exponentialRampToValueAtTime(Math.max(10, o.f1), t + o.dur);
+    const top=ctx.sampleRate*.49;
+    osc.frequency.setValueAtTime(clamp(o.f0,10,top), t);
+    if (o.f1 && o.f1 !== o.f0) osc.frequency.exponentialRampToValueAtTime(clamp(o.f1,10,top), t + o.dur);
     const g = ctx.createGain(), a = o.attack === undefined ? 0.002 : o.attack;
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(Math.max(0.0002, o.peak), t + a);
@@ -1720,14 +1713,15 @@ class SoundManager {
     this.outdoorGain=ctx.createGain();
     this.outdoorFilter=ctx.createBiquadFilter();
     this.outdoorFilter.type='lowpass';
-    this.outdoorFilter.frequency.value=19000;
+    this.outdoorCutoff=Math.min(19000,ctx.sampleRate*.5);
+    this.outdoorFilter.frequency.value=this.outdoorCutoff;
     this.outdoorFilter.connect(this.outdoorGain);
     this.outdoorGain.connect(this.master);
     const bed = (buffer, type, freq, q, gain, lfoRate, lfoDepth) => {
       const s = ctx.createBufferSource();
       s.buffer = buffer; s.loop = true;
       const f = ctx.createBiquadFilter();
-      f.type = type; f.frequency.value = freq; f.Q.value = q;
+      f.type = type; f.frequency.value = Math.min(freq,ctx.sampleRate*.49); f.Q.value = q;
       const g = ctx.createGain();
       g.gain.value = gain;
       const lfo = ctx.createOscillator(), lg = ctx.createGain();
@@ -1757,7 +1751,7 @@ class SoundManager {
     this.covered=covered;
     const now=this.ctx.currentTime;
     this.outdoorGain.gain.setTargetAtTime(covered ? .42 : 1,now,.15);
-    this.outdoorFilter.frequency.setTargetAtTime(covered?1300:19000,now,.14);
+    this.outdoorFilter.frequency.setTargetAtTime(covered?1300:this.outdoorCutoff,now,.14);
   }
 
   setSite(site) {

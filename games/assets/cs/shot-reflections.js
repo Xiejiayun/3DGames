@@ -67,7 +67,7 @@ export function reflectShot(sound,input,muzzle,remote) {
   for(const tap of shotReflections(world,listener,muzzle,remote)) {
     const delay=ctx.createDelay(.065),filter=ctx.createBiquadFilter(),gain=ctx.createGain();
     delay.delayTime.value=tap.delay;
-    filter.type='lowpass';filter.frequency.value=tap.cutoff;filter.Q.value=.25;
+    filter.type='lowpass';filter.frequency.value=Math.min(tap.cutoff,ctx.sampleRate*.5);filter.Q.value=.25;
     gain.gain.value=tap.gain;
     input.connect(delay);delay.connect(filter);filter.connect(gain);
     if(ctx.createStereoPanner) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 export async function checkAudio(page) {
   const level=async active=>page.waitForFunction(expected=>{
     const s=MIDNIGHT_PORT.sound;
-    return s.ctx?.state==='running' && Math.abs(s.master.gain.value-expected)<.002;
+    return s.ctx?.state==='running' && Math.abs(s.output.gain.value-expected)<.002;
   },active);
   const old=page.viewportSize();
   await page.evaluate(()=>{ const g=MIDNIGHT_PORT; g.sound.setVolume(.45); g.ui.syncAudio(); });
@@ -70,7 +70,85 @@ export async function checkAudio(page) {
   await page.waitForFunction(()=>MIDNIGHT_PORT.sound.outdoorGain.gain.value>.98);
   const recovery=await checkAudioRecovery(page);
   await level(.45);
-  return {mute:true,reload:true,background:true,restored:.45,shelter:true,recovery,mix:await checkReplayMix(page)};
+  return {mute:true,reload:true,background:true,restored:.45,shelter:true,recovery,
+    output:await checkOutputLevels(page),mix:await checkReplayMix(page)};
+}
+
+// Render the final stereo path, including the compressor's delay. Measure
+// the actual waveform: a slider value on an upstream gain isn't enough.
+async function checkOutputLevels(page) {
+  const result=await page.evaluate(async()=>{
+    const {connectOutput}=await import('./assets/cs/acoustics.js');
+    const Sound=MIDNIGHT_PORT.sound.constructor;
+    // These clock values can round up by a fraction of one sample.
+    const cutFrame=rate=>rate%44100===0?1664:1792;
+    const render=async(rate,volume,replay,cut=false)=>{
+      const ctx=new OfflineAudioContext(2,Math.ceil(rate*.27),rate),mix=new Sound();
+      Object.assign(mix,{ctx,master:ctx.createGain(),volume,ready:true,muted:false,background:false});
+      mix.white=mix._noise(2,false);mix.brown=mix._noise(3,true);
+      mix.output=connectOutput(ctx,mix.master);
+      mix.output.gain.value=volume;
+      const fx=replay ? mix.playback() : mix;
+      fx.setListener(0,1.64,0,.1);
+      const near={x:0,y:.45,z:-2},far={x:4,y:1,z:-2};
+      fx.shot('ak',{x:-3,y:1.15,z:-4});
+      fx.shot('sniper',far);
+      fx.shot('m4',null,near);
+      fx.explosion(near,false);fx.explosion(far,true);
+      const muteAt=cutFrame(rate);
+      const muted=cut && ctx.suspend(muteAt/rate).then(()=>{
+        mix.muted=true;mix.applyVolume();
+        return ctx.resume();
+      });
+      const buffer=await ctx.startRendering();
+      if(muted) await muted;
+      let peak=0,power=0,tail=0;
+      for(let channel=0;channel<2;channel++) {
+        const samples=buffer.getChannelData(channel);
+        for(let i=0;i<samples.length;i++) {
+          const value=Math.abs(samples[i]);
+          peak=Math.max(peak,value);
+          power+=value*value;
+          if(i>=muteAt) tail=Math.max(tail,value);
+        }
+      }
+      return {peak,power,tail};
+    };
+    // Cut a source just before muting. Its last samples are still in
+    // the compressor, and must not appear after the next unmute.
+    const drain=async(rate,replay)=>{
+      const at=cutFrame(rate),back=at+4096;
+      const ctx=new OfflineAudioContext(2,back+2048,rate),source=ctx.createConstantSource();
+      const mix=new Sound();
+      Object.assign(mix,{ctx,master:ctx.createGain(),volume:.8,ready:true,muted:false,background:false});
+      mix.output=connectOutput(ctx,mix.master);
+      mix.output.gain.value=.8;
+      source.connect(replay ? mix.playback().master : mix.master);
+      source.start();source.stop((at-3)/rate);
+      const background=on=>{mix.background=on;mix.applyVolume();return ctx.resume();};
+      const mute=ctx.suspend(at/rate).then(()=>background(true));
+      const resume=ctx.suspend(back/rate).then(()=>background(false));
+      const buffer=await ctx.startRendering();
+      await Promise.all([mute,resume]);
+      return [0,1].every(i=>{
+        const data=buffer.getChannelData(i);
+        return data.subarray(0,at).some(x=>x!==0) && data.subarray(at).every(x=>x===0);
+      });
+    };
+    const rows=[];
+    for(const rate of [32000,44100,48000,88200,96000]) for(const replay of [false,true]) {
+      const full=await render(rate,1,replay),half=await render(rate,.5,replay);
+      const cut=await render(rate,.8,replay,true);
+      rows.push({rate,replay,peak:full.peak,ratio:Math.sqrt(half.power/full.power),
+        before:cut.peak,tail:cut.tail,reference:full.tail,drained:await drain(rate,replay)});
+    }
+    return rows;
+  });
+  for(const r of result) {
+    assert.ok(r.peak>.7 && r.peak<=.981 && Math.abs(r.ratio-.5)<.0001,JSON.stringify(r));
+    assert.ok(r.before>.01 && r.reference>.01 && r.tail===0 && r.drained,JSON.stringify(r));
+  }
+  return result;
 }
 
 // Keep the test mix off the speakers. Use a live context here because an

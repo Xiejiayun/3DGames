@@ -170,7 +170,7 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 .locations,.sides,.sides>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .locations button,.side{
   --pick:var(--amber);display:flex;align-items:center;position:relative;padding:0;
-  overflow:hidden;border:1px solid #d1e7ff33;background:#162434;border-radius:3px;
+  overflow:hidden;border:1px solid #d1e7ff33;background:#162434;border-radius:0;
   transition:background-color .15s,border-color .15s;
 }
 .locations button:hover,.side:hover{border-color:#d5edff;background-color:#2d4054}
@@ -219,7 +219,7 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 .start-keys[open] summary{position:sticky;top:-1px;background:#091422;z-index:1}
 .start-foot{display:flex;gap:16px;align-items:center;justify-content:space-between;flex:none;padding:14px var(--pad) clamp(18px,3vh,46px)}
 #btn-deploy{flex:none;letter-spacing:.14em;min-width:42%;padding:15px 22px;white-space:nowrap}
-#btn-deploy:enabled{background:var(--amber);box-shadow:0 5px 28px #ffa43124}
+#btn-deploy:enabled{background:var(--amber)}
 #btn-deploy:enabled:hover{background:#ffdc8e}
 #btn-deploy::after{content:" ›";margin-left:12px}
 #btn-reload{padding:10px;font-size:12px;white-space:nowrap}
@@ -245,8 +245,9 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
   #btn-continue span{font-size:11px}
 }
 .portrait{position:relative;flex:1;min-width:0;display:flex;align-items:end;justify-content:center;overflow:hidden}
-#start[data-boot] .portrait{background:linear-gradient(#07152655,#050e1bc9),var(--poster,url(./pier.webp)) center/cover}
-#start[data-boot] :is(.signature,#portrait-zoom,.screen-tools,.lang,#btn-deploy),
+#start:is([data-boot],[data-preview]) .portrait{background:linear-gradient(#07152655,#050e1bc9),var(--poster,url(./pier.webp)) center/cover}
+#start[data-preview] :is(.signature,#portrait-zoom,#actor-stage){visibility:hidden}
+#start[data-boot] :is(.signature,#portrait-zoom,.screen-tools,.lang,#btn-continue,#btn-deploy),
 #start[data-boot] .start-content>:not(.start-top,.mast){display:none}
 #start[data-boot] .start-panel{justify-content:center}
 #start[data-boot] .start-content{flex:0 1 auto;padding-bottom:12px}

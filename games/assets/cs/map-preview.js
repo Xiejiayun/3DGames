@@ -62,24 +62,46 @@ async function uploadTextures(renderer,map) {
   for(const texture of textures) renderer.initTexture(texture);
 }
 
+// Use the same temporary depth programs as a district change, but submit
+// all three cameras together. The HTML lobby can take input immediately.
+export function prepareOpening(game) {
+  const {renderer:r,scene,camera,map}=game;
+  if(!r.extensions.has('KHR_parallel_shader_compile')) return null;
+  return previewTask(map,async parts=>{
+    const views=[[scene,camera],[game.vmScene,game.vmCamera],[game.fitting.scene,game.fitting.camera]];
+    const jobs=views.map(async ([view,eye])=>r.compileAsync(view,eye));
+    if(r.shadowMap.enabled && map.key==='pier') jobs.push(preparePierShadows(r,camera,scene,parts));
+    await Promise.all([...jobs,uploadTextures(r,map)]);
+  },true);
+}
+
 // Keep the lobby interactive while shaders link. Never make a driver's
 // optional completion notification a condition for starting a game.
 export function preparePreview(game,map) {
   const r=game.renderer;
   if(map===game.map || game.contextLost || !r.shadowMap.enabled ||
      game.warmed.has(map.key+':lit') || !r.extensions.has('KHR_parallel_shader_compile')) return null;
+  return previewTask(map,parts=>prepareView(game,map,parts));
+}
+
+function previewTask(map,run,immediate=false) {
   const parts=[];
-  let finish;
+  let finish,pending=true;
   const ready=new Promise(resolve=>{
+    let frame;
     finish=()=>{
-      cancelAnimationFrame(frame);
+      if(!pending) return;
+      pending=false;
+      if(frame!=null) cancelAnimationFrame(frame);
       clearTimeout(timer);
       resolve();
     };
-    const frame=requestAnimationFrame(()=>prepareView(game,map,parts).then(finish,finish));
     const timer=setTimeout(finish,1200);
+    const submit=()=>run(parts).then(finish,finish);
+    if(immediate) submit();
+    else frame=requestAnimationFrame(submit);
   });
-  return {map,ready,release(){
+  return {map,ready,get pending(){return pending;},release(){
     finish();
     // Keep the programs referenced until the first draw acquires them.
     for(const part of parts) {

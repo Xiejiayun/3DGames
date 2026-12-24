@@ -74,7 +74,9 @@ export class GamepadInput {
     this.index=-1;
     this.active=false;
     this.suspended=!document.hasFocus();
-    this.waitForNeutral=false;
+    // Buttons held through loading (including A and Menu) belong to the
+    // previous screen. Block only those inputs until they are released.
+    this.waitForNeutral=true;
     this.scanAt=this.last=0;
     this.aimToggle=false;
     try { this.aimToggle=localStorage.getItem('midnight-port.padAimToggle')==='1'; } catch {}

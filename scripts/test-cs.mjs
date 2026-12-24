@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { decodeStudio, studioFile, studioSize } from '../games/assets/cs/studio-light.js';
+import { prepareOpening } from '../games/assets/cs/map-preview.js';
 import { advanceTimer, atBeacon, occupiesBeacon, signalSeconds, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
 import { RANGE, rangeSpawn, RangeRound, ThrowRound } from '../games/assets/cs/range-rules.js';
 import { RangeRecords, scoreAt, rangeSplits } from '../games/assets/cs/range-pace.js';
@@ -117,6 +118,45 @@ test('the compact reflection map unpacks to a finite HDR CubeUV atlas',async()=>
   new DataView(buffer).setUint32(0,0,true);
   assert.equal(decodeStudio(buffer),null);
 });
+
+test('opening submits all views together and can be abandoned before the driver replies',async()=>{
+  const views=[],uploads=[],asset={isTexture:true};
+  const mesh=new Mesh();
+  mesh.material.map=mesh.material.normalMap=asset;
+  const game={
+    scene:'world',camera:'eye',vmScene:'hands',vmCamera:'weapon',
+    fitting:{scene:'suit',camera:'portrait'},map:{key:'souk',scene:mesh},
+    renderer:{
+      shadowMap:{enabled:true},extensions:{has:()=>false},
+      initTexture:t=>uploads.push(t),
+      compileAsync:(scene,eye)=>new Promise(done=>views.push({scene,eye,done})),
+    },
+  };
+  assert.equal(prepareOpening(game),null);
+  assert.equal(views.length,0);
+  game.renderer.extensions.has=name=>name==='KHR_parallel_shader_compile';
+  const first=prepareOpening(game);
+  assert.deepEqual(views.map(v=>[v.scene,v.eye]),[['world','eye'],['hands','weapon'],['suit','portrait']]);
+  assert.deepEqual(uploads,[asset]);
+  assert.equal(first.pending,true);
+  first.release();
+  await first.ready;
+  assert.equal(first.pending,false);
+  const next=prepareOpening(game);
+  for(const view of views.slice(0,3)) view.done();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(next.pending,true);
+  for(const view of views.slice(3)) view.done();
+  await next.ready;
+  assert.equal(next.pending,false);
+  next.release();
+  game.renderer.compileAsync=()=>{throw Error('driver unavailable');};
+  const unavailable=prepareOpening(game);
+  await unavailable.ready;
+  assert.equal(unavailable.pending,false);
+  unavailable.release();
+});
+
 
 test('range waits for a shot, counts only the lit plate and closes before a late shot',()=>{
   const r=new RangeRound('pier','normal');
@@ -6564,6 +6604,48 @@ test('slow frames preserve active play time, bound stalls and stop at the result
   game.step=()=>{steps++;game.state='won';};
   game.advancePlay(.12);
   assert.equal(steps,1);
+});
+
+test('the first play frame starts the clock after drawing, even if a tick is already queued',()=>{
+  const start=html.indexOf('  advancePlay(raw) {');
+  const loop=html.slice(start,html.indexOf('  render() {',start));
+  const delta=html.slice(html.indexOf('  frameDelta(now, cap) {'),html.indexOf('  tunePerformance(raw) {'));
+  for(const fpsCap of [0,30]) {
+    let end=0,elapsed=0,polls=0;
+    const Tick=vm.runInNewContext('(class {'+loop+delta+'})',{
+      Quality:{cfg:()=>({fpsCap})},requestAnimationFrame(){},
+      performance:{now:()=>end},clamp:(x,a,b)=>Math.max(a,Math.min(x,b)),
+    });
+    const map={animateAt(){}};
+    const game=Object.assign(new Tick(),{
+      state:'menu',last:-1,clock:0,map,opening:{map,pending:true},
+      reduceMotion:{matches:false},still:false,ui:{update(){}},
+      input:{mdx:0,mdy:0,down:()=>false,pad:{poll:()=>polls++,rumble:{flush(){}}}},
+      step(dt,wall){ elapsed+=wall; },tunePerformance(){},
+      render(){ end+=960; },
+    });
+    game.frame(50);
+    assert.equal(polls,1);
+    assert.equal(end,0);
+    game.state='playing';
+    end=100;
+    game.frame(100);
+    game.frame(1050); // Callback stamped before the first draw finished at 1060.
+    assert.equal(elapsed,0);
+    assert.equal(game.clock,0);
+    game.frame(1100);
+    assert.equal(elapsed,.04);
+    assert.equal(game.clock,.04);
+    game.frame(1700);
+    assert.ok(Math.abs(elapsed-.64)<1e-9);
+    assert.ok(Math.abs(game.clock-.165)<1e-9);
+    game.last=-1;
+    end=2000;
+    game.frame(2000);
+    game.frame(3000);
+    assert.ok(Math.abs(elapsed-.68)<1e-9);
+    assert.ok(Math.abs(game.clock-.205)<1e-9);
+  }
 });
 
 test('frame cap keeps fractional display time without catch-up bursts or timer drift', () => {

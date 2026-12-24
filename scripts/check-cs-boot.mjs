@@ -38,7 +38,22 @@ export async function checkBoot(browser,origin) {
           return gl;
         };
       }
-      if(fault==='timer') Object.defineProperty(window,'scheduler',{value:undefined});
+      if(fault==='timer') {
+        Object.defineProperty(window,'scheduler',{value:undefined});
+        // Observe the handoff in the same task, even on a warm driver.
+        const watch=new MutationObserver(()=>{
+          const g=window.MIDNIGHT_PORT, root=document.getElementById('start');
+          if(!g?.ui || root.hasAttribute('data-boot')) return;
+          watch.disconnect();
+          const poster=getComputedStyle(root.querySelector('.portrait')).backgroundImage;
+          window.firstLobby={
+            supported:g.renderer.extensions.has('KHR_parallel_shader_compile'),
+            ready:!g.ui.$('btn-deploy').disabled && !root.hasAttribute('aria-busy') && g.ui.$('boot-transfer').hidden,
+            preview:root.hasAttribute('data-preview') && poster.includes(g.map.key+'.webp'),
+          };
+        });
+        watch.observe(document,{subtree:true,attributes:true,attributeFilter:['data-boot']});
+      }
     });
     await page.route(/\/runtime-[A-Z0-9]+\.js$/,r=>phase==='scripts'?r.abort():r.continue());
     await page.route(/\/cast\.glb(\.gz)?$/,r=>phase==='models'?r.fulfill({status:503,body:''}):r.continue());
@@ -85,6 +100,15 @@ export async function checkBoot(browser,origin) {
     assert.deepEqual(result,['summit','signal','Dune',true]);
     assert.ok(await retry.isHidden() && await page.locator('#btn-deploy').isEnabled());
     assert.equal(requests,1);
+    const firstLobby=await page.evaluate(()=>window.firstLobby);
+    assert.ok(firstLobby.ready);
+    assert.equal(firstLobby.preview,firstLobby.supported);
+    await page.waitForFunction(()=>!MIDNIGHT_PORT.opening);
+    assert.ok(await page.evaluate(()=>{
+      const root=document.getElementById('start');
+      return !root.hasAttribute('data-preview') && !root.style.getPropertyValue('--poster') &&
+        !document.getElementById('boot-status').textContent.includes('预览');
+    }),'first 3D frame replaces the loading poster');
     const shared=()=>page.evaluate(()=>{
       const g=MIDNIGHT_PORT,s=g.ui.showcase;
       return !!(g.envTex?.isDataTexture && s.envTex?.isDataTexture && g.envTex!==s.envTex &&

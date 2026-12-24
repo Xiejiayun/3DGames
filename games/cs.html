@@ -1212,11 +1212,12 @@ const bootUI=(()=>{
   document.documentElement.lang=zh?'zh-CN':'en';
   // Only use a local thumbnail already listed in the lobby, never a URL
   // from storage. A slow script request should still show the saved district.
-  try {
-    const site=JSON.parse(localStorage.getItem('midnight-port.deployment'))?.site;
+  function poster(site) {
     const tile=[...root.querySelectorAll('[data-site]')].find(el=>el.dataset.site===site);
     if(tile) root.style.setProperty('--poster','url("'+tile.querySelector('img').src+'")');
-  } catch { /* first visit or storage unavailable */ }
+  }
+  try { poster(JSON.parse(localStorage.getItem('midnight-port.deployment'))?.site); }
+  catch { /* first visit or storage unavailable */ }
   if(zh) {
     root.querySelector('.mast .eyebrow').textContent='夜巡行动 · 远征';
     root.querySelector('.mast h1').innerHTML='午夜<span>港口</span>';
@@ -1225,22 +1226,32 @@ const bootUI=(()=>{
   retry.textContent=zh?'重新载入':'Reload';
   retry.onclick=()=>location.reload();
   const slow=setTimeout(()=>{retry.hidden=false;},15000);
-  function finish(error) {
-    clearTimeout(slow);
-    document.removeEventListener('error',moduleFailed,true);
-    root.removeAttribute('aria-busy');
+  function prepare() {
     meter.hidden=true;
     meter.parentElement.removeAttribute('data-total');
     meter.parentElement.style.removeProperty('--download');
-    retry.hidden=!error;
     status.removeAttribute('data-i18n');
+  }
+  function reveal() {
+    delete root.dataset.preview;
+    root.style.removeProperty('--poster');
+  }
+  function finish(error,site) {
+    clearTimeout(slow);
+    document.removeEventListener('error',moduleFailed,true);
+    root.removeAttribute('aria-busy');
+    prepare();
+    retry.hidden=!error;
     if(error) {
       root.dataset.boot='failed';
       status.classList.add('err');
       status.textContent=error;
     } else {
       delete root.dataset.boot;
-      root.style.removeProperty('--poster');
+      if(site) {
+        poster(site);
+        root.dataset.preview='';
+      } else reveal();
     }
   }
   function moduleFailed(e) {
@@ -1250,7 +1261,7 @@ const bootUI=(()=>{
     finish(message);
   }
   document.addEventListener('error',moduleFailed,true);
-  return {finish,lang,meter};
+  return {prepare,finish,reveal,lang,meter};
 })();
 </script>
 <script type="module" id="cs-runtime">
@@ -1258,7 +1269,7 @@ const bootUI=(()=>{
 import * as THREE from 'three';
 import { deployment, downloadStats } from './assets/cs/model-files.js';
 import { SITES, SUITS, blink, FittingRoom, loadScenes, loadSite, detailSurfaces, districtQuality, buildDistrict, placeStructures, populate, animateLocation } from './assets/cs/scenes.js';
-import { preparePreview } from './assets/cs/map-preview.js';
+import { prepareOpening, preparePreview } from './assets/cs/map-preview.js';
 import { buildEnvMap, disposeEnvMap, prepareStudioLight } from './assets/cs/studio-light.js';
 import { Rescue, missionFor, lengthFrom, routeFloor } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
@@ -9761,6 +9772,7 @@ class UIManager {
 
   siteStatus() {
     const g = this.game, status = this.$('boot-status');
+    if (this.el.start.hasAttribute('data-boot')) return;
     const name = g.pendingSite || g.failedSite;
     const info = name ? {site:tr('site.'+name)} : {};
     const error = !!g.failedSite || !!g.contextLost;
@@ -9789,7 +9801,7 @@ class UIManager {
     status.classList.toggle('err',error);
     status.textContent = tr(g.contextLost ? 'msg.graphicsLost'
       : g.queuedLaunch ? 'boot.launch' : waiting ? 'boot.site' : g.readySite ? 'boot.preview' : g.failedSite ? 'boot.siteFail'
-      : g.input?.touch.enabled ? 'touch.ready' : 'boot.ready', info);
+      : g.opening ? 'boot.preview' : g.input?.touch.enabled ? 'touch.ready' : 'boot.ready', info);
   }
 
   refreshStart() {
@@ -10738,13 +10750,15 @@ class Game {
     this.fitting.scene.environment = this.envTex;
     this.menuCamera();
     this.warmed = new Set();
-    this.warmUp(); this.ui.refreshStart(); this.ui.refreshMission(); this.ui.syncSettings();
+    this.opening = prepareOpening(this);
+    this.warmUp(!!this.opening); this.ui.refreshStart(); this.ui.refreshMission(); this.ui.syncSettings();
 
     this.contextLost = false;
     this.canvas.addEventListener('webglcontextlost', (event) => {
       event.preventDefault(); this.contextLost = true; this.pendingPlay = false;
       this.replay.close();
       this.releasePreview();
+      this.opening?.release();
       // Discard old render targets while their context is lost. Releasing
       // them after restoration would delete handles in a different context.
       this.actorShadows.release();
@@ -10767,7 +10781,7 @@ class Game {
   }
 
   prepareLobby() {
-    if (this.state !== 'menu' || this.preparing) return;
+    if (this.opening || this.state !== 'menu' || this.preparing) return;
     this.preparing = true;
     // Keep the start button live. Prepare just one resource per idle slot,
     // using the current selection even after a rapid change of map or mode.
@@ -10799,13 +10813,14 @@ class Game {
     else setTimeout(next, 32);
   }
 
-  warmUp() {
+  warmUp(submitted = false) {
     this.prepareLobby();
     // Submit programs together before the first draw asks the driver for
     // their status. The districts have different light counts. Medium and
     // high share their shader variants, while low swaps materials and lights.
     this.needsWarmUp = false;
     const key = this.map.key + (Quality.resolve() === 'low' ? ':low' : ':lit');
+    if (submitted) this.warmed.add(key);
     if (this.warmed.has(key)) return;
     try {
       this.renderer.compile(this.scene, this.camera);
@@ -10999,7 +11014,7 @@ class Game {
   // The round starts after the pending preview, so the first draw won't
   // force the driver to link unfinished shaders on the main thread.
   deployReady(action) {
-    if (this.state !== 'menu' || this.contextLost || this.pendingRun || this.queuedLaunch ||
+    if (this.state !== 'menu' || this.ui.el.start.hasAttribute('data-boot') || this.contextLost || this.pendingRun || this.queuedLaunch ||
         this.renderer.getContext().isContextLost()) return false;
     if (!this.pendingSite) return true;
     if (!this.readySite) return false;
@@ -11501,6 +11516,9 @@ class Game {
     requestAnimationFrame(this._frame);
     if (this.contextLost) return;
     this.input.pad.poll(now);
+    // Keep polling controllers while the lobby poster is visible. Starting
+    // a match or switching districts can take the first draw immediately.
+    if (this.state === 'menu' && this.opening?.pending && this.map === this.opening.map) return;
     // Some browsers change matches without firing a change event. Check
     // before the reduced-motion lobby's early return, including on resume.
     if (this.still!==this.reduceMotion.matches) {
@@ -11524,6 +11542,7 @@ class Game {
     // During precompilation keep the old district on screen. Drawing it
     // again can stall the same GPU queue. Input and explicit redraws still run.
     if (!this.dirty && (result || (this.state === 'menu' && (this.still || this.readySite)))) return;
+    const first = this.last < 0;
     const cap = this.state === 'playing' ? Quality.cfg().fpsCap : 30;
     const raw = this.frameDelta(now, cap);
     if (raw < 0) return;
@@ -11539,6 +11558,9 @@ class Game {
     if (!frozen) this.map.animateAt(this.clock);
     this.ui.update(dt);
     if (!frozen || this.dirty) { this.render(); this.dirty = false; }
+    // A new round or resume can spend a long time linking programs on its
+    // first draw. Neither the score clock nor physics should pay for it.
+    if (active && first) this.last = Math.max(now, performance.now());
     if (!frozen) this.tunePerformance(raw);
   }
 
@@ -11570,6 +11592,12 @@ class Game {
     }
     if (this.state === 'menu') this.fitting.render(r, this.reduceMotion.matches ? 0 : this.clock, this.dirty);
     else if (this.player.alive) { r.clearDepth(); r.render(this.vmScene, this.vmCamera); }
+    if (this.opening) {
+      this.opening.release();
+      this.opening = null;
+      bootUI.reveal();
+      if (this.state === 'menu') { this.ui.siteStatus(); this.prepareLobby(); }
+    }
   }
 
   resetPerformance() {
@@ -11587,8 +11615,10 @@ class Game {
       if (now < this.nextFrame - 1) return -1;
       this.nextFrame += period;
     }
-    const raw = this.last < 0 ? 0 : (now - this.last) / 1000;
-    this.frameCap = cap; this.last = now;
+    // A callback already queued by the compositor can predate that draw.
+    const stamp = Math.max(this.last, now);
+    const raw = this.last < 0 ? 0 : (stamp - this.last) / 1000;
+    this.frameCap = cap; this.last = stamp;
     return raw;
   }
 
@@ -11654,7 +11684,7 @@ class Game {
     const assets = await loadScenes(pref.site, (n, total) => {
       if(!window.MIDNIGHT_PORT) status.textContent = tr('boot.models', { n, total });
     });
-    clearInterval(timer);update();
+    clearInterval(timer); bootUI.prepare();
     phase='boot.fail';
     status.textContent = tr('boot.prepare');
     // Give the loading text a paint before creating the renderer.
@@ -11662,7 +11692,7 @@ class Game {
     const game = new Game(assets,pref);
     await game.initialize();
     window.MIDNIGHT_PORT = game;
-    bootUI.finish();
+    bootUI.finish(null,game.opening?.map.key);
     game.ui.siteStatus();
   } catch (err) {
     window.MIDNIGHT_PORT = { error: err };

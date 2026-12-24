@@ -29,6 +29,10 @@ export async function checkGamepad(browser, origin) {
         if(controller.denied) throw new DOMException('Blocked','SecurityError');
         return slots;
       }});
+      if(sessionStorage.getItem('heldAtBoot')) {
+        controller.denied=false;
+        controller.set([0,9]);
+      }
       HTMLCanvasElement.prototype.requestPointerLock=()=>{controller.locks++;};
     });
     await page.goto(origin+'/games/cs.html?lang=zh');
@@ -490,6 +494,22 @@ export async function checkGamepad(browser, origin) {
       check(stops.at(-1)===7 && pad.feedback.hidden && document.activeElement===$('btn-resume'),'disconnect stops motor and returns focus');
       return {checks,turn:yaws[0]};
     });
+    // A controller can still be pressed from opening the game. Neither
+    // confirm nor Menu may activate the default button on the first poll.
+    await page.evaluate(()=>sessionStorage.setItem('heldAtBoot','1'));
+    await page.reload();
+    await page.waitForFunction(()=>window.MIDNIGHT_PORT?.input?.pad.state.raw,null,{timeout:75000});
+    assert.ok(await page.evaluate(async()=>{
+      const g=MIDNIGHT_PORT;
+      await new Promise(requestAnimationFrame);
+      if(g.state!=='menu' || g.input.pad.active) return false;
+      controller.set();
+      return true;
+    }),'held controls ignored on startup');
+    await page.waitForFunction(()=>!MIDNIGHT_PORT.input.pad.state.raw);
+    await page.evaluate(()=>controller.set([0]));
+    await page.waitForFunction(()=>MIDNIGHT_PORT.state==='playing');
+    result.checks.push('confirm after release on startup');
     assert.deepEqual(errors,[]);
     return result;
   } finally {await page.close();}

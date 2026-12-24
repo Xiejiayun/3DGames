@@ -81,8 +81,53 @@ export async function checkTouch(page) {
     assert.equal(await page.locator('#touch-stick.sprint').count(),0,'shooting stops the sprint indicator');
     await send('touchCancel');
     await page.waitForFunction(()=>!MIDNIGHT_PORT.input.touch.contacts.size && !MIDNIGHT_PORT.input.fire && !MIDNIGHT_PORT.player.moving);
-    await tap('[data-pad="aim"]');
+    const toggleAim=await center('[data-pad="aim"]');
+    await send('touchStart',toggleAim);
     await page.waitForFunction(()=>MIDNIGHT_PORT.weapons.ads>.6);
+    // A slow correction and a reversal in the same batch must match
+    // the individual samples, including a drag from the toggle button.
+    const beforeDrag=await page.evaluate(()=>{
+      const g=MIDNIGHT_PORT,i=g.input,pad=i.touch;
+      const [id,contact]=[...pad.contacts][0];
+      const saved=[i.mdx,i.mdy,pad.fine];
+      const samples=[14,24,26,26.5,27,26,22,14].map((x,j)=>({
+        pointerId:id,clientX:contact.x-x,clientY:contact.y+j*.3,timeStamp:contact.at+(j+1)*8,
+      }));
+      function turn(batch) {
+        pad.contacts.set(id,{...contact});
+        i.mdx=i.mdy=0;pad.fine=true;
+        if(batch) pad.move({...samples.at(-1),getCoalescedEvents:()=>samples});
+        else for(const e of samples) pad.move(e);
+        return [i.mdx,i.mdy];
+      }
+      try {
+        const [x,y]=turn(false),[u,v]=turn(true);
+        if(!x || Math.hypot(x-u,y-v)>1e-7) throw Error('touch aim changed in a batch');
+      } finally {
+        pad.contacts.set(id,contact);
+        [i.mdx,i.mdy,pad.fine]=saved;
+      }
+      return g.player.yaw;
+    });
+    await send('touchMove',{...toggleAim,x:toggleAim.x-38});
+    await page.waitForFunction(start=>Math.abs(MIDNIGHT_PORT.player.yaw-start)>.04,beforeDrag);
+    await send('touchEnd');
+    assert.ok(await page.evaluate(()=>{
+      const i=MIDNIGHT_PORT.input;
+      return i.ads && !i.touch.contacts.size && i.touch.aim.getAttribute('aria-pressed')==='true';
+    }));
+    // Revoking capture before the first move need not produce a loss event.
+    const cancelled=await page.evaluate(()=>{
+      document.addEventListener('pointerdown',e=>e.target.releasePointerCapture(e.pointerId),{once:true});
+      return MIDNIGHT_PORT.stats.shots;
+    });
+    await send('touchStart',shoot);
+    await page.waitForFunction(()=>!MIDNIGHT_PORT.input.touch.contacts.size);
+    assert.ok(await page.evaluate(n=>{
+      const g=MIDNIGHT_PORT,i=g.input;
+      return !i.fire && !i.firePressed && i.ads && g.stats.shots===n;
+    },cancelled));
+    await send('touchEnd');
     await tap('[data-pad="reload"]');
     assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.input.ads || document.querySelector('[data-pad="aim"]').classList.contains('pressed')),false);
     await tap('[data-pad="map"]');

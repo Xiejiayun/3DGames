@@ -12058,6 +12058,7 @@ class Game {
     const help = this.state === 'playing' && this.input.down('Tab');
     const frozen = result || editing || help || this.state === 'shop' || this.state === 'paused';
     const active = this.state === 'playing' && !help;
+    if(active && this.input.touch.contacts.size) this.input.touch.checkContacts();
     const dt = active ? this.advancePlay(raw) : clamp(raw, 0, .05);
     if(active) this.input.pad.rumble.flush(now);
     if (!frozen && !active) this.clock += dt;

@@ -8317,12 +8317,13 @@ test('the first play frame starts the clock after drawing, even if a tick is alr
       performance:{now:()=>end},clamp:(x,a,b)=>Math.max(a,Math.min(x,b)),
     });
     const map={animateAt(){}};
+    const touch={contacts:new Map(),checkContacts(){this.contacts.clear();}};
     const game=Object.assign(new Tick(),{
       state:'menu',last:-1,clock:0,map,opening:{map,pending:true},
       editor:{dialog:{open:false}},
       reduceMotion:{matches:false},still:false,ui:{update(){}},
-      input:{mdx:0,mdy:0,down:()=>false,pad:{poll:()=>polls++,rumble:{flush(){}}}},
-      step(dt,wall){ elapsed+=wall; },tunePerformance(){},
+      input:{touch,mdx:0,mdy:0,down:()=>false,pad:{poll:()=>polls++,rumble:{flush(){}}}},
+      step(dt,wall){ assert.equal(touch.contacts.size,0);elapsed+=wall; },tunePerformance(){},
       render(){ end+=960; },
     });
     game.frame(50);
@@ -8337,6 +8338,7 @@ test('the first play frame starts the clock after drawing, even if a tick is alr
     game.frame(1100);
     assert.equal(elapsed,.04);
     assert.equal(game.clock,.04);
+    touch.contacts.set(1,'lost'); // Cancel stale touches before the first catch-up step.
     game.frame(1700);
     assert.ok(Math.abs(elapsed-.64)<1e-9);
     assert.ok(Math.abs(game.clock-.165)<1e-9);

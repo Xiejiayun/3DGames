@@ -62,11 +62,20 @@ export class ShootingRange {
     if(r.finished??!r.remaining) this.game.finish();
   }
 
+  beginThrow(soft) {
+    // Snapshot the displayed guide before the wind-up. The release
+    // still uses the actual stance and aim to determine the score.
+    const g=this.game,{mesh,end,grade}=g.grenades.guide;
+    const preview=g.input.ads && mesh.visible && grade ? {x:end.x,z:end.z,value:grade.value} : null;
+    return this.round?.begin(soft,preview);
+  }
+
   land(gr) {
     const g=this.game,r=this.round;
     const s=r.settle(gr,gr.flight.bounces.length);
     if(!s) return;
-    s.result=s.value===3 ? 'range.center' : s.value ? 'range.outer' : gr.dead ? 'throw.water' : 'range.miss';
+    s.result=s.value===3 ? 'range.center' : s.value ? 'range.outer' :
+      gr.dead ? 'throw.water' : s.above ? 'drill.high' : 'range.miss';
     gr.flight.shot=this.samples.length;
     this.samples.push(s);
     g.replay.tape.event(g.time,s.value?'hit':'miss',{
@@ -90,7 +99,10 @@ export class ShootingRange {
     const sample=preview || (!r.attempt && r.elapsed<this.noticeUntil && r.last);
     el.hidden=!sample;
     if(!sample) return;
-    const value=(preview?tr('drill.preview'):tr(sample.result))+' · '+landingLabel(sample,tr);
+    let title=tr(preview?'drill.preview':sample.result);
+    if(preview && sample.value) title+=' +'+sample.value;
+    if(preview && sample.above) title+=' · '+tr('drill.high');
+    const value=title+' · '+landingLabel(sample,tr);
     ui.text('landing',el,value);
     ui.cls('landingHit',el,'hit',!!sample.value);
   }

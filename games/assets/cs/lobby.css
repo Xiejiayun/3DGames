@@ -929,6 +929,11 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
   padding:7px;margin:8px 0 6px;font:600 12px/1.4 var(--font);font-variant-numeric:tabular-nums}
 .shot-readout b,.shot-readout span{white-space:nowrap}
 .shot-readout small{flex-basis:100%;text-align:center;color:#b0ccdd;font:500 12px/1.35 var(--font)}
+.shot-readout .landing-preview{color:#a6eaff}
+.landing-preview::before{
+  content:"";display:inline-block;width:7px;height:7px;border:1.5px solid #82e6ff;
+  transform:rotate(45deg);margin-inline:2px 7px;vertical-align:1px
+}
 .shot-nav{display:grid;grid-template-columns:48px 1fr 48px;gap:5px}
 .shot-nav button{
   display:flex;align-items:center;justify-content:center;gap:8px;

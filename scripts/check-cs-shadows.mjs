@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 export async function checkActorShadows(page) {
   const result=await page.evaluate(async()=>{
+    const {ReplayWorld}=await import('./assets/cs/replay-world.js');
     const g=MIDNIGHT_PORT, r=g.renderer, s=g.actorShadows, pass=r.shadowMap, mode=g.mode;
     await g.loadMap((g.startIndex+1)%g.maps.length);
     g.setQuality('med');
@@ -94,6 +95,16 @@ export async function checkActorShadows(page) {
     hero.position.copy(pos);
     g.player.avatar.update(0);
     g.render();
+    // A replay starts with a new scene but the same casters and lights.
+    // Its first shadow pass should reuse the live depth programs.
+    const depth=()=>r.info.programs.filter(p=>p.cacheKey.startsWith('depth,'));
+    const live=new Set(depth()), tape=g.replay.tape;
+    tape.record(g,true);
+    const review=new ReplayWorld(g,tape);
+    try {
+      review.render(0,'med');
+      if(!live.size || depth().some(p=>!live.has(p))) throw Error('Cold replay shadow shader');
+    } finally { review.close(); }
     const sun=s.shadow, target=sun.map;
     g.activateMap((g.startIndex+1)%g.maps.length);
     const shared=!!target && sun.map===null && s.shadow.map===target && pass.needsUpdate;

@@ -39,6 +39,7 @@ export async function checkThrowDrill(page) {
             const guide=grenades.guide;
             check(guide.mesh.visible && guide.grade && !guide.danger && !$('landing-guide').hidden,'missing preview');
             check($('landing-guide').textContent.includes(g.translate('drill.preview')),'stale landing');
+            if(guide.grade.value) check($('landing-guide').textContent.includes('+'+guide.grade.value),'missing projected score');
             return {end:guide.end.clone(),value:guide.grade.value};
           };
           const cast=(prediction,late=false)=>{
@@ -56,6 +57,8 @@ export async function checkThrowDrill(page) {
             }
             const s=range.samples[index];
             check(!r.attempt && s && s.lane===old && s.value===prediction.value && s.bounces>0,'wrong landing');
+            check(s.preview?.value===prediction.value && s.preview.x===prediction.end.x &&
+              s.preview.z===prediction.end.z,'lost wind-up prediction');
             const diff=prediction.end.distanceTo(s);
             worst=Math.max(worst,diff);
             check(diff<1e-6,'preview drift '+diff);
@@ -95,6 +98,7 @@ export async function checkThrowDrill(page) {
             $('btn-board').click();
             const board=$('end-board'),review=()=>board.querySelector('.shot-review');
             check(!board.hidden && review().dataset.shot==='6','landing chart');
+            check(board.querySelector('.landing-preview')?.textContent.includes('0.00 m'),'stationary projection');
             for(const shot of [6,0]) {
               review().click();
               const item=replay.throws.picked;
@@ -142,6 +146,35 @@ export async function checkThrowDrill(page) {
           g.endPrimary();g.step(.04);
           check(!range.round.started && !g.stats.shots && !field.marks.some(m=>m.visible),'retry');
           check(range.previous?.at(-1)[1]===18 && splits.hidden && $('range-pace').hidden,'retry comparison');
+          if(diff==='normal') {
+            // Turn during wind-up, then release preview before the next toss. Neither
+            // the recorded aim nor the score should carry to the next toss.
+            const planned=aim(0,-5,false);
+            input.firePressed=true;g.step(.01);p.yaw+=.32;
+            for(let n=0;n<90 && range.round.attempt;n++) g.step(.04);
+            const miss=range.samples[0];
+            check(planned.value===3 && miss.preview?.value===3 && !miss.value,'moved throw scored as forecast');
+            const shift=Math.hypot(miss.x-planned.end.x,miss.z-planned.end.z).toFixed(2);
+            const loft=aim(0,70.3,false), high=g.translate('drill.high'), height=loft.end.y.toFixed(2);
+            check(!loft.value && loft.end.y>1 && $('landing-guide').textContent.includes(high),'unexplained high miss');
+            input.ads=false;input.firePressed=true;g.step(.01);
+            for(let n=0;n<90 && range.round.attempt;n++) g.step(.04);
+            check(range.samples.length===2 && !range.samples[1].preview,'reused preview');
+            const last=range.samples[1];
+            check(last.above.toFixed(2)===height && !last.value && !range.round.points,'height ignored');
+            g.finish();ui.showBoard(true);
+            const board=$('end-board');
+            check(!board.querySelector('.landing-preview'),'stale diamond label');
+            check(board.querySelector('.shot-readout').textContent.includes(height+' m'),'missing height');
+            board.querySelector('.shot-review').click();
+            replay.seek(last.at-tape.startTime);replay.update(performance.now(),'low');
+            const cue=$('replay-event').textContent;
+            check(cue.includes(high) && cue.includes(height+' m'),'wrong height in replay');
+            replay.close();
+            board.querySelector('.shot-prev').click();
+            check(board.querySelector('.landing-preview')?.textContent.includes(shift+' m') &&
+              board.querySelector('.shot-body canvas').getAttribute('aria-label').includes(shift+' m'),'missing projected shift');
+          }
           g.pause();g.toMenu();
           check(!field.root.visible && !range.round && !grenades.list.length,'field leak');
           rounds++;

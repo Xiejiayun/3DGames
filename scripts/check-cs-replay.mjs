@@ -152,7 +152,11 @@ export async function checkRoundReplay(page) {
     replay.seek(0); $('replay-play').click();
     const listener=JSON.stringify(g.sound.listener);
     const shotOffset=cue.time-tape.startTime;
-    replay.update(1000,'low');
+    // Simulate an expensive first draw. A stalled callback must not jump
+    // over the first shot, and later callbacks still follow the half-speed clock.
+    replay.update(150,'low');
+    replay.update(1050,'low');
+    if(Math.abs(replay.offset-.025)>1e-7 || replay.audio.channel) throw Error('Skipped replay opening');
     replay.update(1000+2000*(shotOffset-.04),'low');
     const waiting=!replay.audio.channel && replay.offset<shotOffset;
     replay.update(1000+2000*(shotOffset+.01),'low');

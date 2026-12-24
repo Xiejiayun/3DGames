@@ -418,6 +418,7 @@ export class RoundReplay {
     if(!on && !ended) this.audio.cut();
     if(this.playing!==on) this.game.dirty=true;
     this.playing=on;
+    this.starting=on;
     this.game.last=-1;
     $('replay-play').textContent=this.game.translate(on?'review.pause':'review.play');
   }
@@ -560,7 +561,13 @@ export class RoundReplay {
     if(!g.dirty && !this.playing) return;
     const dt=g.frameDelta(now,quality==='high' ? 60 : 30);
     if(dt<0 && !g.dirty) return;
-    if(this.playing && dt>0) this.offset=Math.min(this.track.duration,this.offset+dt*this.speed);
+    if(this.playing && dt>0) {
+      // Shader setup and presentation can both stall the first callback.
+      // Advance by at most one 20 Hz pose before following the normal clock.
+      const elapsed=this.starting ? Math.min(dt,.05) : dt;
+      this.starting=false;
+      this.offset=Math.min(this.track.duration,this.offset+elapsed*this.speed);
+    }
     const frame=this.world.render(this.offset,quality,this.orbit);
     if(this.playing) {
       this.audio.advance(frame.time,this.world.view,this.world.following,this.world.collision,this.world.chase);
@@ -662,7 +669,7 @@ export class RoundReplay {
       if(g.throwDrill) {
         if(recent && (!shot || shot.flight.shot===recent.shot)) {
           const s=g.range.samples[recent.shot];
-          text=tr('drill.n',{n:recent.shot+1})+' · '+tr(recent.result)+' · '+s.distance.toFixed(2)+' m';
+          text=tr('drill.n',{n:recent.shot+1})+' · '+tr(recent.result)+' · '+(s.above||s.distance).toFixed(2)+' m';
         } else if(shot && follow) {
           const age=Math.max(0,Math.min(time,shot.stop)-shot.launch);
           const n=shot.flight.bounces.findLastIndex(p=>p.age<=age+1e-9)+1;

@@ -2347,6 +2347,7 @@ const I18N = {
     'drill.complete': 'Throwing complete', 'drill.shots': 'Throws', 'drill.counts': '{hits} hits in {shots} throws',
     'drill.group': 'Landings', 'drill.n': 'Throw {n}', 'drill.ring': 'Ring {n}',
     'drill.short': 'Short', 'drill.long': 'Long', 'drill.left': 'Left', 'drill.right': 'Right',
+    'drill.high': 'Above ring', 'drill.compare': 'Preview +{value} · Shift {m} m', 'drill.noPreview': 'No preview for this throw',
     'drill.offset': 'Offset', 'drill.bounces': 'Bounces', 'drill.side': 'Side', 'drill.depth': 'Depth',
     'drill.review': 'Throw replay', 'drill.highlight': 'Best series', 'drill.watch': 'Follow throw {n}',
     'drill.prev': 'Previous throw', 'drill.next': 'Next throw',
@@ -2809,6 +2810,7 @@ const I18N = {
     'drill.complete': '投掷练习结束', 'drill.shots': '投掷次数', 'drill.counts': '投掷 {shots} 次，命中 {hits} 次',
     'drill.group': '落点分布', 'drill.n': '第 {n} 投', 'drill.ring': '{n} 号靶',
     'drill.short': '偏近', 'drill.long': '偏远', 'drill.left': '偏左', 'drill.right': '偏右',
+    'drill.high': '高出靶面', 'drill.compare': '预计 {value} 分 · 落点变化 {m} m', 'drill.noPreview': '这次投掷未预览',
     'drill.offset': '偏差', 'drill.bounces': '反弹', 'drill.side': '横向', 'drill.depth': '纵向',
     'drill.review': '投掷回放', 'drill.highlight': '最佳片段', 'drill.watch': '跟随第 {n} 投',
     'drill.prev': '上一投', 'drill.next': '下一投',
@@ -7290,7 +7292,7 @@ class WeaponSystem {
   throwNade(type) {
     const g = this.game;
     if (!g.player.alive || this.throwCool > 0 || this.pendingThrow) return;
-    if (g.rangeMode && (!g.throwDrill || type!=='frag' || !g.range.round?.begin(this.softThrow))) return;
+    if (g.rangeMode && (!g.throwDrill || type!=='frag' || !g.range.beginThrow(this.softThrow))) return;
     if (g.throwDrill) g.stats.shots++;
     if (this.count(type) <= 0) { g.ui.message(tr('msg.noNade', { name: weaponName(type) })); g.sound.deny(); return; }
     if (type==='smoke') g.grenades.prepareSmoke();

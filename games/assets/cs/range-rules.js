@@ -156,10 +156,10 @@ export class ThrowRound extends PracticeRound {
     this.elapsed+=dt;
   }
 
-  begin(soft) {
+  begin(soft,preview=null) {
     if(!this.remaining || this.attempt) return false;
     this.started=true;
-    this.attempt={soft,lane:this.active,start:this.elapsed};
+    this.attempt={soft,lane:this.active,start:this.elapsed,preview};
     return true;
   }
 
@@ -168,9 +168,12 @@ export class ThrowRound extends PracticeRound {
     const x=end.x-p.x,z=end.z-p.z;
     const side=z*dx-x*dz,forward=x*dx+z*dz;
     const distance=Math.hypot(side,forward);
+    const inside=distance<=this.radius+1e-8;
+    // A steep throw can still be well above the ring when its fuse ends.
+    const above=inside && !end.dead && end.y>=.2 ? end.y : 0;
     const onFloor=!end.dead && end.y>=0 && end.y<.2;
-    const value=!onFloor || distance>this.radius+1e-8 ? 0 : distance<=this.bull+1e-8 ? 3 : 1;
-    return {side,forward,distance,value};
+    const value=!onFloor || !inside ? 0 : distance<=this.bull+1e-8 ? 3 : 1;
+    return {side,forward,distance,value,above};
   }
 
   settle(end,bounces) {

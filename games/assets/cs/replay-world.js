@@ -167,6 +167,13 @@ export class ReplayWorld {
     this.combatLights=[this.muzzle,...this.lights.map(s=>s.light)];
     this.scene.add(game.map.scene);
     game.renderer.shadowMap.needsUpdate=true;
+    if(game.renderer.shadowMap.enabled) {
+      // Three draws shadows before updating the lighting for a new scene.
+      // Prime only its light counts so the first pass reuses the live depth
+      // programs. An empty group avoids compiling the map's materials again.
+      try { game.renderer.compile(new T.Group(),this.camera,world); }
+      catch { /* The first draw can still prepare the programs. */ }
+    }
   }
 
   close() {

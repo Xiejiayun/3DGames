@@ -327,6 +327,38 @@ test('landing rings use the painted boundary at each difficulty in firing-line c
   }
 });
 
+test('a throw above the ring reports height instead of a small horizontal miss',()=>{
+  const r=new ThrowRound('pier','normal'),p=r.targets[r.active];
+  const high={...p,y:1.8,x:p.x+.07};
+  assert.equal(landingLabel(r.measure(high),k=>k),'1.80 m');
+  assert.equal(r.measure({...high,y:.1999}).value,3);
+  assert.equal(r.measure({...high,y:.2}).above,.2);
+  assert.equal(r.measure({...high,x:p.x+2}).above,0);
+  assert.equal(r.measure({...high,dead:true}).above,0);
+  r.begin(false);
+  const s=r.settle(high,1);
+  assert.deepEqual([s.value,s.above,s.preview,r.hits,r.points],[0,1.8,null,0,0]);
+});
+
+test('throw reports keep the visible preview separate from the scored landing',()=>{
+  const r=new ThrowRound('summit','hard'),p=r.targets[r.active];
+  const preview={x:p.x,z:p.z,value:3};
+  assert.ok(r.begin(false,preview));
+  assert.ok(!r.begin(true));
+  const miss=r.settle({...p,x:p.x+6},2);
+  assert.deepEqual([miss.preview,miss.value,r.points],[preview,0,0]);
+  assert.ok(r.begin(false));
+  const next=r.settle(p,2);
+  assert.equal(next.preview,null);
+  const {marks,scale}=landingPlot(r,[miss,next],[]);
+  assert.equal(marks[0].preview.side,marks[1].side);
+  assert.equal(marks[0].preview.height,marks[1].height);
+  assert.ok(Math.abs(marks[0].side-marks[0].preview.side-6*scale)<1e-6);
+  assert.ok(!marks[1].preview);
+  const far=landingPlot(r,[{...miss,preview:{x:p.x-50,z:p.z-62}}],[]).marks[0].preview;
+  assert.ok(Math.max(Math.abs(far.side),Math.abs(far.height))<=218);
+});
+
 test('overhead landing plot includes the entire route and cycles coincident throws at phone sizes',()=>{
   const r=new ThrowRound('summit','hard');
   const p={x:-2,z:58},bounce={x:44,z:0};

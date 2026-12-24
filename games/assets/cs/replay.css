@@ -218,13 +218,16 @@
 /* Simultaneous hits and objectives share a time, on opposite sides of the slider. */
 #replay-marks{position:absolute;inset:1px 8px;pointer-events:none}
 #replay-marks i{position:absolute;width:3px;height:7px;border-radius:2px;background:#89e3ff}
-#replay-marks .current{z-index:1;outline:1px solid #fff;outline-offset:1px;box-shadow:0 0 7px #fff8}
+#replay-marks .current{z-index:1;outline:1px solid #fff;outline-offset:1px;box-shadow:0 0 0 2px #061226}
 #replay-marks .objective.current{background:white}
 #replay-marks .hurt{background:#ff8a6a}
 #replay-marks :is(.heard,.search,.witness,.spotted){bottom:1px;width:8px;height:8px;transform:translateX(-4px);background:#ffd575}
 #replay-marks .heard{border:2px solid #ffd575;border-radius:50%;background:#081828}
 #replay-marks .search{clip-path:polygon(50% 0,100% 100%,0 100%)}
-#replay-marks .spotted{width:11px;transform:translateX(-5px);border-radius:65% 15%;background:radial-gradient(circle,#101e29 0 24%,#ff9b79 30%)}
+#replay-marks .spotted{width:11px;transform:translateX(-5px);border-radius:65% 15%;background:#ff9b79}
+#replay-marks .spotted:not(.current)::before{
+  content:"";position:absolute;inset:2px 0;width:4px;margin-inline:auto;background:#101e29;border-radius:50%
+}
 #replay-marks .witness{transform:translateX(-4px) rotate(45deg);border:2px solid #ff9b79;background:#081828}
 #replay-marks :is(.heard,.search,.witness,.spotted).current{background:#fff}
 #replay-marks .miss{top:2px;height:4px;background:#ff998c;transform:rotate(45deg)}

@@ -1309,7 +1309,7 @@ import { GrenadeFlight, grenadeBlink, THROW_STEP } from './assets/cs/grenade-fli
 import { RELOAD_BEATS, poseReload, resetReload } from './assets/cs/reload-pose.js';
 import { Gait, landingCompression, stepLength } from './assets/cs/gait.js';
 import { FallPose, slideBody } from './assets/cs/fall.js';
-import { HitPose, hitTwist } from './assets/cs/hit-pose.js';
+import { HitPose, hitTwist, reactToPass } from './assets/cs/hit-pose.js';
 import { CoverPose } from './assets/cs/cover-pose.js';
 import { PlayerPose } from './assets/cs/player-pose.js';
 import { recordShot } from './assets/cs/replay-shots.js';
@@ -5297,15 +5297,6 @@ function raySphere(ox, oy, oz, dx, dy, dz, cx, cy, cz, r, maxT) {
   return t <= maxT ? t : -1;
 }
 
-function distPointSeg(px, py, pz, ax, ay, az, bx, by, bz) {
-  const abx = bx - ax, aby = by - ay, abz = bz - az;
-  const l2 = abx * abx + aby * aby + abz * abz;
-  let t = l2 > 1e-9 ? ((px - ax) * abx + (py - ay) * aby + (pz - az) * abz) / l2 : 0;
-  t = clamp(t, 0, 1);
-  const qx = ax + abx * t - px, qy = ay + aby * t - py, qz = az + abz * t - pz;
-  return Math.sqrt(qx * qx + qy * qy + qz * qz);
-}
-
 /* ───────────────────────────────── NavGraph ───────────────────────────────── */
 class NavGraph {
   constructor(world, points, maxLink = 27, radius = 0.42) {
@@ -7508,15 +7499,7 @@ class WeaponSystem {
     this.worldFlash.intensity = this.flashPeak;
 
     g.sound.shot(d.model,null,this.worldFlash.position); P.noise(d.hear, 'shot');
-    if (!eh) {
-      for (const e of g.enemies.list) {
-        if (!e.alive) continue; const p = e.body.pos;
-        if (distPointSeg(p.x, p.y + 1.4, p.z, ox, oy, oz, ox + dx * endT, oy + dy * endT, oz + dz * endT) < 1.1) {
-          e.flinch = Math.min(1, e.flinch + 0.3);
-          e.hitPose.pass(g.time);
-        }
-      }
-    }
+    if(!g.rangeMode) reactToPass(g,g.enemies.list,cam.position,dx,dy,dz,endT,eh?.enemy,entry,exit);
     if (d.auto || d.id === 'pistol') {
       this.boltK = 1; this.boltHold = d.lockBack && st.mag === 0;
       this.ejectShell(mdl,this.burst%2===1 || st.mag===0,this.sinceShot);

@@ -45,7 +45,7 @@ import { Gait, FootContact, landingCompression, stepLength } from '../games/asse
 import { CoverPose } from '../games/assets/cs/cover-pose.js';
 import { Headroom, projectView } from '../games/assets/cs/camera-settings.js';
 import { watchFeet, recordFeet, replayFeet } from '../games/assets/cs/replay-feet.js';
-import { HitPose, hitTwist } from '../games/assets/cs/hit-pose.js';
+import { HitPose, hitTwist, reactToPass } from '../games/assets/cs/hit-pose.js';
 import { SurfaceMarks } from '../games/assets/cs/surface-marks.js';
 import { Footprints } from '../games/assets/cs/footprints.js';
 import { sprayAt, sampleGrain } from '../games/assets/cs/foot-spray.js';
@@ -1456,6 +1456,40 @@ test('player shots cross one crate or one thin panel and stop at the next contac
   const path=playerShot(world,actors,{x:0,y:1,z:0},0,0,-1,true,100);
   assert.equal(path.surface.col,beam);
   assert.ok(!path.target && !path.exit);
+});
+
+test('only exposed shoulders along an open part of the shot react to a close pass',()=>{
+  const world=new PhysicsWorld(),g={world,time:2};
+  const actor=(x,y,z,kneelK=0)=>({body:{pos:{x,y,z}},alive:true,kneelK,flinch:0,hitPose:new HitPose()});
+  const cover=world.addBox(-.25,0,-6,.25,3,-5,{mat:'wood'});
+  world.addBox(.3,0,-9,.4,1.29,-7);
+  const front=actor(.8,0,-4),back=actor(-.8,0,-7),low=actor(.8,0,-8,1);
+  const high=actor(.8,0,-8),protectedActor=actor(.8,0,-2),victim=actor(0,0,-11);
+  protectedActor.shield=.05;
+  const miss=[protectedActor,low,victim,actor(1.11,0,-3),actor(.8,0,.2),actor(.8,0,-11.2),
+    actor(.8,0,-5),actor(-.8,0,-5.5),actor(-.8,0,-6),actor(.8,1,-2)];
+  const pass=[front,back,high],all=[...pass,...miss],origin={x:0,y:1.4,z:0};
+  const targets={raycast:(x,y,z,dx,dy,dz,end)=>end>11?{t:11,enemy:victim}:null};
+  const fire=()=>{
+    const {target,surface,entry,exit}=playerShot(world,targets,origin,0,0,-1,false,50);
+    reactToPass(g,all,origin,0,0,-1,target?.t??surface.t,target?.enemy,entry,exit);
+  };
+  for(let n=0;n<5;n++) {
+    fire();
+    for(const e of pass) {
+      assert.equal(e.flinch,Math.min(1,(n+1)*.3));
+      assert.ok(e.hitPose.sample(g.time+.046,false).duck>0);
+    }
+    for(const e of miss) {
+      assert.equal(e.flinch,0);
+      assert.equal(e.hitPose.sample(g.time+.046,false),null);
+    }
+    g.time+=.1;
+  }
+  cover.mat='concrete';g.time+=1;
+  fire();
+  assert.ok(front.hitPose.sample(g.time+.046,false).duck>0);
+  assert.equal(back.hitPose.sample(g.time+.046,false),null);
 });
 
 test('pad vibration requires an explicit strength and a supported output',()=>{

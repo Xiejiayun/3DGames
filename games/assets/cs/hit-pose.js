@@ -5,6 +5,22 @@ export function hitTwist(center,point,dx,dz) {
   return (point.z-center.z)*dx-(point.x-center.x)*dz;
 }
 
+// A near miss must actually pass the shoulders in open space. Neither
+// end of a stopped shot nor the section inside a penetrated panel counts.
+export function reactToPass(game,actors,origin,dx,dy,dz,end,victim,entry,exit) {
+  for(const e of actors) {
+    if(e===victim || !e.alive || e.shield>0) continue;
+    const p=e.body.pos,shoulder=p.y+1.4-.4*e.kneelK;
+    const t=(p.x-origin.x)*dx+(shoulder-origin.y)*dy+(p.z-origin.z)*dz;
+    if(t<=0 || t>=end || (entry && t>=entry.t && t<=exit.t)) continue;
+    const x=origin.x+dx*t,y=origin.y+dy*t,z=origin.z+dz*t;
+    if((p.x-x)**2+(shoulder-y)**2+(p.z-z)**2>=1.1**2) continue;
+    if(!game.world.lineClear(x,y,z,p.x,shoulder,p.z)) continue;
+    e.flinch=Math.min(1,e.flinch+.3);
+    e.hitPose.pass(game.time);
+  }
+}
+
 const limit=(x,max)=>Math.max(-max,Math.min(max,x));
 const pulse=(t,peak,end)=>{
   if(t<=0 || t>=end) return 0;

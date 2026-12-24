@@ -143,6 +143,12 @@ export async function checkCoverShots(page) {
       g.camera.position.set(0,h,0);g.camera.lookAt(0,h,-10);g.camera.updateMatrixWorld();
       scene.addBox(-30,-1,-30,30,0,30,{ground:true});
       scene.addBox(-1,0,-4.3,1,2.5,-3,{mat:'wood'});
+      const nearby=g.enemies.list[1];
+      nearby.alive=true;
+      nearby.body.pos.set(.8,0,-6);
+      nearby.shield=back==='drum' ? 1 : 0;
+      nearby.kneelK=0;nearby.animate(0);
+      if(back==='wall') scene.addBox(.15,0,-6.5,.3,2,-5.5);
       if(back==='wall') scene.addBox(-2,0,-7.5,2,2.5,-7,{mat:'concrete'});
       const drum={hot:true,fuse:0,x:0,z:-7.3,hp:60};
       if(back==='drum') {
@@ -151,6 +157,8 @@ export async function checkCoverShots(page) {
       }
       tape.record(g);
       g.time=.1;i.firePressed=true;w.update(1/60);tape.record(g);
+      check(nearby.flinch===(back==='actor' ? .3 : 0),'protected or exposed bystander');
+      check((nearby.hitPose.near===g.time)===(back==='actor') && actor.hitPose.near<0,'near miss reaction');
       const lines=tape.events.filter(e=>e.kind==='line');
       check(lines.length===2 && lines[0].bz===-3 && lines[0].barrel &&
         lines[1].az===-4.3 && !lines[1].barrel && lines[1].travel===4.3,'two segments');

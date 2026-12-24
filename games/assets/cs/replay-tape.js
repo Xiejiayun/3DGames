@@ -531,8 +531,10 @@ export class ReplayTape extends ReplayTrack {
     let cuts=null;
     for(const grip of this.grips) {
       const {items,forearm}=grip.arm;
+      // An empty throwing hand is still on screen after release. Pin
+      // its return to the gun separately from the projectile's departure.
       const held=forearm.visible && (grip.arm.blade?.visible ? 'knife' :
-        items.frag.visible ? 'frag' : items.smoke.visible && 'smoke');
+        items.frag.visible ? 'frag' : items.smoke.visible ? 'smoke' : null);
       if(grip.held && (!forearm.visible || (held && held!==grip.held))) (cuts??=[]).push(grip.range);
       if(held!==grip.held) { grip.held=held;pin=true; }
     }
@@ -596,7 +598,6 @@ export class ReplayTape extends ReplayTrack {
     frame.cuts=cuts || (prev?.time===time ? prev.cuts : null);
     frame.hits=this.hitSamples.take(replace && prev.hits);
     frame.actions=this.actions.take(replace && prev.actions);
-    frame.fieldActions=this.actions.fieldClocks();
     recordFeet(this.feet,frame);
     frame.hands=null;
     frame.reloads=null;

@@ -3,7 +3,8 @@ import { stepLength } from './gait.js';
 import { FallPose } from './fall.js';
 import { hitTwist } from './hit-pose.js';
 import { clipMuzzle } from './weapon-pose.js';
-import { poseAction } from './weapon-action.js';
+import { handleReach, poseAction } from './weapon-action.js';
+import { mountBoltArm, poseBoltArm } from './bolt-arm.js';
 import { THROW } from './throw-pose.js';
 import { ThrowArm } from './throw-arm.js';
 import { mountBlade, poseBlade, slashArc } from './knife-pose.js';
@@ -102,6 +103,7 @@ export class PlayerPose {
       equipment(rig,g.kit,rifle);
       rig.throwArm=new ThrowArm(rig,g.chars.cast,g.actorName);
       mountBlade(rig);
+      mountBoltArm(rig,rig.gear.sniper.gun);
       rig.gait.body=b;
       rig.gait.lowStance=true;
       this.rigs.set(g.actorName,rig);
@@ -179,6 +181,7 @@ export class PlayerPose {
     rig.throwArm.blade.visible=!!blade;
     if(blade) poseBlade(rig,g.world,blade);
     else rig.throwArm.pose(rig,g,launch);
+    poseBoltArm(rig,rig.held==='sniper' ? handleReach(w.actionTime) : 0);
     if(!p.alive) {
       this.fall??=new FallPose(yaw);
       this.fall.apply(rig,g.world,p.deathT);

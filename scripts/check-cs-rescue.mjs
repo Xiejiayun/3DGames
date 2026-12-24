@@ -73,6 +73,11 @@ export async function checkRescue(page) {
       check(img.naturalHeight >= 150, 'missing lobby art ' + img.src);
     }
     const flashes=new Set(), gear=new Map();
+    const {Line3,Vector3}=await import('three');
+    const elbow=new Vector3(.259,-.25,-.048);
+    const upperArm=new Line3(new Vector3(.192,0,.059),elbow);
+    const forearm=new Line3(elbow,new Vector3(.072,-.112,-.249));
+    const vertex=new Vector3(),nearest=new Vector3();
     const meshes=()=>{
       const ids=[];
       g.weapons.root.traverse(o=>{
@@ -92,6 +97,15 @@ export async function checkRescue(page) {
       check(gloves(ar)===gloves(pistol) && gloves(ar)===gloves(sniper),'duplicated gloves');
       check(ar.lh!==pistol.lh && ar.lh.children[0].scale.x<0,'mirrored support hand');
       check(g.weapons.root.children.length===6 && ar.id===(g.faction==='ct'?'m4':'ak'),'wrong equipment after a switch');
+      // A new Blender export must preserve the face split at the elbow.
+      const source=part=>g.assets.cast.getObjectByName(name+'_'+part).geometry;
+      const sleeve=source('Ready'),split=source('SupportArm').index.count;
+      check(sleeve.index.count===split+source('SupportHand').index.count,'arm topology');
+      for(let j=0;j<sleeve.index.count;j++) {
+        vertex.fromBufferAttribute(sleeve.attributes.position,sleeve.index.getX(j));
+        const bone=j<split ? upperArm : forearm;
+        check(bone.closestPointToPoint(vertex,true,nearest).distanceTo(vertex)<.11,'arm face order');
+      }
       const display = g.fitting.looks[name], joint = part => display.root.getObjectByName(name+'_'+part);
       check(!joint('Ready') && !joint('SupportArm') && !joint('SupportHand') &&
         joint('ForearmL').parent===joint('ArmL') && joint('ArmL').parent===joint('Body'),'preview arm binding');

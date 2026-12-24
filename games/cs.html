@@ -1283,7 +1283,8 @@ import { patrolPosts } from './assets/cs/customs.js';
 import { patrolCoverPoints, findPatrolCover, COVER_STOP, coverSeconds } from './assets/cs/patrol-cover.js';
 import { displayedHealth, recover, recoverActor } from './assets/cs/vitals.js';
 import { SupportArm, clipMuzzle, flashGain, alignSight, makeReticle } from './assets/cs/weapon-pose.js';
-import { actionRanges, attachAction, BOLT_BEATS, cycleSounds, actionTravel, fieldAction, handleView, poseAction, reloadClock, SLIDE_RATE } from './assets/cs/weapon-action.js';
+import { actionRanges, attachAction, BOLT_BEATS, cycleSounds, actionTravel, fieldAction, handleReach, handleView, poseAction, reloadClock, SLIDE_RATE } from './assets/cs/weapon-action.js';
+import { mountBoltArm, poseBoltArm } from './assets/cs/bolt-arm.js';
 import { PierRain } from './assets/cs/weather.js';
 import { SurfaceMarks } from './assets/cs/surface-marks.js';
 import { Footprints, outdoorRoom } from './assets/cs/footprints.js';
@@ -4598,7 +4599,7 @@ class CharacterKit {
     const lids = this.cast.getObjectByName(name + '_Lids') ? mount(head,'Lids') : null;
     if (lids) { lids.position.y = .112; lids.visible = false; }
     const arms = grp(spine, 0, RIG.shoulderY, 0);
-    mount(arms, 'Ready');
+    const ready=mount(arms, 'Ready');
     const joint = key => this.cast.getObjectByName(name + '_' + key).position;
     const upper = mount(arms,'SupportArm'), forearm = mount(arms,'SupportHand');
     upper.position.subVectors(joint('SupportArm'),joint('Ready'));
@@ -4609,7 +4610,7 @@ class CharacterKit {
     gun.add(magazine);
     const support=new SupportArm(upper,forearm,gun,magazine,parts);
     const tip=new THREE.Vector3(...parts.muzzle);
-    return { root, hips, legL, legR, kneeL, kneeR, spine, head, lids, arms, gun, tip, support, damageParts, gait, cover:new CoverPose() };
+    return { root, hips, legL, legR, kneeL, kneeR, spine, head, lids, arms, ready, gun, tip, support, damageParts, gait, cover:new CoverPose() };
   }
 }
 
@@ -7939,6 +7940,7 @@ class Enemy {
     if (this.role === 'heavy') grp.scale.set(1.08, 1.04, 1.08);
     if(!this.guard && (!g.signalMode || this.idx===2))
       R.throwArm=new PatrolThrow(R,g.chars.cast,SUITS[faction][this.idx%2],g.kit);
+    if(gunId==='sniper') mountBoltArm(R,R.gun);
     this.glare = new THREE.Sprite(new THREE.SpriteMaterial({
       map: A.glowTex, color: this.role === 'sniper' ? 0xff4a3a : 0xd6ecff,
       transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
@@ -8574,7 +8576,8 @@ class Enemy {
     this.pose.impact=null;
     this.dangers.length=0;this.escape=null;
     this.sees = false; this.threat = null; this.throwT = 0; this.throwV = null; this.screen=null; this.job = null; this.hpShow = 0;
-    this.rig.throwArm?.reset(this.rig);
+    // A fallen shooter keeps the last pose of the manual action.
+    if(!this.rig.boltArm?.upper.visible) this.rig.throwArm?.reset(this.rig);
     this.glare.visible = false; this.beam.visible = false; this.blob.visible = false;
     if (this.glint) this.glint.visible=false;
     this.body.vel.x += (info.dx || 0) * 2.5; this.body.vel.z += (info.dz || 0) * 2.5;
@@ -8682,6 +8685,7 @@ class Enemy {
       else if(step && v>.9) this.ai.footfall(this,0,step);
     }
     const draw=this.rig.throwArm?.pose(this);
+    if(this.rig.boltArm) poseBoltArm(this.rig,handleReach(this.rig.gun.bolt.phase));
     if(p.reload>0) reloadSounds(this,this.rig,p.reload);
     if(this.role==='sniper' && this.alive) cycleSounds(this,this.rig,age);
     if(draw) g.sound.pin(draw.getWorldPosition(_v4));

@@ -31,8 +31,9 @@ import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
 import { exposedTorso, teammateBlocks } from '../games/assets/cs/perception.js';
 import { placeBars } from '../games/assets/cs/foe-bars.js';
 import { clipMuzzle, flashGain, SupportArm } from '../games/assets/cs/weapon-pose.js';
-import { actionRanges, actionTravel, attachAction, cycleSounds, fieldAction, handlePose,
-  poseAction, reloadClock, slideAt } from '../games/assets/cs/weapon-action.js';
+import { actionRanges, actionTravel, attachAction, cycleSounds, fieldAction, handlePose, handleReach,
+  poseAction, reloadClock, slideAt, ActionSamples, replayAction } from '../games/assets/cs/weapon-action.js';
+import { solveBoltArm } from '../games/assets/cs/bolt-arm.js';
 import { CylinderGeometry, Frustum, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, PointLight, Quaternion, Scene, Vector3 } from 'three';
 import { Gait, FootContact, landingCompression, stepLength } from '../games/assets/cs/gait.js';
 import { CoverPose } from '../games/assets/cs/cover-pose.js';
@@ -8365,6 +8366,61 @@ test('two open poses can be successive shots or a locked slide',()=>{
   assert.equal(actionTravel('ak',.4),0);
   assert.equal(actionTravel('ak',.5),1);
   assert.equal(actionTravel('ak',.6),0);
+});
+
+test('field sleeves pivot at the elbow and hold the bolt through a complete cycle',()=>{
+  const upper=new Object3D(),lower=new Object3D(),gun=new Object3D(),bolt=new Object3D();
+  const shoulder=new Vector3(.192,0,.059),elbow=new Vector3(.259,-.25,-.048);
+  const glove=new Vector3(.044,-.096,-.281),knob=new Vector3(.066,-.01,.045);
+  gun.add(bolt);
+  gun.position.set(.07,-.02,-.36);
+  gun.scale.setScalar(.95);
+  const parts={id:'sniper',boltTravel:.05};
+  for(let frame=0;frame<=240;frame++) {
+    const time=frame/240;
+    poseAction(bolt,parts,actionTravel('sniper',time),time);
+    const reach=handleReach(time);
+    solveBoltArm(upper,lower,bolt,reach);
+    assert.ok(upper.localToWorld(shoulder.clone()).distanceTo(shoulder)<1e-9);
+    assert.ok(upper.localToWorld(elbow.clone()).distanceTo(lower.localToWorld(elbow.clone()))<1e-9);
+    const palm=lower.localToWorld(glove.clone());
+    if(!reach) assert.ok(palm.distanceTo(glove)<1e-9);
+    if(time>=.3 && time<=.8) assert.ok(palm.distanceTo(bolt.localToWorld(knob.clone()))<1e-9);
+  }
+});
+
+test('a recorded release survives replacement of the final moving pose',()=>{
+  const gun=new Object3D(),ready=new Object3D(),upper=new Object3D(),lower=new Object3D();
+  gun.position.set(.07,-.02,-.36);
+  gun.scale.setScalar(.95);
+  gun.add(gun.bolt=new Object3D());
+  const parts={id:'sniper',boltTravel:.05};
+  const rig={gun,support:{parts},boltArm:{ready,upper,lower}};
+  const nodes=[gun.bolt,ready,upper,lower],glove=new Vector3(.044,-.096,-.281);
+  const actions=new ActionSamples(nodes,{player:{avatar:{}},weapons:{}},[{rig}]);
+  const tick=(time,phase)=>{
+    gun.bolt.phase=phase;
+    actions.record(time,{});
+  };
+  tick(0,.85);
+  const a={time:0,actions:actions.take()};
+  tick(.04,.89);
+  tick(.06,.91);
+  const pinned=actions.take();
+  tick(.08,.93);
+  tick(.1,-1);
+  const b={time:.12,actions:actions.take(pinned)};
+  for(const time of [.11,.08,.055,.1,.02]) {
+    replayAction(nodes,a,b,time);
+    assert.equal(ready.visible,time>=.1);
+    assert.equal(lower.visible,!ready.visible);
+    if(!lower.visible) continue;
+    const palm=lower.localToWorld(glove.clone());
+    const reach=handleReach(.85+time);
+    solveBoltArm(upper,lower,gun.bolt,reach);
+    assert.ok(lower.localToWorld(glove.clone()).distanceTo(palm)<1e-9);
+  }
+  assert.equal([...pinned.values()][0].length,2);
 });
 
 test('the sniper hand holds the rotating handle, clicks at the new position and releases on return',()=>{

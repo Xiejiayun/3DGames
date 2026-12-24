@@ -309,6 +309,7 @@ export async function checkPlayerActions(page) {
         p.yaw=1.5;p.pitch=.26;p.applyCamera();p.avatar.update(0);
         t.start(g);t.record(g);
         const model=w.models[id],field=p.avatar.rig.gear[id].gun;
+        const rig=p.avatar.rig,arm=rig.boltArm;
         const frames=[],dt=1/hz;
         let start=0,changed=false,shots=0;
         for(let n=1;n<=2.6*hz;n++) {
@@ -320,6 +321,9 @@ export async function checkPlayerActions(page) {
             if(kind==='smoke')w.throwNade('smoke');
           }
           p.yaw+=.7*dt;g.step(dt,dt,0,0);
+          check(+arm.upper.visible + arm.ready.visible + rig.throwArm.upper.visible===1 &&
+            arm.lower.visible===arm.upper.visible && arm.lower.visible===rig.damageParts.includes(arm.lower) &&
+            arm.ready.visible===rig.damageParts.includes(arm.ready),'extra or missing sleeve');
           if(g.stats.shots>shots) {shots=g.stats.shots;start||=g.time;}
           if(w.current!==id || w.showingThrow) continue;
           const z=field.bolt.position.z;
@@ -328,7 +332,7 @@ export async function checkPlayerActions(page) {
             check(z===model.def.boltTravel,'early slide release');
             result.holds++;
           }
-          frames.push([g.time,z,w.actionTime]);
+          frames.push([g.time,z,w.actionTime,arm.lower.visible]);
         }
         t.record(g,true);
         const clicks=t.sounds.filter(s=>s.kind==='bolt');
@@ -338,16 +342,21 @@ export async function checkPlayerActions(page) {
         const targets=[];
         for(const root of t.roots)root.clone().traverse(node=>targets.push(node));
         const copy=node=>targets[t.nodes.indexOf(node)];
-        for(const [time,z,phase] of frames.reverse()) {
+        for(const [time,z,phase,cycling] of frames.reverse()) {
           t.sample(time-t.startTime,targets,{coverAt:()=>g.world});
           check(Math.abs(copy(model.bolt).position.z-z)<1e-5 &&
             Math.abs(copy(field.bolt).position.z-z)<1e-5,'seek at '+time);
           result.seeks++;
           if(z>0)result.slides++;
+          if(id==='sniper') check(copy(arm.lower).visible===cycling && copy(arm.ready).visible!==cycling,
+            'wrong grip at '+time);
           if(id!=='sniper' || phase<.3 || phase>.8)continue;
           const right=copy(model.rh),bolt=copy(model.bolt);
           const handle=bolt.localToWorld(p.eye.clone().set(.066,-.01,.045));
           check(right.localToWorld(model.grip.clone()).distanceTo(handle)<1e-5,'lost handle');
+          const fieldKnob=copy(field.bolt).localToWorld(p.eye.clone().set(.066,-.01,.045));
+          const glove=copy(arm.lower).localToWorld(p.eye.clone().set(.044,-.096,-.281));
+          check(cycling && glove.distanceTo(fieldKnob)<1e-5,'lost handle in follow view');
         }
         g.state='paused';g.toMenu();
       }
@@ -402,6 +411,11 @@ export async function checkFieldCases(page) {
             const pos=at.clone().fromArray(live.instanceMatrix.array,i*16+12);
             check(live.count>i && pos.distanceTo(at)<.00001,'live port');
             const {gun,support}=e.rig;
+            if(e.role==='sniper') {
+              const {ready,upper,lower}=e.rig.boltArm;
+              check(!ready.visible && upper.visible && lower.visible && e.rig.damageParts.includes(lower) &&
+                !e.rig.damageParts.includes(ready),'guard grip at ejection');
+            }
             check(gun.bolt.visible && gun.geometry===gun.bolt.ranges.body &&
               Math.abs(gun.bolt.position.z-support.parts.boltTravel)<1e-6,'closed during live ejection');
             releases.push({i,e,time:g.time,at});
@@ -437,6 +451,10 @@ export async function checkFieldCases(page) {
               seek(cue.time);
               const soundPoint=bolt.localToWorld(at.clone().set(.066,-.01,.045));
               check(!cue.local && soundPoint.distanceTo(cue)<.00002,'click left the handle');
+              const sleeve=e.rig.boltArm;
+              const glove=scene.targets[t.nodes.indexOf(sleeve.lower)];
+              const palm=glove.localToWorld(at.clone().set(.044,-.096,-.281));
+              check(glove.visible && palm.distanceTo(soundPoint)<1e-5,'guard hand left the bolt');
             }
             seek(time+.31);
           } else {
@@ -444,6 +462,12 @@ export async function checkFieldCases(page) {
             seek(time+.064);
           }
           check(!bolt.visible && gun.geometry===bolt.ranges.whole,'did not close · '+e.role);
+          if(e.role==='sniper') {
+            seek(time+.51);
+            const {ready,lower}=e.rig.boltArm;
+            check(scene.targets[t.nodes.indexOf(ready)].visible && !scene.targets[t.nodes.indexOf(lower)].visible,
+              'guard did not return to the grip');
+          }
         }
         g.reduceMotion.mode='reduced';seek(1.5);
         check(!mesh.visible && !mesh.count,'reduced motion');

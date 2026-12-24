@@ -3,6 +3,7 @@ import { Trail, lengthFrom, route } from './rescue.js';
 const refresh=7;
 const areaColor='#ffbe68';
 const cacheColor='#75e6ff';
+const approximate=metres=>metres<5 ? '<5' : '≈'+5*Math.round(metres/5);
 
 // Use a walkable junction near the centre of a 16 m grid cell, not the
 // actor's live position. Sample infrequently so moving patrols can slip away.
@@ -56,6 +57,10 @@ function easeCorner(world,p,path) {
   }
 }
 
+function skipReached(p,path) {
+  while(path.length>1 && p.distanceTo(path[0])<.55) path.shift();
+}
+
 export class ClassicSearch {
   constructor(game) {
     this.game=game;
@@ -69,10 +74,37 @@ export class ClassicSearch {
     this.focus=null;
     this.path=[];
     this.cacheRoute=false;
+    this.preferred=0;
     this.trail.mesh.visible=false;
     this.lastCount=0;
     this.nextScan=0;
     this.replan=0;
+  }
+
+  // Both choices use the existing seven-second snapshot. Opening the
+  // map or changing routes must never resample a moving patrol.
+  choices() {
+    if(this.areas.length!==2) return null;
+    const g=this.game,p=g.player.guidePosition;
+    return this.areas.map(({centre,approach},index)=>{
+      const path=route(g.map,p,approach);
+      // Measure the same turn the HUD will follow after selection.
+      easeCorner(g.world,p,path);
+      skipReached(p,path);
+      return {id:index+1,label:g.zone(centre),range:path.length ? approximate(lengthFrom(p,path))+' m' : '–'};
+    });
+  }
+
+  selectDestination(id) {
+    const g=this.game;
+    if(g.mode!=='classic' || !g.input.down('Tab') || this.areas.length!==2 ||
+       (id!==0 && !this.areas[id-1])) return;
+    this.preferred=!this.cacheRoute && this.preferred===id ? 0 : id;
+    this.cacheRoute=false;
+    this.focus=null;this.replan=0;
+    this.update(0);
+    g.ui.helpKey='';
+    g.sound.ui(1);
   }
 
   toggleCache() {
@@ -102,6 +134,9 @@ export class ClassicSearch {
           if(Math.abs(same.floor-area.floor)>1.6) same.floor=null;
         } else this.areas.push(area);
       }
+      // A merged circle cannot keep either number. The next split
+      // starts in automatic mode, as does a single remaining contact.
+      if(this.areas.length!==2) this.preferred=0;
       this.replan=0;
     }
     if(!this.cacheRoute && !this.areas.length) {
@@ -110,7 +145,8 @@ export class ClassicSearch {
     }
     this.replan-=dt;
     if(this.replan<=0 && (g.player.body.onGround || dt===0)) {
-      const options=this.cacheRoute ? [{centre:g.manifest.target}] : this.areas;
+      const options=this.cacheRoute ? [{centre:g.manifest.target}]
+        : this.preferred ? [this.areas[this.preferred-1]] : this.areas;
       let best=Infinity,focus=null,path=[];
       for(const {centre,approach=centre} of options) {
         const candidate=route(g.map,p,approach);
@@ -122,11 +158,11 @@ export class ClassicSearch {
       this.replan=.38;
       if(this.cacheRoute) this.trail.update(g.world,p,path,0x69e5ff);
     }
-    while(this.path.length>1 && p.distanceTo(this.path[0])<.55) this.path.shift();
+    skipReached(p,this.path);
     this.trail.mesh.visible=this.cacheRoute && this.path.length>0;
   }
 
-  draw(plot,scale) {
+  draw(plot,scale,pins=null) {
     if(!this.areas.length && !this.path.length) return;
     const {ctx,project,size}=plot;
     ctx.save();
@@ -140,6 +176,13 @@ export class ClassicSearch {
     }
     ctx.restore();
     if(this.focus) plot.route(this.path,this.cacheRoute ? cacheColor : areaColor);
+    if(pins && this.areas.length===2) {
+      for(const [index,{centre}] of this.areas.entries()) {
+        const id=index+1,active=!this.cacheRoute && centre===this.focus;
+        const at=plot.pin(centre,String(id),active?'#ffdb93':areaColor,15,active,null,20);
+        pins.push({id,...at});
+      }
+    }
   }
 
   showHud(ui) {
@@ -160,8 +203,9 @@ export class ClassicSearch {
       (Math.atan2(via.x-p.x,p.z-via.z)+g.player.yaw).toFixed(2)+'rad)');
     const level=close && area.floor!=null ? area.floor-p.y : 0;
     const label=level>1.6?'guide.above':level< -1.6?'guide.below':'guide.search';
-    ui.text('target',ui.$('guide-name'),this.cacheRoute ? g.zone(target) : g.translate(label,{zone:g.zone(target)}));
-    const metres=this.cacheRoute ? Math.ceil(remaining) : remaining<5 ? '<5' : '≈'+5*Math.round(remaining/5);
+    const prefix=!this.cacheRoute && this.preferred ? this.preferred+' · ' : '';
+    ui.text('target',ui.$('guide-name'),this.cacheRoute ? g.zone(target) : prefix+g.translate(label,{zone:g.zone(target)}));
+    const metres=this.cacheRoute ? Math.ceil(remaining) : approximate(remaining);
     ui.text('party',ui.$('guide-party'),close?'':arrow+metres+' m');
   }
 }

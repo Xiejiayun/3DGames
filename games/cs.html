@@ -2504,9 +2504,11 @@ const I18N = {
     'map.supplies':'Field supplies', 'map.pick':'Select a type or a case on the map.',
     'map.pinned':'{item} · {range} · Select to clear',
     'map.urgent':'Out of ammo · {item} · {range}', 'map.fullArmor':'Armor full',
-    'guide.sweep': 'The last two opponents trigger an orange search area every 7 s. Red pings mark where shots were fired.',
+    'guide.sweep': 'With one or two opponents left, orange search areas update every 7 s. Red pings mark where shots were fired.',
     'guide.cancel': 'Stop tracking manifest',
     'guide.choose': 'Choose a destination',
+    'guide.areas': 'Choose a search area',
+    'guide.pickArea': 'Select 1 or 2 to plan a route. Distances show how far you’ll walk to a lookout. Select 0 to return to Auto.',
     'guide.ramps': 'Customs approach', 'guide.west': 'West', 'guide.east': 'East',
     'guide.archiveRoute': 'Choose a route for each leg. West skirts the cargo yard. East runs past the warehouses.',
     'guide.pilotRoute': 'Once the pilot joins you, choose the west or east ramp on the map.',
@@ -2967,9 +2969,11 @@ const I18N = {
     'map.supplies':'场地补给', 'map.pick':'选一种补给，或点地图上的箱子规划路线。',
     'map.pinned':'{item} · {range} · 再选一次取消',
     'map.urgent':'应急补给 · {item} · {range}', 'map.fullArmor':'护甲已满',
-    'guide.sweep': '剩下两名对手时，橙圈每 7 秒更新一次大致搜索区域。红点标记最近的开火位置。',
+    'guide.sweep': '剩下一两名对手时，橙色搜索区每 7 秒更新一次。红点标记最近的开火位置。',
     'guide.cancel': '取消货单导航',
     'guide.choose': '指定目的地',
+    'guide.areas': '选择搜索区',
+    'guide.pickArea': '选 1 或 2 前往对应搜索区。地图显示到观察路口的预计步行距离。选 0 恢复自动导航。',
     'guide.ramps': '海关路线', 'guide.west': '西线', 'guide.east': '东线',
     'guide.archiveRoute': '去程和回程可分别选路。西线绕过货场，东线途经仓库。',
     'guide.pilotRoute': '接到领航员后，可在地图上选择西坡或东坡。',
@@ -6524,7 +6528,7 @@ class Input {
         const id=Number(code.at(-1));
         if(g.signalMode && id===3) g.signal.toggleCover();
         else if(g.signalMode && id<5) g.signal.dispatch(id);
-        else if(g.rescueMode) g.rescue.selectDestination(id);
+        else if(g.rescueMode || g.mode==='classic') g.routeGuide.selectDestination(id);
       }
       if (raw === 'ArrowDown' || raw === 'ArrowUp') g.ui.helpPanel.scrollTop += raw === 'ArrowDown' ? 64 : -64;
       if (code === 'Escape' && (this.fallback || this.touch.enabled)) g.pause();
@@ -9546,7 +9550,7 @@ class UIManager {
       const order=e.target.closest('[data-dispatch]');
       if(order) return game.signal.dispatch(Number(order.dataset.dispatch));
       const button=e.target.closest('[data-destination]');
-      if (button) game.rescue.selectDestination(Number(button.dataset.destination));
+      if (button) game.routeGuide.selectDestination(Number(button.dataset.destination));
     });
     $('route-sheet').addEventListener('click', e => game.rescue.pickOnSheet(e.currentTarget,e.clientX,e.clientY));
     $('btn-menu').addEventListener('click', () => game.toMenu());
@@ -10067,32 +10071,41 @@ class UIManager {
       }
       return;
     }
-    if(g.rescueMode && op.rampChoices) {
+    const search=g.mode==='classic' && g.search.choices();
+    if(search || (g.rescueMode && op.rampChoices)) {
       options.hidden=false;
-      options.setAttribute('aria-label',tr('guide.ramps'));
-      // A supply pin also refreshes the map. Keep the route buttons
-      // mounted so it cannot interrupt a second tap or move focus.
-      const legs=[{gate:{id:0,key:'guide.auto'}},...op.rampChoices];
-      if(!options.firstElementChild?.hasAttribute('data-ramp') || options.childElementCount!==legs.length) {
+      options.setAttribute('aria-label',tr(search?'guide.areas':'guide.ramps'));
+      const type=search?'search':'ramp';
+      const active=search ? (g.search.cacheRoute ? null : g.search.preferred) : op.ramp;
+      const routes=search || op.rampChoices.map(({gate,range})=>({id:gate.id,label:tr(gate.key),range}));
+      const legs=[{id:0,label:tr('guide.auto')},...routes];
+      // Keep focus and the hit targets in place when a supply, route
+      // or temporary manifest detour changes on the same map.
+      if(options.firstElementChild?.dataset[type]===undefined || options.childElementCount!==legs.length) {
         options.replaceChildren();
-        for(const {gate} of legs) {
+        for(const leg of legs) {
           const button=document.createElement('button');
-          button.type='button';button.dataset.destination=gate.id;button.dataset.ramp='';
+          button.type='button';button.className='route-choice';button.dataset[type]='';
           options.append(button);
         }
       }
-      for(const [index,{gate,range}] of legs.entries()) {
+      for(const [index,{id,label,range}] of legs.entries()) {
         const button=options.children[index],key=document.createElement('b');
-        button.setAttribute('aria-pressed',String(gate.id===op.ramp));
-        key.textContent=String(gate.id);
-        const label=document.createElement('span');
-        label.textContent=tr(gate.key);
+        button.dataset.destination=id;
+        button.setAttribute('aria-pressed',String(id===active));
+        key.textContent=String(id);
+        const name=document.createElement('span');
+        if(search && range) {
+          const district=document.createElement('span');
+          district.textContent=label;
+          name.append(district);
+        } else name.textContent=label;
         if(range) {
           const metres=document.createElement('small');
           metres.textContent=range;
-          label.append(metres);
+          name.append(metres);
         }
-        button.replaceChildren(key,label);
+        button.replaceChildren(key,name);
       }
       return;
     }
@@ -10268,6 +10281,7 @@ class UIManager {
       row(label, tr('hud.mission', { n: g.level }) + ' — ' + g.levelTitle, true) +
       row(tr('help.objective'), tr('help.obj.text', { k: down, n: total })) +
       row(tr('guide.here'),g.zone(g.player.body.pos)+' · '+tr('guide.sweep')) +
+      (g.search.areas.length===2 ? row(tr('guide.areas'),tr('guide.pickArea')) : '') +
       row(tr('manifest.label'), g.manifest.brief()) +
       row(tr('help.win'), tr('help.win.text')) + row(tr('help.lose'), tr('help.lose.text')) +
       row(tr('help.rules'), tr('help.rules.text', { hp: CFG.player.maxHp, heavy: CFG.ai.heavyHp, s: Difficulty.def.regen, h: CFG.fall.safe })) +

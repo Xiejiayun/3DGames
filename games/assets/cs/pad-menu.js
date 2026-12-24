@@ -82,7 +82,7 @@ export class PadMenu {
       return;
     }
     if(direction==='left' || direction==='right') {
-      if(this.scene==='route' && lines.length>=2 && i<2 && lines[0][0].matches('[data-dispatch],[data-ramp]') &&
+      if(this.scene==='route' && lines.length>=2 && i<2 && lines[0][0].matches('[data-dispatch],.route-choice') &&
           lines[1][0].id==='guide-switch' &&
           Math.abs(lines[0][0].getBoundingClientRect().top-lines[1][0].getBoundingClientRect().top)<2) {
         const buttons=lines[0].concat(lines[1]);
@@ -129,16 +129,15 @@ export class PadMenu {
       return;
     }
     if(scene==='route' && (hit&B.reload || (hit&B.jump && el?.id==='guide-switch'))) {
-      const returning=g.rescue.atCache;
+      const returning=g.rescueMode ? g.rescue.atCache : g.mode==='classic' && g.search.cacheRoute;
       controls('#guide-switch')[0]?.click();
-      // The next render restores the approach buttons. Let map entry
-      // focus the pinned ramp again after the temporary detour.
-      if(returning && g.rescue.rampChoices) this.reset();
+      // Re-enter after the map has restored the preferred route.
+      if(returning && (g.rescueMode ? g.rescue.rampChoices : g.search.areas.length===2)) this.reset();
       return;
     }
-    if(scene==='route' && (hit&B.jump) && el?.hasAttribute('data-ramp')) {
+    if(scene==='route' && (hit&B.jump) && el?.classList.contains('route-choice')) {
       el.click();
-      if(!g.rescue.ramp) this.focus(controls('#guide-options button')[0]);
+      if(!(g.rescueMode ? g.rescue.ramp : g.search.preferred)) this.focus(controls('#guide-options button')[0]);
       return;
     }
     if(scene==='route' && g.signalMode && (hit&B.use)) {

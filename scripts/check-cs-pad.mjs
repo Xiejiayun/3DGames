@@ -378,6 +378,21 @@ export async function checkGamepad(browser, origin) {
       mapPress(14);mapPress(0);check(ramp(0),'clear ramp');
       mapPress(1);check(!i.down('Tab') && !i.fire && g.time===mapStart,'close customs map');
       g.pause();g.toMenu();
+      g.setMode('classic');g.start();tick();
+      const [one,two,...clearedActors]=g.enemies.list;
+      for(const actor of clearedActors) actor.alive=false;
+      one.body.pos.set(-34,0,18);two.body.pos.set(47,0,-27);g.search.update(0);
+      const area=id=>g.search.preferred===id && document.activeElement.dataset.destination===String(id) &&
+        document.activeElement.getAttribute('aria-pressed')==='true';
+      mapPress(8);check(area(0),'automatic classic search');
+      mapPress(15);mapPress(0);check(area(1),'pin first search area');
+      mapPress(15);mapPress(0);check(area(2),'change search area');
+      mapPress(15);check(document.activeElement===$('guide-switch'),'reach manifest beside search choices');
+      mapPress(0);check(g.search.cacheRoute && g.search.preferred===2,'remember search during detour');
+      mapPress(2);check(!g.search.cacheRoute && area(2),'return to second search area');
+      mapPress(0);check(area(0),'clear classic search with A');
+      mapPress(1);check(!i.down('Tab') && !i.fire && w.current==='ar','close search without firing');
+      g.pause();g.toMenu();
       g.setMode('range');g.start();tick();frames(10);
       tick([7]);frames(2);tick();frames(10);
       w.select('pistol');frames(32);

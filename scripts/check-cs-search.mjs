@@ -34,10 +34,10 @@ export async function checkSearch(page) {
       check(intel.focus===g.manifest.target && intel.path.at(-1)===g.manifest.target &&
         intel.trail.mesh.visible && intel.trail.mesh.count,'midair manifest route');
       p.y=ground; g.player.body.onGround=true;
+      key('KeyQ',true);key('KeyQ',false);g.ui.update(0);
+      check(!intel.cacheRoute && !intel.trail.mesh.visible,'cancel manifest route');
       key('Tab',false); g.ui.update(.02);
       check(g.weapons.current==='ar' && !g.weapons.pending,'map switched weapon');
-      p.copy(g.manifest.target); g.manifest.update(); intel.update(.02);
-      check(g.manifest.found && !intel.cacheRoute && !intel.trail.mesh.visible,'stale collection trail');
       const [a,b]=list, nodes=map.nav.nodes;
       for(const e of list.slice(2)) e.alive=false;
       const distant=nodes.find(n=>Math.hypot(n.x-nodes[0].x,n.z-nodes[0].z)>55);
@@ -46,13 +46,47 @@ export async function checkSearch(page) {
       check(intel.areas.length===2 && intel.path.length && !document.querySelector('#obj-guide').hidden,'last two');
       const first=intel.areas[0].centre;
       a.body.pos.copy(distant);
+      // The target has moved. Player choices can only change the route
+      // to its last sampled area until the next scheduled scan.
+      key('Tab',true);g.ui.update(.02);
+      const pressed=()=>document.querySelector('#guide-options [data-search][aria-pressed=true]')?.dataset.destination;
+      const tap=code=>{key(code,true);key(code,false);g.ui.update(.02);};
+      const routeTo=i=>intel.preferred===i && pressed()===String(i) && intel.focus===intel.areas[i-1].centre &&
+        intel.path.at(-1)===intel.areas[i-1].approach;
+      check(pressed()==='0' && g.rescue.sheetPins.filter(p=>p.id).length===2,'two numbered search areas');
+      tap('Digit1');
+      check(routeTo(1) && intel.focus===first,'first search area');
+      tap('KeyQ');
+      check(intel.cacheRoute && intel.focus===g.manifest.target && !pressed(),'temporarily track manifest');
+      tap('KeyQ');
+      check(routeTo(1),'restore the search route after a detour');
+      const sheet=document.querySelector('#route-sheet'),box=sheet.getBoundingClientRect();
+      const pin=g.rescue.sheetPins.find(p=>p.id===2),scale=Math.min(box.width/sheet.width,box.height/sheet.height);
+      g.rescue.pickOnSheet(sheet,box.left+box.width/2+(pin.x-sheet.width/2)*scale,
+        box.top+box.height/2+(pin.y-sheet.height/2)*scale);
+      g.ui.update(.02);
+      check(routeTo(2),'pick second circle on map');
+      const button=document.querySelector('[data-search][data-destination="2"]');
+      check(button.querySelector('small').textContent.endsWith(' m'),'walking distance to approach');
+      button.click();g.ui.update(.02);
+      check(pressed()==='0' && !intel.preferred,'tap again for automatic search');
+      tap('Digit2');tap('Digit0');
+      check(pressed()==='0' && !intel.preferred,'automatic search key');
+      tap('Digit1');key('Tab',false);g.ui.update(.02);
+      check(g.weapons.current==='ar' && !g.weapons.pending && intel.focus===first,'map choice switched weapon or scan');
+      intel.toggleCache();
+      p.copy(g.manifest.target); g.manifest.update(); intel.update(0);
+      check(g.manifest.found && !intel.cacheRoute && !intel.trail.mesh.visible,'stale collection trail');
+      check(intel.preferred===1 && intel.focus===first,'collection discarded search choice');
       intel.update(6.99);
       check(intel.areas[0].centre===first,'live position revealed');
       intel.update(.02);
       check(intel.areas.length===1 && intel.areas[0].centre!==first,'area merging and refresh');
+      check(!intel.preferred && !intel.choices(),'merged areas kept a stale selection');
       b.alive=false; intel.update(.03);
       key('Tab',true); g.ui.update(.03);
       check(document.querySelector('#guide-switch').hidden && intel.focus===intel.areas[0].centre,'last contact');
+      check(document.querySelector('#guide-options').hidden && !g.rescue.sheetPins.some(p=>p.id),'stale search controls');
       key('Tab',false);g.ui.update(.03);
       a.body.pos.copy(p); a.body.pos.x+=10;
       a.aim.copy(p); a.aim.y+=1.1; a.shoot();
@@ -67,6 +101,15 @@ export async function checkSearch(page) {
       try { g.ui.drawRadar(); } finally { delete ctx.arc; }
       check(dots.some(d=>Math.abs(d-10*radius/46)<.001),'radar followed moving actor');
       if(map.key==='pier') {
+        // The closest junction is behind this player. The map estimate
+        // and the walking cue must both use the shortcut into the lane.
+        p.set(7,0,12);b.alive=true;
+        a.body.pos.set(20.7,0,-22.5);b.body.pos.set(-73,0,36);
+        intel.reset();intel.update(0);key('Tab',true);g.ui.update(0);
+        const range=document.querySelector('[data-search][data-destination="1"] small').textContent;
+        tap('Digit1');key('Tab',false);g.ui.update(0);
+        check(range==='≈50 m' && document.querySelector('#guide-party').textContent===range,'search turn distance');
+        b.alive=false;
         // The old circle led to the wall directly under a roof. The last
         // few metres to the open junction still matter when a corner occludes it.
         intel.reset();

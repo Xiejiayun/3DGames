@@ -891,7 +891,7 @@ export class Rescue {
     this.game.loot.plotRoute(plot);
     if (this.game.signalMode) this.game.signal.plot(plot,this.sheetPins,alternate);
     else if (this.game.rangeMode) this.game.range.plot(plot);
-    else if (this.game.mode==='classic') this.game.search.draw(plot,map.mapScale*s);
+    else if (this.game.mode==='classic') this.game.search.draw(plot,map.mapScale*s,this.sheetPins);
     else this.plot(plot);
     const {target,found,icon}=this.game.manifest;
     if (target && !found) plot.pin(target,'','#69e5ff',18,false,icon);
@@ -923,6 +923,6 @@ export class Rescue {
     if(!found) return;
     if(found.supply) g.loot.select(found.supply);
     else if(g.signalMode) g.signal.selectRoute(found.ahead);
-    else this.selectDestination(found.id);
+    else g.routeGuide.selectDestination(found.id);
   }
 }

@@ -389,12 +389,27 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 #guide-options button:first-child{--accent:#b4e2ff}
 #guide-options button:is(:hover,[aria-pressed=true]){color:var(--accent);border-color:currentColor;background:#213548}
 #guide-options b{border-radius:50%;background:var(--accent);color:#102032;font:800 12px/19px var(--mono);min-width:19px;text-align:center}
-#guide-options:has([data-ramp]):not([hidden]){display:grid;grid-template-columns:auto repeat(2,minmax(0,1fr))}
-#guide-options:has([data-ramp]:last-child:nth-child(2)){grid-template-columns:auto 1fr}
-#guide-options button[data-ramp]{min-width:0;justify-content:center;padding:3px 5px;gap:4px}
-#guide-options [data-ramp] small{display:block;font:700 11px/1.1 var(--mono);color:var(--accent);white-space:nowrap}
-#guide-options button[data-ramp]:not([aria-pressed=true]){--accent:#a3ccec}
-#guide-options button[data-ramp][aria-pressed=true]{--accent:#ffdb93;background:#362f27}
+#guide-options:has(.route-choice):not([hidden]){display:grid;grid-template-columns:auto repeat(2,minmax(0,1fr))}
+#guide-options:has(.route-choice:last-child:nth-child(2)){grid-template-columns:auto 1fr}
+#guide-options button.route-choice{min-width:0;justify-content:center;padding:3px 5px;gap:4px}
+#guide-options .route-choice small{display:block;font:700 11px/1.1 var(--mono);color:var(--accent);white-space:nowrap}
+#guide-options button.route-choice:not([aria-pressed=true]){--accent:#a3ccec}
+#guide-options button.route-choice[aria-pressed=true]{--accent:#ffdb93;background:#362f27}
+#guide-options button[data-search] span{min-width:0;overflow-wrap:anywhere;text-wrap:balance}
+#guide-options button[data-search]:not(:first-child,[aria-pressed=true]){--accent:#ffbe68}
+#guide-options:has([data-search]){container:search-options / inline-size}
+/* On a short phone the manifest shares this row. Give the district
+   the full button width and keep its number beside the distance. */
+@container search-options (max-width:240px){
+  #guide-options button[data-search]:not(:first-child){
+    display:grid;grid-template-columns:auto auto;align-content:center;
+    column-gap:2px;row-gap:2px;padding:3px 2px;
+  }
+  #guide-options [data-search]:not(:first-child)>span{display:contents}
+  #guide-options [data-search] span span{grid-area:1/1/2/3;text-align:center;line-height:1.12}
+  #guide-options button[data-search] b{font:800 11px/16px var(--mono);min-width:16px}
+  #guide-options button[data-search] small{font-size:10px;word-spacing:-.25em;letter-spacing:-.04em}
+}
 #guide-options:has([data-dispatch]):not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 #guide-options button[data-dispatch]{--accent:#83dfec;justify-content:center;min-width:0;padding-inline:4px}
 #guide-options button[data-dispatch][aria-pressed=true]{background:#163f50}
@@ -463,24 +478,24 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media(min-width:761px) and (min-height:481px) and (max-height:660px){
   .touch-mode #help .route-pane:has(#guide-flank:not([hidden])) #route-sheet{max-height:min(60vh,100vh - 255px)}
 }
-/* Keep both customs distances and the manifest toggle within thumb
+/* Keep both route distances and the manifest toggle within thumb
    reach in landscape. The three route choices share one control row. */
 @media(max-height:660px){
-  .route-pane:has([data-ramp]):has(#guide-switch:not([hidden])){display:grid;grid-template-columns:minmax(168px,2.15fr) minmax(0,1fr);column-gap:4px}
-  .route-pane:has([data-ramp])>:not(#guide-options,#guide-switch){grid-column:1/-1}
-  #guide-options:has([data-ramp]){gap:3px}
-  #guide-options button[data-ramp]{gap:3px;padding:3px 2px;font-size:11px}
-  #guide-options [data-ramp] b{font:800 11px/16px var(--mono);min-width:16px}
-  #guide-options [data-ramp] small{font-size:10px}
-  #guide-options:has([data-ramp])+#guide-switch{margin-bottom:8px;padding:3px 1px;letter-spacing:normal;font-size:11px;text-wrap:balance}
-  .help-panel:has([data-ramp]){padding-top:7px}
-  .touch-mode .help-panel:has([data-ramp])+.help-foot{padding:4px 8px}
-  .touch-mode #route-sheet:has(+ #guide-options [data-ramp]){max-height:min(60vh,100vh - 166px);margin-bottom:5px}
+  .route-pane:has(.route-choice):has(#guide-switch:not([hidden])){display:grid;grid-template-columns:minmax(168px,2.15fr) minmax(0,1fr);column-gap:4px}
+  .route-pane:has(.route-choice)>:not(#guide-options,#guide-switch){grid-column:1/-1}
+  #guide-options:has(.route-choice){gap:3px}
+  #guide-options button.route-choice{gap:3px;padding:3px 2px;font-size:11px}
+  #guide-options .route-choice b{font:800 11px/16px var(--mono);min-width:16px}
+  #guide-options .route-choice small{font-size:10px}
+  #guide-options:has(.route-choice)+#guide-switch{margin-bottom:8px;padding:3px 1px;letter-spacing:normal;font-size:11px;text-wrap:balance}
+  .help-panel:has(.route-choice){padding-top:7px}
+  .touch-mode .help-panel:has(.route-choice)+.help-foot{padding:4px 8px}
+  .touch-mode #route-sheet:has(+ #guide-options .route-choice){max-height:min(60vh,100vh - 166px);margin-bottom:5px}
 }
 @media(max-height:660px) and (max-width:539px),(max-height:660px) and (max-width:760px) and (orientation:portrait){
-  /* The supplies are also selectable on the map. Keep both slopes
+  /* The supplies are also selectable on the map. Keep both choices
      and the manifest together above the scrolling list on short phones. */
-  .help-panel:has([data-ramp]):has(#map-supplies:not([hidden])){grid-template-areas:"map" "kit" "brief"}
+  .help-panel:has(.route-choice):has(#map-supplies:not([hidden])){grid-template-areas:"map" "kit" "brief"}
 }
 .itinerary{
   display:flex;flex-wrap:wrap;list-style:none;gap:4px 15px;

@@ -246,7 +246,7 @@ export async function checkContact(page) {
 // Drive the same frame loop at a synthetic 50 Hz without queuing extra
 // animation callbacks. Count draws after transitions, not wall time.
 export async function checkIdleRendering(page) {
-  const report=await page.evaluate(()=>{
+  const report=await page.evaluate(async()=>{
     const g=MIDNIGHT_PORT,s=g.ui.showcase,pad=g.input.pad;
     const mode=g.mode,motion=g.reduceMotion.mode,fallback=g.input.fallback;
     const render=g.render, shop=s.render, poll=pad.poll, request=window.requestAnimationFrame;
@@ -258,13 +258,22 @@ export async function checkIdleRendering(page) {
       checks.push(name);
     };
     try {
+      g.setMode('classic');
+      g.input.fallback=true;
+      g.reduceMotion.mode='reduced';
+      // Let the real frame loop fill the stock before measuring idle
+      // frames. The shop remains usable while that work is pending.
+      if (s.needsThumbs) {
+        g.beginLevel(1,'new');g.beginPlay();g.openShop();
+        for(let i=0;i<300 && s.needsThumbs;i++) await new Promise(requestAnimationFrame);
+        if(s.needsThumbs || s.canvas.style.visibility) throw Error('Shop never became visible');
+        g.closeShop();g.pause();g.toMenu();
+      }
+      now=performance.now();
       window.requestAnimationFrame=()=>0;
       pad.poll=()=>polls++;
       g.render=function(){draws++;render.call(this);};
       s.render=function(angle){previews++;shop.call(this,angle);};
-      g.setMode('classic');
-      g.input.fallback=true;
-      g.reduceMotion.mode='reduced';
       for(const win of [false,true]) {
         g.beginLevel(1,'new');g.beginPlay();
         g.advancePlay(.05);tick(1);

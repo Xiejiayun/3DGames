@@ -454,14 +454,14 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
 .shop-body{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:16px;
   min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:3px}
 .shop-list{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-content:start}
-.shop-item .thumb{grid-row:1 / span 2;width:92px;height:52px;display:block;border-radius:6px;
-  background:radial-gradient(ellipse at 50% 45%, var(--c-stage-a), var(--c-stage-b))}
+.shop-item .thumb{grid-row:1 / span 2;width:92px;height:52px;display:block;border-radius:6px}
+.shop-item .thumb,#shop-canvas{
+  background:linear-gradient(142deg,var(--c-stage-b) -5%,var(--c-stage-a) 48%,var(--c-stage-b) 105%)}
 .shop-item.sel{border-color:var(--c-cool);background:var(--c-glass-a)}
 .shop-item:focus-visible,#pv-buy:focus-visible{outline-offset:-3px}
 .shop-preview{display:flex;flex-direction:column;gap:8px;padding:14px 16px;background:var(--c-panel);
   border:1px solid var(--c-line);border-radius:12px;min-width:0}
-#shop-canvas{width:100%;height:auto;aspect-ratio:16 / 9;max-height:190px;object-fit:contain;display:block;border-radius:8px;
-  background:radial-gradient(ellipse at 50% 42%, var(--c-stage-a), var(--c-stage-b))}
+#shop-canvas{width:100%;height:auto;aspect-ratio:16 / 9;max-height:190px;object-fit:contain;display:block;border-radius:8px}
 #shop-canvas.pop{animation:pop .4s ease-out}
 @keyframes pop{0%{transform:scale(1.06);filter:brightness(1.7)}100%{transform:none;filter:none}}
 #pv-name{font-size:17px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
@@ -9183,7 +9183,7 @@ function previewDistance(radius, halfY, aspect, crop = aspect) {
 
 class Showcase {
   constructor(game) {
-    this.game = game; this.ok = false; this.needsThumbs = true; this.time = 0; this.current = null; this.models = {};
+    this.game = game; this.ok = false; this.time = 0; this.current = null; this.models = {};
     this.canvas = document.getElementById('shop-canvas'); this.aspect = 16 / 9;
     try {
       const q = Quality.cfg();
@@ -9195,14 +9195,18 @@ class Showcase {
       const rim = new THREE.DirectionalLight(0x9fc4ff, 2.0); rim.position.set(-1.6, 0.7, -1.4); this.scene.add(rim);
       this.pivot = new THREE.Group(); this.scene.add(this.pivot);
       this.envTex = q.env ? buildEnvMap(r) : null; this.scene.environment = this.envTex; this.ok = true;
+      this.resetThumbs();
       this.canvas.addEventListener('webglcontextlost', (event) => {
         event.preventDefault(); this.ok = false;
+        this.batch = null; this.canvas.style.visibility = 'hidden';
+        for (const canvas of document.querySelectorAll('.shop-item .thumb')) canvas.style.visibility = 'hidden';
         this.envTex?.userData.target.dispose();
         this.scene.environment = this.envTex = null;
       });
       this.canvas.addEventListener('webglcontextrestored', () => {
-        this.ok = true; this.setQuality(); this.thumbs();
+        this.ok = true; this.setQuality();
         if (game.state === 'shop') game.ui.refreshPreview();
+        else game.prepareLobby();
       });
     } catch (err) { this.ok = false; this.canvas.classList.add('hidden'); }
   }
@@ -9215,47 +9219,115 @@ class Showcase {
     }
     return this.models[id];
   }
+  frameModel(id, crop = this.aspect) {
+    for (const model of Object.values(this.models)) model.visible = false;
+    const m = this.model(id);
+    m.visible = true;
+    const b = m.userData.previewBounds, dist = previewDistance(b.radius, b.halfY, this.aspect, crop), angle = Math.atan(0.17);
+    this.camera.position.set(0, dist * Math.sin(angle), dist * Math.cos(angle)); this.camera.lookAt(0, 0, 0);
+  }
   show(id, crop) {
     if (!this.ok || !SHOW_VIEW[id]) return;
-    for (const k of Object.keys(this.models)) this.models[k].visible = false;
-    this.model(id).visible = true; if (this.current !== id) this.time = 0; this.current = id;
+    this.frameModel(id, crop);
+    if (this.current !== id) this.time = 0;
+    this.current = id;
     this.redraw = true;
-    const b = this.model(id).userData.previewBounds, dist = previewDistance(b.radius, b.halfY, this.aspect, crop || this.aspect), angle = Math.atan(0.17);
-    this.camera.position.set(0, dist * Math.sin(angle), dist * Math.cos(angle)); this.camera.lookAt(0, 0, 0);
   }
   setQuality() {
     if (!this.ok) return;
     const q = Quality.cfg();
+    const {toneMapping} = this.renderer, {environment} = this.scene;
     this.renderer.toneMapping = q.tone ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     if (q.env && !this.envTex) this.envTex = buildEnvMap(this.renderer);
     this.scene.environment = q.env ? this.envTex : null;
-    if (this.current) this.render(this.pivot.rotation.y);
+    if (!this.batch || toneMapping !== this.renderer.toneMapping || environment !== this.scene.environment) this.resetThumbs();
+    this.redraw = true;
   }
   render(angle) { if (!this.ok || this.renderer.getContext().isContextLost()) return; this.pivot.rotation.y = angle; this.renderer.render(this.scene, this.camera); }
   update(dt) {
     if (!this.ok || !this.current) return;
+    if (this.needsThumbs) {
+      this.prepareNext();
+      if (!this.batch?.ready) return;
+    }
     const still = this.game.reduceMotion.matches;
     if (still && !this.redraw && this.time === 0) return;
     this.redraw = false;
     this.time = still ? 0 : this.time + dt;
     const v = SHOW_VIEW[this.current];
     this.render(v.gun ? -Math.PI / 2 + Math.sin(this.time * 0.75) * 0.8 : v.a0 + this.time * 0.9);
+    if (this.canvas.style.visibility) this.canvas.style.visibility = '';
   }
-  snapshot(id, target) {
-    if (!this.ok || !target || !target.getContext) return; const ctx = target.getContext('2d'); if (!ctx) return;
-    const w = target.width, h = target.height, crop = w / h, keep = this.current, time = this.time, angle = this.pivot.rotation.y;
-    this.show(id, crop); this.render(SHOW_VIEW[id].gun ? -Math.PI / 2 + 0.38 : SHOW_VIEW[id].a0);
-    const scale = Math.min(this.canvas.width / w, this.canvas.height / h), sw = w * scale, sh = h * scale;
-    ctx.clearRect(0, 0, w, h); ctx.drawImage(this.canvas, (this.canvas.width - sw) / 2, (this.canvas.height - sh) / 2, sw, sh, 0, 0, w, h);
-    if (keep) { this.show(keep); this.time = time; this.render(angle); }
-    else { this.models[id].visible = false; this.current = null; this.time = time; }
-  }
-  thumbs() {
-    if (!this.ok) return;
-    this.needsThumbs = false;
+  snapshot(id, target, restore = true) {
+    if (!this.ok || !target?.getContext) return;
+    const ctx = target.getContext('2d');
+    if (!ctx) return;
+    const w = target.width, h = target.height, angle = this.pivot.rotation.y;
+    this.frameModel(id, w / h);
     try {
-      document.querySelectorAll('.shop-item').forEach((b) => { const id = b.dataset.item; this.snapshot(id === 'armor' ? 'vest' : id === 'ar' ? modelOf('ar') : id, b.querySelector('.thumb')); });
-    } catch (err) { this.ok = false; }
+      this.render(SHOW_VIEW[id].gun ? -Math.PI / 2 + 0.38 : SHOW_VIEW[id].a0);
+      const scale = Math.min(this.canvas.width / w, this.canvas.height / h), sw = w * scale, sh = h * scale;
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(this.canvas, (this.canvas.width - sw) / 2, (this.canvas.height - sh) / 2, sw, sh, 0, 0, w, h);
+    } finally {
+      this.pivot.rotation.y = angle;
+      if (this.current) {
+        this.frameModel(this.current);
+        if (restore) this.render(angle);
+        else this.redraw = true;
+      } else this.models[id].visible = false;
+    }
+  }
+  resetThumbs() {
+    if (!this.ok) return;
+    const items = Array.from(document.querySelectorAll('.shop-item'), button => {
+      const key = button.dataset.item;
+      const id = key === 'armor' ? 'vest' : key === 'ar' ? modelOf('ar') : key;
+      const canvas = button.querySelector('.thumb');
+      canvas.style.visibility = 'hidden';
+      return {id, canvas};
+    });
+    this.canvas.style.visibility = 'hidden';
+    this.batch = {items, ready:false, started:null};
+  }
+  get needsThumbs() { return !!this.batch?.items.length; }
+
+  // The shop owns a separate GL context. Submit its materials after the
+  // gameplay assets, and never draw a thumbnail in a promise callback.
+  prepareNext() {
+    const batch = this.batch, r = this.renderer, open = this.game.state === 'shop';
+    if (!this.ok || !this.needsThumbs || this.game.rangeMode || r.getContext().isContextLost()) return false;
+    if (!open && this.game.state !== 'menu') return false;
+    if (!batch.ready) {
+      if (batch.started !== null) {
+        // A driver that never reports completion must not strand the preview.
+        if (!open || (!batch.failed && performance.now()-batch.started < 2000)) return false;
+        batch.ready = true;
+      } else if (r.extensions.has('KHR_parallel_shader_compile')) {
+        for (const {id} of batch.items) if (!this.models[id]) {
+          this.model(id);
+          if (!open) return true;
+        }
+        batch.started = performance.now();
+        const finish = () => {
+          if (this.batch !== batch || batch.ready) return;
+          batch.ready = true;
+          this.game.prepareLobby();
+        };
+        const fail = () => { batch.failed = true; };
+        try { r.compileAsync(this.scene,this.camera).then(finish, fail); }
+        catch { fail(); }
+        return false;
+      } else if (open) batch.ready = true;
+      else return false;
+    }
+    const {id, canvas} = batch.items.shift();
+    if (!open) this.canvas.style.visibility = 'hidden';
+    try {
+      this.snapshot(id, canvas, false);
+      canvas.style.visibility = '';
+    } catch { /* A missing thumbnail must not interrupt purchases. */ }
+    return this.needsThumbs;
   }
 }
 
@@ -10662,7 +10734,7 @@ class Game {
         else if (!this.fx.prints.mesh) {
           this.fx.prints.build();
           root = this.fx.prints.mesh;
-        } else if (!this.kit.prepareNextWeapon()) return;
+        } else if (!this.kit.prepareNextWeapon() && !this.ui.showcase.prepareNext()) return;
         if (root) this.renderer.compile(root, this.camera, this.scene);
       } catch { return; } // Normal initialization still runs on first use.
       this.prepareLobby();
@@ -10924,9 +10996,10 @@ class Game {
     this.faction = f === 't' ? 't' : 'ct';
     this.fitting.choose(this.actorName);
     if (this.weapons.builtFor !== this.actorName) {
+      const previous = modelOf('ar');
       WEAPONS.ar = RIFLES[this.faction === 't' ? 'ak' : 'm4'];
       this.player.reset(false); this.weapons.buildModels(); this.weapons.reset(); this.enemies.reset(1);
-      this.ui.showcase.needsThumbs = true;
+      if (modelOf('ar') !== previous) this.ui.showcase.resetThumbs();
     }
     this.saveDeployment();
   }
@@ -11040,8 +11113,11 @@ class Game {
       if (via) P.yaw = yawTo(via.x-p.x, via.z-p.z);
     }
     this.ui.clearTransient(); this.input.release();
-    this.replay.tape.start(this);
     this.camera.fov = this.viewSettings.fov; projectView(this.camera,this.player.headroom.tight);
+    // An immediate shop or pause can freeze the view before the first
+    // simulation step. Start at the new spawn with the mission heading.
+    P.applyCamera();
+    this.replay.tape.start(this);
     this.bannerDue = !this.rangeMode; this.ui.refreshMission();
     if (mode==='restart' && this.rescueMode) this.progress.save();
   }
@@ -11152,7 +11228,6 @@ class Game {
     const dry=w.dry(w.current), cost=dry?CFG.eco[w.current]:CFG.eco.ar;
     const sidearm=w.outOfAmmo() && cash<cost && cash>=CFG.eco.pistol;
     if(sidearm || dry) this.ui.shopSel=sidearm ? 'pistol' : w.current;
-    if (this.ui.showcase.needsThumbs) this.ui.showcase.thumbs();
     this.ui.refreshShop(); this.ui.hide('help'); this.ui.show('shop');
     this.ui.$('shop').querySelector('.shop-body').scrollTop=0;
     const selected=this.ui.shopItems[this.ui.shopSel];
@@ -11345,7 +11420,7 @@ class Game {
     this.fitting.scene.environment = this.scene.environment;
     this.needsWarmUp = true;
     this.resetPerformance();
-    this.ui.showcase.setQuality(); this.ui.showcase.needsThumbs = true;
+    this.ui.showcase.setQuality();
     this.ui.syncSettings();
     this.dirty = true;
   }

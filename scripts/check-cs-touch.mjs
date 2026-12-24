@@ -208,6 +208,31 @@ export async function checkTouch(page) {
       return visible && stable;
     });
     assert.ok(shop,'touch shop buttons and pinned return');
+    // Revoke capture before its first move. Some browsers omit
+    // lostpointercapture here and still synthesize a click on release.
+    const pistol=await center('[data-item="pistol"]');
+    await send('touchStart',pistol);
+    await page.evaluate(()=>{
+      const c=MIDNIGHT_PORT.ui.inspection.contact;
+      c.target.releasePointerCapture(c.id);
+    });
+    await send('touchEnd');
+    assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.player.cash),cash,'cancel before capture');
+    await send('touchStart',pistol);
+    await page.waitForFunction(()=>MIDNIGHT_PORT.ui.inspection.contact?.held);
+    await send('touchEnd');
+    await page.waitForFunction(()=>!MIDNIGHT_PORT.ui.showcase.needsThumbs);
+    const preview=await center('#pv-stage');
+    await send('touchStart',preview);
+    await send('touchMove',{...preview,x:preview.x+55});
+    await send('touchEnd');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.ui.showcase.manual!=null);
+    assert.ok(await page.evaluate(cash=>{
+      const {ui,player,weapons}=MIDNIGHT_PORT;
+      return ui.shopSel==='pistol' && player.cash===cash && weapons.inv.pistol.reserve===0 && !ui.inspection.contact;
+    },cash),'inspect without buying');
+    await tap('#pv-stage');
+    await page.waitForFunction(()=>MIDNIGHT_PORT.ui.showcase.manual==null);
     await tap('[data-item="pistol"]');
     await page.waitForFunction(()=>MIDNIGHT_PORT.weapons.isFull('pistol'));
     assert.equal(await page.evaluate(()=>MIDNIGHT_PORT.player.cash),cash-150);

@@ -455,18 +455,30 @@ h3{margin:0 0 10px;font-size:13px;font-weight:800;letter-spacing:.26em;text-tran
   min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:3px}
 .shop-list{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-content:start}
 .shop-item .thumb{grid-row:1 / span 2;width:92px;height:52px;display:block;border-radius:6px}
-.shop-item .thumb,#shop-canvas{
+.shop-item .thumb,#pv-stage{
   background:linear-gradient(142deg,var(--c-stage-b) -5%,var(--c-stage-a) 48%,var(--c-stage-b) 105%)}
 .shop-item.sel{border-color:var(--c-cool);background:var(--c-glass-a)}
-.shop-item:focus-visible,#pv-buy:focus-visible{outline-offset:-3px}
+.shop-item{touch-action:manipulation;-webkit-touch-callout:none}
+.touch-mode .shop-item:hover{transform:none}
+.shop-item.inspect{border-color:var(--c-accent);box-shadow:inset 3px 0 var(--c-accent)}
+.shop-item:focus-visible,#pv-buy:focus-visible,#pv-stage:focus-visible{outline-offset:-3px}
+.shop-tip{display:none}
 .shop-preview{display:flex;flex-direction:column;gap:8px;padding:14px 16px;background:var(--c-panel);
   border:1px solid var(--c-line);border-radius:12px;min-width:0}
+#pv-stage{border:0;padding:0;border-radius:8px;display:block;position:relative;overflow:hidden;
+  flex:none;cursor:grab;touch-action:pan-y pinch-zoom;-webkit-touch-callout:none}
+#pv-stage.turning{cursor:grabbing}
+#pv-stage:disabled{cursor:default}
+#pv-hint{display:block;font:11px/18px var(--font);color:var(--c-cool);background:var(--c-panel);white-space:nowrap}
 #shop-canvas{width:100%;height:auto;aspect-ratio:16 / 9;max-height:190px;object-fit:contain;display:block;border-radius:8px}
 #shop-canvas.pop{animation:pop .4s ease-out}
 @keyframes pop{0%{transform:scale(1.06);filter:brightness(1.7)}100%{transform:none;filter:none}}
 #pv-name{font-size:17px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
-#pv-desc{font-size:12.5px;line-height:1.5;color:var(--c-dim);min-height:56px}
-#pv-stats{display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px;align-items:center;font-size:11px;color:var(--c-dim)}
+/* Keep the list and both actions still as the four equipment readings change. */
+#pv-desc{font-size:12.5px;line-height:1.5;color:var(--c-dim);min-height:4.5em}
+#pv-stats{display:grid;grid-template-columns:auto 1fr auto;grid-auto-rows:1.4em;
+  gap:6px 10px;align-items:center;font-size:11px;color:var(--c-dim)}
+#pv-stats .rule{height:1px;background:var(--c-line)}
 #pv-stats .trk{height:6px;background:var(--c-track);overflow:hidden;border-radius:3px}
 #pv-stats .trk i{display:block;height:100%;background:var(--c-cool);transform-origin:0 50%}
 #pv-stats .num{font-variant-numeric:tabular-nums;color:var(--c-fg);text-align:right}
@@ -624,6 +636,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
 }
 @media(max-height:460px),(max-height:520px) and (max-width:540px) {
   .shop-head .eyebrow,.shop-cash .lbl,.shop-how{display:none}
+  .touch-mode #shop-note:empty + .shop-tip{display:block;line-height:1.3;margin-right:auto}
   .shop-head h2{margin:0}
   .shop-panel{padding-block:7px}
 }
@@ -818,14 +831,22 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
         <button type="button" class="shop-item" data-item="pistol"><span class="key">6</span><canvas class="thumb" width="184" height="104"></canvas><span class="nm"></span><span class="pr"></span><span class="ds"></span><span class="st"></span></button>
       </div>
       <div class="shop-preview">
-        <canvas id="shop-canvas" width="640" height="360"></canvas>
+        <button type="button" id="pv-stage" aria-labelledby="pv-name pv-hint" aria-describedby="pv-controls">
+          <canvas id="shop-canvas" width="640" height="360" aria-hidden="true"></canvas>
+          <span id="pv-hint"></span>
+        </button>
         <div id="pv-name"></div>
+        <span id="pv-controls" hidden data-i18n="shop.inspect"></span>
         <div id="pv-desc"></div>
         <div id="pv-stats"></div>
         <div class="pv-foot"><span id="pv-status"></span><button type="button" class="btn" id="pv-buy"></button></div>
       </div>
     </div>
-    <div class="shop-foot"><span id="shop-note" role="status"></span><button type="button" id="shop-close" data-i18n="shop.close">Back to the fight · B</button></div>
+    <div class="shop-foot">
+      <span id="shop-note" role="status"></span>
+      <span class="shop-tip" data-i18n="shop.touchHow"></span>
+      <button type="button" id="shop-close" data-i18n="shop.close">Back to the fight · B</button>
+    </div>
   </div>
 </div>
 
@@ -1240,6 +1261,7 @@ import { SITES, SUITS, blink, FittingRoom, loadScenes, loadSite, detailSurfaces,
 import { preparePreview } from './assets/cs/map-preview.js';
 import { Rescue, missionFor, lengthFrom, routeFloor } from './assets/cs/rescue.js';
 import { TouchPad } from './assets/cs/touch.js';
+import { ShopInspection } from './assets/cs/shop-inspection.js';
 import { GamepadInput, PAD_LABELS, PAD_LEGEND, PAD_TEXT } from './assets/cs/gamepad.js';
 import { SignalMatch } from './assets/cs/signal.js';
 import { SIGNAL, signalSeconds } from './assets/cs/signal-rules.js';
@@ -1281,7 +1303,7 @@ import { patrolStep, setPatrolPath, patrolSweep } from './assets/cs/patrol-route
 import { PATROL_ACCEL, PATROL_BRAKE, planEscape, escapeStep, reactToBlasts } from './assets/cs/patrol-escape.js';
 import { patrolPosts } from './assets/cs/customs.js';
 import { patrolCoverPoints, findPatrolCover, COVER_STOP, coverSeconds } from './assets/cs/patrol-cover.js';
-import { displayedHealth, recover, recoverActor } from './assets/cs/vitals.js';
+import { displayedHealth, displayedArmor, recover, recoverActor } from './assets/cs/vitals.js';
 import { SupportArm, clipMuzzle, flashGain, alignSight, makeReticle } from './assets/cs/weapon-pose.js';
 import { actionRanges, attachAction, BOLT_BEATS, cycleSounds, actionTravel, fieldAction, handleReach, handleView, poseAction, reloadClock, SLIDE_RATE } from './assets/cs/weapon-action.js';
 import { mountBoltArm, poseBoltArm } from './assets/cs/bolt-arm.js';
@@ -1340,7 +1362,7 @@ const CFG = {
   player: {
     radius: 0.36, standH: 1.8, crouchH: 1.15, eyeStand: 1.64, eyeCrouch: 1.0,
     walk: 6.2, sprint: 9.0, crouch: 3.2, jumpV: 8.4, step: 0.55, airStep: 0.34, snap: 0.42,
-    maxHp: 100, maxAp: 100, startCash: 1000, armorAbsorb: 0.7, regenRate: 14,
+    maxHp: 100, maxAp: 100, startCash: 1000, armorAbsorb: 0.7, blastAbsorb: 0.4, regenRate: 14,
   },
   fall: { safe: 3.5, perM: 17, hard: 2.1 },
   noise: { walk: 8, sprint: 17, jump: 6, land: 9, hardLand: 20, reload: 7, clink: 12, metal: 1.25 },
@@ -2659,24 +2681,31 @@ const I18N = {
     'shop.eyebrow': 'Supply cache · the fight is paused',
     'shop.title': 'Tactical Buy Menu', 'shop.balance': 'Balance',
     'shop.how': 'Hover to preview · <b>Click</b> or press <b>1–6</b> to buy · <b>{bindB}</b> / <b>Esc</b> to return',
-    'shop.touchHow': 'Tap an item to buy it', 'shop.touchClose': 'Back to the fight',
+    'shop.touchHow': 'Tap to buy · Hold to preview', 'shop.touchClose': 'Back to the fight',
+    'shop.inspect': 'Drag or use the left and right arrow keys to rotate. Click or press Home to reset.',
+    'shop.rotate': 'Drag or use ← →', 'shop.reset': 'Click to reset', 'shop.swipe': 'Swipe to rotate',
+    'shop.tapReset': 'Tap to reset', 'shop.padTurn': 'RS ↔ Rotate', 'shop.padReset': 'R3 Reset',
+    'shop.unavailable': '3D preview unavailable',
     'shop.pistol.name': 'P226 ammo', 'shop.pistol.desc': 'Refill the semi-automatic P226 with {mag} rounds in the magazine and {res} in reserve.',
     'shop.refill': '{name} ammo', 'shop.sniper.short': 'AX-50 sniper',
     'shop.close': 'Back to the fight · {bindB}',
     'shop.buy': 'Buy · {price}',
-    'shop.ar.name': '{rifle} + full ammo', 'shop.sniper.name': '{rifle} + full ammo',
-    'shop.armor.desc': 'Restores armor to 100 AP. Armor absorbs 70% of bullet damage before your health is touched. Health regenerates; armor does not.',
+    'shop.armor.desc': 'Refills your armor to {max} AP. It absorbs part of each hit until depleted. Pick up armor or return here to refill it.',
     'shop.m4.desc': 'Full-auto 5.56 mm carbine with a red-dot sight. Low recoil and a fast rate of fire. Refills to {mag} + {res} rounds.',
     'shop.ak.desc': 'Full-auto 7.62 mm rifle. Hits harder and kicks harder than the M4 — a headshot kills outright. Refills to {mag} + {res} rounds.',
     'shop.sniper.desc': 'Bolt-action .50 rifle. Use {aim} to zoom. A headshot always kills. Can punch through wood crates. Refills to {mag} + {res} rounds.',
-    'shop.frag.desc': 'Press {bindG} to throw. Bounces, then explodes after 3 seconds: area damage and knock-back. Hostiles who see or hear it land will run for it. Carry up to {max}.',
-    'shop.smoke.desc': 'Press {bindV} to throw. A thick cloud blocks enemy sight — hostiles that cannot see you hold their fire. Carry up to {max}.',
+    'shop.toss': 'Press {key} to throw.', 'shop.touchToss': 'Hold Swap, slide to {slot}, then tap Fire.',
+    'shop.frag.desc': '{toss} Solid cover reduces damage and knockback. Patrols can hear it land.',
+    'shop.smoke.desc': '{toss} Smoke spreads on landing and blocks sight. Use it to cross open ground.',
     'shop.st.ap': 'Armor {a} / {m}', 'shop.st.ammo': 'Ammo {a} + {b}', 'shop.st.notOwned': 'Not owned', 'shop.st.carried': 'Carrying {a} / {m}', 'shop.st.full': 'Full',
     'shop.need': 'Need {v} more',
     'shop.r.armorFull': 'Armor already full', 'shop.r.ammoFull': 'Ammo already full', 'shop.r.max': 'Carrying the maximum',
     'shop.bought': 'Purchased: {name}  −{price}',
     'stat.dmg': 'Damage', 'stat.rate': 'Fire rate', 'stat.acc': 'Accuracy', 'stat.mob': 'Mobility',
-    'stat.absorb': 'Bullet damage absorbed', 'stat.blast': 'Blast radius', 'stat.power': 'Blast damage', 'stat.cover': 'Smoke cover', 'stat.dur': 'Duration',
+    'stat.ap': 'Current armor', 'stat.refill': 'Armor gained', 'stat.absorb': 'Bullet damage absorbed',
+    'stat.blastArmor': 'Blast damage absorbed', 'stat.fuse': 'Fuse', 'stat.blast': 'Radius against enemies',
+    'stat.selfBlast': 'Self-damage radius', 'stat.cover': 'Max smoke radius', 'stat.dur': 'Duration',
+    'stat.grow': 'Time to spread', 'stat.stock': 'Carried',
     'pause.title': 'Paused', 'set.sens': 'Look sensitivity', 'set.zoom': 'Aim multiplier', 'set.vol': 'Volume', 'set.lang': 'Language',
     'set.vertical': 'Vertical look', 'set.standard': 'Normal', 'set.inverted': 'Inverted',
     'set.fov': 'Vertical FOV', 'set.resetFov': 'Reset field of view to {v}°',
@@ -3112,24 +3141,31 @@ const I18N = {
     'shop.eyebrow': '补给点 · 战斗已暂停',
     'shop.title': '战术购买菜单', 'shop.balance': '资金',
     'shop.how': '悬停预览 · <b>点击</b>或按 <b>1–6</b> 购买 · 按 <b>{bindB}</b> / <b>Esc</b> 返回战斗',
-    'shop.touchHow': '点按物品即可购买', 'shop.touchClose': '返回战斗',
+    'shop.touchHow': '轻点购买 · 长按预览', 'shop.touchClose': '返回战斗',
+    'shop.inspect': '拖动或按左右方向键旋转。点击或按 Home 复位。',
+    'shop.rotate': '拖动或按 ← → 旋转', 'shop.reset': '点击复位', 'shop.swipe': '横滑旋转',
+    'shop.tapReset': '轻点复位', 'shop.padTurn': '右摇杆 ↔ 旋转', 'shop.padReset': 'R3 复位',
+    'shop.unavailable': '暂时无法预览模型',
     'shop.pistol.name': 'P226 手枪弹药', 'shop.pistol.desc': '为 P226 半自动手枪补满弹药，弹匣 {mag} 发，备弹 {res} 发。',
     'shop.refill': '{name} 弹药', 'shop.sniper.short': 'AX-50 狙击枪',
     'shop.close': '返回战斗 · {bindB}',
     'shop.buy': '购买 · {price}',
-    'shop.ar.name': '{rifle} + 满弹药', 'shop.sniper.name': '{rifle} + 满弹药',
-    'shop.armor.desc': '护甲值恢复至 100。在扣减生命值之前，护甲会吸收 70% 的子弹伤害。生命会自动恢复，护甲不会。',
+    'shop.armor.desc': '把护甲补满至 {max} 点。护甲耗尽前会吸收部分伤害，可以拾取护甲箱或在商店补充。',
     'shop.m4.desc': '全自动 5.56 毫米卡宾枪，配红点瞄具。后坐力小、射速快。弹药补满至 {mag} + {res} 发。',
     'shop.ak.desc': '全自动 7.62 毫米步枪。威力和后坐力都比 M4 更大，爆头一枪毙命。弹药补满至 {mag} + {res} 发。',
     'shop.sniper.desc': '.50 口径栓动狙击枪。使用 {aim} 开镜，爆头必杀，可穿透木箱。弹药补满至 {mag} + {res} 发。',
-    'shop.frag.desc': '按 {bindG} 投掷。落地弹跳，3 秒后爆炸，造成范围伤害和击退。看到或听到手雷落地的敌人会跑开。最多携带 {max} 枚。',
-    'shop.smoke.desc': '按 {bindV} 投掷。浓烟会遮挡敌人视线，看不见你的敌人不会开火。最多携带 {max} 枚。',
+    'shop.toss': '按 {key} 投掷。', 'shop.touchToss': '长按「切换」滑到「{slot}」，松手后点「开火」。',
+    'shop.frag.desc': '{toss}坚固的掩体能减轻爆炸伤害和击退。巡逻员能听见手雷落地。',
+    'shop.smoke.desc': '{toss}烟幕落地后扩散，能挡住视线，适合掩护队伍穿过开阔地。',
     'shop.st.ap': '护甲 {a} / {m}', 'shop.st.ammo': '弹药 {a} + {b}', 'shop.st.notOwned': '未拥有', 'shop.st.carried': '已携带 {a} / {m}', 'shop.st.full': '已满',
     'shop.need': '还差 {v}',
     'shop.r.armorFull': '护甲已满', 'shop.r.ammoFull': '弹药已满', 'shop.r.max': '已达携带上限',
     'shop.bought': '已购买：{name}  −{price}',
     'stat.dmg': '伤害', 'stat.rate': '射速', 'stat.acc': '精准度', 'stat.mob': '机动性',
-    'stat.absorb': '子弹伤害吸收', 'stat.blast': '爆炸范围', 'stat.power': '爆炸伤害', 'stat.cover': '烟雾范围', 'stat.dur': '持续时间',
+    'stat.ap': '当前护甲', 'stat.refill': '本次补充', 'stat.absorb': '子弹伤害吸收',
+    'stat.blastArmor': '爆炸伤害吸收', 'stat.fuse': '引信时间', 'stat.blast': '敌人受击半径',
+    'stat.selfBlast': '自身受击半径', 'stat.cover': '最大烟幕半径', 'stat.dur': '持续时间',
+    'stat.grow': '扩散时间', 'stat.stock': '已携带',
     'pause.title': '已暂停', 'set.sens': '转向灵敏度', 'set.zoom': '开镜灵敏度倍率', 'set.vol': '音量', 'set.lang': '语言',
     'set.vertical': '上下转向', 'set.standard': '正常', 'set.inverted': '反转',
     'set.fov': '垂直视野', 'set.resetFov': '将视野恢复为 {v}°',
@@ -6323,6 +6359,7 @@ class Input {
     return false;
   }
   release(keepPad=false) {
+    this.game.ui.inspection.cancel();
     if (!keepPad) this.pad.release();
     this.touch.reset();
     this.keys.clear(); this.fire = false; this.ads = false; this.firePressed = false;
@@ -6395,6 +6432,14 @@ class Input {
       }
     }
     if (g.state === 'shop') {
+      const inspect = g.ui.inspection;
+      if (e.target === inspect.stage && code !== 'KeyB' && !e.ctrlKey && !e.altKey && !e.metaKey &&
+          ['ArrowLeft','ArrowRight','Home'].includes(raw)) {
+        e.preventDefault();
+        if (raw === 'Home') inspect.reset();
+        else inspect.turn((raw === 'ArrowLeft' ? -1 : 1) * Math.PI / 12);
+        return;
+      }
       if (e.repeat) return;
       if (code === 'KeyB' || code === 'Escape') { e.preventDefault(); g.closeShop(); }
       else if (code.startsWith('Digit')) {
@@ -6756,7 +6801,7 @@ class Player {
     const g = this.game, P = CFG.player;
     if (!this.alive || this.shield>0 || g.state !== 'playing' || amount <= 0) return;
     let dmg = amount, plated = false;
-    const k = type === 'bullet' ? P.armorAbsorb : type === 'explosion' ? 0.4 : 0;
+    const k = type === 'bullet' ? P.armorAbsorb : type === 'explosion' ? P.blastAbsorb : 0;
     if (this.armor > 0 && k > 0) { const absorbed = Math.min(this.armor, dmg * k); this.armor -= absorbed; dmg -= absorbed; plated = true; }
     const lost = Math.min(this.health, dmg);
     const opponent=shooter ? g.enemies.list.indexOf(shooter) : -1;
@@ -9200,6 +9245,7 @@ class Showcase {
         event.preventDefault(); this.ok = false;
         this.batch = null; this.canvas.style.visibility = 'hidden';
         for (const canvas of document.querySelectorAll('.shop-item .thumb')) canvas.style.visibility = 'hidden';
+        if (game.state === 'shop') { game.ui.inspection.cancel(); game.ui.inspection.sync(); }
         this.envTex?.userData.target.dispose();
         this.scene.environment = this.envTex = null;
       });
@@ -9229,7 +9275,7 @@ class Showcase {
   show(id, crop) {
     if (!this.ok || !SHOW_VIEW[id]) return;
     this.frameModel(id, crop);
-    if (this.current !== id) this.time = 0;
+    if (this.current !== id) this.resetTurn();
     this.current = id;
     this.redraw = true;
   }
@@ -9243,6 +9289,17 @@ class Showcase {
     if (!this.batch || toneMapping !== this.renderer.toneMapping || environment !== this.scene.environment) this.resetThumbs();
     this.redraw = true;
   }
+  get offset() {
+    if (this.manual != null) return this.manual;
+    return SHOW_VIEW[this.current].gun ? Math.sin(this.time * 0.75) * 0.8 : this.time * 0.9;
+  }
+  turn(delta) {
+    this.manual = (this.offset + delta) % (Math.PI * 2);
+    this.redraw = true;
+  }
+  resetTurn() {
+    this.manual = null; this.time = 0; this.redraw = true;
+  }
   render(angle) { if (!this.ok || this.renderer.getContext().isContextLost()) return; this.pivot.rotation.y = angle; this.renderer.render(this.scene, this.camera); }
   update(dt) {
     if (!this.ok || !this.current) return;
@@ -9250,12 +9307,12 @@ class Showcase {
       this.prepareNext();
       if (!this.batch?.ready) return;
     }
-    const still = this.game.reduceMotion.matches;
+    const still = this.game.reduceMotion.matches || this.manual != null;
     if (still && !this.redraw && this.time === 0) return;
     this.redraw = false;
     this.time = still ? 0 : this.time + dt;
     const v = SHOW_VIEW[this.current];
-    this.render(v.gun ? -Math.PI / 2 + Math.sin(this.time * 0.75) * 0.8 : v.a0 + this.time * 0.9);
+    this.render((v.gun ? -Math.PI / 2 : v.a0) + this.offset);
     if (this.canvas.style.visibility) this.canvas.style.visibility = '';
   }
   snapshot(id, target, restore = true) {
@@ -9364,7 +9421,8 @@ class UIManager {
       const id = b.dataset.item; this.shopItems[id] = b;
       this.shopKeys[b.querySelector('.key').textContent]=id;
       b.addEventListener('click', () => { this.selectShop(id, true); game.buy(id); });
-      b.addEventListener('mouseenter', () => this.selectShop(id)); b.addEventListener('focus', () => this.selectShop(id));
+      b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && !padHints) this.selectShop(id); });
+      b.addEventListener('focus', () => this.selectShop(id));
     });
     $('pv-buy').addEventListener('click', () => game.buy(this.shopSel));
     $('shop-close').addEventListener('click', () => game.closeShop());
@@ -9463,7 +9521,10 @@ class UIManager {
     }
     this.blasts = new BlastIndicators(this.el.nadeInds);
     this.incoming = new DamageCues(this.el.dirs);
-    this._v = new THREE.Vector3(); this.showcase = new Showcase(game); this.drawScope(); this.setLang(Lang.detect(), false);
+    this._v = new THREE.Vector3();
+    this.showcase = new Showcase(game);
+    this.inspection = new ShopInspection(this);
+    this.drawScope(); this.setLang(Lang.detect(), false);
   }
 
   text(key, el, v) { if (this.cache[key] === v) return; this.cache[key] = v; el.textContent = v; }
@@ -9478,6 +9539,7 @@ class UIManager {
     }
   }
   hide(name) {
+    if (name==='shop') { this.inspection.cancel(); this.showcase.resetTurn(); }
     this.el[name].classList.add('hidden');
     if (name==='pause' || name==='shop') this.el.hud.inert=false;
   }
@@ -10114,24 +10176,37 @@ class UIManager {
   shopInfo(id) {
     const g = this.game, P = g.player, W = g.weapons, E = CFG.eco;
     if (id === 'armor') {
-      return { name: tr('w.armor'), desc: tr('shop.armor.desc'), st: tr('shop.st.ap', { a: Math.round(P.armor), m: CFG.player.maxAp }),
-        full: P.armor >= CFG.player.maxAp, model: 'vest', stats: [['stat.absorb', 70, '70%']] };
+      const {maxAp, armorAbsorb, blastAbsorb} = CFG.player;
+      const armor = displayedArmor(P.armor,maxAp), gain = maxAp - armor;
+      return { name: tr('w.armor'), desc: tr('shop.armor.desc', {max:maxAp}), st: tr('shop.st.ap', {a:armor,m:maxAp}),
+        full: P.armor >= maxAp, model: 'vest', stats: [
+          ['stat.ap', 100*armor/maxAp, armor + ' AP'], ['stat.refill', 100*gain/maxAp, '+' + gain + ' AP'],
+          ['stat.absorb', 100*armorAbsorb, 100*armorAbsorb + '%'],
+          ['stat.blastArmor', 100*blastAbsorb, 100*blastAbsorb + '%'],
+        ] };
     }
     if (WEAPONS[id]?.kind==='gun') {
       const d = WEAPONS[id], inv = W.inv[id], mid = modelOf(id);
       const label=inv.owned ? tr('shop.refill',{name:d.short}) : id==='sniper' ? tr('shop.sniper.short') : d.short;
-      return { label,name: tr('shop.' + id + '.name', { rifle: weaponName(id) }), desc: tr('shop.' + mid + '.desc', {
+      return { label,name: id === 'pistol' ? tr('shop.pistol.name') : weaponName(id), desc: tr('shop.' + mid + '.desc', {
         mag:d.mag, res:d.reserveMax, aim:padHints?'LT':g.input.touch.enabled?tr('touch.aim'):tr('key.rmb'),
       }),
         st: inv.owned ? tr('shop.st.ammo', { a: inv.mag, b: inv.reserve }) : tr('shop.st.notOwned'), full: W.isFull(id), model: mid,
         stats: [['stat.dmg', d.stats[0], String(d.dmg)], ['stat.rate', d.stats[1], d.rpm + ' rpm'], ['stat.acc', d.stats[2], ''], ['stat.mob', d.stats[3], Math.round(d.mobility * 100) + '%']] };
     }
-    if (id === 'frag') {
-      return { name: tr('w.frag'), desc: tr('shop.frag.desc', { max: E.maxFrag }), st: tr('shop.st.carried', { a: W.frags, m: E.maxFrag }),
-        full: W.frags >= E.maxFrag, model: 'frag', stats: [['stat.blast', 82, '10 m'], ['stat.power', 92, '']] };
-    }
-    return { name: tr('w.smoke'), desc: tr('shop.smoke.desc', { max: E.maxSmoke }), st: tr('shop.st.carried', { a: W.smokes, m: E.maxSmoke }),
-      full: W.smokes >= E.maxSmoke, model: 'smoke', stats: [['stat.cover', 80, ''], ['stat.dur', 72, '18 s']] };
+    const frag = id === 'frag', count = frag ? W.frags : W.smokes, max = frag ? E.maxFrag : E.maxSmoke;
+    const toss = g.input.touch.enabled && !padHints ? tr('shop.touchToss',{slot:tr('slot.'+id)})
+      : tr('shop.toss',{key:keyLabel(frag ? 'KeyG' : 'KeyV')});
+    const stats = frag ? [
+      ['stat.fuse', null, BLAST.frag.fuse + ' s'], ['stat.blast', null, BLAST.frag.actorRadius + ' m'],
+      ['stat.selfBlast', null, BLAST.frag.radius + ' m'],
+    ] : [
+      ['stat.cover', null, SMOKE.radius + ' m'], ['stat.grow', null, SMOKE.grow + ' s'],
+      ['stat.dur', null, SMOKE.life + ' s'],
+    ];
+    stats.push(['stat.stock', 100*count/max, count + ' / ' + max]);
+    return { name:tr('w.'+id), desc:tr('shop.'+id+'.desc',{toss}), st:tr('shop.st.carried',{a:count,m:max}),
+      full:count>=max, model:id, stats };
   }
 
   refreshShop() {
@@ -10154,14 +10229,22 @@ class UIManager {
     this.$('pv-name').textContent = i.name; this.$('pv-desc').textContent = i.desc;
     const stats = this.$('pv-stats'); stats.textContent = '';
     for (const [key, pct, txt] of i.stats) {
-      const lbl = document.createElement('span'), trk = document.createElement('span'), bar = document.createElement('i'), num = document.createElement('span');
-      lbl.textContent = tr(key); trk.className = 'trk'; bar.style.transform = `scaleX(${(pct / 100).toFixed(2)})`;
-      trk.appendChild(bar); num.className = 'num'; num.textContent = txt;
-      stats.appendChild(lbl); stats.appendChild(trk); stats.appendChild(num);
+      const lbl = document.createElement('span'), trk = document.createElement('span'), num = document.createElement('span');
+      lbl.textContent = tr(key);
+      if (pct == null) trk.className = 'rule';
+      else {
+        trk.className = 'trk';
+        const bar = document.createElement('i');
+        bar.style.transform = `scaleX(${(pct / 100).toFixed(2)})`;
+        trk.appendChild(bar);
+      }
+      num.className = 'num'; num.textContent = txt;
+      stats.append(lbl, trk, num);
     }
     this.$('pv-status').textContent = i.full ? tr('shop.st.full') : poor ? tr('shop.need', { v: money(price - P.cash) }) : i.st;
     const buy = this.$('pv-buy'); buy.textContent = tr('shop.buy', { price: money(price) }); buy.classList.toggle('off', i.full || poor);
     this.showcase.show(i.model);
+    this.inspection.sync();
   }
 
   selectShop(id, quiet) {
@@ -10436,7 +10519,7 @@ class UIManager {
       E.timer.textContent = formatTime(seconds);
       E.timer.classList.toggle('late', g.rescueMode && seconds > g.rescue.par);
     }
-    const hp = displayedHealth(P.health), ap = Math.max(0, Math.round(P.armor)), hpK = hp / CFG.player.maxHp;
+    const hp = displayedHealth(P.health), ap = displayedArmor(P.armor,CFG.player.maxAp), hpK = hp / CFG.player.maxHp;
     this.text('hp', E.hpVal, String(hp)); this.text('ap', E.apVal, String(ap));
     this.style('hpf', E.hpFill, 'transform', `scaleX(${hpK.toFixed(3)})`);
     this.style('apf', E.apFill, 'transform', `scaleX(${(ap / CFG.player.maxAp).toFixed(3)})`);
@@ -11566,6 +11649,7 @@ class Game {
     this.ui.helpKey='';
     this.ui.compactRadar=w<1024 || h<650;
     if (this.input.touch.contacts.size) this.input.release();
+    this.ui.inspection.cancel();
     this.resetPerformance();
     this.renderer.setSize(w, h, false); this.camera.aspect = w / h; projectView(this.camera,this.player?.headroom.tight);
     this.vmCamera.aspect = w / h; this.vmCamera.fov = viewmodelFov(w / h); this.vmCamera.updateProjectionMatrix(); this.ui.drawScope(); this.dirty = true;

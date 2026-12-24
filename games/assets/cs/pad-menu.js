@@ -151,6 +151,10 @@ export class PadMenu {
       if(order) { this.focus(order); order.click(); }
       return;
     }
+    if(scene==='shop' && (hit&B.quick)) {
+      g.ui.inspection.reset();
+      return;
+    }
     if(scene==='result') {
       if(hit&B.use) { controls('#btn-review')[0]?.click(); return; }
       if(hit&B.reload) {
@@ -186,6 +190,12 @@ export class PadMenu {
       this.repeat=now+(direction===this.direction?115:355);
     }
     this.direction=direction;
+    if(scene==='shop' && Math.abs(state.look.x)>Math.max(.12,Math.abs(state.look.y))) {
+      const inspect=g.ui.inspection;
+      if(inspect.view.manual==null) inspect.reveal();
+      inspect.turn(state.look.x*dt*3.6);
+      return;
+    }
     // A resting stick that needs calibration must not scroll the controls
     // out of reach while the player is trying to correct it.
     if(Math.abs(state.look.y)>.12 && !this.current?.closest('#stick-settings')) {

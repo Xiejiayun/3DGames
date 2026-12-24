@@ -12,7 +12,7 @@ import { checkShotReview } from './check-cs-shot-review.mjs';
 import { checkCrossfire, checkHitTiming, checkRecoveryTimer, checkReloadCue, checkScopeGlint } from './check-cs-feedback.mjs';
 import { checkTouch } from './check-cs-touch.mjs';
 import { checkStreaming } from './check-cs-streaming.mjs';
-import { checkShopLoading } from './check-cs-shop.mjs';
+import { checkShopLoading, checkShopInspection } from './check-cs-shop.mjs';
 import { checkBoot } from './check-cs-boot.mjs';
 import { checkSignal, checkPlayerRoutes, checkSignalHazards, checkSignalCover, checkSignalLane } from './check-cs-signal.mjs';
 import { checkProgress } from './check-cs-progress.mjs';
@@ -136,6 +136,7 @@ try {
   report.contact = await checkContact(page);
   report.shopLoading = await checkShopLoading(page);
   report.idle = await checkIdleRendering(page);
+  report.inspection = await checkShopInspection(page);
   report.backup = await checkBackup(page);
   report.sidearmShop = await checkSidearmShop(page);
   report.fieldSupplies = await checkFieldSupplies(page);

@@ -64,7 +64,7 @@ import { FootstepCues } from '../games/assets/cs/footstep-cues.js';
 import { BLAST, actorBlast, blastWarnings, blastExposure, blastFlash, blastGlow } from '../games/assets/cs/blast-warnings.js';
 import { clearLights, lightBlast, lightMuzzle } from '../games/assets/cs/combat-lights.js';
 import { recentDamage } from '../games/assets/cs/damage-cues.js';
-import { displayedHealth, recover, recoverActor } from '../games/assets/cs/vitals.js';
+import { displayedHealth, displayedArmor, recover, recoverActor } from '../games/assets/cs/vitals.js';
 import { ReplayTape, reviewTargets, nearestShooter } from '../games/assets/cs/replay-tape.js';
 import { PatrolNotes, nearestObserver, observerSlot } from '../games/assets/cs/replay-patrol.js';
 import { recordShot, recordedShots, nearestShot, shotLabel, shotDetails, markShot } from '../games/assets/cs/replay-shots.js';
@@ -6793,6 +6793,20 @@ test('recovery starts partway through a frame without rounding a partial step up
   assert.equal(displayedHealth(64+1e-12),64);
   assert.equal(recover(0,100,6,.02,4,14),0);
   assert.equal(recover(99.99,100,6,.02,4,14),100);
+});
+
+test('fractional armor stays visibly refillable until the vest is full',()=>{
+  for(const max of [75,100]) {
+    assert.equal(displayedArmor(0,max),0);
+    assert.equal(displayedArmor(max,max),max);
+    assert.equal(displayedArmor(.01,max),1);
+    assert.equal(displayedArmor(12.8,max),13);
+    assert.equal(displayedArmor(max-.01,max),max-1);
+    for(let i=1;i<max*10;i++) {
+      const value=displayedArmor(i/10,max);
+      assert.ok(value>0 && value<max && Number.isInteger(value));
+    }
+  }
 });
 
 test('guard and signal health bars use their respective recovery delays',()=>{

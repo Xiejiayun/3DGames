@@ -6,6 +6,14 @@ export function recover(health,maximum,sinceHit,dt,delay,rate) {
   return value>=maximum-1e-7 ? maximum : value;
 }
 
+// Fractions must not make a usable vest look empty, or make an
+// available refill appear to cost money for zero armor.
+export function displayedArmor(points,maximum) {
+  if(points<=0) return 0;
+  if(points>=maximum) return maximum;
+  return Math.max(1,Math.min(maximum-1,Math.round(points)));
+}
+
 export function displayedHealth(health) {
   // Floating-point addition can put the total just above an integer.
   return health>0 ? Math.max(1,Math.ceil(health-1e-7)) : 0;

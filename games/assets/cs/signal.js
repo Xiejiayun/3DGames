@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { lengthFrom, route } from './rescue.js';
 import { advanceTimer, atBeacon, occupiesBeacon, signalSeconds, SIGNAL, SIGNAL_ROUTES, SignalRound } from './signal-rules.js';
-import { SignalField, TINT, letter, plotSignal, signalClock, signalControl } from './signal-field.js';
+import { SignalField, TINT, letter, plotSignal, signalClock, signalControl, showSignalPoints } from './signal-field.js';
 import { Squad, signalSpawn } from './squad.js';
 import { SignalBoard } from './signal-board.js';
 import { displayedHealth } from './vitals.js';
@@ -323,8 +323,7 @@ export class SignalMatch {
     const length=lengthFrom(pos,this.path);
     ui.style('signalColor',ui.$('objective'),'--signal-color',TINT[r.owner]);
     ui.style('signalGuide',ui.$('objective'),'--signal-guide',this.ahead?TINT.planned:TINT[r.owner]);
-    ui.text('sHome',ui.$('signal-home'),String(r.home).padStart(2,'0'));
-    ui.text('sAway',ui.$('signal-away'),String(r.away).padStart(2,'0'));
+    showSignalPoints(ui,r,'signal');
     ui.text('sTimer',ui.$('signal-time'),signalClock(r,tr));
     ui.cls('sWarn',ui.$('signal-time'),'urgent',r.left<=6 || r.overtime);
     ui.text('task',ui.$('obj-task'),signalControl(r,tr));

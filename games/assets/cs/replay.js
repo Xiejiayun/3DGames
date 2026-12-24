@@ -5,7 +5,7 @@ import { showHit } from './reticle.js';
 import { ThrowTrack, flightSeconds } from './replay-flight.js';
 import { DamageCues } from './damage-cues.js';
 import { BlastIndicators } from './blast-warnings.js';
-import { TINT, signalClock, signalControl } from './signal-field.js';
+import { TINT, pointProgress, showSignalPoints, signalClock, signalControl } from './signal-field.js';
 import { allyVitals, bookmark } from './replay-team.js';
 import { nearestObserver, observerSlot } from './replay-patrol.js';
 import { groupEvents, nextEvent, hitDetails, bindMarkerTaps, closestMarker } from './replay-moments.js';
@@ -582,13 +582,13 @@ export class RoundReplay {
   showScore(score) {
     const {ui,translate:tr}=this.game;
     const time=signalClock(score,tr),control=signalControl(score,tr,true);
-    ui.text('reviewHome',$('replay-home'),String(score.home).padStart(2,'0'));
-    ui.text('reviewAway',$('replay-away'),String(score.away).padStart(2,'0'));
+    showSignalPoints(ui,score,'replay');
     ui.text('reviewClock',$('replay-clock'),time);
     ui.text('reviewOwner',$('replay-owner'),control);
     ui.style('reviewTint',this.score,'--control',TINT[score.owner]);
     ui.cls('reviewUrgent',this.score,'urgent',score.seconds<=6 || score.overtime);
-    const label=tr('signal.us')+' '+score.home+', '+tr('signal.them')+' '+score.away+', '+time+', '+control;
+    const label=tr('signal.us')+' '+score.home+', '+tr('signal.them')+' '+score.away+', '+time+', '+control+
+      (score.overtime?'':', '+tr('signal.nextPoint')+' '+pointProgress(score,tr));
     if(this.score.getAttribute('aria-label')!==label) this.score.setAttribute('aria-label',label);
     return label;
   }

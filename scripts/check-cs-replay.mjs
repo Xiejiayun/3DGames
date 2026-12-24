@@ -834,6 +834,16 @@ export async function checkSignalReplay(page) {
       g.setMode('signal');g.beginLevel(1,'new');g.state='playing';
       g.ui.hide('start');g.ui.show('hud');
       const round=m.round,enemy=g.enemies.list[0],live={};
+      const progress={}, read=(prefix,mesh)=>[
+        $(prefix+'-home').style.getPropertyValue('--earned'),
+        $(prefix+'-away').style.getPropertyValue('--earned'),
+        $(prefix+'-score').classList.contains('overtime'),
+        // Length changes along the local Z axis of each perimeter mark.
+        Math.round(Array.from({length:mesh.count},(_,i)=>{
+          const a=mesh.instanceMatrix.array,j=i*16+8;
+          return Math.hypot(a[j],a[j+2]);
+        }).reduce((a,b)=>a+b,0)/mesh.count*100),
+      ];
       const look={},shield=m.field.shields[m.squad.actors.indexOf(enemy)];
       // A shoulder view can look at the back of the light. It may hide
       // the glare, but should retain its intensity when seeking back.
@@ -842,8 +852,8 @@ export async function checkSignalReplay(page) {
       // two seconds. Save an exchange spanning the A-to-B changeover.
       t.record(g);
       for(let n=1;n<=2480;n++) {
-        const leg=round.leg,home=n<=200 || (n>2400 && n<=2440);
-        const away=(n>800 && n<=1000) || n>=2440;
+        const leg=round.leg,home=n<=210 || (n>2400 && n<=2440);
+        const away=(n>800 && n<=1015) || n>=2440;
         round.advance(.05,home,away,home);
         g.time=n/20;
         if(leg!==round.leg) m.field.place(m.point,round.leg);
@@ -853,13 +863,17 @@ export async function checkSignalReplay(page) {
         if(n===782 || n===831) t.event(g.time,'kill',{name:'TEST',value:80});
         if(n===2420 || n===2440) t.event(g.time,'hurt',{name:enemy.name,value:16,hp:75,weapon:'AX-50',shooter:0,opponent:enemy.idx});
         t.record(g);
-        if([799,800,820,2399,2400,2439,2440,2479,2480].includes(n)) {
+        if([799,800,810,820,2399,2400,2439,2440,2479,2480].includes(n)) {
           m.showHud(g.ui);
           look[n]=fades([m.field.ticks,shield,enemy.glare]);
+          progress[n]=read('signal',m.field.ticks);
           live[n]=[$('signal-home').textContent,$('signal-time').textContent,$('signal-away').textContent,
             round.owner==='neutral'?tr('review.neutral'):$('obj-task').textContent];
         }
       }
+      check(progress[799].join()==='50%,0%,false,100','fraction before rotation');
+      check(progress[810].join()==='50%,50%,false,'+(g.reduceMotion.matches?100:65),'both teams hold half a point');
+      check(progress[2399].join()==='50%,70%,false,100' && progress[2400][2],'stale regulation score');
       const final=JSON.stringify(round);
       g.sound.beacon('away');
       g.finish();r.open();r.play(false);
@@ -872,6 +886,8 @@ export async function checkSignalReplay(page) {
         r.update(performance.now(),'low');
         const actual=['replay-home','replay-clock','replay-away','replay-owner'].map(id=>$(id).textContent);
         check(!$('replay-score').hidden && JSON.stringify(actual)===JSON.stringify(live[n]),n+' '+actual);
+        check(read('replay',copies[0]).join()===progress[n].join(),'progress on replay '+n);
+        check(read('signal',m.field.ticks).join()===progress[2480].join(),'mutated final score or ring');
         const leg=n<800?0:n<1000?1:2;
         check(sign.position.distanceTo(m.beacons[leg])<.001,'ring on wrong beacon');
         check(JSON.stringify(fades(copies))===JSON.stringify(look[n]),'wrong ring, shield or light at '+n);
@@ -902,7 +918,7 @@ export async function checkSignalReplay(page) {
       marker(2480,'signal.loss');
       check(r.next.disabled,'event after the finish');
       marker(2440,'review.homeReset',-1);
-      for(const i of [2399,2400,2439,2440,2479,2480,799,800,820,799,2479]) seek(i);
+      for(const i of [2399,2400,2439,2440,2479,2480,799,800,810,820,799,2479]) seek(i);
       r.toggleRival();seek(2479);
       check(r.rival && $('replay-site').textContent.includes('AX-50'),'attacker caption');
       r.view(true);seek(2440);

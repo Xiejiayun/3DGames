@@ -46,6 +46,9 @@ export function signalSeconds(left) {
   return Math.max(0,Math.ceil(left-EPS));
 }
 
+// A partial second carries through a change of owner or beacon. Use the
+// scoring tolerance before taking tenths so a new point starts at zero.
+const partial = seconds => Math.floor((seconds+EPS)*10)%10;
 // Counts whole seconds of exclusive control, independent of team size.
 // Each team keeps its partial second through neutral and contested periods.
 export class SignalRound {
@@ -65,6 +68,8 @@ export class SignalRound {
   }
   get home() { return Math.floor(this.held.home+EPS); }
   get away() { return Math.floor(this.held.away+EPS); }
+  get homeTenths() { return this.overtime ? 0 : partial(this.held.home); }
+  get awayTenths() { return this.overtime ? 0 : partial(this.held.away); }
   get rewards() { return Math.floor((this.personal+EPS)/SIGNAL.rewardEvery); }
   get rewardIn() { return Math.ceil((this.rewards+1)*SIGNAL.rewardEvery-this.personal-EPS); }
   get seconds() { return signalSeconds(this.left); }
@@ -73,6 +78,7 @@ export class SignalRound {
 
   snapshot(out={}) {
     out.home=this.home;out.away=this.away;
+    out.homeTenths=this.homeTenths;out.awayTenths=this.awayTenths;
     out.leg=this.leg;out.seconds=this.seconds;
     out.overtime=this.overtime;out.tenths=this.tenths;
     out.owner=this.owner;

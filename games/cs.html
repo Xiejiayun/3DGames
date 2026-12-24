@@ -1290,6 +1290,7 @@ import { ShopInspection } from './assets/cs/shop-inspection.js';
 import { GamepadInput, PAD_LABELS, PAD_LEGEND, PAD_TEXT } from './assets/cs/gamepad.js';
 import { SignalMatch } from './assets/cs/signal.js';
 import { SIGNAL, signalSeconds } from './assets/cs/signal-rules.js';
+import { pointProgress } from './assets/cs/signal-field.js';
 import { ShootingRange } from './assets/cs/range.js';
 import { rangeSpawn } from './assets/cs/range-rules.js';
 import { CampaignProgress, stageFits } from './assets/cs/progress.js';
@@ -2408,6 +2409,8 @@ const I18N = {
     'signal.pc': '{bindE} alternates between regroup and attack. Respawn in 3s.',
     'signal.touch': 'Tap the order under the radar to regroup or attack. Respawn in 3s.',
     'signal.rules': 'The beacon moves every {interval}s. Both teams inside pause scoring. Stand at the same height as the ring. Every {rewardEvery}s of personal control pays ${rewardCash}.',
+    'signal.nextPoint': 'Next point', 'signal.progress': 'Us {home}s · Rivals {away}s',
+    'signal.carry': 'Each bar under the score tracks one second of control. Both teams keep their progress between holds and when the beacon moves.',
     'signal.tie': 'Tied at the end? Hold for two uninterrupted seconds in overtime. After 15s it’s a draw.',
     'signal.best': 'Wins {wins} · Best hold {seconds}s',
     'signal.hotkeys': '<b>{bindE}</b> Squad order · <b>Tab</b> Map · <b>{bindB}</b> Shop · <b>{bindG}</b> Frag · <b>{bindV}</b> Smoke',
@@ -2878,6 +2881,8 @@ const I18N = {
     'signal.pc': '按 {bindE} 切换集结与抢点，倒下后 3 秒返场。',
     'signal.touch': '点击雷达下方的指令切换集结与抢点，倒下后 3 秒返场。',
     'signal.rules': '每 {interval} 秒切换信标。双方同时在圈内就暂停计分，必须站在光圈所在楼层。亲自守点每满 {rewardEvery} 秒获得 ${rewardCash}。',
+    'signal.nextPoint': '下一分', 'signal.progress': '我方 {home} 秒 · 对方 {away} 秒',
+    'signal.carry': '比分下的短线显示已累计的独占时间，满一秒得一分。争夺、离圈和换点时进度保留。',
     'signal.tie': '平分时进入加时。连续独占 2 秒获胜，15 秒内未决出胜负则平局。',
     'signal.best': '累计获胜 {wins} 场 · 最长守点 {seconds} 秒',
     'signal.hotkeys': '<b>{bindE}</b> 小队指令 · <b>Tab</b> 地图 · <b>{bindB}</b> 补给 · <b>{bindG}</b> 手雷 · <b>{bindV}</b> 烟雾',
@@ -10270,6 +10275,7 @@ class UIManager {
       this.$('help-mission').innerHTML =
         row(label,tr('mode.signal')+' · '+tr('signal.result',round),true) +
         '<ol class="itinerary">'+stops+'</ol>' +
+        (round.overtime ? '' : row(tr('signal.nextPoint'),pointProgress(round,tr)+'<br>'+tr('signal.carry'))) +
         row(tr('help.objective'),tr('signal.brief')+' '+tr('signal.rules',SIGNAL)) +
         (match.next ? row(tr('signal.assign',{tag:'ABC'[round.leg+1]}),tr('signal.eta')+' '+tr('signal.plan')) +
           row(tr('signal.route',{tag:'ABC'[round.leg+1]}),tr('signal.run')) : '') +

@@ -259,7 +259,7 @@
   #replay-site{display:block;font-size:11px;line-height:1.35}
   #replay .replay-head button{font-size:12px;padding-inline:7px}
 }
-@media(max-width:359px) and (min-height:381px){
+@media(max-width:389px) and (min-height:381px){
   .replay-head:has(#replay-score:not([hidden])){flex-wrap:wrap}
   .replay-head>div:has(#replay-score:not([hidden])){
     flex:1 0 100%;display:flex;align-items:center;gap:10px

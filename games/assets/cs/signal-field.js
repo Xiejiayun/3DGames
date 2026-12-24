@@ -16,6 +16,18 @@ export function signalClock(round,tr) {
   return (round.overtime?tr('signal.extra'):letter(round.leg))+' · '+round.seconds+'s';
 }
 
+export function pointProgress(round,tr) {
+  return tr('signal.progress',{home:(round.homeTenths/10).toFixed(1),away:(round.awayTenths/10).toFixed(1)});
+}
+
+export function showSignalPoints(ui,round,prefix) {
+  const home=ui.$(prefix+'-home'), away=ui.$(prefix+'-away');
+  ui.text(prefix+'Home',home,String(round.home).padStart(2,'0'));
+  ui.text(prefix+'Away',away,String(round.away).padStart(2,'0'));
+  ui.style(prefix+'HomeBank',home,'--earned',round.homeTenths*10+'%');
+  ui.style(prefix+'AwayBank',away,'--earned',round.awayTenths*10+'%');
+  ui.cls(prefix+'Extra',ui.$(prefix+'-score'),'overtime',round.overtime);
+}
 export function signalControl(round,tr,replay=false) {
   if(round.overtime && (round.owner==='home'||round.owner==='away')) {
     const side=tr(round.owner==='home'?'signal.us':'signal.them');
@@ -39,6 +51,28 @@ function label(tf,text,tint) {
   return sprite;
 }
 
+// Repeat the active side's gauge in four arcs so it can be read from
+// any approach. Grow each mark inward from its fixed outer end.
+const tickLength=.23, tickMatrix=new T.Matrix4(), tickSize=new T.Vector3(1,1,1);
+export function beaconTicks(mesh,round,still) {
+  if(still) mesh.rotation.y=0;
+  const scoring=round.owner==='home' || round.owner==='away';
+  const tenths=round.overtime ? round.tenths/SIGNAL.decider :
+    round.owner==='home' ? round.homeTenths : round.awayTenths;
+  const arc=mesh.count/4;
+  const filled=still || !scoring || round.home===SIGNAL.limit || round.away===SIGNAL.limit
+    ? arc : arc*tenths/10;
+  if(mesh.userData.filled===filled) return;
+  mesh.userData.filled=filled;
+  for(let i=0;i<mesh.count;i++) {
+    const a=i*2*Math.PI/mesh.count;
+    tickSize.z=.3+.7*T.MathUtils.clamp(filled-(i%arc),0,1);
+    const r=SIGNAL.radius-.31+tickLength*(1-tickSize.z)/2;
+    tickMatrix.makeRotationY(a).scale(tickSize).setPosition(Math.sin(a)*r,.072,Math.cos(a)*r);
+    mesh.setMatrixAt(i,tickMatrix);
+  }
+  mesh.instanceMatrix.needsUpdate=true;
+}
 // Low beacons around the perimeter leave the firing lane through the center
 // clear. The floor, rotating ticks and hollow light column are non-solid.
 export class SignalField {
@@ -52,20 +86,18 @@ export class SignalField {
     const r=SIGNAL.radius;
     const ring=new T.Mesh(new T.RingGeometry(r-.10,r,72).rotateX(-Math.PI/2),glow);
     ring.position.y=.064;
-    const ticks=this.ticks=new T.InstancedMesh(new T.BoxGeometry(.055,.046,.23),glow,48);
+    const ticks=this.ticks=new T.InstancedMesh(new T.BoxGeometry(.055,.046,tickLength),glow,48);
     const caps=new T.InstancedMesh(new T.BoxGeometry(.18,.08,.18),glow,8);
     const bases=new T.InstancedMesh(new T.CylinderGeometry(.13,.22,.29,8),
       new T.MeshStandardMaterial({color:0x223749,metalness:.53,roughness:.45}),8);
     const matrix=new T.Matrix4();
-    for (let i=0;i<48;i++) {
-      const a=i*Math.PI/24, x=Math.sin(a), z=Math.cos(a);
+    for (let i=0;i<8;i++) {
+      const a=i*Math.PI/4, x=Math.sin(a)*r, z=Math.cos(a)*r;
       matrix.makeRotationY(a);
-      if (i%6===0) {
-        bases.setMatrixAt(i/6,matrix.setPosition(x*r,.145,z*r));
-        caps.setMatrixAt(i/6,matrix.setPosition(x*r,.31,z*r));
-      }
-      ticks.setMatrixAt(i,matrix.setPosition(x*(r-.31),.072,z*(r-.31)));
+      bases.setMatrixAt(i,matrix.setPosition(x,.145,z));
+      caps.setMatrixAt(i,matrix.setPosition(x,.31,z));
     }
+    beaconTicks(ticks,g.signal.round,true);
     const canvas=g.tex.canvas(8,128), c=canvas.getContext('2d');
     const gradient=c.createLinearGradient(0,0,0,128);
     gradient.addColorStop(0,'#ffffff00'); gradient.addColorStop(.82,'#ffffff16'); gradient.addColorStop(1,'#ffffff91');
@@ -116,6 +148,7 @@ export class SignalField {
     this.tag.material.color.set(color);
     const time=g.reduceMotion.matches ? 0 : g.time;
     this.ticks.rotation.y=time*.25;
+    beaconTicks(this.ticks,round,g.reduceMotion.matches);
     this.glow.opacity=round.owner==='contested'?.7+.26*Math.sin(time*7):.91;
     const d=point.distanceTo(player.body.pos);
     this.tag.position.y=2.9+.085*Math.sin(time*2);

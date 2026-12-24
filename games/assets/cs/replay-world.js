@@ -13,7 +13,7 @@ import { grenadeBlink } from './grenade-flight.js';
 import { clearLights, lightMuzzle, MUZZLE_TIME, PLAYER_FLASH_TIME, playerFlash, transmission } from './combat-lights.js';
 import { CaseReplay } from './cases.js';
 import { PatrolBeam, patrolLamp, lampView } from './patrol-beam.js';
-import { allyScale, sizeBeacon } from './signal-field.js';
+import { allyScale, beaconTicks, sizeBeacon } from './signal-field.js';
 
 const axis=new T.Vector3(0,0,1), delta=new T.Vector3();
 const segment={};
@@ -134,6 +134,7 @@ export class ReplayWorld {
     }
     if(field) {
       this.letters=field.letters.map(copy);
+      this.beaconTicks=copy(field.ticks);
       this.squad=game.signal.squad.actors.map((actor,i)=>({
         body:copy(actor.group),shield:copy(field.shields[i]),
         badge:actor.team==='home' ? copy(field.allies[actor.slot-1]) : null,
@@ -473,6 +474,7 @@ export class ReplayWorld {
     for(const color of this.colors) color.setHex(a.color);
     for(let i=0;i<this.fades.length;i++) this.fades[i].opacity=a.fades[i];
     if(this.following && this.squad) this.squadMarkers(foe);
+    if(this.beaconTicks) beaconTicks(this.beaconTicks,a.score,g.reduceMotion.matches);
     if(this.glow && g.reduceMotion.matches && a.score.owner==='contested') this.glow.opacity=.7;
     if(a.drums!==this.drums) {
       g.map.paintDrums(this.drums=a.drums);

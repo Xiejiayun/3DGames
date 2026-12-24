@@ -1161,6 +1161,12 @@ html:lang(zh-CN) .modes{grid-template-columns:repeat(4,minmax(0,1fr))}
 .signaling #signal-score{display:grid;grid-template-columns:auto auto 1fr auto auto;align-items:center;
   gap:7px;font-size:11px;font-weight:700;color:#7de6ff;text-transform:uppercase}
 #signal-score b{font:700 20px/1.05 var(--mono);font-variant-numeric:tabular-nums}
+#signal-score b,#replay-score b{position:relative}
+:is(#signal-score,#replay-score):not(.overtime) b::after{
+  content:"";position:absolute;left:0;right:0;bottom:-2px;height:2px;
+  background:linear-gradient(to right,currentColor var(--earned,0%),var(--score-track,#fff3) var(--earned,0%))
+}
+#replay-score:not(.overtime) b::after{left:2px;right:2px;bottom:0;--score-track:#06142226}
 #signal-score #signal-away,#signal-score span:last-child{color:#ff9180}
 #signal-time{font:700 14px var(--mono);text-align:center;color:#fff}
 #signal-time.urgent{color:#ffcb6a}

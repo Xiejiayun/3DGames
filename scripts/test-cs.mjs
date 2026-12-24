@@ -6153,6 +6153,44 @@ test('the signal rotates at the exact boundary and stops scoring at victory', ()
   assert.equal(timed.elapsed,120);
 });
 
+test('signal progress keeps each partial second through contention and rotation, never into overtime',()=>{
+  const r=new SignalRound();
+  const read=s=>[s.home,s.homeTenths,s.away,s.awayTenths];
+  r.advance(.65,true,false,true);
+  r.advance(.39,false,true,false);
+  const held=r.snapshot();
+  assert.deepEqual(read(held),[0,6,0,3]);
+  r.advance(.5,true,true,true);
+  r.advance(r.left,false,false,false);
+  assert.equal(r.leg,1);
+  assert.deepEqual(read(r),read(held));
+  r.advance(.35,true,false,false);
+  r.advance(.61,false,true,false);
+  assert.deepEqual(read(r),[1,0,1,0]);
+  assert.deepEqual(read(held),[0,6,0,3]);
+  r.advance(.99,true,false,false);
+  r.advance(.14,false,true,false);
+  r.advance(r.left,false,false,false);
+  assert.deepEqual(read(r),[1,9,1,1]);
+  r.advance(r.left,false,false,false);
+  assert.ok(r.overtime);
+  r.advance(1.6,false,true,false);
+  r.snapshot(held);
+  assert.deepEqual(read(held),[1,0,1,0]);
+  assert.equal(held.tenths,16);
+});
+
+test('signal progress and points share a boundary at fractional display rates',()=>{
+  for(const hz of [20,25,30,60,75,90,120,144,240]) {
+    const r=new SignalRound();
+    for(let i=1;i<=30*hz;i++) {
+      r.advance(1/hz,true,false,false);
+      const {home,homeTenths,awayTenths}=r.snapshot();
+      assert.equal(home*10+homeTenths,Math.floor(10*i/hz));
+      assert.equal(awayTenths,0);
+    }
+  }
+});
 test('signal snapshots keep the recorded leg, whole countdown and completed tenths',()=>{
   const round=new SignalRound();
   round.advance(39.00000000001,false,false,false);

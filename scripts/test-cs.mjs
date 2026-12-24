@@ -3861,6 +3861,42 @@ test('a delayed rifle case comes from the new bolt position, never a fallen or b
   assert.equal(field.mesh.count,0);
 });
 
+test('incoming fire preserves water contact before reusing a field case slot, even in a partial tick',()=>{
+  for(const dt of [.0075,1/120,1/60,1/25]) {
+    const {field,map,sound,actor,frame,seek}=fieldRange();
+    Object.assign(map,{key:'pier',bounds:{maxZ:42},water:{position:{y:-2.6}}});
+    const gun=actor.rig.gun;
+    const waves=[],cues=[];
+    field.onWater=(p,v,length,lag)=>waves.push({time:dt-lag,pos:p.clone()});
+    sound.splash=(p,heavy,lag)=>cues.push({time:dt-lag,pos:p.clone()});
+    for(let j=0;j<32;j++) {
+      gun.position.set(j,j ? 1.5 : -2.59,44);
+      actor.body.vel.y=j ? 0 : -5;
+      field.shot(actor,0);
+      field.update(0,map,sound,false,0);
+    }
+    const a=frame(0),old=field.pool[0],path=old.track;
+    const vy=old.velocity.y,h=old.pos.y+2.6;
+    const at=(vy+Math.sqrt(vy*vy+2*9.81*h))/9.81;
+    assert.ok(at>0 && at<dt);
+    gun.position.x=35;
+    field.shot(actor,dt);
+    field.update(dt,map,sound,false,dt);
+    const b=frame(dt);
+    assert.equal(field.mesh.count,32);
+    assert.equal(waves.length,1);
+    assert.deepEqual(cues,waves);
+    assert.ok(Math.abs(waves[0].time-at)<1e-9);
+    assert.ok(Math.abs(path.end/120-at)<1e-9);
+    assert.equal(path.until,dt);
+    for(const [time,count] of [[at-.00001,32],[at,31],[dt,32],[at,31],[at-.00001,32]]) {
+      const mesh=seek(a,b,time);
+      assert.equal(mesh.count,count);
+      if(time<at) assert.ok(new Vector3().fromArray(mesh.instanceMatrix.array,12).distanceTo(waves[0].pos)<.00005);
+    }
+  }
+});
+
 test('a volley replaces only the corresponding field cases at each exact launch between poses',()=>{
   for(const hz of [25,60,90,144,240]) {
     const {field,map,sound,actor,frame,seek}=fieldRange();
@@ -3962,6 +3998,61 @@ test('brass settles across a slope, loses support when a drum collapses, and exp
   cases.update(5.1,map,sound,false);
   assert.equal(cases.mesh.count,0);
   assert.equal(cases.mesh.visible,false);
+});
+
+test('falling brass ends on the waterline and shares one impact with both replay cameras',()=>{
+  for(const fps of [20,25,30,60,90,144,240]) {
+    const {world,cases,map,sound,emit}=caseRange();
+    world.addBox(-5,-6,32,5,0,43,{mat:'concrete'});
+    Object.assign(map,{key:'pier',bounds:{maxZ:42},water:{position:{y:-2.6}}});
+    const c=emit(0,1.15,41.8);
+    c.velocity.set(.34,.7,3);
+    const arrival=(.7+Math.sqrt(.7**2+2*9.81*(1.15+2.6)))/9.81;
+    const target=new Vector3(.34*arrival,-2.6,41.8+3*arrival);
+    const waves=[],audio=[],frames=[];
+    let time;
+    cases.onWater=(pos,v,length,lag)=>waves.push({time:time-lag,pos:pos.clone(),speed:v.y,length});
+    sound.splash=(pos,heavy,lag,length)=>audio.push({time:time-lag,pos:pos.clone(),heavy,length});
+    const port=new Vector3(.12,1.2,41.9);
+    for(let i=0;i<=fps*2;i++) {
+      time=i/fps;
+      cases.update(i?1/fps:0,map,sound,false);
+      if(cases.mesh.count) assert.ok(c.pos.y>-2.6);
+      const frame={drums:0};
+      cases.capture(frame,i?null:port);
+      frames.push(frame);
+    }
+    assert.equal(waves.length,1);
+    assert.equal(audio.length,1);
+    assert.ok(Math.abs(waves[0].time-arrival)<1e-8);
+    assert.ok(waves[0].pos.distanceTo(target)<1e-8);
+    assert.ok(Math.abs(waves[0].speed-(.7-9.81*arrival))<1e-8);
+    assert.deepEqual(audio[0],{time:waves[0].time,pos:waves[0].pos,heavy:false,length:.041});
+    assert.ok(Math.abs(frames[0].brass[0].end/120-arrival)<1e-8);
+    const copy=new CaseReplay(new Scene(),cases.mesh);
+    for(const view of [null,world]) for(const delta of [-.000001,0,.012,0,-.000001]) {
+      const clock=(arrival+delta)*fps,i=Math.floor(clock);
+      copy.seek({a:frames[i],b:frames[i+1],t:clock-i},false,view);
+      assert.equal(copy.mesh.count,delta<0?1:0);
+      if(delta<0) {
+        const p=new Vector3().fromArray(copy.mesh.instanceMatrix.array,12);
+        assert.ok(p.distanceTo(target)<.002 && p.y>=-2.600001);
+      }
+    }
+  }
+});
+
+test('the extra metre of quay and inland maps never emit a brass ripple',()=>{
+  for(const [site,z,solid] of [['pier',42.7,true],['pier',42.9,false],['souk',44,false],['summit',44,false]]) {
+    const {world,cases,map,sound,emit}=caseRange();
+    if(solid) world.addBox(-5,-6,32,5,0,43,{mat:'concrete'});
+    Object.assign(map,{key:site,bounds:{maxZ:42},water:{position:{y:-2.6}}});
+    const c=emit(0,1,z);
+    c.velocity.set(0,0,0);
+    cases.onWater=sound.splash=()=>assert.fail('dry case');
+    cases.update(2,map,sound,false);
+    if(solid) assert.ok(c.rest);
+  }
 });
 
 test('shoulder-view brass leaves the world weapon only if it can reach the original contact',()=>{
@@ -5149,7 +5240,7 @@ test('water rings and drops are bounded, stay on the water and seek exactly acro
   }
   const history=tape.surfaces.splashes;
   assert.equal(history.length,32);
-  assert.equal(fx.history.length,fx.capacity);
+  assert.equal(fx.history.length,20);
   const geometry=layer=>{
     assert.ok(layer.n<=layer.pos.count && layer.k<=layer.indices.count);
     const index=layer.indices.array.slice(0,layer.k);
@@ -5185,6 +5276,34 @@ test('water rings and drops are bounded, stay on the water and seek exactly acro
   assert.ok(fx.mesh.visible);
   fx.reset();assert.ok(!fx.mesh.visible && !fx.history.length);
   const scene=copy.scene;copy.dispose();assert.equal(scene.children.length,0);
+});
+
+test('small water rings stay ordered and cannot evict bullet or grenade splashes',()=>{
+  const motion={matches:false},fx=new WaterImpacts(new Scene(),motion),copy=fx.copyTo(new Scene());
+  const all=[];
+  fx.onMark=(poly,lag)=>all.push({time:2-lag,poly});
+  for(let i=0;i<20;i++) fx.hit(2,i,-2.6,45,43,0,-14,4,true,.06+i*.002);
+  const large=new Set(fx.history.map(e=>e.poly));
+  for(let j=0;j<34;j++) fx.hit(2,-j,-2.6,43.01,43,2,-10,1,false,(j*7%34)*.003,.051);
+  assert.equal(fx.history.length,fx.capacity);
+  assert.equal(fx.history.filter(e=>large.has(e.poly)).length,20);
+  const drops=fx.history.filter(e=>e.poly.brass);
+  assert.equal(drops.length,10);
+  assert.ok(drops.every(e=>e.poly.size<.25 && e.time>=2-.027));
+  assert.ok(fx.history.every((e,i)=>!i || e.time>=fx.history[i-1].time));
+  all.sort((a,b)=>a.time-b.time);
+  for(const age of [0,.09,.17,.55,.56,1,.1]) {
+    fx.seek(fx.history,2+age);
+    copy.seek(all,2+age);
+    assert.ok(fx.n<=fx.pos.count && fx.k<=fx.indices.count);
+    assert.equal(fx.k,copy.k);
+    assert.deepEqual(fx.pos.array.slice(0,fx.n*3),copy.pos.array.slice(0,copy.n*3));
+  }
+  const first=drops[0];
+  fx.seek([first],first.time+.01);
+  const busy=fx.k;motion.matches=true;
+  fx.seek([first],first.time+.01);assert.ok(fx.k>0 && fx.k<busy);
+  fx.seek([first],first.time+.56);assert.equal(fx.k,0);
 });
 
 test('a sinking grenade stops at the water even between two slow display frames',()=>{

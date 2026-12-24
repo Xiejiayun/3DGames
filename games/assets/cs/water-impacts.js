@@ -1,8 +1,9 @@
 import * as T from 'three';
+import { insertEffect } from './effect-time.js';
 
 // One dynamic mesh for all impacts. The tape retains only the launch
 // parameters. A direct seek evaluates the waves and drops at that time.
-const capacity=20, life=1.4, gravity=20;
+const capacity=20, brassLimit=10, life=1.4, gravity=20;
 const {clamp}=T.MathUtils;
 const circle=Array.from({length:36},(_,i)=>{
   const a=i*Math.PI/18;
@@ -20,7 +21,7 @@ export class WaterImpacts {
   constructor(scene,motion) {
     this.scene=scene;
     this.motion=motion;
-    this.capacity=capacity;
+    this.capacity=capacity+brassLimit;
     this.history=[];
     this.n=this.k=0;
   }
@@ -28,13 +29,14 @@ export class WaterImpacts {
   copyTo(scene) { return new WaterImpacts(scene,this.motion); }
 
   prepare() {
-    // Three waves, 22 drops, six landing rings and the initial foam.
-    const verts=capacity*(3*36*3+22*6+6*12*3+37);
+    // Large impacts keep their full budget even during sustained
+    // fire. A casing needs one wave, four drops and one landing ring.
+    const verts=capacity*(3*36*3+22*6+6*12*3+37)+brassLimit*(36*3+4*6+12*3+37);
     const g=new T.BufferGeometry();
     const buffer=(array,size)=>new T.BufferAttribute(array,size).setUsage(T.DynamicDrawUsage);
     g.setAttribute('position',this.pos=buffer(new Float32Array(verts*3),3));
     g.setAttribute('color',this.color=buffer(new Float32Array(verts*4),4));
-    g.setIndex(this.indices=buffer(new Uint16Array(verts*4+capacity*18),1));
+    g.setIndex(this.indices=buffer(new Uint16Array(verts*4+this.capacity*18),1));
     const m=new T.MeshBasicMaterial({transparent:true,vertexColors:true,depthWrite:false,side:T.DoubleSide,
       polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
     m.forceSinglePass=true;
@@ -60,16 +62,27 @@ export class WaterImpacts {
     this.mesh=null;
   }
 
-  hit(time,x,y,z,shore,dx,dy,dz,heavy,lag=0) {
+  hit(time,x,y,z,shore,dx,dy,dz,heavy,lag=0,caseLength=0) {
     if(z<=shore) return;
     time=Math.max(0,time-lag);
     // Keep each impact's variation independent of combat spread.
     const seed=Math.abs(Math.floor(x*231+z*547+time*613));
     const speed=Math.max(.01,Math.hypot(dx,dy,dz));
-    const size=heavy ? .85+.35*clamp(-dy/18,0,1) : .55+.16*clamp(-dy,0,1);
-    const poly={x,y,z,shore,heavy,size,seed,dx:dx/speed,dz:dz/speed};
-    this.history.push({time,poly});
-    if(this.history.length>capacity) this.history.shift();
+    const brass=caseLength>0;
+    const size=brass ? clamp((.12+1.5*caseLength)*Math.sqrt(Math.abs(dy)/9),.13,.24)
+      : heavy ? .85+.35*clamp(-dy/18,0,1) : .55+.16*clamp(-dy,0,1);
+    const poly={x,y,z,shore,heavy,brass,size,seed,dx:dx/speed,dz:dz/speed};
+    const history=this.history,limit=brass ? brassLimit : capacity;
+    insertEffect(history,{time,poly});
+    if(history.length>limit) {
+      let kept=0;
+      for(let i=history.length-1;i>=0;i--) {
+        if(history[i].poly.brass===brass && ++kept>limit) {
+          history.splice(i,1);
+          break;
+        }
+      }
+    }
     this.onMark?.(poly,lag);
   }
 
@@ -136,13 +149,13 @@ export class WaterImpacts {
     }
   }
 
-  draw({x,y,z,shore,size,seed,dx,dz,heavy},age,still) {
+  draw({x,y,z,shore,size,seed,dx,dz,heavy,brass},age,still) {
     this.water=y+.012;
     this.shore=shore+.003;
-    const duration=heavy ? life : .92;
+    const duration=brass ? .56 : heavy ? life : .92;
     if(age>=duration) return;
     // The second crest trails the initial disturbance as it spreads.
-    const waves=still ? 1 : heavy ? 3 : 2;
+    const waves=still || brass ? 1 : heavy ? 3 : 2;
     for(let i=0;i<waves;i++) {
       const t=age-i*.115;
       if(t<0) continue;
@@ -154,7 +167,7 @@ export class WaterImpacts {
     if(still) return;
     // Closed-form ballistic motion makes both the rising spray and
     // secondary rings independent of the playback rate.
-    const count=heavy ? 22 : 12;
+    const count=brass ? 4 : heavy ? 22 : 12;
     for(let i=0;i<count;i++) {
       const a=circle[(seed+13*i)%36], b=circle[(seed+7*i)%36];
       const radial=size*(1.21+.71*b.x),vy=size*(4.65+1.85*b.z);
@@ -172,16 +185,22 @@ export class WaterImpacts {
 
   seek(history,time) {
     this.n=this.k=0;
-    let left=capacity;
-    for(let i=history.length-1;i>=0 && left;i--) {
+    let left=capacity,small=brassLimit;
+    for(let i=history.length-1;i>=0 && (left || small);i--) {
       const {poly,time:at}=history[i],age=time-at;
       if(age< -1e-7) continue;
       if(age>=life) break;
+      if(poly.brass) {
+        if(!small) continue;
+        small--;
+      } else {
+        if(!left) continue;
+        left--;
+      }
       if(!this.mesh) this.prepare();
       // A clip seek adds its start time back to an offset. Match the
       // tape's time tolerance at crest, landing and fade boundaries.
       this.draw(poly,Math.round(Math.max(0,age)*1e7)/1e7,this.motion.matches);
-      left--;
     }
     if(!this.mesh) return;
     this.mesh.geometry.setDrawRange(0,this.k);

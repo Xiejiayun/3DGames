@@ -143,7 +143,7 @@ function playCue(fx,cue,source) {
     case 'reload': fx.reloadClick(cue.value,source); break;
     case 'blast': fx.explosion(cue,cue.value); break;
     case 'smoke': fx.smokeHiss(cue); break;
-    case 'splash': fx.splash(cue,cue.value); break;
+    case 'splash': fx.splash(cue,cue.value,0,cue.amount); break;
     case 'bounce': fx.bounce(cue,cue.amount,cue.value); break;
     case 'pin': fx.pin(source); break;
     case 'throw': fx.toss(source); break;

@@ -81,9 +81,35 @@ export class Cases {
     for(const c of this.pool) {
       if(c.age>=lifetime) continue;
       c.track??=trackCase(c,this.tick,port);
+      c.track.clock??=frame.brassTime;
       c.track.last=this.tick;
       list.push(c.track);
     }
+  }
+
+  // The solid pier extends a metre beyond the play area. Only a
+  // descending parabola outside that face can enter the harbour.
+  sink(c,map,sound,tick,dt,lag) {
+    const p=c.pos,v=c.velocity,y=map.water.position.y;
+    const fall=p.y-y,down=-v.y;
+    if(fall<=0 || fall>dt*(down+.5*gravity*dt)) return false;
+    const t=Math.min(dt,2*fall/(Math.sqrt(down*down+2*gravity*fall)+down));
+    const z=p.z+v.z*t;
+    if(z<=map.bounds.maxZ+1) return false;
+    const contact=this.previous.set(p.x+v.x*t,y,z);
+    const spin=this.before.copy(c.spin).multiply(this.turn.setFromAxisAngle(tumble,c.rate*t));
+    if(caseSweep(map.world,p,contact,c.spin,spin,c.scale)) return false;
+    p.copy(contact);c.spin.copy(spin);
+    v.y-=gravity*t;
+    c.age=lifetime;
+    if(c.track) {
+      c.track.end=tick+t/step;
+      c.track.keys.push({...segment(c,c.track.end),water:true});
+    }
+    const delay=lag+dt-t;
+    this.onWater?.(p,v,c.scale.z,delay);
+    if(c.audible) sound.splash(p,false,delay,c.scale.z);
+    return true;
   }
 
   advance(c,map,sound,tick,lag) {
@@ -93,6 +119,7 @@ export class Cases {
       if(c.track) c.track.keys.push(segment(c,tick-1));
     }
     const p=c.pos,v=c.velocity,d=this.dir,w=map.world;
+    if(p.y<0 && map.key==='pier' && map.water && this.sink(c,map,sound,tick-1,step,lag)) return;
     const from=this.previous.copy(p),before=this.before.copy(c.spin);
     c.spin.multiply(this.turn.setFromAxisAngle(tumble,c.rate*step));
     v.y-=gravity*step*.5;
@@ -163,11 +190,14 @@ export class Cases {
   }
 
   update(dt,map,sound,still) {
+    this.simulate(dt,map,sound);
+    this.draw(still);
+  }
+
+  simulate(dt,map,sound) {
     this.remainder+=dt;
     const ticks=Math.floor((this.remainder+1e-8)/step);
     this.remainder-=ticks*step;
-    const mesh=this.mesh;
-    mesh.count=0;
     for (const c of this.pool) {
       if (c.age>=lifetime) continue;
       // Use only completed ticks since the ejection port opened. Older
@@ -180,13 +210,24 @@ export class Cases {
         // A slow display frame may contain several contact ticks.
         const lag=Math.max(0,(ticks-i-1)*step+this.remainder);
         this.advance(c,map,sound,tick,lag);
-        if(c.track && c.age>=lifetime) c.track.end=tick;
+        if(c.track && c.age>=lifetime) c.track.end=Math.min(c.track.end,tick);
       }
-      if (still || c.age>=lifetime) continue;
+      // Water contact can fall in the remaining fraction of a tick.
+      // Resolve it before the next frame can reuse this pool slot.
+      if(this.remainder>0 && c.age<lifetime && !c.rest && c.pos.y<0 && map.key==='pier' && map.water)
+        this.sink(c,map,sound,this.tick+ticks,this.remainder,0);
+    }
+    this.tick+=ticks;
+  }
+
+  draw(still) {
+    const mesh=this.mesh;
+    mesh.count=0;
+    if(!still) for(const c of this.pool) {
+      if(c.age>=lifetime) continue;
       this.matrix.compose(c.pos,c.spin,c.scale);
       mesh.setMatrixAt(mesh.count++,this.matrix);
     }
-    this.tick+=ticks;
     mesh.visible=mesh.count>0;
     if (mesh.visible) mesh.instanceMatrix.needsUpdate=true;
   }
@@ -216,8 +257,9 @@ export class FieldCases extends Cases {
   }
 
   update(dt,map,sound,still,time) {
-    const clock=this.tick+(this.remainder+dt)/step;
-    const tick=this.tick+Math.floor((this.remainder+dt+1e-8)/step);
+    // The old cases are still in flight until the new shots arrive.
+    this.simulate(dt,map,sound);
+    const tick=this.tick,clock=tick+Math.max(0,this.remainder)/step;
     let count=0;
     for(const shot of this.pending) {
       const {actor,heavy,at,audible}=shot;
@@ -231,7 +273,7 @@ export class FieldCases extends Cases {
       if(caseSweep(map.world,pos,pos,spin,spin,this.size,0)) continue;
       const old=this.pool[this.next];
       if(old.track) old.track.until=time;
-      const c=this.eject(pos,spin,actor.body.vel,heavy ? 'sniper' : 'ar',audible,0,this.random);
+      const c=this.eject(pos,spin,actor.body.vel,heavy ? 'sniper' : 'ar',audible,null,this.random);
       this.ejections.set(actor,time);
       c.field=true;
       c.track=trackCase(c,tick);
@@ -239,7 +281,7 @@ export class FieldCases extends Cases {
       c.track.clock=clock;
     }
     this.pending.length=count;
-    super.update(dt,map,sound,still);
+    this.draw(still);
   }
 }
 
@@ -279,7 +321,8 @@ function worldLaunch(path,world) {
   const at=new T.Vector3(),prev=port.clone();
   const spin=new T.Quaternion(),before=first.spin.clone(),turn=new T.Quaternion();
   if(caseSweep(world,first.pos,port,before,before,path.scale,0)) return first;
-  for(let n=1;n<=ticks;n++) {
+  for(let i=1;i<=Math.ceil(ticks);i++) {
+    const n=Math.min(i,ticks);
     flight(at,arc,n*step);
     if(hit && n===ticks) spin.copy(hit.spin);
     else spin.copy(first.spin).multiply(turn.setFromAxisAngle(tumble,first.rate*n*step));
@@ -327,7 +370,7 @@ export class CaseReplay {
     if(still || !paths?.length) return;
     const clock=T.MathUtils.lerp(a.brassTime,b.brassTime,fraction);
     for(const path of paths) {
-      if(clock>=path.end) continue;
+      if(clock+1e-7>=path.end) continue;
       const {keys}=path;
       let i=keys.length-1;
       while(i>0 && keys[i].tick>clock+1e-7) i--;
@@ -336,10 +379,14 @@ export class CaseReplay {
       // Live snapshots show whole ticks, while the chime plays on the
       // precise contact between them. Interpolate up to each bounce and
       // away from it separately, retaining the original sampled poses.
-      const from=i===0 && path.clock!=null ? Math.max(path.clock,a.brassTime) :
-        k.tick>a.brassTick ? k.tick : a.brassTime;
-      const to=next && next.tick<=b.brassTick ? next.tick : b.brassTime;
-      const lo=Math.max(a.brassTick,k.tick),hi=Math.min(b.brassTick,next?.tick??Infinity);
+      const start=i===0 ? path.clock??k.tick : k.tick;
+      // A water contact ends between ticks. Evaluate its final arc
+      // continuously, even across a display sample just before it.
+      const water=next?.water;
+      const from=water ? start : Math.max(start,a.brassTime);
+      const to=next && (water || next.tick<=b.brassTick) ? next.tick : b.brassTime;
+      const lo=water ? k.tick : Math.max(a.brassTick,k.tick);
+      const hi=water ? next.tick : Math.min(b.brassTick,next?.tick??Infinity);
       const tick=to>from ? T.MathUtils.lerp(lo,hi,T.MathUtils.clamp((clock-from)/(to-from),0,1)) : lo;
       if(world && i===0 && path.port) {
         let entry=this.launches.get(path);
@@ -352,7 +399,7 @@ export class CaseReplay {
       }
       // In the contact tick use the resolved hit, not a full step that
       // could carry a fast casing to the far side of a thin railing.
-      const contact=next && tick>next.tick-1;
+      const contact=next && !next.water && tick>next.tick-1;
       const dt=((contact ? next.tick-1 : tick)-k.tick)*step;
       flight(pos,k,dt);
       spin.copy(k.spin);

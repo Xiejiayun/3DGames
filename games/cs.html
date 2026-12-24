@@ -2020,9 +2020,18 @@ class SoundManager {
     this._nz(bus, { t: t + 0.03, dur: 1.85, type: 'bandpass', f0: 2500, f1: 1300, q: 1.2, peak: 0.26, attack: 0.3 });
   }
 
-  splash(pos,heavy=false,lag=0) {
-    this.capture?.('splash',pos,heavy,null,false,undefined,lag);
+  splash(pos,heavy=false,lag=0,caseLength=0) {
+    this.capture?.('splash',pos,heavy,caseLength || null,false,undefined,lag);
     if (!canPlayEffects(this)) return;
+    if(caseLength) {
+      // A light tick of spray and one rising bubble. Longer cases
+      // displace more water and leave a lower note.
+      const sp=this._sp(pos,6),t=this.ctx.currentTime,bus=this._bus(sp,.11);
+      const base=1200-8000*caseLength;
+      this._nz(bus,{t,dur:.08,type:'bandpass',f0:5100,f1:2100,q:1,peak:.16,attack:.003});
+      this._osc(bus,{t:t+.012,dur:.068,type:'sine',f0:base,f1:base*1.56,peak:.075});
+      return;
+    }
     const sp=this._sp(pos,heavy?18:12),t=this.ctx.currentTime,bus=this._bus(sp,.2);
     this._nz(bus,{t,dur:heavy?.58:.34,type:'bandpass',f0:heavy?1550:2400,f1:510,q:.8,peak:heavy?.52:.37,attack:.01});
     this._osc(bus,{t,dur:heavy?.18:.09,type:'sine',f0:heavy?205:340,f1:heavy?75:146,peak:heavy?.35:.17});
@@ -6177,6 +6186,9 @@ class Effects {
     this.scorches=new SurfaceMarks(scene,tf.scorch(),6,.85);
     this.prints=new Footprints(scene,game.reduceMotion);
     this.splashes=new WaterImpacts(scene,game.reduceMotion);
+    this.fieldCases.onWater=(p,v,length,lag)=>{
+      this.splashes.hit(this.surfaceTime,p.x,p.y,p.z,game.map.bounds.maxZ+1,v.x,v.y,v.z,false,lag,length);
+    };
     this.fragments=new ImpactFragments(scene,game.reduceMotion,this.sparkPts.material.map,this.smokeTex);
     this.detonations=new Detonations(scene,game.reduceMotion,this.sparkPts.material.map);
     for(const kind of Object.keys(game.replay.tape.surfaces)) {
@@ -7015,6 +7027,7 @@ class WeaponSystem {
     this.vmFlash = new THREE.PointLight(0xffc27a, 0, 3, 2); game.vmScene.add(this.vmFlash);
     this.worldFlash = new THREE.PointLight(0xffc27a, 0, 24, 1.8); game.scene.add(this.worldFlash);
     this.cases=new Cases(game.scene,game.kit.mat.brass,game.fx.fieldCases.mesh.geometry);
+    this.cases.onWater=game.fx.fieldCases.onWater;
     this.builtFor = null;
     this.buildModels();
     this.reset();

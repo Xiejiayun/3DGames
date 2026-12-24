@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 export async function checkWaterReplay(page) {
   const result=await page.evaluate(async()=>{
     const g=MIDNIGHT_PORT,p=g.player,w=g.weapons,n=g.grenades,f=g.fx,r=g.replay,t=r.tape;
-    const {mode,sound,input}=g,site=g.map.key,{init,ready}=sound,{ads,firePressed}=input;
+    const {mode,sound,input,random}=g,site=g.map.key,{init,ready}=sound,{ads,fire,firePressed}=input;
+    const update=g.enemies.update;
     const check=(ok,message)=>{if(!ok) throw Error(message);};
     const geometry=layer=>{
       if(!layer.mesh?.visible) return [];
@@ -89,12 +90,49 @@ export async function checkWaterReplay(page) {
       check(!r.orbit.throws && r.shots.length===1 && shot.result==='water' &&
         Math.abs(shot.z+shot.dz*shot.distance-impact.z)<1e-5 &&
         note.textContent.includes(g.translate('shot.water')),'bullet did not stop at the water');
-      return {frames:frames.length,samples,impacts:marks.length,throws:r.throws.entries.length};
+      const summary={frames:frames.length,samples,impacts:marks.length,throws:r.throws.entries.length};
+      r.close();g.state='paused';g.toMenu();
+
+      // Fire across the pier, with the ejection port facing open water.
+      // Check both views as the case drops into the harbour and on rewind.
+      g.random=new random.constructor(26512);
+      g.beginLevel(1,'new');g.state='playing';g.random.begin(26512);
+      g.enemies.update=()=>{};
+      p.body.pos.set(4,.34,41.58);p.body.onGround=true;p.body.vel.set(0,0,0);
+      p.shield=99;p.yaw=-Math.PI/2;p.pitch=0;p.applyCamera();p.avatar.update(0);
+      w.current='ar';w.resetTransient();input.ads=false;
+      for(let i=0;i<204;i++) {
+        input.fire=input.firePressed=i===15;
+        g.step(1/60);
+        input.fire=input.firePressed=false;
+      }
+      const rings=t.surfaces.splashes.filter(v=>v.poly.brass);
+      const drops=t.sounds.filter(v=>v.kind==='splash' && v.amount>0);
+      check(g.stats.shots===1 && rings.length===1 && drops.length===1,'Expected one case in the water');
+      const [{time,poly}]=rings,[drop]=drops;
+      check(drop.amount===.041 && drop.time===time && drop.x===poly.x && drop.y===poly.y &&
+        drop.z===poly.z && poly.y===g.map.water.position.y,'Case splash sound detached');
+      g.finish();r.open();r.play(false);r.switchTrack(false);
+      const brass=r.world.brass.mesh,point=p.body.pos.clone();
+      for(const follow of [false,true]) {
+        r.view(follow);
+        for(const lag of [-.001,-.00001,0,.04,.55,.65,0,-.00001]) {
+          seek(time+lag);
+          check(brass.count===(lag<0 ? 1 : 0),'Submerged or missing case at '+lag);
+          check(!!r.world.surfaces.splashes.mesh?.visible===(lag>=0 && lag<.56),'Incorrect case ripple at '+lag);
+          if(lag===-.00001) {
+            point.fromArray(brass.instanceMatrix.array,12);
+            check(point.y>=poly.y-.00001 && point.distanceTo(poly)<.002,'Case missed its ripple');
+          }
+        }
+      }
+      return summary;
     } finally {
       r.close();g.state='paused';g.toMenu();g.setMode(mode);
       if(g.map.key!==site) await g.setSite(site);
       sound.init=init;sound.ready=ready;
-      input.ads=ads;input.firePressed=firePressed;
+      g.random=random;g.enemies.update=update;
+      input.ads=ads;input.fire=fire;input.firePressed=firePressed;
     }
   });
   assert.ok(result.samples>500 && result.throws===2,JSON.stringify(result));

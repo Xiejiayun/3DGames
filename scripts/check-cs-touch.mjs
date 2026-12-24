@@ -190,6 +190,18 @@ export async function checkTouch(page) {
     await page.waitForFunction(()=>!MIDNIGHT_PORT.weapons.softThrow);
     await tap('[data-pad="aim"]');
     await page.waitForFunction(()=>!MIDNIGHT_PORT.grenades.guide.mesh.visible);
+    // Keep the same finger down through the automatic rifle draw.
+    const priorShots=await page.evaluate(()=>MIDNIGHT_PORT.stats.shots);
+    await send('touchStart',await center('[data-pad="action"]'));
+    await page.waitForFunction(()=>{
+      const w=MIDNIGHT_PORT.weapons;
+      return !w.smokes && w.current==='ar' && !w.pending && w.throwT<0;
+    });
+    assert.ok(await page.evaluate(before=>{
+      const g=MIDNIGHT_PORT;
+      return !g.input.fire && g.stats.shots===before && g.input.touch.contacts.size===1;
+    },priorShots),'throw held through weapon change');
+    await send('touchEnd');
     const cash = await page.evaluate(()=>MIDNIGHT_PORT.player.cash);
     await tap('[data-pad="shop"]');
     await page.locator('#shop').waitFor({state:'visible'});

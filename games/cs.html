@@ -6399,6 +6399,11 @@ class Input {
     if (code==='ShiftLeft') return this.pad.sprint;
     return false;
   }
+  consumeFire() {
+    this.fire=this.firePressed=false;
+    this.game.weapons.fireBuf=0;
+    this.pad.blockFire();
+  }
   release(keepPad=false) {
     this.game.ui.inspection.cancel();
     if (!keepPad) this.pad.release();
@@ -6982,7 +6987,15 @@ class WeaponSystem {
   }
 
   resetTransient() {
-    if (!this.available(this.current)) this.current = this.inv.ar.owned ? 'ar' : 'pistol';
+    // A checkpoint can land between the last round or throw and
+    // the weapon handover. Settle it without replaying the action.
+    if (!this.available(this.current) || this.dry(this.current)) {
+      const gun=this.returnGun();
+      if(gun!==this.current) {
+        this.prevWeapon=this.current;
+        this.current=this.lastGun=gun;
+      }
+    }
     this.pending = null; this.switchT = 0; this.swapped = false; this.drawK = 1;
     this.cool = 0; this.throwCool = 0; this.peakBloom = 0; this.burst = 0; this.sinceShot = 9;
     this.softThrow = this.tossSoft = false;
@@ -7006,10 +7019,11 @@ class WeaponSystem {
   snapshot() {
     return { inv: JSON.parse(JSON.stringify(this.inv)), frags: this.frags, smokes: this.smokes, current: this.current, prevWeapon: this.prevWeapon, lastGun: this.lastGun };
   }
-  restore(s) {
+  restore(s,resupply=false) {
     this.inv = JSON.parse(JSON.stringify(s.inv));
     if (!this.inv.pistol) this.inv.pistol = { owned: true, mag: WEAPONS.pistol.mag, reserve: 45 };
     this.frags = s.frags; this.smokes = s.smokes; this.current = s.current; this.prevWeapon = s.prevWeapon || 'pistol'; this.lastGun = s.lastGun;
+    if(resupply) this.resupply();
     this.resetTransient();
   }
   resupply() {
@@ -7106,21 +7120,25 @@ class WeaponSystem {
     this.boltHold=!!WEAPONS[this.current].lockBack && this.inv[this.current].mag===0;
     this.boltK=this.boltHold ? 1 : 0;
   }
+  returnGun() {
+    const gun=this.inv[this.lastGun]?.owned ? this.lastGun : 'pistol';
+    return this.dry(gun) ? this.spareGun() || gun : gun;
+  }
+  spareGun() {
+    // Prefer a loaded gun over one that needs a reload.
+    const choices=[this.prevWeapon,'pistol','ar','sniper'].filter(id=>
+      WEAPONS[id]?.kind==='gun' && this.available(id) && !this.dry(id));
+    return choices.find(key=>this.inv[key].mag>0) || choices[0];
+  }
   backup() {
     if(this.pending || this.pendingThrow || !this.dry(this.current)) return;
     this.emptyShot=false;
-    // Prefer an immediately usable last gun. Never spend a grenade or
-    // carry the old trigger press into the next weapon.
-    const choices=[this.prevWeapon,'pistol','ar','sniper'].filter(id=>
-      WEAPONS[id]?.kind==='gun' && this.available(id) && !this.dry(id));
-    const id=choices.find(key=>this.inv[key].mag>0) || choices[0];
-    const g=this.game;
+    const id=this.spareGun(),g=this.game;
     if(!id) {
       g.ui.message(g.ui.restockHint(true),1.9,true);
       return;
     }
-    g.input.fire=g.input.firePressed=false;
-    g.input.pad.blockFire();
+    g.input.consumeFire();
     this.select(id);
     g.ui.toast(tr('hud.backup',{name:weaponName(id)}),'ammo');
   }
@@ -7518,7 +7536,9 @@ class WeaponSystem {
     g.sound.toss(path,true);
     g.input.pad.pulse(this.tossSoft?'soft':'toss');
     if (this.afterThrow && this.available(this.afterThrow)) this.select(this.afterThrow);
-    else if (WEAPONS[this.current].kind === 'nade' && this.count(this.current) <= 0) this.select(this.inv[this.lastGun].owned ? this.lastGun : 'pistol');
+    else if (WEAPONS[this.current].kind === 'nade' && this.count(this.current) <= 0) {
+      this.select(this.returnGun());
+    }
     this.afterThrow = null;
   }
 
@@ -7607,7 +7627,12 @@ class WeaponSystem {
         }
       } else if (d.kind === 'melee') {
         if (inp.firePressed && !busy && this.cool <= 0) this.slash();
-      } else if (inp.firePressed && !busy) this.throwNade(this.current);
+      } else if (inp.firePressed && !busy) {
+        // This press belongs to the grenade, even if the rifle comes
+        // back while the button is down. Quick throws use a separate key.
+        this.throwNade(this.current);
+        inp.consumeFire();
+      }
     }
     inp.firePressed = false;
 
@@ -11249,8 +11274,8 @@ class Game {
     if (mode === 'new') { this.medals = []; this.completed = 0; }
     this.activateMap(this.siteFor(n));
     if ((run || mode === 'retry' || mode === 'restart') && c) {
-      P.reset(true); P.cash = c.cash; P.armor = c.armor; W.restore(c.weapons);
-      if (run?.resupply) { W.resupply(); W.resetTransient(); }
+      P.reset(true); P.cash = c.cash; P.armor = c.armor;
+      W.restore(c.weapons,run?.resupply);
     } else if (mode === 'next') { P.reset(true); W.resupply(); W.resetTransient(); }
     else { P.reset(false); W.reset(); }
     if (!stage) this.checkpoint = { cash: P.cash, armor: P.armor, weapons: W.snapshot() };
@@ -11525,7 +11550,7 @@ class Game {
     this.map.tick(dt);
     if (this.arrival > 0) {
       this.arrival = Math.min(this.arrival - dt, this.player.moving ? 1.25 : Infinity);
-      if (this.input.fire || this.weapons.slashT>=0 || this.stats.shots !== shots) this.arrival = 0;
+      if (this.input.fire || this.weapons.slashT>=0 || this.weapons.throwT>=0 || this.stats.shots !== shots) this.arrival = 0;
     }
     if (this.signalMode) this.signal.tick(dt);
     else if (!this.rangeMode && this.arrival <= 0) this.enemies.update(dt);

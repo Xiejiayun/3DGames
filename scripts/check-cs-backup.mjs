@@ -353,6 +353,38 @@ export async function checkBackup(page){
     reset(); w.throwNade('smoke'); w.cycle(-1); w.cycle(-1); advance(70);
     checks.scrollAfterThrow=!w.smokes && w.current==='knife' && !w.pending;
 
+    for(const type of ['frag','smoke']) {
+      reset(); w.select(type); advance(45);
+      trigger(); advance(120);
+      checks['return_'+type]=w.current==='ar' && !w.count(type) && !i.fire && w.inv.ar.mag===30;
+      i.fire=false; trigger();
+      checks['fresh_'+type]=w.inv.ar.mag===29;
+    }
+    reset(); w.frags=2; w.select('frag'); advance(45);
+    trigger(); w.select('ar'); advance(120);
+    checks.manualReturn=w.current==='ar' && w.frags===1 && !i.fire && w.inv.ar.mag===30;
+    reset(); empty('ar'); w.select('smoke'); advance(45);
+    trigger(); advance(120);
+    checks.dryReturn=w.current==='pistol' && !i.fire && w.inv.pistol.mag===15;
+    reset(); w.throwNade('frag'); trigger(); advance(90);
+    checks.quickFire=w.current==='ar' && i.fire && w.inv.ar.mag<30;
+
+    reset(); empty('ar',1); trigger(); advance(5);
+    const spent=w.snapshot();
+    reset(); w.restore(spent);
+    checks.restoredShot=w.current==='pistol' && w.prevWeapon==='ar' && w.lastGun==='pistol' &&
+      !w.pending && !w.emptyShot && !w.inv.ar.mag && w.inv.pistol.mag===15;
+    w.restore(spent,true);
+    checks.resupplied=w.current==='ar' && w.inv.ar.mag===30 && !spent.inv.ar.mag;
+
+    reset(); w.select('pistol'); advance(45); w.select('smoke'); advance(45);
+    trigger(); advance(16);
+    const thrown=w.snapshot();
+    checks.inFlight=!thrown.smokes && thrown.current==='smoke' && w.pending==='pistol';
+    reset(); w.restore(thrown);
+    checks.restoredThrow=w.current==='pistol' && w.prevWeapon==='smoke' && !w.pending &&
+      !w.pendingThrow && w.throwT<0 && !w.smokes;
+
     // Firing and holstering a scoped weapon must neither lock the rifle
     // nor allow skipping the sniper interval by swapping back.
     reset(); empty('sniper',3); w.current='sniper'; w.resetTransient();
@@ -362,7 +394,21 @@ export async function checkBackup(page){
     checks.retained=w.cool>.3 && w.cool<.5 && w.inv.ar.mag===29;
     trigger(); i.fire=false; advance(10);
     checks.noBypass=w.inv.sniper.mag===2;
-    reset(); g.state='paused'; g.toMenu(); g.setMode(previous);
+    reset(); g.state='paused'; g.toMenu();
+    g.setMode('rescue');
+    for(const quick of [false,true]) {
+      g.beginLevel(1,'new'); g.state='playing';
+      if(quick) w.throwNade('smoke');
+      else {
+        w.select('smoke'); advance(45);
+        i.fire=i.firePressed=true;
+      }
+      const start=g.arrival;
+      g.step(.01);
+      checks[quick?'quickOpening':'throwOpening']=start>0 && g.arrival<=0 && w.pendingThrow?.type==='smoke';
+      g.state='paused'; g.toMenu();
+    }
+    g.setMode(previous);
     return checks;
   });
   for(const [key,value] of Object.entries(result)) assert.equal(value,true,key+' '+JSON.stringify(result));

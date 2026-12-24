@@ -152,32 +152,50 @@ export async function checkCoverShots(page) {
       tape.record(g);
       g.time=.1;i.firePressed=true;w.update(1/60);tape.record(g);
       const lines=tape.events.filter(e=>e.kind==='line');
-      const marks=g.fx.decals.marks.map(m=>+m[0].z.toFixed(3));
       check(lines.length===2 && lines[0].bz===-3 && lines[0].barrel &&
         lines[1].az===-4.3 && !lines[1].barrel && lines[1].travel===4.3,'two segments');
-      check(marks[0]===-2.998 && marks[1]===-4.302,'entry and exit marks');
-      const debris=tape.surfaces.fragments;
-      const entry=debris[0]?.poly,exit=debris[1]?.poly;
-      // A drum sheds sparks but can't keep a floating decal when it collapses.
-      check(debris.length===(back==='actor'?2:3) && entry.wood && entry.cloud && exit.wood && !exit.cloud &&
-        exit.delay>.001 && exit.delay<.04 && exit.points[2]<-4.3 && exit.n<entry.n,'outgoing splinters');
-      if(back!=='actor') check(debris[2].poly.delay>exit.delay,'second contact before exit');
+      const [a,b]=lines,dist=-b.bz,speed=Math.min(340,(dist+8.5)/.075);
+      const at=d=>.1+Math.max(0,d-2.5)/speed;
+      const entryAt=at(Math.hypot(a.bx-a.ax,a.by-a.ay,a.bz-a.az)),exitAt=at(-b.az),endAt=at(dist);
+      const stamps=[entryAt,exitAt,endAt];
+      const marksAt=time=>stamps.slice(0,back==='wall'?3:2).filter(t=>t<=time+1e-7).length;
+      const same=(a,b)=>Math.abs(a-b)<1e-7;
+      const step=time=>{
+        const dt=time-g.time;
+        g.time=time;g.fx.update(dt);
+        check(g.fx.decals.marks.length===marksAt(time),'early or missing mark at '+time);
+      };
       check(g.stats.shots===1 && g.stats.hits===Number(back==='actor'),'one trigger press');
       const hit=tape.events.find(e=>e.kind==='hit');
       check(!!hit?.through===(back==='actor') &&
         g.ui.el.hit.classList.contains('through')===(back==='actor'),'feedback');
       const behind=g.fx.tracers.find(t=>t.on && t.oz===-4.3);
       check(behind && !behind.mesh.visible,'premature exit');
-      g.time=.105;g.fx.update(.005);
-      check(!behind.mesh.visible,'tracer outran the first splinters');
-      g.time=.11;g.fx.update(.005);
+      step(exitAt-.0001);
+      check(!behind.mesh.visible && tape.surfaces.fragments.length===1,'tracer outran the first splinters');
+      step(exitAt+.0001);
       check(behind.mesh.visible && behind.mesh.position.z < -4.3,'exit segment');
+      step(endAt-.0001);
+      check(tape.surfaces.fragments.length===2 && !drum.fuse && drum.hp===60,'early second impact');
+      step(endAt+.007);
+      const marks=g.fx.decals.marks.map(m=>+m[0].z.toFixed(3));
+      check(marks[0]===-2.998 && marks[1]===-4.302,'entry and exit marks');
+      const debris=tape.surfaces.fragments;
+      const entry=debris[0]?.poly,exit=debris[1]?.poly;
+      // The isolated drum is a collision-only volume, with no render model.
+      check(debris.length===(back==='actor'?2:3) && entry.wood && entry.cloud && exit.wood && !exit.cloud &&
+        exit.points[2]<-4.3 && exit.n<entry.n,'outgoing splinters');
+      for(const list of [debris,tape.surfaces.decals]) {
+        check(list.every((m,k)=>same(m.time,stamps[k])),'impact detached from tracer');
+      }
       if(back==='wall') check(marks[2]===-6.998 && actor.hp===100,'second wall');
       if(back==='drum') check(Math.abs(drum.hp-44.6)<.001 && drum.fuse>0,'second contact');
       if(back==='actor') check(Math.abs(actor.hp-84.6)<.001,'reduced damage');
       const impacts=tape.sounds.filter(cue=>cue.kind==='impact');
       check(impacts.length===(back==='actor'?1:2) && impacts[0].value==='wood' && impacts[0].z===-3 &&
-        (back==='actor' || impacts[1].value===(back==='drum'?'metal':'concrete')),'material audio');
+        same(impacts[0].time,entryAt) && (back==='actor' || same(impacts[1].time,endAt) &&
+        impacts[1].value===(back==='drum'?'metal':'concrete')),'material audio');
+      if(back==='drum') check(same(tape.sounds.find(s=>s.kind==='drum').time,endAt),'early ignition');
       g.time=.35;g.fx.scorches.scorch(scene,0,.2,-1);
       g.world=world;
       g.time=.8;g.finish();g.replay.open();g.replay.play(false);
@@ -188,9 +206,13 @@ export async function checkCoverShots(page) {
       check(view.lines.filter(m=>m.visible).length===1,'early replay segment');
       check(confirm.hidden===(back!=='actor') &&
         confirm.classList.contains('through')===(back==='actor'),'penetration marker');
+      for(const time of [exitAt-.0001,exitAt+.0001,endAt-.0001,endAt+.0001,exitAt-.0001]) {
+        seek(time);
+        check(decals.marks.length===marksAt(time),'replay impact timing at '+time);
+      }
+      seek(.14);
       check(decals.marks.length===marks.length && decals.marks.every((poly,i)=>poly===g.fx.decals.marks[i]) &&
         decals.mesh.geometry!==g.fx.decals.mesh.geometry && !scorches.mesh.visible,'replay faces');
-      seek(.14);
       check(view.lines.filter(m=>m.visible).length===2 && !view.blasts.some(m=>m.visible),
         'unexpected second muzzle flash');
       if(back==='actor') {
@@ -231,6 +253,81 @@ export async function checkCoverShots(page) {
       delete w.currentSpread;g.world=world;g.sound.ready=ready;
       if(g.state==='replay') g.replay.close();
       g.pause();g.toMenu();g.setMode(mode);g.setFaction(faction);
+    }
+  });
+}
+
+// A long round is still airborne when the next tap hits a side wall.
+// Seek around each arrival, also from the offset third-person barrel.
+export async function checkShotArrival(page) {
+  return page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT,{mode,sound,world,player:p,weapons:w,camera,fx,input,replay}=g;
+    const {ready}=sound,site=g.map.key,oldPress=input.firePressed,tape=replay.tape;
+    const check=(ok,msg)=>{if(!ok) throw Error('Shot arrival · '+msg);};
+    const close=(a,b)=>Math.abs(a-b)<1e-7;
+    try {
+      g.setMode('classic');await g.setSite('pier');sound.ready=false;
+      g.beginLevel(1,'new');g.state='playing';
+      for(const e of g.enemies.list) e.alive=false;
+      const scene=g.world=new world.constructor();
+      scene.addBox(-125,-1,-125,125,0,125,{ground:true});
+      scene.addBox(-3,0,-111,3,4,-110,{mat:'concrete'});
+      scene.addBox(7,0,-2,8,4,2,{mat:'metal'});
+      w.currentSpread=()=>0;
+      p.body.pos.set(0,0,0);p.yaw=p.pitch=0;
+      p.applyCamera();p.avatar.update(0);tape.record(g);
+      const shoot=(at,x,z)=>{
+        g.time=at;
+        camera.position.set(0,1.4,0);camera.lookAt(x,1.4,z);camera.updateMatrixWorld();
+        w.cool=0;input.firePressed=true;w.update(1/60);input.firePressed=false;
+        fx.update(1/60);tape.record(g);
+        const line=tape.events.find(e=>e.kind==='line' && e.time===at);
+        const d=Math.hypot(line.bx-line.ax,line.by-line.ay,line.bz-line.az);
+        return {line,at:at+(d-2.5)/Math.min(340,(d+8.5)/.075)};
+      };
+      const far=shoot(.1,0,-110),near=shoot(.3,7,0);
+      check(near.at<far.at && !fx.decals.marks.length,'trigger showed a mark');
+      const shots=[near,far];
+      let seeks=0,maxGap=0;
+      const advance=time=>{
+        const dt=time-g.time;g.time=time;fx.update(dt);tape.record(g);
+      };
+      for(const [i,shot] of shots.entries()) {
+        advance(shot.at-.0001);
+        check(fx.decals.marks.length===i && fx.fragments.history.length===i,'early live contact');
+        advance(shot.at+.012);
+        check(fx.decals.marks.length===i+1 && fx.fragments.history.length===i+1,'missed late frame');
+      }
+      const impacts=tape.sounds.filter(s=>s.kind==='impact');
+      for(const list of [impacts,tape.surfaces.decals,tape.surfaces.fragments])
+        check(list.length===2 && list.every((v,i)=>close(v.time,shots[i].at)),'wrong recorded order');
+      check(impacts[0].value==='metal' && impacts[1].value==='concrete','wrong materials');
+      advance(.7);
+      g.finish();replay.open();replay.play(false);
+      const view=replay.world;
+      for(const follow of [false,true]) {
+        replay.view(follow);
+        for(const i of [1,0,1,0]) for(const delta of [-.0001,0,.0001]) {
+          const {line,at}=shots[i];
+          replay.seek(at+delta);replay.update(performance.now(),'low');
+          check(view.following===follow,'unexpected camera');
+          const layer=view.surfaces.decals;
+          check(layer.marks.length===i+Number(delta>=0),'replay mark timing');
+          const end=camera.position.clone().set(line.bx,line.by,line.bz);
+          let gap=Infinity;
+          for(const mesh of view.lines) if(mesh.visible) {
+            const tip=mesh.position.clone().set(0,0,mesh.scale.z*.5).applyQuaternion(mesh.quaternion).add(mesh.position);
+            gap=Math.min(gap,end.distanceTo(tip));
+          }
+          if(delta>=0) maxGap=Math.max(maxGap,gap);
+          check(delta<0 ? gap>.001 && gap<.1 : gap<.00001,'tip distance '+gap);
+          seeks++;
+        }
+      }
+      return {seeks,maxGap};
+    } finally {
+      replay.close();g.world=world;input.firePressed=oldPress;delete w.currentSpread;
+      g.pause();g.toMenu();g.setMode(mode);await g.setSite(site);sound.ready=ready;
     }
   });
 }

@@ -308,7 +308,8 @@ export class ReplayWorld {
           glow.material.opacity=opacity;
         }
       }
-      if(len<.01 || !tracerSpan(segment,len,e.travel||0,age,e.pathLength) || segment.span<=1e-7) continue;
+      const recorded=barrel ? Math.hypot(e.bx-e.ax,e.by-e.ay,e.bz-e.az) : len;
+      if(len<.01 || recorded<.01 || !tracerSpan(segment,recorded,e.travel||0,age,e.pathLength,len) || segment.span<=1e-7) continue;
       const mesh=this.line(n++);
       mesh.visible=true;
       delta.normalize();

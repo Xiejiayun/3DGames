@@ -7,6 +7,7 @@ import { recoverActor } from './vitals.js';
 import { spaceTeam } from './spacing.js';
 import { HazardWatch, RETREAT_SPEED } from './blast-escape.js';
 import { SmokeSupport } from './signal-cover.js';
+import { tracerContact } from './replay-tracer.js';
 import { SCOUT_PACE, runTime, scoutRoute, stagingSpot } from './signal-rotation.js';
 
 const JOG=5.75, BURST_GAP=.12;
@@ -561,6 +562,7 @@ export class Squad {
     direction.normalize();
     const {x,y,z}=origin, {x:dx,y:dy,z:dz}=direction;
     const wall=g.world.raycast(x,y,z,dx,dy,dz,80), range=wall<0?80:wall;
+    const {nx,ny,nz,col}=g.world.hit;
     const home=e.team==='home', allies=this.match.allies;
     // A round can drift from the intended lane. Read the friendly
     // distance before the next raycast reuses the shared hit record.
@@ -575,11 +577,14 @@ export class Squad {
       const playerHit=hero.traceShot(x,y,z,dx,dy,dz,dist);
       if (playerHit>=0) { victim=hero; dist=playerHit; }
     }
-    if(!victim && wall<0 && limit===range) dist=g.fx.waterShot(x,y,z,dx,dy,dz,range)??dist;
+    const water=!victim && wall<0 && limit===range ? g.fx.waterDistance(y,z,dy,dz,range) : null;
+    if(water!=null) dist=water;
     const end=this.ray.at(dist,this.impact);
-    if (!victim && wall>=0 && limit===wall) {
-      const h=g.world.hit;
-      g.fx.impact(end.x,end.y,end.z,h.nx,h.ny,h.nz,h.col,true,{dx,dz});
+    const muzzle=e.shotMuzzle(x,y,z,dist);
+    if(!victim && limit===range) {
+      const delay=tracerContact(muzzle,end.x,end.y,end.z);
+      if(wall>=0) g.fx.impact(end.x,end.y,end.z,nx,ny,nz,col,true,{dx,dz,delay});
+      else if(water!=null) g.fx.splash(end.x,end.z,dx,dy,dz,false,delay);
     }
     if (victim) {
       const damage=e.rating.damage*(.85+.3*Math.random());
@@ -587,8 +592,7 @@ export class Squad {
       else victim.damage(damage,{by:e.name,weapon:e.faction==='ct'?'M4A1':'AK-47',dx,dz,zone:hit.zone,twist:hit.twist});
     }
     const color=e.team==='home'?0x8edfff:0xff9864;
-    const {x:mx,y:my,z:mz}=e.shotMuzzle(x,y,z,dist);
-    const line=g.fx.tracer(mx,my,mz,end.x,end.y,end.z,color,.026);
+    const line=g.fx.tracer(muzzle.x,muzzle.y,muzzle.z,end.x,end.y,end.z,color,.026);
     if(e.team==='away' && victim!==hero && hero.alive) g.fx.watchMiss(line);
     g.sound.shot(e.faction==='ct'?'m4':'ak',e.muzzle);
     this.hear(e.team,p,e.faction==='ct'?46:50,'shot');

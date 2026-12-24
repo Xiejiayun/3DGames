@@ -46,7 +46,8 @@ import { PierRain, rainStop } from '../games/assets/cs/weather.js';
 import { HarbourLaunch, launchPeriod } from '../games/assets/cs/harbour-launch.js';
 import { Ropeway, cableHeight } from '../games/assets/cs/ropeway.js';
 import { WaterImpacts, waterHit } from '../games/assets/cs/water-impacts.js';
-import { ImpactFragments } from '../games/assets/cs/fragments.js';
+import { ImpactFragments, prepareFragments } from '../games/assets/cs/fragments.js';
+import { ImpactClock } from '../games/assets/cs/effect-time.js';
 import { Detonations } from '../games/assets/cs/detonations.js';
 import { PressureFront, pressureFootprint } from '../games/assets/cs/pressure-front.js';
 import { FlashShadows } from '../games/assets/cs/flash-shadows.js';
@@ -69,7 +70,7 @@ import { allyTarget, allyVitals, bookmark, recordAllies } from '../games/assets/
 import { groupEvents, nextEvent, hitDetails, bindMarkerTaps, closestMarker } from '../games/assets/cs/replay-moments.js';
 import { replayGrips } from '../games/assets/cs/replay-grip.js';
 import { ReplayAudio } from '../games/assets/cs/replay-audio.js';
-import { passingPoint, tracerArrival, tracerHead, tracerSpan, sizeTracer, tracerGeometry, trackPass } from '../games/assets/cs/replay-tracer.js';
+import { passingPoint, tracerArrival, tracerContact, tracerHead, tracerSpan, sizeTracer, tracerGeometry, trackPass } from '../games/assets/cs/replay-tracer.js';
 import { ReplayCamera } from '../games/assets/cs/replay-camera.js';
 import { ThrowTrack, FlightTrace, flightSeconds } from '../games/assets/cs/replay-flight.js';
 import { movePlayer, Recoil, recoverSpread } from '../games/assets/cs/handling.js';
@@ -3536,7 +3537,7 @@ test('weather spray follows the shot, settles on contact and rewinds without rer
     const emit=dx=>{
       seed=1324;live.reset();
       const spray=dx==null ? null : {dx,dz:0,coat,room:.18};
-      live.hit(w,4,0,0,0,0,1,0,mat,false,{spray,delay:.25});
+      live.hit(w,4.25,0,0,0,0,1,0,mat,false,{spray});
       return live.history[0];
     };
     emit(null);
@@ -3550,7 +3551,7 @@ test('weather spray follows the shot, settles on contact and rewinds without rer
       assert.ok(vel[i]>left.vel[i] && vel[i+1]>0);
       assert.equal(vel[i+2],left.vel[i+2]);
     }
-    const saved=[],history=[{time:4,poly}];
+    const saved=[],history=[{time:4.25,poly}];
     for(const at of [4.24,4.31,4.39,4.44,4.47,4.57,4.65,5.2]) {
       live.update(w,at);
       assert.ok(!live.glow.visible);
@@ -3643,15 +3644,82 @@ test('dust and spark attenuation follows the eye through smoke and resets on the
   fx.dispose();copy.dispose();
 });
 
+test('impact timing preserves overtakes, equal contacts, restarts and alternate barrels',()=>{
+  const q=new ImpactClock(),events=[];
+  let time=3;
+  const send=(id,delay)=>q.schedule(time,delay,lag=>events.push([id,time-lag]));
+  send('far',.25);send('near',.0625);send('second',.0625);
+  q.advance(time);
+  assert.deepEqual(events,[]);
+  time=3.125;
+  send('instant',0);
+  assert.deepEqual(events,[['near',3.0625],['second',3.0625],['instant',time]]);
+  q.advance(time);
+  assert.equal(events.length,3);
+  time=3.25;q.advance(time);
+  assert.deepEqual(events[3],['far',time]);
+  send('cancelled',.1);
+  q.reset();q.advance(4);
+  assert.equal(events.length,4);
+
+  const muzzle=new Vector3(4,1.6,5);
+  for(const length of [.12,1.5,2.5,2.6,4,12,22,60,157,420]) {
+    for(const path of [0,length+15]) {
+      const at=tracerContact(muzzle,4,1.6,5-length,path);
+      assert.ok(Math.abs(at-tracerArrival(length,path||length))<1e-10);
+      for(const draw of [length,length+.5,Math.max(.01,length-.4)]) {
+        const out={};
+        assert.ok(tracerSpan(out,length,0,at,path,draw));
+        assert.ok(Math.abs(out.mid+out.span/2-draw)<1e-7);
+        if(at>0) {
+          tracerSpan(out,length,0,at-.00001,path,draw);
+          assert.ok(out.mid+out.span/2<draw);
+        }
+      }
+    }
+  }
+});
+
+test('a slow step starts each arriving hit and its replay at the same particle age',()=>{
+  const w=new PhysicsWorld(),live=new ImpactFragments(new Scene(),{matches:false},null,null);
+  const copy=live.copyTo(new Scene()),q=new ImpactClock(),history=[];
+  let now=12;
+  const shots=[.17,.012,.012,.068,.095,.04,.1];
+  live.onMark=(poly,lag)=>history.push({time:now-lag,poly});
+  for(const [i,delay] of shots.entries()) {
+    const state=prepareFragments(w,i,2,3,0,1,0,i%2?'metal':'wood',false);
+    q.schedule(now,delay,lag=>live.emit(w,now,state,lag));
+  }
+  const frames=[];
+  for(const elapsed of [0,.01,.08,.122,.2,.244,.31]) {
+    now=12+elapsed;q.advance(now);live.update(w,now);
+    assert.deepEqual(history.map(h=>h.time),shots.filter(t=>t<=elapsed).sort((a,b)=>a-b).map(t=>12+t));
+    frames.push([now,fragmentBuffer(live)]);
+  }
+  for(const [time,data] of frames.reverse()) {
+    copy.seek(history,time,w);
+    assert.deepEqual(fragmentBuffer(copy),data);
+  }
+  live.dispose();copy.dispose();
+});
+
 test('a penetrated face sheds a small forward spray at tracer arrival without advancing recoil randomness',t=>{
   const w=new PhysicsWorld(),layer=new ImpactFragments(new Scene(),{matches:false},null,null);
   t.mock.method(Math,'random',()=>assert.fail('exit touched the shot random stream'));
   const t0=17, distance=4.3,end=8,delay=tracerArrival(distance,end);
   assert.ok(delay>0 && Math.abs(tracerHead(end-distance,distance,delay))<1e-6);
   const face={nx:0,ny:0,nz:-1,col:w.addBox(-2,0,-distance,2,2,-4.1,{mat:'metal'})};
-  const emit=()=>layer.exit(w,t0,0,1,-distance,face,.6,0,-.8,delay);
+  const clock=new ImpactClock();
+  const emit=()=>{
+    const at=t0+delay+.0001;
+    clock.schedule(t0,delay,lag=>layer.exit(w,at,0,1,-distance,face,.6,0,-.8,lag));
+    clock.advance(t0+delay-1e-4);
+    assert.equal(layer.history.length,0);
+    clock.advance(at);
+  };
   emit();
-  const [{poly,vel}]=layer.history;
+  const [{poly,vel,time}]=layer.history;
+  assert.ok(Math.abs(time-t0-delay)<1e-7);
   assert.equal(poly.n,5);
   assert.ok(!poly.cloud && poly.metal);
   for(let i=0;i<poly.n;i++) assert.ok(vel[3*i+2]<0);
@@ -6854,7 +6922,11 @@ test('a replay near miss crosses the camera once and respects muzzle, entry, exi
   const a=new Acoustics(),ear={x:0,y:1.5,z:0};
   const e={time:2,ax:4,ay:2,az:-10,bx:.5,by:1.5,bz:20,barrel:{x:.5,y:1.5,z:-10}};
   const pass=(from,to,line=e)=>passingPoint(a,ear,line,from,to);
-  const crossing=2+(10-2.5)/340;
+  const recorded=Math.hypot(e.bx-e.ax,e.by-e.ay,e.bz-e.az);
+  const crossing=2+(10*recorded/30-2.5)/340;
+  const shot={};
+  tracerSpan(shot,recorded,0,crossing-2,0,30);
+  assert.ok(Math.abs(shot.mid+shot.span*.5-10)<1e-8);
   assert.equal(pass(2,crossing-.00001),null);
   assert.deepEqual(pass(crossing-.00001,crossing+.00001),{x:.5,y:1.5,z:0});
   assert.equal(pass(crossing+.00001,2.1),null);

@@ -165,6 +165,8 @@ export async function checkDrumMarks(page) {
         if(i===4) hit(first,.68);
         if(i===7) hit(second,.68);
         if(i===12) hit(store,.68);
+        // A longer flight targets the upper shell, gone before arrival.
+        if(i===14) fx.impact(first.x,.68,first.z+.3,0,0,1,first.col,true,{delay:.25,damage:30});
         if(i===17) m.hitDrum(first,99);
         if(i===29) hit(first,.21);
         if(i===41) hit(second,.21);
@@ -174,6 +176,11 @@ export async function checkDrumMarks(page) {
         log.push(read(fx));
       }
       check(first.done && second.done && layers.every(k=>tape.surfaces[k].length===5),'chain recording');
+      check(tape.sounds.filter(e=>e.kind==='impact').length===5,'sound above the collapsed drum');
+      // The real lower hit arrives on the same tick as the cancelled one.
+      const simultaneous=tape.surfaces.fragments.filter(m=>Math.abs(m.time-29/60)<1e-7);
+      check(simultaneous.length>0 && simultaneous.every(m=>Math.abs(m.poly.points[1]-.21)<.01),
+        'wrong spark height at collapse');
       g.finish();
       const live=read(fx),times=tape.events.filter(q=>q.kind==='blast'&&q.drum!=null).map(q=>q.time);
       check(times.length===2,'two explosions');

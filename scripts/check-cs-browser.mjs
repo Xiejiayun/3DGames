@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { startAssetServer } from './_test-utils.mjs';
 import { checkRescue } from './check-cs-rescue.mjs';
-import { checkAttribution, checkBlasts, checkCombat, checkCoverShots, checkTriggerTiming } from './check-cs-combat.mjs';
+import { checkAttribution, checkBlasts, checkCombat, checkCoverShots, checkShotArrival, checkTriggerTiming } from './check-cs-combat.mjs';
 import { checkThrows, checkPatrolThrows, checkFlightReplay } from './check-cs-throws.mjs';
 import { checkWaterReplay } from './check-cs-water.mjs';
 import { checkShotReview } from './check-cs-shot-review.mjs';
@@ -115,6 +115,7 @@ try {
   report.combat = await checkCombat(page);
   report.triggers = await checkTriggerTiming(page);
   report.coverShots = await checkCoverShots(page);
+  report.shotArrival = await checkShotArrival(page);
   report.hitTiming = await checkHitTiming(page);
   report.attribution = await checkAttribution(page);
   report.blasts = await checkBlasts(page);

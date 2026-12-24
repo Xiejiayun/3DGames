@@ -60,8 +60,9 @@ export class WaterImpacts {
     this.mesh=null;
   }
 
-  hit(time,x,y,z,shore,dx,dy,dz,heavy) {
+  hit(time,x,y,z,shore,dx,dy,dz,heavy,lag=0) {
     if(z<=shore) return;
+    time=Math.max(0,time-lag);
     // Keep each impact's variation independent of combat spread.
     const seed=Math.abs(Math.floor(x*231+z*547+time*613));
     const speed=Math.max(.01,Math.hypot(dx,dy,dz));
@@ -69,7 +70,7 @@ export class WaterImpacts {
     const poly={x,y,z,shore,heavy,size,seed,dx:dx/speed,dz:dz/speed};
     this.history.push({time,poly});
     if(this.history.length>capacity) this.history.shift();
-    this.onMark?.(poly);
+    this.onMark?.(poly,lag);
   }
 
   vertex(x,y,z,light,alpha) {

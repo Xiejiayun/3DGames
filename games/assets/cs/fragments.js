@@ -5,8 +5,8 @@ import { advanceSparks, sampleSpark, billboards, addSprite, upload, showSprites,
 
 // The simulation fills these short tracks only as far as the live clock
 // has advanced. Rewinding keeps the original rebounds even when a fuel
-// drum has since disappeared. The last event may follow a 420 m tracer.
-const capacity=48, longest=.9+420/340;
+// drum has since disappeared.
+const capacity=48, longest=.9;
 const tau=2*Math.PI;
 const clearance={};
 const ageAt=(time,birth)=>Math.round((time-birth)*1e7)/1e7;
@@ -25,7 +25,7 @@ function clearEdge(world,p) {
 
 // Exits and throwable contacts use local sequences. Adding them must not
 // draw from the stream used for the next recoil kick, damage or shot.
-function strike(world,x,y,z,nx,ny,nz,mat,blade,{delay=0,exit,spray}={}) {
+export function prepareFragments(world,x,y,z,nx,ny,nz,mat,blade,{exit,spray}={}) {
   let seed=exit?.seed??spray?.seed;
   const rand=(a,b)=>a+(b-a)*(seed!=null ? (seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296 : Math.random());
   const metal=mat==='metal',wood=mat==='wood',kick=spray?.kick;
@@ -70,7 +70,7 @@ function strike(world,x,y,z,nx,ny,nz,mat,blade,{delay=0,exit,spray}={}) {
   }
   const points=new Float32Array(n*3*(Math.ceil(max*Hz)+1));
   points.set(pos);
-  const poly={n,metal,wood,life,tone,max,points,delay,bends:null};
+  const poly={n,metal,wood,life,tone,max,points,bends:null};
   if(spray) {
     poly.coat=spray.coat;
     poly.metal=false;
@@ -184,14 +184,17 @@ export class ImpactFragments {
   }
 
   hit(world,time,x,y,z,nx,ny,nz,mat,blade,options) {
-    const state=strike(world,x,y,z,nx,ny,nz,mat,blade,options);
-    const lag=options?.lag??0;
+    const state=prepareFragments(world,x,y,z,nx,ny,nz,mat,blade,options);
+    this.emit(world,time,state,options?.lag??0);
+  }
+
+  emit(world,time,state,lag) {
     state.time=Math.max(0,time-lag);
     insertEffect(this.history,state);
     if(this.history.length>capacity) {
       // The tape can still seek between the previous draw and eviction.
       const old=this.history.shift();
-      simulate(world,old,ageAt(time,old.time+old.poly.delay));
+      simulate(world,old,ageAt(time,old.time));
     }
     this.onMark?.(state.poly,lag);
   }
@@ -206,21 +209,21 @@ export class ImpactFragments {
     this.hit(world,time,x,0,z,0,1,0,'concrete',false,{spray,lag});
   }
 
-  exit(world,time,x,y,z,face,dx,dy,dz,delay) {
+  exit(world,time,x,y,z,face,dx,dy,dz,lag=0) {
     const {nx,ny,nz,col}=face;
     // Another panel can be flush against the rear face.
     if(world.sphereContact(x+nx*.004,y+ny*.004,z+nz*.004,.0002,clearance) ||
        world.raycast(x,y,z,nx,ny,nz,.0041,null,clearance)>=0) return;
-    const seed=Math.round(time*1e5)^Math.round(x*7393+y*97+z*1789);
-    this.hit(world,time,x,y,z,nx,ny,nz,col.mat,false,{delay,exit:{dx,dy,dz,seed}});
+    const seed=Math.round((time-lag)*1e5)^Math.round(x*7393+y*97+z*1789);
+    this.hit(world,time,x,y,z,nx,ny,nz,col.mat,false,{lag,exit:{dx,dy,dz,seed}});
   }
 
   update(world,time,eye,clouds) {
     if(!this.history.length) return;
-    for(const entry of this.history) simulate(world,entry,ageAt(time,entry.time+entry.poly.delay));
+    for(const entry of this.history) simulate(world,entry,ageAt(time,entry.time));
     while(this.history.length) {
       const {time:birth,poly}=this.history[0];
-      if(ageAt(time,birth+poly.delay)<(poly.cloud?.duration??poly.max)) break;
+      if(ageAt(time,birth)<(poly.cloud?.duration??poly.max)) break;
       this.history.shift();
     }
     this.seek(this.history,time,world,eye,clouds);
@@ -313,8 +316,7 @@ export class ImpactFragments {
       if(age< -1e-7) continue;
       if(age>=longest) break;
       left--;
-      const elapsed=ageAt(time,event.time+event.poly.delay);
-      if(elapsed>=-1e-7) this.draw(event.poly,Math.max(0,elapsed),world);
+      this.draw(event.poly,Math.max(0,age),world);
     }
     mesh.visible=mesh.count>0;
     if(mesh.visible) {

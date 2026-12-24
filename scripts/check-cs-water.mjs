@@ -55,6 +55,10 @@ export async function checkWaterReplay(page) {
       const marks=t.surfaces.splashes,cues=t.sounds.filter(s=>s.kind==='splash');
       check(frag.flight.sunk && smoke.flight.sunk && !n.list.length && !n.clouds.length,'Canisters not removed');
       check(marks.length===3 && cues.length===3 && cues.filter(s=>s.value).length===2,'Splash count');
+      const line=t.events.find(e=>e.kind==='line' && e.barrel);
+      const length=Math.hypot(line.bx-line.ax,line.by-line.ay,line.bz-line.az);
+      const arrival=line.time+Math.max(0,length-2.5)/Math.min(340,(length+8.5)/.075);
+      check(Math.abs(marks.find(m=>!m.poly.heavy).time-arrival)<1e-7,'water appeared before the tracer');
       for(const [i,{time,poly}] of marks.entries()) {
         const cue=cues[i];
         check(!cue.local && cue.time===time && cue.value===poly.heavy &&

@@ -1285,8 +1285,9 @@ import { PierRain } from './assets/cs/weather.js';
 import { SurfaceMarks } from './assets/cs/surface-marks.js';
 import { Footprints, outdoorRoom } from './assets/cs/footprints.js';
 import { WaterImpacts, waterHit } from './assets/cs/water-impacts.js';
-import { ImpactFragments } from './assets/cs/fragments.js';
-import { tracerArrival, tracerGeometry, tracerMaterial, tracerSpan, sizeTracer, trackPass } from './assets/cs/replay-tracer.js';
+import { ImpactFragments, prepareFragments } from './assets/cs/fragments.js';
+import { ImpactClock } from './assets/cs/effect-time.js';
+import { tracerArrival, tracerContact, tracerGeometry, tracerMaterial, tracerSpan, sizeTracer, trackPass } from './assets/cs/replay-tracer.js';
 import { movePuff, moveSpark, placePuff } from './assets/cs/particles.js';
 import { Detonations } from './assets/cs/detonations.js';
 import { Cases } from './assets/cs/cases.js';
@@ -1976,8 +1977,8 @@ class SoundManager {
     this._nz(bus, { t: t + 0.03, dur: 1.85, type: 'bandpass', f0: 2500, f1: 1300, q: 1.2, peak: 0.26, attack: 0.3 });
   }
 
-  splash(pos,heavy=false) {
-    this.capture?.('splash',pos,heavy);
+  splash(pos,heavy=false,lag=0) {
+    this.capture?.('splash',pos,heavy,null,false,undefined,lag);
     if (!canPlayEffects(this)) return;
     const sp=this._sp(pos,heavy?18:12),t=this.ctx.currentTime,bus=this._bus(sp,.2);
     this._nz(bus,{t,dur:heavy?.58:.34,type:'bandpass',f0:heavy?1550:2400,f1:510,q:.8,peak:heavy?.52:.37,attack:.01});
@@ -2035,8 +2036,8 @@ class SoundManager {
     this._osc(bus, { t: t + 0.13, dur: 0.15, type: 'sawtooth', f0: 128, peak: 0.16 });
   }
 
-  impact(pos, mat) {
-    this.capture?.('impact',pos,mat);
+  impact(pos, mat, lag=0) {
+    this.capture?.('impact',pos,mat,null,false,undefined,lag);
     if (!canPlayEffects(this)) return;
     const sp = this._sp(pos, 7);
     if (sp.vol < 0.03) return;
@@ -2217,8 +2218,8 @@ class SoundManager {
     this._osc(bus, { t: t + 0.03, dur: 0.1, type: 'triangle', f0: 1650, f1: 1400, peak: 0.07 });
   }
 
-  drumFire(pos) {
-    this.capture?.('drum',pos);
+  drumFire(pos,lag=0) {
+    this.capture?.('drum',pos,undefined,undefined,false,undefined,lag);
     if (!canPlayEffects(this)) return;
     const sp = this._sp(pos, 12);
     if (sp.vol < 0.03) return;
@@ -5763,11 +5764,14 @@ class MapBuilder {
     this.game.renderer.shadowMap.needsUpdate = true;
   }
 
-  hitDrum(d, dmg, foe) {
+  hitDrum(d, dmg, foe, lag=0) {
     if (!d.hot || d.done) return;
     d.hp -= dmg;
-    if (d.fuse <= 0) { d.fuse = BLAST.drum.fuse; d.fxT = 0; d.foe = foe || null; this.game.sound.drumFire(this.tmp.set(d.x, 0.9, d.z)); }
-    if (d.hp <= 0) d.fuse = Math.min(d.fuse, 0.14);
+    if (d.fuse <= 0) {
+      d.fuse = Math.max(1e-6,BLAST.drum.fuse-lag); d.fxT = 0; d.foe = foe || null;
+      this.game.sound.drumFire(this.tmp.set(d.x,0.9,d.z),lag);
+    }
+    if (d.hp <= 0) d.fuse = Math.min(d.fuse,Math.max(1e-6,.14-lag));
   }
   blastDrums(x, y, z, r, foe) {
     for (const d of this.drums) {
@@ -6011,6 +6015,7 @@ class Effects {
       this.puffs.push({ sprite, on: false, vx: 0, vy: 0, vz: 0, life: 0, max: 1, s0: 1, s1: 1, a: 1, fin: 0.1, fout: 0.5, spin: 0, drag: 0, rise: 0 });
     }
     this.puffI = 0;
+    this.impacts=new ImpactClock();
     this.decals=new SurfaceMarks(scene,tf.bulletHole(),64);
     this.scratches=new SurfaceMarks(scene,tf.scratch(),24);
     this.scorches=new SurfaceMarks(scene,tf.scorch(),6,.85);
@@ -6032,6 +6037,7 @@ class Effects {
   reset() {
     for(const t of this.tracers) { t.on=t.passing=t.mesh.visible=false; t.event=null; }
     for (const p of this.puffs) { p.on = false; p.sprite.visible = false; }
+    this.impacts.reset();
     this.decals.reset();
     this.scratches.reset();
     this.flames.length = 0;
@@ -6101,13 +6107,22 @@ class Effects {
     const g=this.game;
     return g.rangeMode && g.range.round ? g.range.round.elapsed : g.time;
   }
-  impact(x, y, z, nx, ny, nz, col, mark=true, {delay=0,dx=0,dz=0}={}) {
+  impact(x,y,z,nx,ny,nz,col,mark=true,{delay=0,dx=0,dz=0,damage=0,foe}={}) {
     const {map,world,sound}=this.game, mat=col?.mat || 'concrete';
     const finish=col?.ground && ny>.999 ? map.surfaceMaterial(col,x,y,z) : mat;
     const spray=finish===mat ? null : {coat:finish,dx,dz,room:finish==='wet' ? outdoorRoom(map,x,z) : 0};
-    if(mark) this.decals.add(world,col,x,y,z,nx,ny,nz,rand(.13,.2),Math.random()*TAU);
-    this.fragments.hit(world,this.surfaceTime,x,y,z,nx,ny,nz,mat,false,{delay,spray});
-    sound.impact(_v4.set(x,y,z),finish);
+    // Pick the variation at the trigger. Flight time and update order must
+    // not move these random draws across recoil or another actor's burst.
+    const size=mark ? rand(.13,.2) : 0,angle=mark ? Math.random()*TAU : 0;
+    const debris=prepareFragments(world,x,y,z,nx,ny,nz,mat,false,{spray});
+    this.impacts.schedule(this.surfaceTime,delay,lag=>{
+      // A faster shot or a chain reaction can remove the upper shell.
+      if(col?.drum?.done && y>col.maxY+1e-6) return;
+      if(mark) this.decals.add(world,col,x,y,z,nx,ny,nz,size,angle,size,lag);
+      this.fragments.emit(world,this.surfaceTime,debris,lag);
+      sound.impact(_v4.set(x,y,z),finish,lag);
+      if(damage && col?.drum) map.hitDrum(col.drum,damage,foe,lag);
+    });
     return finish;
   }
   scrape(point,hit,camera) {
@@ -6123,23 +6138,25 @@ class Effects {
   }
   exit(x,y,z,face,dx,dy,dz,end) {
     const w=this.game.world;
-    this.decals.add(w,face.col,x,y,z,face.nx,face.ny,face.nz,.17,Math.atan2(dx,dz));
-    this.fragments.exit(w,this.surfaceTime,x,y,z,face,dx,dy,dz,tracerArrival(face.t,end));
+    this.impacts.schedule(this.surfaceTime,tracerArrival(face.t,end),lag=>{
+      this.decals.add(w,face.col,x,y,z,face.nx,face.ny,face.nz,.17,Math.atan2(dx,dz),.17,lag);
+      this.fragments.exit(w,this.surfaceTime,x,y,z,face,dx,dy,dz,lag);
+    });
   }
   blood(x, y, z, dx, dy, dz) {
     for (let i = 0; i < 9; i++) this.spark(x, y, z, -dx * rand(0.5, 2.5) + rand(-1.6, 1.6), rand(-0.5, 2.4), -dz * rand(0.5, 2.5) + rand(-1.6, 1.6), rand(0.25, 0.5), 0.55, 0.03, 0.03, 11);
     this.puff({ x, y, z, vx: -dx * 0.6, vy: 0.3, vz: -dz * 0.6, life: 0.4, s0: 0.15, s1: 0.75, a: 0.4, color: 0x5a0d0d, drag: 3, fin: 0.1 });
   }
-  splash(x,z,dx,dy,dz,heavy=false) {
+  splash(x,z,dx,dy,dz,heavy=false,delay=0) {
     const g=this.game,shore=g.map.bounds.maxZ+1;
     if(g.map.key!=='pier' || z<=shore) return;
-    this.splashes.hit(this.surfaceTime,x,CFG.waterY,z,shore,dx,dy,dz,heavy);
-    g.sound.splash(_v4.set(x,CFG.waterY,z),heavy);
+    this.impacts.schedule(this.surfaceTime,delay,lag=>{
+      this.splashes.hit(this.surfaceTime,x,CFG.waterY,z,shore,dx,dy,dz,heavy,lag);
+      g.sound.splash(_v4.set(x,CFG.waterY,z),heavy,lag);
+    });
   }
-  waterShot(x,y,z,dx,dy,dz,limit) {
-    const t=waterHit(this.game.map,CFG.waterY,y,z,dy,dz,limit);
-    if(t!=null) this.splash(x+dx*t,z+dz*t,dx,dy,dz);
-    return t;
+  waterDistance(y,z,dy,dz,limit) {
+    return waterHit(this.game.map,CFG.waterY,y,z,dy,dz,limit);
   }
   explosion(x, y, z, skip, item) {
     this.game.replay.tape.event(this.game.time,'blast',{x,y,z,drum:skip?.drum?.i,item});
@@ -6149,6 +6166,7 @@ class Effects {
   update(dt) {
     const g=this.game, still=g.reduceMotion.matches;
     const time=this.surfaceTime;
+    this.impacts.advance(time);
     this.splashes.update(time);
     this.fragments.update(g.world,time,g.camera.position,g.grenades.clouds);
     clearLights(this.lights);
@@ -7175,21 +7193,22 @@ class WeaponSystem {
     const targets=g.rangeMode ? g.range : g.enemies;
     const path=playerShot(W,targets,cam.position,dx,dy,dz,d.scoped,maxD);
     const {entry,exit,surface,target:eh,scale:penMult}=path;
-    let endT=eh?.t ?? surface?.t ?? 160, water=null, lost;
+    const water=surface || eh ? null : g.fx.waterDistance(oy,oz,dy,dz,maxD);
+    const endT=eh?.t ?? surface?.t ?? water ?? 160,near=entry?.t ?? endT;
+    const mz=this.muzzleWorld(this.worldFlash.position,near);
+    const bx=ox+dx*near,by=oy+dy*near,bz=oz+dz*near;
+    const delay=tracerContact(mz,bx,by,bz,exit ? endT : 0);
+    let lost;
     if (entry) {
-      g.fx.impact(ox+dx*entry.t,oy+dy*entry.t,oz+dz*entry.t,entry.nx,entry.ny,entry.nz,entry.col);
-      // Exit debris follows the outgoing tracer. Only the entry makes a sound.
+      g.fx.impact(bx,by,bz,entry.nx,entry.ny,entry.nz,entry.col,true,{dx,dz,delay});
       g.fx.exit(ox+dx*exit.t,oy+dy*exit.t,oz+dz*exit.t,exit,dx,dy,dz,endT);
     }
+    const arrival=exit ? tracerArrival(endT,endT) : delay;
     if (surface) {
       const {t,nx,ny,nz,col}=surface;
-      const delay=exit ? tracerArrival(t,endT) : 0;
-      surface.finish=g.fx.impact(ox+dx*t,oy+dy*t,oz+dz*t,nx,ny,nz,col,true,{dx,dz,delay});
-      if (col.drum && !g.rangeMode) g.map.hitDrum(col.drum,d.dmg*penMult);
-    } else if(!eh) {
-      water=g.fx.waterShot(ox,oy,oz,dx,dy,dz,maxD);
-      endT=water??endT;
-    }
+      const damage=g.rangeMode ? 0 : d.dmg*penMult;
+      surface.finish=g.fx.impact(ox+dx*t,oy+dy*t,oz+dz*t,nx,ny,nz,col,true,{dx,dz,delay:arrival,damage});
+    } else if(water!=null) g.fx.splash(ox+dx*water,oz+dz*water,dx,dy,dz,false,arrival);
 
     if (g.rangeMode) g.range.shot(eh,cam.position,dx,dy,dz,endT);
     else if (eh) {
@@ -7206,9 +7225,8 @@ class WeaponSystem {
 
     if(!g.rangeMode && g.replay.tape.recording)
       g.replay.tape.trigger=recordShot(g,d.short,dx,dy,dz,r,path,water,lost);
-    const near=entry?.t ?? endT, mz=this.muzzleWorld(_v4,near), width=d.scoped ? .045 : .028;
-    const bx=ox+dx*near, by=oy+dy*near, bz=oz+dz*near;
-    g.fx.tracer(mz.x, mz.y, mz.z, bx, by, bz, d.tracer, width, P.avatar.muzzle(near),0,exit ? endT : 0);
+    const width=d.scoped ? .045 : .028;
+    g.fx.tracer(mz.x,mz.y,mz.z,bx,by,bz,d.tracer,width,P.avatar.muzzle(near),0,exit ? endT : 0);
     if(exit) g.fx.tracer(ox+dx*exit.t,oy+dy*exit.t,oz+dz*exit.t,ox+dx*endT,oy+dy*endT,oz+dz*endT,
       d.tracer,width*penMult,null,exit.t);
     const adsK = lerp(1, 0.72, this.ads), climb = 1 + Math.min(this.burst, 9) * 0.045;
@@ -7223,7 +7241,6 @@ class WeaponSystem {
     const mdl = this.models[this.current];
     if (mdl.flash) { mdl.flash.visible = true; mdl.flash.material.opacity = 1; mdl.flash.material.rotation = Math.random() * TAU; const s = d.flash * rand(0.8, 1.25); mdl.flash.scale.set(s, s, 1); }
     this.vmFlash.intensity = 3.2; mdl.muzzle.getWorldPosition(this.vmFlash.position);
-    this.worldFlash.position.copy(mz);
     const gain=flashGain(Math.hypot(bx-mz.x,by-mz.y,bz-mz.z));
     this.flashPower = d.scoped ? 420 : 240;
     this.flashPeak = this.flashPower * Math.min(gain,1-.83*this.wall);
@@ -8436,15 +8453,16 @@ class Enemy {
       const fall = clamp(1 - (tP - 25) / 95, 0.6, 1);
       const dmg = this.lv.dmg * (this.role === 'sniper' ? 1.85 : 1) * rand(0.85, 1.15) * fall;
       P.takeDamage(dmg, 'bullet', {x:ox,y:oy,z:oz}, this.name, this.role==='sniper' ? WEAPONS.sniper.short : RIFLES[this.ai.rifle].short, this, P.avatar.contact);
-    } else {
-      if (ally==null && tW >= 0 && tW < 150) {
-        g.fx.impact(ox+dx*tW,oy+dy*tW,oz+dz*tW,wnx,wny,wnz,wcol,true,{dx,dz});
-        if (wcol?.drum) g.map.hitDrum(wcol.drum,30,this);
-      }
-      if(ally==null && tW<0) end=g.fx.waterShot(ox,oy,oz,dx,dy,dz,limit)??end;
     }
-    const {x:mx,y:my,z:mz}=this.shotMuzzle(ox,oy,oz,end);
+    const water=tP<0 && ally==null && tW<0 ? g.fx.waterDistance(oy,oz,dy,dz,limit) : null;
+    if(water!=null) end=water;
+    const muzzle=this.shotMuzzle(ox,oy,oz,end),{x:mx,y:my,z:mz}=muzzle;
     const bx=ox+dx*end, by=oy+dy*end, bz=oz+dz*end;
+    if(tP<0 && ally==null) {
+      const delay=tracerContact(muzzle,bx,by,bz);
+      if(tW>=0 && tW<150) g.fx.impact(bx,by,bz,wnx,wny,wnz,wcol,true,{dx,dz,delay,damage:30,foe:this});
+      else if(water!=null) g.fx.splash(bx,bz,dx,dy,dz,false,delay);
+    }
     const line=g.fx.tracer(mx, my, mz, bx, by, bz, this.role === 'sniper' ? 0xff6b5a : 0xffb070, this.role === 'sniper' ? 0.04 : 0.026);
     if(tP<0 && P.alive) g.fx.watchMiss(line);
     g.sound.shot(this.role === 'sniper' ? 'sniper' : this.ai.rifle, this.muzzle);
@@ -11111,6 +11129,8 @@ class Game {
   finish() {
     if (this.state !== 'playing') return;
     // The practice clock can stop between the last two physical steps.
+    this.fx.impacts.advance(this.fx.surfaceTime);
+    this.fx.impacts.reset();
     this.fx.fragments.update(this.world,this.fx.surfaceTime,this.camera.position,this.grenades.clouds);
     this.fx.detonations.advance(this.world,this.fx.surfaceTime);
     this.replay.tape.record(this,true);

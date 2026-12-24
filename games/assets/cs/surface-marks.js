@@ -61,14 +61,14 @@ export class SurfaceMarks {
     this.upload();
   }
 
-  add(world,c,x,y,z,nx,ny,nz,size,angle,height=size) {
+  add(world,c,x,y,z,nx,ny,nz,size,angle,height=size,lag=0) {
     if(!c || c.noRay) return;
     const normal=new T.Vector3(nx,ny,nz).normalize();
     const poly=footprint(world,c,x,y,z,normal,size,angle,height);
     if(!poly) return;
     if (this.marks.length===this.capacity) this.marks.shift();
     this.marks.push(poly);
-    this.onMark?.(poly);
+    this.onMark?.(poly,lag);
     this.upload();
   }
 

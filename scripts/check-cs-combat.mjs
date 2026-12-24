@@ -444,7 +444,39 @@ export async function checkTriggerTiming(page) {
       for(let k=0;k<9;k++) tick(.033);
       ui.update(0);
       check(!cycle() && !weapon.classList.contains('queued') && w.inv.sniper.mag===4,'stale queued shot');
-      return {taps,reloads};
+      // Hold a guard on a clear lane. Use the real burst, reload and
+      // guard clocks, with a fixed random stream and no live rounds.
+      const source=g.enemies.list.find(e=>e.role!=='sniper');
+      let patrolShots=0;
+      for(const hz of [25,27,30,60,144,0]) for(const role of ['rifle','heavy']) {
+        const e=Object.create(source),roll=.31;
+        const count=role==='heavy' ? 5 : 3;
+        const steps=[.011,.04,.007,.025,.02,.021,.01,.034];
+        const gap=e.ai.shotGap,pause=.55+roll*.75;
+        let time=0,dt,at=.317,empty=0,shots=0;
+        Object.assign(e,{role,guard:true,alerted:false,plan:null,planT:90,duckT:0,throwT:0,
+          body:{pos:p.body.pos.clone().set(0,38,5)},aim:p.body.pos.clone().set(0,39.2,-5),
+          yaw:0,sees:true,seeT:10,aimBand:1,react:0,mag:30,magMax:30,burst:0,pauseT:at,reloadT:0,
+          roll:(min=0,max=1)=>min+(max-min)*roll,
+          ai:Object.assign(Object.create(source.ai),{say(){}}),
+          shoot(){
+            check(time>=at-1e-7 && time<at+dt+1e-7,'patrol drift at '+hz);
+            shots++;this.mag--;
+            if(!this.mag) {empty=time;at=time+2.1+pause;}
+            else at+=shots%count ? gap : pause;
+          }});
+        for(let n=0;shots<34 && time<22;n++) {
+          dt=hz?1/hz:steps[n%steps.length];
+          time+=dt;e.think(dt);
+          if(empty && e.mag) {
+            check(time-empty>=2.1-1e-7 && time-empty<2.1+dt+1e-7,'late patrol reload');
+            empty=0;
+          }
+        }
+        check(shots===34,'guard failed to resume firing');
+        patrolShots+=shots;
+      }
+      return {taps,reloads,patrolShots};
     } finally {
       i.release();g.state='paused';g.toMenu();g.setMode(mode);
       g.sound.init=init;g.sound.ready=ready;i.fallback=fallback;

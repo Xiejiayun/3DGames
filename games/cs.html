@@ -8464,10 +8464,10 @@ class Enemy {
     const toX = target.x - b.pos.x, toZ = target.z - b.pos.z, distP = Math.max(0.01, Math.hypot(toX, toZ));
     // Patrol, investigation and state transitions can all outlast a
     // reload. Advance it once, independent of the selected behaviour.
-    if(this.throwT<=0) this.reloadTick(dt);
+    const fireStep=this.throwT<=0 ? this.reloadTick(dt) : 0;
     if (this.state === 'evade') { this.evade(dt); return; }
     if (this.throwT > 0) { this.faceYaw = yawTo(this.last.x - b.pos.x, this.last.z - b.pos.z); return; }
-    if (this.guard) { this.thinkGuard(dt, toX, toZ); return; }
+    if (this.guard) { this.thinkGuard(dt, toX, toZ, fireStep); return; }
 
     switch (this.state) {
       case 'patrol': {
@@ -8510,7 +8510,7 @@ class Enemy {
         this.planT -= dt;
         if (!this.plan || this.planT <= 0) this.newPlan(distP);
         this.runPlan(dt, distP);
-        this.fire(dt);
+        this.fire(fireStep);
         break;
       }
       case 'cover': {
@@ -8518,12 +8518,12 @@ class Enemy {
         this.coverT+=dt;
         if(d>COVER_STOP && this.coverT<coverSeconds(false)) {
           this.follow(c.x,c.z,S.run,dt,c.y,COVER_STOP);
-          if (this.sees && distP < 14) { this.faceYaw = yawTo(toX, toZ); this.fire(dt); }
+          if (this.sees && distP < 14) { this.faceYaw = yawTo(toX, toZ); this.fire(fireStep); }
         } else {
           this.kneel = !this.sees; this.waitT -= dt;
           this.faceYaw = yawTo(this.last.x - b.pos.x, this.last.z - b.pos.z);
           if (this.reloadT <= 0 && this.mag < this.magMax * 0.5) this.startReload();
-          if (this.sees) this.fire(dt);
+          if (this.sees) this.fire(fireStep);
           if (this.waitT <= 0 && this.reloadT <= 0) {
             // Stay put only while a throw is actually being solved. Rejected
             // throws must not keep restarting the wait behind cover.
@@ -8541,7 +8541,7 @@ class Enemy {
         else {
           this.kneel = !this.sees; this.faceYaw = yawTo(this.last.x - b.pos.x, this.last.z - b.pos.z);
           if (this.reloadT <= 0 && this.mag < this.magMax * 0.7) this.startReload();
-          if (this.sees) this.fire(dt);
+          if (this.sees) this.fire(fireStep);
           if (this.hp >= 80 || this.coverT > 14 || (this.sees && distP < 9)) {
             this.state = 'combat'; this.plan = null; this.planT = 0; this.peekT = 2.4; this.coverCool = this.roll(4, 8); this.path = null;
           }
@@ -8565,7 +8565,7 @@ class Enemy {
     }
   }
 
-  thinkGuard(dt, toX, toZ) {
+  thinkGuard(dt, toX, toZ, fireStep=dt) {
     const b = this.body, S = CFG.ai.speed;
     this.duckT -= dt;
     if (this.alerted && this.duckT <= -0.6 && (this.flinch > 0.5 || this.reloadT > 0)) this.duckT = this.roll(0.8, 1.6);
@@ -8578,7 +8578,7 @@ class Enemy {
         const p = this.roll() < 0.7 ? this.roofStep(3) : null;
         this.plan = p ? { kind: 'move', x: p.x, z: p.z, speed: S.fight } : null;
       }
-      if (!ducking) this.fire(dt);
+      if (!ducking) this.fire(fireStep);
     } else if (this.alerted && this.hasLast && this.lostT < 12) {
       this.state = 'combat'; this.faceYaw = yawTo(this.last.x - b.pos.x, this.last.z - b.pos.z);
       if (!ducking && this.lostT > 1.5 && this.lostT < 9) this.tryThrow(false);
@@ -8600,11 +8600,16 @@ class Enemy {
     if (!this.game.signalMode && (this.state === 'combat' || this.state === 'cover')) this.ai.say(this, 'c.reload');
   }
 
+  // An empty magazine comes from the previous step's last round.
+  // Only the time left after refilling counts toward the next burst.
   reloadTick(dt) {
-    if (this.reloadT > 0) {
-      this.reloadT -= dt;
-      if (this.reloadT <= 1e-7) { this.reloadT=0; this.mag=this.magMax; }
-    } else if (this.mag <= 0) this.startReload();
+    if(this.reloadT<=0 && this.mag<=0) this.startReload();
+    if(this.reloadT<=0) return dt;
+    this.reloadT-=dt;
+    if(this.reloadT>1e-7) return 0;
+    const left=Math.max(0,-this.reloadT);
+    this.reloadT=0;this.mag=this.magMax;
+    return left;
   }
 
   findFiringLane() {
@@ -8653,19 +8658,24 @@ class Enemy {
       if(!this.lensClear(_v1)) { this.pauseT=GLINT_LEAD; return; }
       this.shoot(); this.pauseT = this.roll(1.4, 2.2); return;
     }
-    if (this.burst > 0) {
-      this.shotT -= dt;
-      if (this.shotT <= 1e-7) {
-        this.shoot(); this.burst--; this.shotT += this.ai.shotGap;
-        if (this.burst === 0) this.pauseT = this.roll(0.55, 1.3);
-      }
-    } else {
-      this.pauseT -= dt;
-      if (this.pauseT <= 0) {
-        const bMax = Math.floor(this.role==='heavy' ? this.roll(4,8) : this.roll(3,6));
-        this.burst = Math.min(this.mag, bMax); this.shotT = dt;
-      }
+    // A pause can end partway through this step. Credit just the
+    // unused fraction to the next interval, never time out of sight.
+    const wait=this.burst>0 ? this.shotT : this.pauseT;
+    const left=wait-dt;
+    if(left>1e-7) {
+      if(this.burst>0) this.shotT=left;
+      else this.pauseT=left;
+      return;
     }
+    if(!this.burst) {
+      const count=Math.floor(this.role==='heavy' ? this.roll(4,8) : this.roll(3,6));
+      this.burst=Math.min(this.mag,count);
+      this.pauseT=0;
+    }
+    this.shoot();
+    const carry=wait>0 ? Math.min(0,left) : 0;
+    if(--this.burst>0) this.shotT=this.ai.shotGap+carry;
+    else this.pauseT=this.roll(.55,1.3)+(this.mag ? carry : 0);
   }
 
   shotMuzzle(ox,oy,oz,impact) {

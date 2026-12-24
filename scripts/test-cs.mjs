@@ -2144,6 +2144,45 @@ test('squad fire waits for the sight to clear cover and stops immediately on pro
   }
 });
 
+test('signal bursts keep their cadence and discard overdue shots after an obstruction',()=>{
+  for(const hz of [25,27,30,60,144,240,0]) {
+    const {game,match,squad,guard,mate,rival}=signalRange();
+    game.player=mate;
+    mate.body.pos.x=3;
+    match.follow=true;
+    game.random.bot=()=>.75;
+    Object.assign(guard,{hp:100,maxHp:100,hpShow:0,sinceHit:0,flinch:0,senseT:99,shotT:0,
+      react:.317,mag:30,burst:0,reloadT:0,sees:true,target:rival,animate(){},reloadTick(){}});
+    squad.move=()=>{};
+    let elapsed=0,at=.317,dt,index=0,shots=0;
+    const steps=[.011,.04,.007,.025,.02,.021,.01,.034];
+    squad.shoot=e=>{
+      assert.ok(e.burst>0 && e.burst<=e.mag);
+      assert.ok(elapsed>=at-1e-7 && elapsed<at+dt+1e-7);
+      e.mag--;shots++;
+      e.shotT=--e.burst ? .12 : .93;
+      at+=e.shotT;
+    };
+    const step=()=>{
+      dt=hz ? 1/hz : steps[index++%steps.length];
+      elapsed+=dt;squad.tick(guard,dt);
+    };
+    while(shots<30 && elapsed<15) step();
+    assert.equal(shots,30);
+    assert.equal(guard.burst,0);
+    guard.mag=30;mate.body.pos.x=0;
+    for(let n=0;n<Math.ceil(1.3/(hz?1/hz:.02));n++) step();
+    assert.equal(shots,30);
+    mate.body.pos.x=3;
+    at=elapsed+(hz?1/hz:steps[index%steps.length]);
+    step();
+    assert.equal(shots,31);
+    assert.equal(guard.shotT,.12);
+    for(let n=0;n<50 && shots<32;n++) step();
+    assert.equal(shots,32);
+  }
+});
+
 test('a teammate entering the line of fire interrupts a burst before consuming ammunition', () => {
   const {game,match,squad,guard,mate,rival}=signalRange();
   game.player=mate;

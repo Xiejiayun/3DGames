@@ -662,6 +662,7 @@ export class Squad {
       return;
     }
     this.move(e,dt,contest);
+    const wait=Math.max(e.react,e.shotT,e.reloadT);
     e.reloadTick(dt);
     e.shotT-=dt; e.react-=dt;
     if (e.sees) {
@@ -676,13 +677,16 @@ export class Squad {
       // A sudden stop (for example at a teammate) can beat the planned
       // slowdown. Let the rifle come back to the shoulder before firing.
       const ready=!e.rushing && e.aimK>=.9 && (!e.dodge?.goal || e.speedNow<.5);
-      if (ready && e.react<=0 && e.shotT<=0 && e.reloadT<=0 && e.mag>0 &&
+      if (ready && e.react<=1e-7 && e.shotT<=1e-7 && e.reloadT<=0 && e.mag>0 &&
           Math.abs(delta(e.faceYaw,e.yaw))<.23 && clearShot(this.game,e,e.target,p,e.sightShift)) {
         if (this.blocked(e,e.target)) { if(!e.dodge?.goal) this.reposition(e); }
         else {
           e.shield=0;
-          if (!e.burst) e.burst=3+Math.floor(this.game.random.bot()*2);
+          if (!e.burst) e.burst=Math.min(e.mag,3+Math.floor(this.game.random.bot()*2));
           this.shoot(e);
+          // Track the interval from readiness within this step. An
+          // obstruction or a lowered rifle cannot bank earlier shots.
+          if(wait>0) e.shotT+=Math.min(0,wait-dt);
         }
       }
     } else e.aimPitch*=Math.exp(-dt*8);

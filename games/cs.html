@@ -1283,6 +1283,7 @@ import { patrolPosts } from './assets/cs/customs.js';
 import { patrolCoverPoints, findPatrolCover, COVER_STOP, coverSeconds } from './assets/cs/patrol-cover.js';
 import { displayedHealth, recover, recoverActor } from './assets/cs/vitals.js';
 import { SupportArm, clipMuzzle, flashGain, alignSight, makeReticle } from './assets/cs/weapon-pose.js';
+import { actionRanges, attachAction, BOLT_BEATS, cycleSounds, actionTravel, fieldAction, handleView, poseAction, reloadClock, SLIDE_RATE } from './assets/cs/weapon-action.js';
 import { PierRain } from './assets/cs/weather.js';
 import { SurfaceMarks } from './assets/cs/surface-marks.js';
 import { Footprints, outdoorRoom } from './assets/cs/footprints.js';
@@ -1815,19 +1816,16 @@ class SoundManager {
     this._osc(bus,{t:t+.008,dur:.055,type:'sine',f0:f*1.19,peak:level*.43});
   }
 
-  boltAction(pos) {
-    this.capture?.('bolt',pos);
+  boltAction(pos,stage=0,local=!pos) {
+    this.capture?.('bolt',pos,stage,undefined,local);
     if (!canPlayEffects(this)) return;
-    const t = this.ctx.currentTime, bus = this._bus(pos ? this._sp(pos,8) : null, 0.08);
-    const clack = (at, f, peak) => {
-      this._nz(bus, { t: at, dur: 0.04, type: 'bandpass', f0: f, q: 6, peak });
-      this._osc(bus, { t: at, dur: 0.03, type: 'square', f0: f * 0.5, peak: peak * 0.15 });
-    };
-    clack(t, 2100, 0.34);
-    this._nz(bus, { t: t + 0.05, dur: 0.14, type: 'bandpass', f0: 900, f1: 1700, q: 2, peak: 0.14 });
-    clack(t + 0.2, 1500, 0.4);
-    this._nz(bus, { t: t + 0.27, dur: 0.14, type: 'bandpass', f0: 1700, f1: 900, q: 2, peak: 0.14 });
-    clack(t + 0.44, 2900, 0.44);
+    const t=this.ctx.currentTime, bus=this._bus(local ? null : this._sp(pos,8),.08);
+    const f=stage===0 ? 2100 : stage===1 ? 1500 : 2900;
+    const peak=(stage===0 ? .34 : stage===1 ? .4 : .44)*(local ? 1 : .7);
+    this._nz(bus,{t,dur:.04,type:'bandpass',f0:f,q:6,peak});
+    this._osc(bus,{t,dur:.03,type:'square',f0:f*.5,peak:peak*.15});
+    if(stage!==2) this._nz(bus,{t:t+(stage ? .07 : .05),dur:.14,type:'bandpass',
+      f0:stage ? 1700 : 900,f1:stage ? 900 : 1700,q:2,peak:local ? .14 : .098});
   }
 
   ui(kind) {
@@ -4258,9 +4256,9 @@ class ModelKit {
     // Trigger guard, curved trigger, fluted bolt handle
     S.add(GK.profile([[0.02, -0.055], [0.02, -0.06], [-0.06, -0.085], [-0.1, -0.08], [-0.1, -0.075], [-0.06, -0.079]], 0.012, 0), A.barrel);
     S.add(GK.box(0.005, 0.024, 0.006), A.rail, 0, -0.062, 0.03, 0.3, 0, 0);
-    S.add(GK.cylX(0.006, 0.052, 8), A.rail, 0.042, 0.004, 0.045, 0, 0, -0.45);
-    S.add(GK.sphere(0.0125, 10, 8), A.poly, 0.066, -0.01, 0.045);
-    S.add(GK.cyl(0.0132, 0.0132, 0.004, 10), A.bolt, 0.066, -0.01, 0.045);
+    bolt.add(GK.cylX(0.006, 0.052, 8), A.rail, 0.042, 0.004, 0.045, 0, 0, -0.45);
+    bolt.add(GK.sphere(0.0125, 10, 8), A.poly, 0.066, -0.01, 0.045);
+    bolt.add(GK.cyl(0.0132, 0.0132, 0.004, 10), A.bolt, 0.066, -0.01, 0.045);
     // High-magnification tactical scope with sunshade, diopter ring, knurled turrets & heavy rings
     S.add(GK.cyl(0.017, 0.017, 0.36, 16), A.optic, 0, 0.078, -0.06);
     S.add(GK.cyl(0.019, 0.03, 0.09, 16), A.optic, 0, 0.078, -0.285);
@@ -4413,6 +4411,7 @@ class ModelKit {
       if (d.mag) this.cache['mag:' + id] = GK.merge(d.mag, 10);
       if (d.bolt) for (const p of d.bolt) all.push(p);
       this.cache[key] = GK.merge(all, 10);
+      if(d.bolt) this.cache['action:'+id]=actionRanges(this.cache[key],d.bolt);
       if(id==='smoke' || id==='frag') {
         // GK.merge expands each part to consecutive triangle coordinates.
         this.cache[key].userData.contacts=all.map(({g})=>3*(g.index?.count ?? g.attributes.position.count));
@@ -4422,7 +4421,10 @@ class ModelKit {
   }
 
   worldMesh(id) {
-    return new THREE.Mesh(this.worldGeometry(id), this.mat.world);
+    const gun=new THREE.Mesh(this.worldGeometry(id),this.mat.world);
+    const action=this.cache['action:'+id];
+    if(action) attachAction(gun,action,this.parts(id));
+    return gun;
   }
 
   flightMesh(type) {
@@ -6961,8 +6963,12 @@ class WeaponSystem {
     if (d.kind === 'gun') {
       for (const k of Object.keys(P.groups)) add(P.groups[k], kit.mat[k] || kit.mat.steel, k.endsWith('Decal') ? 0 : 12);
       mdl.mag = add(P.mag, kit.mat.steel); mdl.bolt = add(P.bolt, kit.mat.steel);
+      if(P.id!=='sniper') mdl.bolt.userData.slide=P.boltTravel;
+      mdl.bolt.userData.playerSlide=true;
       if (P.dot) { mdl.ring = makeReticle(); group.add(mdl.ring); }
-      grip('grip',GK.mat(H.rh[0], H.rh[1], H.rh[2], H.rh[3], 0, -Math.PI / 2));
+      const transform=GK.mat(H.rh[0],H.rh[1],H.rh[2],H.rh[3],0,-Math.PI/2);
+      mdl.rh=grip('grip',transform);
+      if(mid==='sniper') mdl.grip=new THREE.Vector3(-.018,-.042,-.088).applyMatrix4(transform);
       const LM = GK.mat(0, 0, 0, 0, -Math.PI / 2 + H.lh.yaw, Math.PI, -1, 1, 1);
       const c = new THREE.Vector3(0, -0.015, -0.046).applyMatrix4(LM);
       LM.setPosition(H.lh.palm[0] - c.x, H.lh.palm[1] - c.y, H.lh.palm[2] - c.z);
@@ -7001,6 +7007,7 @@ class WeaponSystem {
     return this.dry('ar') && this.dry('pistol') && (!this.inv.sniper.owned || this.dry('sniper'));
   }
   resetBolt() {
+    this.interruptedCycle=null;
     this.boltHold=!!WEAPONS[this.current].lockBack && this.inv[this.current].mag===0;
     this.boltK=this.boltHold ? 1 : 0;
   }
@@ -7081,6 +7088,8 @@ class WeaponSystem {
     // Stop reload gameplay immediately, but blend out the pose as this
     // weapon lowers. Reversing a switch must never resume a cancelled reload.
     if(this.reloading) this.interruptedReload={at:this.triggerTime,progress:this.reloadT/WEAPONS[this.current].reload};
+    if(this.current==='sniper' && this.actionTime>=0 && !this.interruptedCycle)
+      this.interruptedCycle={at:this.triggerTime,phase:this.actionTime};
     this.reloading = false; this.slashT = -1; this.cycleT = -1; this.fireBuf = 0;
     if (g.input.adsToggle || g.input.touch.enabled) g.input.touch.setAim(false);
     if (g.input.pad.aimToggle) g.input.pad.aim=false;
@@ -7107,6 +7116,17 @@ class WeaponSystem {
   get reloadWeight() { return this.interruptedReload ? 1-smooth((this.triggerTime-this.interruptedReload.at)/HOLSTER_TIME) : 1; }
   get reloadProgress() { return this.reloading && !this.tossing ? this.reloadPose : 0; }
   get reloadCue() { return this.reloading && !this.tossing && this.game.player.alive ? this.reloadProgress : -1; }
+  get actionTime() {
+    // Release the handle as the old rifle lowers. The cancelled
+    // stroke no longer triggers mechanical sounds or ejects a case.
+    if(this.interruptedCycle) {
+      const {at,phase}=this.interruptedCycle;
+      return lerp(phase,phase<.54 ? 0 : 1,clamp((this.triggerTime-at)/HOLSTER_TIME,0,1));
+    }
+    if(this.cycleT>=0 || !this.reloading) return this.cycleT;
+    const d=WEAPONS[this.current];
+    return reloadClock(this.models[this.current].id,this.reloadPose,d.reload,this.inv[this.current].mag===0);
+  }
   reload() {
     const g = this.game, d = WEAPONS[this.current];
     if (d.kind==='nade') {
@@ -7132,7 +7152,7 @@ class WeaponSystem {
     this.reloadT+=dt;
     const k=this.reloadProgress+1e-7, [,seat,action]=RELOAD_BEATS;
     if (previous<seat && k>=seat) P.noise(CFG.noise.reload,'click');
-    if (previous<action && k>=action) { this.kickZ += 0.022; this.boltHold = false; if (!d.lockBack) this.boltK = 1; }
+    if (previous<action && k>=action) { this.kickZ += 0.022; this.boltHold = false; }
     // Floating-point addition can stop just short of a complete reload.
     // Refill on that tick so a full indicator never precedes the ammo.
     if (this.reloadT+1e-7 >= d.reload) {
@@ -7281,7 +7301,7 @@ class WeaponSystem {
     if (d.auto || d.id === 'pistol') {
       this.boltK = 1; this.boltHold = d.lockBack && st.mag === 0;
       this.ejectShell(mdl,this.burst%2===1 || st.mag===0,this.sinceShot);
-    } else this.cycleT = 0;
+    } else { this.cycleT=0;this.cycleStage=0; }
   }
 
   ejectShell(mdl,audible,elapsed) {
@@ -7308,6 +7328,7 @@ class WeaponSystem {
   handCues() {
     const g=this.game,rig=g.player.avatar.rig;
     if(this.reloading && !this.tossing) reloadSounds(this,rig,this.reloadProgress,true);
+    if(this.cycleT>=0 && !this.tossing) cycleSounds(this,rig,this.cycleT,true);
     if(this.slashCue) {
       this.slashCue=false;
       if(this.slashT>=0 && rig.throwArm.blade.visible)
@@ -7410,6 +7431,8 @@ class WeaponSystem {
     const g = this.game, inp = g.input, P = g.player;
     const queued=this.fireBuf, wait=(queued>0 || inp.fire) ? this.triggerWait : 0;
     this.triggerTime+=dt;
+    if(this.interruptedCycle && this.triggerTime-this.interruptedCycle.at>=HOLSTER_TIME)
+      this.interruptedCycle=null;
     this.released=false;
     this.cool = this.cool - dt > 1e-7 ? this.cool - dt : 0;
     this.throwCool = Math.max(0, this.throwCool - dt);
@@ -7499,16 +7522,15 @@ class WeaponSystem {
     // A fresh shot can occur anywhere in the step. The slide, bolt and
     // case must not advance through time before the trigger was pulled.
     const actionStep=Math.min(dt,this.sinceShot);
-    if (!this.boltHold) this.boltK = Math.max(0, this.boltK - actionStep * (d.auto || d.id === 'pistol' ? 16 : 5));
-    if (this.cycleT >= 0 && !this.tossing) {
+    if (!this.boltHold) this.boltK = Math.max(0, this.boltK - actionStep * (d.auto || d.id === 'pistol' ? SLIDE_RATE : 5));
+    if (P.alive && this.cycleT >= 0 && !this.tossing) {
       const t0 = this.cycleT+1e-7; this.cycleT += actionStep;
-      if (t0 < .3 && this.cycleT+1e-7 >= .3) g.sound.boltAction();
-      if (t0 < .5 && this.cycleT+1e-7 >= .5)
-        this.ejectShell(this.models[this.current],true,Math.max(0,this.cycleT-.5));
-      const c = this.cycleT;
-      this.boltK = c < 0.3 ? 0 : c < 0.52 ? smooth((c - 0.3) / 0.22) : c < 0.8 ? 1 - smooth((c - 0.56) / 0.24) : 0;
-      if (c >= 0.85) { this.cycleT = -1; this.boltK = 0; }
+      if (t0 < BOLT_BEATS[1] && this.cycleT+1e-7 >= BOLT_BEATS[1])
+        this.ejectShell(this.models[this.current],true,Math.max(0,this.cycleT-BOLT_BEATS[1]));
+      if(this.cycleT>=1) { this.cycleT=-1;this.boltK=0; }
     }
+    const clock=this.actionTime;
+    if(clock>=0) this.boltK=actionTravel(this.models[this.current].id,clock);
     this.cases.update(dt,g.map,g.sound,g.reduceMotion.matches);
     if(this.slashT>=0) {
       this.slashT+=dt;
@@ -7582,9 +7604,11 @@ class WeaponSystem {
       rx-=.105*tuck; ry+=.42*tuck; rz+=.21*tuck;
     }
 
-    if (mdl.bolt) mdl.bolt.position.z = mdl.def.boltTravel * this.boltK;
+    poseAction(mdl.bolt,mdl.def,this.boltK,this.actionTime);
     if(this.current==='knife') {px+=.025;rx+=.12;ry+=.22;rz+=.3;}
     grp.position.set(px, py, pz); grp.rotation.set(rx, ry, rz);
+    if(d.scoped) handleView(mdl,this.actionTime,
+      this.reloading ? 0 : motion*(1-a)*(1-sb)*(1-lower)*(1-this.wall));
     if(this.current==='knife' && this.slashT>=0) poseBladeView(mdl,this.slashPose,!motion);
     if ((this.reloading || this.interruptedReload) && mdl.mag) poseReload(mdl,this.reloadPose,!motion,this.reloadWeight);
     grp.position.y-=lower*.3;
@@ -8490,6 +8514,7 @@ class Enemy {
     g.sound.shot(this.role === 'sniper' ? 'sniper' : this.ai.rifle, this.muzzle);
     g.fx.fieldCases.shot(this,g.time);
     this.mag--; this.kick = 1; this.lastFire = g.time;
+    if(this.role==='sniper') this.cycleStage=0;
     this.shotOrigin.copy(b.pos);
   }
 
@@ -8553,6 +8578,11 @@ class Enemy {
     const g = this.game, b = this.body, C = CFG.ai;
     if (!this.alive) {
       if (this.deadT > 10) return;
+      // A return spring still runs after the shooter falls. A manual
+      // bolt stays where the shooter's hand left it.
+      const {gun,support}=this.rig;
+      if(gun.bolt?.visible && support.parts.id!=='sniper')
+        fieldAction(this,g.time-this.lastFire,0,FIELD_RELOAD);
       this.deadT += dt;
       if (this.deadT>10) { this.group.visible=false; return; }
       if (this.fall?.landed && b.onGround && this.fall.surfaceHeight===b.groundCol?.maxY) return;
@@ -8636,6 +8666,8 @@ class Enemy {
     p.speed=v;
     this.rig.gait.advance(dt,v,this.walk);
     CharacterKit.pose(this.rig, p, g.world);
+    const age=g.time-this.lastFire;
+    fieldAction(this,age,p.reload,FIELD_RELOAD);
     if(dt>0 && this.alive) {
       const step=g.groundContact(this.rig.gait,this.walk);
       if(step?.landing) this.ai.footfall(this,b.landed*b.landed/(2*CFG.gravity));
@@ -8643,6 +8675,7 @@ class Enemy {
     }
     const draw=this.rig.throwArm?.pose(this);
     if(p.reload>0) reloadSounds(this,this.rig,p.reload);
+    if(this.role==='sniper' && this.alive) cycleSounds(this,this.rig,age);
     if(draw) g.sound.pin(draw.getWorldPosition(_v4));
     const dx = P.eye.x - b.pos.x, dz = P.eye.z - b.pos.z, d = Math.max(0.01, Math.hypot(dx, dz));
     const facing = clamp((dx * -Math.sin(this.yaw) + dz * -Math.cos(this.yaw)) / d, 0, 1) * (0.35 + 0.65 * this.aimK);

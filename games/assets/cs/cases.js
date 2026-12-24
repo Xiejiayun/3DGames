@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { caseSweep, placeCase, casePlane, edgeMotion, guardTurn, settleSeam } from './case-contact.js';
+import { BOLT_BEATS } from './weapon-action.js';
 
 const lifetime=5, gravity=9.81, step=1/120, capacity=32;
 const zAxis=new T.Vector3(0,0,1);
@@ -211,7 +212,7 @@ export class FieldCases extends Cases {
 
   shot(actor,time) {
     const heavy=actor.role==='sniper';
-    this.pending.push({actor,heavy,at:time+(heavy ? .5 : 0),audible:heavy || actor.mag%2===0 || actor.mag===1});
+    this.pending.push({actor,heavy,at:time+(heavy ? BOLT_BEATS[1] : 0),audible:heavy || actor.mag%2===0 || actor.mag===1});
   }
 
   update(dt,map,sound,still,time) {

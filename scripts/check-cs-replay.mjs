@@ -291,6 +291,75 @@ export async function checkCloseShot(page) {
   return data;
 }
 
+// A held trigger can fire part way through a slow frame. Compare the
+// slide and hand positions with what was visible at each recorded step.
+export async function checkPlayerActions(page) {
+  return page.evaluate(()=>{
+    const g=MIDNIGHT_PORT,p=g.player,w=g.weapons,i=g.input,t=g.replay.tape;
+    const {mode,faction,sound}=g,{ready,init}=sound,{fallback}=i;
+    const result={shots:0,slides:0,holds:0,clicks:0,seeks:0};
+    try {
+      sound.ready=false;sound.init=()=>{};i.fallback=true;g.setMode('classic');
+      for(const [id,kind,hz] of [['ar','burst',20],['pistol','last',30],['sniper','cycle',60],
+        ['sniper','stow',25],['sniper','smoke',60]]) {
+        const check=(ok,note)=>{if(!ok) throw Error([id,kind,hz,note].join(' · '))};
+        g.setFaction('ct');g.beginLevel(1,'new');g.state='playing';g.arrival=20;
+        i.release();w.give('sniper');w.current=id;w.resetTransient();w.autoSelect=null;
+        if(kind==='last') w.inv.pistol.mag=1;
+        p.yaw=1.5;p.pitch=.26;p.applyCamera();p.avatar.update(0);
+        t.start(g);t.record(g);
+        const model=w.models[id],field=p.avatar.rig.gear[id].gun;
+        const frames=[],dt=1/hz;
+        let start=0,changed=false,shots=0;
+        for(let n=1;n<=2.6*hz;n++) {
+          if(n===Math.ceil(.2*hz)) {i.firePressed=true;i.fire=kind==='burst';}
+          if(n/hz>.85)i.fire=false;
+          if(start && !changed && g.time-start>.39) {
+            changed=true;
+            if(kind==='stow')w.select('pistol');
+            if(kind==='smoke')w.throwNade('smoke');
+          }
+          p.yaw+=.7*dt;g.step(dt,dt,0,0);
+          if(g.stats.shots>shots) {shots=g.stats.shots;start||=g.time;}
+          if(w.current!==id || w.showingThrow) continue;
+          const z=field.bolt.position.z;
+          check(Math.abs(model.bolt.position.z-z)<1e-6,'field and view differ');
+          if(kind==='last' && n/hz>.45 && n/hz<1.2) {
+            check(z===model.def.boltTravel,'early slide release');
+            result.holds++;
+          }
+          frames.push([g.time,z,w.actionTime]);
+        }
+        t.record(g,true);
+        const clicks=t.sounds.filter(s=>s.kind==='bolt');
+        check(clicks.length===(id!=='sniper'?0:kind==='stow'?1:3),'interrupted sound');
+        check(shots>=(kind==='burst'?6:1),'missing shot');
+        result.shots+=shots;result.clicks+=clicks.length;
+        const targets=[];
+        for(const root of t.roots)root.clone().traverse(node=>targets.push(node));
+        const copy=node=>targets[t.nodes.indexOf(node)];
+        for(const [time,z,phase] of frames.reverse()) {
+          t.sample(time-t.startTime,targets,{coverAt:()=>g.world});
+          check(Math.abs(copy(model.bolt).position.z-z)<1e-5 &&
+            Math.abs(copy(field.bolt).position.z-z)<1e-5,'seek at '+time);
+          result.seeks++;
+          if(z>0)result.slides++;
+          if(id!=='sniper' || phase<.3 || phase>.8)continue;
+          const right=copy(model.rh),bolt=copy(model.bolt);
+          const handle=bolt.localToWorld(p.eye.clone().set(.066,-.01,.045));
+          check(right.localToWorld(model.grip.clone()).distanceTo(handle)<1e-5,'lost handle');
+        }
+        g.state='paused';g.toMenu();
+      }
+    } finally {
+      if(g.state!=='menu'){g.state='paused';g.toMenu();}
+      i.release();i.fallback=fallback;g.setMode(mode);g.setFaction(faction);
+      sound.ready=ready;sound.init=init;
+    }
+    return result;
+  });
+}
+
 // Actors fire between the regular 20 Hz poses. A fast turn should not
 // leave the freshly ejected case hanging beside the weapon in slow motion.
 export async function checkFieldCases(page) {
@@ -332,12 +401,17 @@ export async function checkFieldCases(page) {
             const i=releases.length;
             const pos=at.clone().fromArray(live.instanceMatrix.array,i*16+12);
             check(live.count>i && pos.distanceTo(at)<.00001,'live port');
+            const {gun,support}=e.rig;
+            check(gun.bolt.visible && gun.geometry===gun.bolt.ranges.body &&
+              Math.abs(gun.bolt.position.z-support.parts.boltTravel)<1e-6,'closed during live ejection');
             releases.push({i,e,time:g.time,at});
           }
         }
         check(!g.weapons.cases.mesh.count && live.count===2,'independent pool');
         const cues=t.sounds.filter(s=>s.kind==='shell');
         check(cues.length===2 && cues.every(s=>!s.local && s.amount<=.55),'single quiet contact');
+        const clicks=t.sounds.filter(s=>s.kind==='bolt');
+        check(clicks.length===(test==='classic' ? 3 : 0),'field action beats');
         g.finish();r.open();r.play(false);
         const {world:scene}=r,mesh=scene.fieldCases.mesh;
         check(mesh.geometry===g.weapons.cases.mesh.geometry && mesh.material===live.material &&
@@ -345,16 +419,31 @@ export async function checkFieldCases(page) {
         const seek=time=>{r.seek(time);r.update(performance.now(),'low')};
         for(const {e,i,time,at} of releases.slice().reverse()) {
           const gun=scene.targets[t.nodes.indexOf(e.rig.gun)];
+          const bolt=scene.targets[t.nodes.indexOf(e.rig.gun.bolt)];
           const step=()=> {
             seek(time);
             const origin=gun.localToWorld(at.clone().fromArray(e.rig.support.parts.eject));
             const pos=at.clone().fromArray(mesh.instanceMatrix.array,i*16+12);
+            check(bolt.visible && gun.geometry===bolt.ranges.body &&
+              Math.abs(bolt.position.z-e.rig.support.parts.boltTravel)<1e-6,'closed during replay ejection');
             check(mesh.visible && mesh.count>i && pos.distanceTo(origin)<.00001 &&
               pos.distanceTo(at)<.00001,'replayed port');
           };
           step();r.view(true);step();r.view(false);
           seek(time-.0001);
           check(mesh.count===releases.filter(x=>x.time<time).length,'early case');
+          if(e.role==='sniper') {
+            for(const cue of clicks.slice().reverse()) {
+              seek(cue.time);
+              const soundPoint=bolt.localToWorld(at.clone().set(.066,-.01,.045));
+              check(!cue.local && soundPoint.distanceTo(cue)<.00002,'click left the handle');
+            }
+            seek(time+.31);
+          } else {
+            check(!bolt.visible,'fired before trigger');
+            seek(time+.064);
+          }
+          check(!bolt.visible && gun.geometry===bolt.ranges.whole,'did not close · '+e.role);
         }
         g.reduceMotion.mode='reduced';seek(1.5);
         check(!mesh.visible && !mesh.count,'reduced motion');
@@ -363,7 +452,7 @@ export async function checkFieldCases(page) {
         let disposed=false;
         mesh.addEventListener('dispose',()=>{disposed=true});
         r.close();check(disposed && live.count===2,'closed');
-        report.push({test,launches:releases.length,contacts:cues.length});
+        report.push({test,launches:releases.length,contacts:cues.length,clicks:clicks.length});
         g.world=map.world=world;g.state='paused';g.toMenu();
       }
     } finally {

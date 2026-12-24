@@ -49,13 +49,18 @@ export class ActorDetail {
         this.worker.onerror=e=>{e.preventDefault(); this.disable();};
         this.worker.onmessageerror=()=>this.disable();
       }
-      const pos=source.attributes.position;
-      const positions=new Float32Array(pos.count*3);
-      if(!pos.isInterleavedBufferAttribute && !pos.normalized && pos.itemSize===3) positions.set(pos.array);
-      else for(let i=0;i<pos.count;i++) {
+      // A receiver can borrow the complete weapon's vertex buffer but
+      // stop before the moving parts. Do not simplify those triangles
+      // back into the receiver or the bolt will be drawn twice.
+      const pos=source.attributes.position,limit=source.drawRange.count;
+      const n=source.index ? pos.count : Math.min(limit,pos.count);
+      const positions=new Float32Array(n*3);
+      if(!pos.isInterleavedBufferAttribute && !pos.normalized && pos.itemSize===3)
+        positions.set(pos.array.subarray(0,n*3));
+      else for(let i=0;i<n;i++) {
         positions[3*i]=pos.getX(i); positions[3*i+1]=pos.getY(i); positions[3*i+2]=pos.getZ(i);
       }
-      const indices=source.index?.array.slice();
+      const indices=source.index?.array.slice(0,limit);
       this.pending.set(source.id,source);
       this.worker.postMessage({id:source.id,positions,indices},
         indices?[positions.buffer,indices.buffer]:[positions.buffer]);
@@ -76,17 +81,24 @@ export class ActorDetail {
     if(!parts) {
       parts={meshes:[]};
       group.traverse(m=>{
-        if(!m.isMesh || m.material.transparent) return;
+        if(!m.isMesh || m.material.transparent || m.userData.worldBolt) return;
         const source=m.geometry;
         if((source.index?.count ?? source.attributes.position.count)<300) return;
-        parts.meshes.push({mesh:m,source});
-        if(!this.reduced.has(source)) this.request(source);
+        parts.meshes.push({mesh:m,source:null});
       });
       this.parts.set(group,parts);
     }
     parts.distant=true;
     for(const part of parts.meshes) {
-      const proxy=this.reduced.get(part.source);
+      // A shot or a replay seek can change the mesh between draws.
+      // Restore exactly the geometry that was active on this frame.
+      const source=part.mesh.geometry;
+      if(source.drawRange.start) continue;
+      if(part.source!==source) {
+        part.source=source;
+        if(!this.reduced.has(source)) this.request(source);
+      }
+      const proxy=this.reduced.get(source);
       if(!proxy) continue;
       part.mesh.geometry=proxy;
       this.swapped.push(part);

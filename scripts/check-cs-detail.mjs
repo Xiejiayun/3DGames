@@ -41,6 +41,26 @@ export async function checkActorDetail(page) {
     };
     try { g.render(); } finally { r.render=render; }
     const ok=restored() && !detail.worker && !detail.pending.size;
+    // Fire after the merged rifle has already been simplified. A
+    // moving bolt shares the buffer, but owns the final triangles.
+    const {poseAction}=await import('./assets/cs/weapon-action.js');
+    const {gun,support}=far.rig,bolt=gun.bolt;
+    poseAction(bolt,support.parts,1);
+    detail.begin(g,'low');detail.end();
+    const opening=performance.now();
+    while(detail.pending.size && performance.now()-opening<15000)
+      await new Promise(resolve=>setTimeout(resolve,20));
+    let separate=false;
+    try {
+      detail.begin(g,'low');
+      const body=gun.geometry.index;
+      separate=bolt.geometry===bolt.ranges.moving && bolt.visible && !!body &&
+        body.array.every(n=>n<bolt.ranges.moving.drawRange.start);
+    } finally { detail.end(); }
+    const moving=separate && gun.geometry===bolt.ranges.body;
+    poseAction(bolt,support.parts,0);
+    detail.begin(g,'low');detail.end();
+    const assembled=!bolt.visible && restored();
     const head=g.enemies.raycast(0,1.65,-41,0,0,1,12,[far])?.zone;
     g.weapons.ads=1;
     detail.begin(g,'low'); const scoped=restored(); detail.end();
@@ -94,12 +114,12 @@ export async function checkActorDetail(page) {
     const clean=full(front) && full(back) && restored() && !detail.swapped.length;
     replay.close();
     g.toMenu(); g.setMode(mode);
-    return {close,distant,ok,head,scoped,fallback,recovered,statuses,clean};
+    return {close,distant,ok,head,scoped,fallback,recovered,statuses,clean,moving,assembled};
   });
   assert.equal(result.close.drawn,result.close.full);
   assert.ok(result.distant.drawn>0 && result.distant.drawn<result.distant.full*.5,JSON.stringify(result));
   assert.equal(result.head,'head');
   assert.deepEqual(result.statuses,[[true,false,true],[true,true,true],[true,false,true]]);
-  for(const key of ['ok','scoped','fallback','recovered','clean']) assert.ok(result[key],key);
+  for(const key of ['ok','scoped','fallback','recovered','clean','moving','assembled']) assert.ok(result[key],key);
   return result;
 }

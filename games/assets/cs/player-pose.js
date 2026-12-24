@@ -3,6 +3,7 @@ import { stepLength } from './gait.js';
 import { FallPose } from './fall.js';
 import { hitTwist } from './hit-pose.js';
 import { clipMuzzle } from './weapon-pose.js';
+import { poseAction } from './weapon-action.js';
 import { THROW } from './throw-pose.js';
 import { ThrowArm } from './throw-arm.js';
 import { mountBlade, poseBlade, slashArc } from './knife-pose.js';
@@ -20,8 +21,10 @@ function strideDelta(speed,dt) {
 // throughout a round, even while switching weapons or throwing from a slot.
 function equipment(rig,kit,rifle) {
   const gear=rig.gear={ar:{gun:rig.gun,mag:rig.support.magazine,parts:kit.parts(rifle)}};
+  rig.gun.bolt.userData.playerSlide=true;
   for(const id of ['pistol','sniper','knife','frag','smoke']) {
     const parts=kit.parts(id), gun=kit.worldMesh(id);
+    if(gun.bolt) gun.bolt.userData.playerSlide=true;
     const mag=parts.mag ? kit.worldMagazine(id) : null;
     if(mag) gun.add(mag);
     gun.position.copy(rig.gun.position);
@@ -50,6 +53,7 @@ function hold(rig,w,alive) {
     rig.support.equip(gun,mag,parts,rest);
     rig.held=id;
   }
+  poseAction(gun.bolt,parts,w.boltK,w.actionTime);
   // The knife and canisters are children of the separate right forearm.
   // Retire their own visibility with that arm on a fall, including on tape.
   const grenade=id==='smoke' || id==='frag';

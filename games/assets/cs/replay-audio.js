@@ -114,7 +114,7 @@ export class ReplayAudio {
         case 'throw': fx.toss(source); break;
         case 'knife': fx.knife(source); break;
         case 'stab': fx.knifeHit(cue.value,source); break;
-        case 'bolt': fx.boltAction(source); break;
+        case 'bolt': fx.boltAction(source,cue.value); break;
         case 'dry': fx.dryFire(source); break;
         case 'switch': fx.switchWeapon(source); break;
         case 'marker': fx.hitmarker(cue.value,cue.amount); break;

@@ -1,4 +1,5 @@
 import { Quaternion } from 'three';
+import { slideAt } from './weapon-action.js';
 
 // A hit or a kick can peak between two regular (20 Hz) poses. Keep
 // the moving joints at contact, firing and ejection without shortening
@@ -17,6 +18,7 @@ export class HitSamples {
     // The gun is rigidly mounted on the arms. Include the shooter's
     // root so a turn or a sidestep doesn't separate it from the case.
     if(actor.rig===rig) joints.unshift(rig.root);
+    if(actor.rig===rig && rig.gun?.bolt) joints.push(rig.gun.bolt);
     for(const leg of rig.gait.legs) joints.push(leg.upper,leg.lower,leg.boot);
     const ids=joints.map(joint=>nodes.indexOf(joint,root));
     this.slots.push({actor,joints,ids,previous:-1});
@@ -27,7 +29,7 @@ export class HitSamples {
       const {actor,joints,ids}=slot,at=actor.hitPose.last;
       const firing=actor.lastFire===time || ejections?.get(actor)===time;
       if(time===slot.previous) continue;
-      if(!firing && (!actor.alive || time-at>.28 || (time!==at && time-slot.previous+1e-7<1/60))) continue;
+      if(!firing && actor.handleAt!==time && (!actor.alive || time-at>.28 || (time!==at && time-slot.previous+1e-7<1/60))) continue;
       slot.previous=time;
       const groups=this.pending??=new Map();
       if(!groups.has(ids)) groups.set(ids,[]);
@@ -36,7 +38,7 @@ export class HitSamples {
         joints[i].position.toArray(values,i*stride);
         joints[i].quaternion.toArray(values,i*stride+3);
       }
-      groups.get(ids).push({time,values});
+      groups.get(ids).push({time,values,firing});
     }
   }
 
@@ -59,7 +61,7 @@ export function replayHits(targets,time,a,b,left,right,width) {
     if(b.cuts?.some(r=>r.start<=ids[0] && ids[0]<r.end)) continue;
     let prev,next;
     for(const frame of frames) {
-      if(frame.time<=a.time || frame.time>=b.time) continue;
+      if(frame.time<=a.time || frame.time>b.time || (frame.time===b.time && !frame.firing)) continue;
       if(frame.time<=time) prev=frame;
       else {next=frame;break;}
     }
@@ -71,7 +73,9 @@ export function replayHits(targets,time,a,b,left,right,width) {
       const index=ids[i],node=targets[index];
       if(!node) continue;
       const h=prev ? i*stride : index*width, k=next ? i*stride : index*width;
-      node.position.set(l[h]+(r[k]-l[h])*f,l[h+1]+(r[k+1]-l[h+1])*f,l[h+2]+(r[k+2]-l[h+2])*f);
+      const z=node.userData?.slide ? slideAt(node.userData.slide,l[h+2],r[k+2],time-t0,next?.firing)
+        : l[h+2]+(r[k+2]-l[h+2])*f;
+      node.position.set(l[h]+(r[k]-l[h])*f,l[h+1]+(r[k+1]-l[h+1])*f,z);
       node.quaternion.slerpQuaternions(from.fromArray(l,h+3),to.fromArray(r,k+3),f);
     }
   }

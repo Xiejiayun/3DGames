@@ -8,6 +8,7 @@ import { tracerMaterial, tracerSpan, sizeTracer, TRACER_WINDOW } from './replay-
 import { ShotPath } from './shot-path.js';
 import { SupplyCases } from './supply-cases.js';
 import { flashGain } from './weapon-pose.js';
+import { syncAction } from './weapon-action.js';
 import { grenadeBlink } from './grenade-flight.js';
 import { clearLights, lightMuzzle, MUZZLE_TIME, PLAYER_FLASH_TIME, playerFlash, transmission } from './combat-lights.js';
 import { CaseReplay } from './cases.js';
@@ -34,6 +35,7 @@ export class ReplayWorld {
     this.targets=[];
     this.actors=[];
     this.trails=[];
+    this.bolts=[];
     this.disposables=[];
     this.flashes=[];
     this.optics=[];
@@ -89,6 +91,10 @@ export class ReplayWorld {
       root.traverse(node=>{
         const original=tape.nodes[this.targets.length];
         this.targets.push(node);
+        if(original.userData.worldBolt) {
+          node.ranges=original.ranges;
+          this.bolts.push(node);
+        }
         if(game.rescueMode && game.rescue.people.some(who=>who.actor.root===original)) this.actors.push(node);
         if(node.isInstancedMesh) this.disposables.push(node);
         if(node.isSprite) {
@@ -403,6 +409,7 @@ export class ReplayWorld {
   render(offset,quality,orbit) {
     const g=this.game, r=g.renderer, camera=this.camera;
     const frame=this.tape.sample(offset,this.targets,this.chase), {a,b,t,time}=frame;
+    for(const bolt of this.bolts) syncAction(bolt);
     this.collision=this.chase.coverAt(a.drums);
     if(this.plates) this.plates.seek(a.plateMarks,T.MathUtils.lerp(a.plateTime,b.plateTime,t));
     camera.aspect=g.camera.aspect;

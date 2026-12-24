@@ -4,6 +4,7 @@ import { crossesCut } from './replay-tracer.js';
 import { STEP_LIFE } from './footstep-cues.js';
 import { replayGrips, replayReloads } from './replay-grip.js';
 import { HitSamples, replayHits } from './replay-hits.js';
+import { ActionSamples, replayAction, slideAt } from './weapon-action.js';
 import { watchFeet, recordFeet, replayFeet } from './replay-feet.js';
 import { recordAllies } from './replay-team.js';
 import { PatrolNotes } from './replay-patrol.js';
@@ -110,17 +111,18 @@ class PoseStorage {
   }
 }
 
-function pose(node,a,b,t,i) {
+function pose(node,a,b,t,i,span,shot) {
   const j=i+10;
   node.visible=!!a[j];
   // The live camera can hide an ally or a covered lamp. Other views
   // still need the ally's position and the current size of the glow.
-  const refit=node.userData.replayAlly || node.userData.replayLamp;
+  const refit=node.userData.replayAlly || node.userData.replayLamp || node.userData.worldBolt;
   if(!node.visible && !refit) return;
   // Never slide across the level when a squad member respawns.
   if((!b[j] && !refit) || Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>3) t=0;
   const p=node.position, s=node.scale;
-  p.x=a[i]+(b[i]-a[i])*t; p.y=a[i+1]+(b[i+1]-a[i+1])*t; p.z=a[i+2]+(b[i+2]-a[i+2])*t;
+  p.x=a[i]+(b[i]-a[i])*t; p.y=a[i+1]+(b[i+1]-a[i+1])*t;
+  p.z=node.userData.slide ? slideAt(node.userData.slide,a[i+2],b[i+2],t*span,shot && node.userData.playerSlide) : a[i+2]+(b[i+2]-a[i+2])*t;
   node.quaternion.slerpQuaternions(from.fromArray(a,i+3),to.fromArray(b,i+3),t);
   s.x=a[i+7]+(b[i+7]-a[i+7])*t; s.y=a[i+8]+(b[i+8]-a[i+8])*t; s.z=a[i+9]+(b[i+9]-a[i+9])*t;
 }
@@ -177,10 +179,10 @@ class ReplayTrack {
     let i=0;
     if(b.cuts) for(const {start,end} of b.cuts) {
       if(i>=targets.length) break;
-      for(;i<Math.min(start,targets.length);i++) pose(targets[i],left,right,fraction,i*width);
-      for(;i<Math.min(end,targets.length);i++) pose(targets[i],left,right,0,i*width);
+      for(;i<Math.min(start,targets.length);i++) pose(targets[i],left,right,fraction,i*width,b.time-a.time,b.fired);
+      for(;i<Math.min(end,targets.length);i++) pose(targets[i],left,right,0,i*width,b.time-a.time,b.fired);
     }
-    for(;i<targets.length;i++) pose(targets[i],left,right,fraction,i*width);
+    for(;i<targets.length;i++) pose(targets[i],left,right,fraction,i*width,b.time-a.time,b.fired);
     this.rails?.(targets,time);
     if(b.hits && fraction>0 && fraction<1) replayHits(targets,time,a,b,left,right,width);
     if(a.feet && b.feet && fraction>0 && fraction<1) replayFeet(targets,a,b);
@@ -189,6 +191,7 @@ class ReplayTrack {
       replayReloads(targets,a.reloads,b.reloads,fraction,cover?.coverAt(held.drums));
     if(a.hands && b.hands && fraction>0 && fraction<1)
       replayGrips(targets,a.hands,b.hands,fraction,cover?.coverAt(held.drums));
+    if(fraction>0 && fraction<1) replayAction(targets,a,b,time);
     return {a:held,b,t,fraction,time,clock};
   }
 
@@ -226,7 +229,7 @@ export class ReplayTape extends ReplayTrack {
     this.recording=false;
     this.shotAt=-1;
     this.trigger=null;
-    this.reloadAt=-1;
+    this.handAt=-1;
     this.slash=0;
     this.practice=null;
     this.rails=null;
@@ -243,6 +246,7 @@ export class ReplayTape extends ReplayTrack {
     this.roots=[];
     this.fades=[];
     this.poses=null;
+    this.actions=null;
     this.hero=null;
     this.mission=null;
     this.lastLead=0;
@@ -316,6 +320,7 @@ export class ReplayTape extends ReplayTrack {
       this.rails=rails.track(this.nodes,units,this.practice);
     }
     this.poses=new PoseStorage(this.nodes);
+    this.actions=new ActionSamples(this.nodes,g,actors);
   }
 
   // The firing ray can use a slightly earlier recoil sample than the
@@ -354,7 +359,7 @@ export class ReplayTape extends ReplayTrack {
 
   sound(time,kind,pos,local,value,amount,foot,lag=0) {
     if(!this.recording) return;
-    if(kind==='reload' && local) this.reloadAt=time;
+    if(local && (kind==='reload' || kind==='bolt')) this.handAt=time;
     // Keep frequent footsteps out of the hit-marker and tracer budget.
     time=this.cueTime(time);
     if(time==null) return;
@@ -521,7 +526,7 @@ export class ReplayTape extends ReplayTrack {
     const slash=g.weapons.slashT>=0 ? (g.weapons.slashHit ? 2 : 1) : 0;
     const confirmation=g.ui?.confirmation;
     let pin=!!notice || slash!==this.slash || shot || confirmation?.time===time || this.practice?.last?.at===time ||
-      this.reloadAt===g.time || !!g.weapons.cases?.ejected || g.grenades.list.some(gr=>!gr.flight.saved);
+      this.handAt===g.time || !!g.weapons.cases?.ejected || g.grenades.list.some(gr=>!gr.flight.saved);
     this.slash=slash;
     let cuts=null;
     for(const grip of this.grips) {
@@ -567,6 +572,7 @@ export class ReplayTape extends ReplayTrack {
     // catch-up over several samples instead of leaving a long gap.
     const due=time+1e-7>=this.next || (this.extra && prev && time-prev.time+1e-7>=1.5/fps);
     this.hitSamples.record(time,g.fx?.fieldCases?.ejections);
+    this.actions.record(time,g.weapons);
     if(!due && !final && !pin) return;
     // Move the nearest 20 Hz sample without replacing earlier shots,
     // the first pose, objective changes or respawn boundaries.
@@ -589,6 +595,8 @@ export class ReplayTape extends ReplayTrack {
     }
     frame.cuts=cuts || (prev?.time===time ? prev.cuts : null);
     frame.hits=this.hitSamples.take(replace && prev.hits);
+    frame.actions=this.actions.take(replace && prev.actions);
+    frame.fieldActions=this.actions.fieldClocks();
     recordFeet(this.feet,frame);
     frame.hands=null;
     frame.reloads=null;
@@ -622,6 +630,7 @@ export class ReplayTape extends ReplayTrack {
     frame.pinned=pin;
     frame.fov=shot ? this.shotFov : g.camera.fov;
     frame.trigger=shot ? this.trigger : null;
+    frame.fired=shot;
     frame.alive=g.player.alive;
     frame.height=g.player.body.height;
     frame.lowRoof=lowRoof;

@@ -31,6 +31,8 @@ import { leaveRoom, spaceTeam, stepAside } from '../games/assets/cs/spacing.js';
 import { exposedTorso, teammateBlocks } from '../games/assets/cs/perception.js';
 import { placeBars } from '../games/assets/cs/foe-bars.js';
 import { clipMuzzle, flashGain, SupportArm } from '../games/assets/cs/weapon-pose.js';
+import { actionRanges, actionTravel, attachAction, cycleSounds, fieldAction, handlePose,
+  poseAction, reloadClock, slideAt } from '../games/assets/cs/weapon-action.js';
 import { CylinderGeometry, Frustum, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, PointLight, Quaternion, Scene, Vector3 } from 'three';
 import { Gait, FootContact, landingCompression, stepLength } from '../games/assets/cs/gait.js';
 import { CoverPose } from '../games/assets/cs/cover-pose.js';
@@ -8298,6 +8300,93 @@ test('replay buffer wraps at twelve seconds, interpolates a pose and cuts respaw
   assert.equal(tape.events.length,0);
   assert.equal(tape.sounds.length,0);
   assert.equal(poseBytes(tape),bytes);
+});
+
+test('world actions split only the moving triangles and keep neighbours on the merged model',async()=>{
+  const THREE=await import('three'),GK=geometryKit(THREE);
+  const body={g:new THREE.BoxGeometry(1,1,1)};
+  const pieces=[{g:new CylinderGeometry(.02,.02,.08,8)},{g:new THREE.BoxGeometry().toNonIndexed()}];
+  const whole=GK.merge([body,...pieces]),ranges=actionRanges(whole,pieces);
+  const parts={id:'m4',boltTravel:.035};
+  const a=new Mesh(whole),b=new Mesh(whole);
+  for(const gun of [a,b]) attachAction(gun,ranges,parts);
+  for(const key of Object.keys(whole.attributes)) {
+    assert.equal(ranges.moving.attributes[key],whole.attributes[key]);
+    assert.equal(ranges.body.attributes[key],whole.attributes[key]);
+  }
+  assert.equal(ranges.body.drawRange.count,body.g.index.count);
+  assert.equal(ranges.moving.drawRange.start,ranges.body.drawRange.count);
+  assert.equal(ranges.moving.drawRange.start+ranges.moving.drawRange.count,whole.attributes.position.count);
+  const actor={rig:{gun:a,support:{parts}},mag:2};
+  for(const age of [0,.012,.03,.06,.2]) {
+    fieldAction(actor,age,0,2.1);
+    assert.equal(a.bolt.visible,age<.0625);
+    assert.equal(a.geometry,age<.0625 ? ranges.body : whole);
+    assert.equal(b.geometry,whole);
+    assert.ok(!b.bolt.visible);
+  }
+  actor.mag=0;
+  fieldAction(actor,1,.7,2.1);
+  assert.equal(a.bolt.position.z,parts.boltTravel);
+  fieldAction(actor,2,.83,2.1);
+  assert.ok(!a.bolt.visible);
+  assert.equal(a.geometry,whole);
+  assert.equal(whole.drawRange.count,Infinity);
+});
+
+test('two open poses can be successive shots or a locked slide',()=>{
+  for(const travel of [.035,.042,.065]) {
+    assert.equal(slideAt(travel,travel,travel,.079,true),0);
+    assert.equal(slideAt(travel,travel,travel,.079),travel);
+    assert.equal(slideAt(travel,0,travel,.039,true),0);
+    assert.equal(slideAt(travel,travel,0,.03125),travel/2);
+  }
+  for(const id of ['m4','pistol']) {
+    assert.equal(reloadClock(id,.78,2,false),-1);
+    assert.equal(actionTravel(id,reloadClock(id,.78,2,true)),1);
+    assert.equal(actionTravel(id,reloadClock(id,.82,2,true)),0);
+  }
+  assert.equal(actionTravel('ak',.4),0);
+  assert.equal(actionTravel('ak',.5),1);
+  assert.equal(actionTravel('ak',.6),0);
+});
+
+test('the sniper hand holds the rotating handle, clicks at the new position and releases on return',()=>{
+  const bolt=new Object3D(),gun=new Object3D(),hand=new Object3D();
+  const rig={support:{gun}},parts={id:'sniper',boltTravel:.05};
+  gun.add(gun.bolt=bolt);
+  const grip=new Vector3(.003,-.13,.17),knob=new Vector3(.066,-.01,.045);
+  const sounds=[],sound={boltAction:(pt,k,local)=>sounds.push({pt:pt.clone(),k,local})};
+  const actor={cycleStage:0,game:{sound},alive:true};
+  const neutral=new Quaternion();
+  for(let frame=0;frame<=200;frame++) {
+    const t=frame/200;
+    actor.game.time=t;gun.position.x=t;gun.rotation.y=t;
+    poseAction(bolt,parts,actionTravel(parts.id,t),t);
+    handlePose(hand,grip,bolt,t);
+    const target=knob.clone().applyQuaternion(bolt.quaternion).add(bolt.position);
+    if(t>=.3 && t<=.8) {
+      const held=grip.clone().applyQuaternion(hand.quaternion).add(hand.position);
+      assert.ok(held.distanceTo(target)<1e-9);
+    }
+    if(t<.37 || t>=.74) assert.equal(bolt.position.z,0);
+    if(t>=.5 && t<=.56) assert.equal(bolt.position.z,.05);
+    const before=sounds.length;
+    cycleSounds(actor,rig,t);
+    if(sounds.length>before) {
+      const cue=sounds.at(-1);
+      assert.equal(cue.k,before);
+      assert.equal(cue.local,false);
+      assert.ok(cue.pt.distanceTo(gun.localToWorld(target))<1e-9);
+    }
+  }
+  assert.equal(sounds.length,3);
+  assert.equal(hand.position.length(),0);
+  assert.ok(hand.quaternion.equals(neutral));
+  assert.ok(bolt.quaternion.equals(neutral));
+  actor.cycleStage=0;actor.alive=false;
+  cycleSounds(actor,rig,1);
+  assert.equal(sounds.length,3);
 });
 
 test('weapon merging follows shared indices and mirrored faces without expanding a part',async()=>{

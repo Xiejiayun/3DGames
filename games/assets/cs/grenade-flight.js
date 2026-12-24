@@ -33,18 +33,10 @@ function rotate(out,key,age) {
   return out;
 }
 
-function face(n,c) {
-  if(n.y>.6 && c?.kind===1) {
-    const grade=c.dir*(c.yHigh-c.yLow)/(c.axis===0 ? c.maxX-c.minX : c.maxZ-c.minZ);
-    n.set(c.axis===0 ? -grade : 0,1,c.axis===2 ? -grade : 0).normalize();
-  }
-  return n;
-}
-
 // Let the canister tip onto its side and leave the spoon and pull ring
 // above the supporting face. A round grenade can keep any stable tilt.
-function restingPose(rotation,gr) {
-  face(down.set(0,1,0),gr.support).negate().applyQuaternion(delta.copy(rotation).invert());
+function restingPose(rotation,gr,normal) {
+  down.copy(normal).negate().applyQuaternion(delta.copy(rotation).invert());
   const angle=Math.atan2(down.z,down.x);
   if(gr.type==='smoke') {
     // The bare side of the cylinder extends from the ring to the lever.
@@ -63,6 +55,7 @@ export class GrenadeFlight {
   constructor(gr,radius=.085) {
     this.radius=radius;
     this.smoke=gr.type==='smoke';
+    this.floor=new Vector3(0,1,0);
     this.size=gr.mesh.scale.x;
     this.thrower=gr.owner?.name || '';
     this.end=Infinity;
@@ -89,7 +82,10 @@ export class GrenadeFlight {
   // The new velocity only applies *after* this tick. Friction spins a
   // sliding object toward the rolling axis n × v, with slip at high speed.
   deflect(gr,c,hard,dt) {
-    face(normal.set(c.nx,c.ny,c.nz),c.col);
+    normal.set(c.nx,c.ny,c.nz);
+    // A second touch against a rail can stop the throw. Let the ramp
+    // support the resting pose instead of tipping it against the rail.
+    if(c.ny>.6) this.floor.copy(normal);
     axis.set(gr.vx,gr.vy,gr.vz).cross(normal).multiplyScalar(-1/.045).clampLength(0,21);
     const k=hard ? .36 : 1-Math.exp(-16*dt);
     gr.sx+=(axis.x-gr.sx)*k;
@@ -107,7 +103,7 @@ export class GrenadeFlight {
       key.depart=gr.mesh.payload.position.clone().multiplyScalar(this.size).applyQuaternion(gr.mesh.quaternion);
     }
     if(rest) {
-      key.settle=restingPose(rotation,gr);
+      key.settle=restingPose(rotation,gr,this.floor);
       if(key.settle) key.duration=.1+.09*rotation.angleTo(key.settle);
     }
     this.turns.push(key);
@@ -116,7 +112,7 @@ export class GrenadeFlight {
   orient(mesh,age,world) {
     const key=at(this.turns,age);
     rotate(mesh.quaternion,key,age);
-    fitGrenade(mesh,world,this.radius,this.smoke,key.depart,age-key.age);
+    fitGrenade(mesh,world,this.radius,this.smoke,key.depart,age-key.age,key.rest);
   }
 
   capture(gr) {

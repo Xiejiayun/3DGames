@@ -1,5 +1,4 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
-import { drumContact } from './drum-collision.js';
 
 const inverse=new Quaternion(), local=new Vector3(), offset=new Vector3();
 const body=new Quaternion(), axis=new Vector3(), across=new Vector3();
@@ -15,32 +14,6 @@ function extent(attribute,scale,normal,start=0,end=attribute.array.length) {
   let min=Infinity;
   for(let i=start;i<end;i+=3) min=Math.min(min,a[i]*x+a[i+1]*y+a[i+2]*z);
   return -min*scale;
-}
-
-// Project onto the finite ramp, including the nearest point on its
-// top and bottom edges. A vertical distance at the rim misses the slope.
-function plane(world,c,p,n) {
-  const {x,y,z}=p, clamp=MathUtils.clamp;
-  if(c.round) {
-    const depth=drumContact(c,x,y,z,reach,contact,0);
-    if(!depth) return reach;
-    n.set(contact.nx,contact.ny,contact.nz);
-    return reach-depth;
-  }
-  let u=clamp(x,c.minX,c.maxX),v=clamp(z,c.minZ,c.maxZ);
-  let h=world.hAt(c,u,v);
-  if(c.kind===1 && y>h) {
-    const a=c.axis===0, lo=a?c.minX:c.minZ, hi=a?c.maxX:c.maxZ;
-    const grade=c.dir*(c.yHigh-c.yLow)/(hi-lo);
-    const value=lo+((a?x:z)-lo+grade*(y-(c.dir>0?c.yLow:c.yHigh)))/(1+grade*grade);
-    if(a) u=clamp(value,lo,hi);
-    else v=clamp(value,lo,hi);
-    h=world.hAt(c,u,v);
-  }
-  n.set(x-u,y-clamp(y,c.minY,h),z-v);
-  const d=n.length();
-  if(d>0) n.multiplyScalar(1/d);
-  return d;
 }
 
 // Upper bounds on axial and radial spans from the canister's bottom
@@ -88,10 +61,30 @@ function clearSlot(payload,scale,count) {
   }
 }
 
-// At a platform lip the lowest part can extend past the support. On a
-// single exposed edge the minimum over a clipped triangle is attained
-// either at a surviving vertex or where one of its edges crosses the lip.
+// Clip the mesh to a platform lip or a post. Along the contact normal
+// the minimum occurs at a retained vertex or an edge crossing a limit.
 let clips=new Float64Array(0);
+function clippedGap(g,scale,base,lo,hi) {
+  const {array:a,count}=g.attributes.position;
+  if(clips.length<count*2) clips=new Float64Array(count*2);
+  let gap=Infinity;
+  for(let i=0;i<count;i++) {
+    axis.fromArray(a,i*3);
+    const side=clips[i*2]=scale*axis.dot(across);
+    const d=clips[i*2+1]=base+scale*axis.dot(local);
+    if(side>=lo && side<=hi) gap=Math.min(gap,d);
+  }
+  const index=g.index?.array;
+  for(let i=0;i<(index?.length??count);i++) {
+    const j=i%3===2 ? i-2 : i+1;
+    const start=2*(index?index[i]:i),end=2*(index?index[j]:j);
+    const u=clips[start],v=clips[end];
+    if((u<lo)!==(v<lo)) gap=Math.min(gap,MathUtils.lerp(clips[start+1],clips[end+1],(lo-u)/(v-u)));
+    if((u>hi)!==(v>hi)) gap=Math.min(gap,MathUtils.lerp(clips[start+1],clips[end+1],(hi-u)/(v-u)));
+  }
+  return gap;
+}
+
 function seatAtLip(world,c,p,g,scale) {
   const x=p.x+offset.x,z=p.z+offset.z;
   const left=x-c.minX,right=c.maxX-x,back=z-c.minZ,front=c.maxZ-z;
@@ -101,24 +94,47 @@ function seatAtLip(world,c,p,g,scale) {
   const slope=c.kind===1 ? c.dir*(c.yHigh-c.yLow)/(c.axis===0?c.maxX-c.minX:c.maxZ-c.minZ) : 0;
   local.set(c.axis===0?-slope:0,1,c.axis===2?-slope:0).applyQuaternion(body);
   const base=p.y+offset.y-world.hAt(c,x,z);
-  const {array:a,count}=g.attributes.position;
-  if(clips.length<count*2) clips=new Float64Array(count*2);
-  let gap=Infinity;
+  const gap=clippedGap(g,scale,base,-d,Infinity);
+  if(gap>margin+.0001 && Number.isFinite(gap)) offset.y+=margin-gap;
+}
+
+// A lower rail ending behind the upright cannot touch any triangle
+// that already clears the post. Its bounding corner would push a long
+// lever away even when the lever extends past both pieces of metal.
+function behindPost(n,b) {
+  const c=n.surface;
+  if(c===b || b.kind!==0 || b.round || b.minY<c.minY-margin || b.maxY>c.maxY+margin) return false;
+  if(n.x) return b.minZ>=c.minZ && b.maxZ<=c.maxZ && (n.x>0 ? b.maxX<=c.maxX : b.minX>=c.minX);
+  return b.minX>=c.minX && b.maxX<=c.maxX && (n.z>0 ? b.maxZ<=c.maxZ : b.minZ>=c.minZ);
+}
+
+// Once braced, settle the narrower mesh against the post as well.
+// Slide it along the ramp so the floor clearance is unchanged.
+function seatAtPost(mesh,support,radius,count,elapsed) {
+  const {position:p,payload}=mesh;
+  const ease=MathUtils.smoothstep(elapsed,0,.14);
   for(let i=0;i<count;i++) {
-    axis.fromArray(a,i*3);
-    const room=clips[i*2]=d+scale*axis.dot(across);
-    const height=clips[i*2+1]=base+scale*axis.dot(local);
-    if(room>=0) gap=Math.min(gap,height);
+    const n=planes[i];
+    if(n.y!==0 || n.distance>radius+.0001 || n.gap===-Infinity) continue;
+    const dot=support.dot(n);
+    if(dot>=0 || dot<=-.9) continue;
+    // The spoon can project past the side of a narrow upright.
+    // Only triangles spanning the width of the post can stop it.
+    const c=n.surface;
+    if(!c.round && (Math.abs(n.x)===1 || Math.abs(n.z)===1)) {
+      const side=n.x ? p.z+offset.z : p.x+offset.x;
+      const lo=(n.x?c.minZ:c.minX)-side,hi=(n.x?c.maxZ:c.maxX)-side;
+      across.set(n.z?1:0,0,n.x?1:0).applyQuaternion(body);
+      local.copy(n).applyQuaternion(body);
+      const gap=clippedGap(payload.geometry,mesh.scale.x,n.distance,lo-margin,hi+margin);
+      if(Number.isFinite(gap)) {
+        n.gap=margin-gap;
+        for(let j=0;j<count;j++) if(behindPost(n,planes[j].surface)) planes[j].gap=-Infinity;
+      }
+    }
+    across.copy(n).addScaledVector(support,-dot);
+    offset.addScaledVector(across,ease*(n.gap-n.dot(offset))/(1-dot*dot));
   }
-  if(gap<=margin+.0001) return;
-  const index=g.index?.array;
-  for(let i=0;i<(index?.length??count);i++) {
-    const j=i%3===2 ? i-2 : i+1;
-    const start=2*(index?index[i]:i),end=2*(index?index[j]:j);
-    const u=clips[start],v=clips[end];
-    if((u<0)!==(v<0)) gap=Math.min(gap,MathUtils.lerp(clips[start+1],clips[end+1],u/(u-v)));
-  }
-  if(Number.isFinite(gap)) offset.y+=margin-gap;
 }
 
 // A tangent at the collision sphere is conservative. The tip of a long
@@ -192,7 +208,7 @@ function seatOnDrum(p,n,geometry,scale,radius,count) {
 // The collision sphere is shared with the throw guide, scoring and AI.
 // Only the visible mesh moves inside that frame. Start on the nearest
 // support, then slide along it to clear a nearby wall or step.
-export function fitGrenade(mesh,world,radius,smoke,depart,elapsed) {
+export function fitGrenade(mesh,world,radius,smoke,depart,elapsed,rest) {
   const {payload,position:p}=mesh;
   if(!payload) return;
   payload.position.set(0,0,0);
@@ -201,10 +217,11 @@ export function fitGrenade(mesh,world,radius,smoke,depart,elapsed) {
   const {x,y,z}=p;
   let count=0,support=null;
   for(const c of world._query(x-reach,z-reach,x+reach,z+reach)) {
-    if(c.noRay || c.minY>y+reach || c.maxY<y-reach) continue;
-    const n=planes[count]??=new Vector3();
-    const d=plane(world,c,p,n);
+    if(c.noRay) continue;
+    const d=reach-world.sphereSurface(c,x,y,z,reach,contact);
     if(d<=0 || d>=reach) continue;
+    const n=planes[count]??=new Vector3();
+    n.set(contact.nx,contact.ny,contact.nz);
     n.distance=d; n.surface=c;
     count++;
     if(n.y>.6 && (!support || d<support.distance)) support=n;
@@ -227,6 +244,7 @@ export function fitGrenade(mesh,world,radius,smoke,depart,elapsed) {
   // from lifting the model off the tread underneath it.
   if(support && support.distance<=radius+.0001) {
     offset.addScaledVector(support,support.gap-offset.dot(support));
+    if(rest && support.surface.kind===1) seatAtPost(mesh,support,radius,count,elapsed);
   }
   for(let pass=0;pass<6;pass++) {
     let changed=false;

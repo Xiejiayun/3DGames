@@ -5003,6 +5003,142 @@ function throwFixture(path,type) {
   return {world,grenades,game,gr,guide,contacts};
 }
 
+test('sphere clearance follows the finite ramp face, rim and underside in either direction',()=>{
+  for(const axis of [0,2]) for(const dir of [-1,1]) {
+    const w=new PhysicsWorld(),r=.085,slope=w.addRamp(-2,-2,2,2,0,0,2,axis,dir);
+    const point=(s,y,t=0)=>axis===0?new Vector3(s*dir,y,t):new Vector3(t,y,s*dir);
+    const face=point(-.5,1).normalize();
+    const check=(surface,n,offset)=>{
+      const p=surface.clone().addScaledVector(n,offset),c={};
+      assert.ok(w.sphereContact(p.x,p.y,p.z,r,c));
+      assert.equal(c.col,slope);
+      assert.ok(Math.abs(c.depth-(r-offset))<1e-9);
+      const normal=new Vector3(c.nx,c.ny,c.nz);
+      assert.ok(normal.distanceTo(n)<1e-9);
+      p.addScaledVector(normal,c.depth);
+      assert.ok(!w.sphereContact(p.x,p.y,p.z,r-1e-7));
+    };
+    for(const gap of [-.01,0,.084]) check(point(0,1),face,gap);
+    check(point(0,1,2),face.clone().add(point(0,0,1)).normalize(),.075);
+    check(point(2,2),point(.6,.8),.06);
+    check(point(-2,0),point(-.8,.6),.05);
+    check(point(0,0),point(0,-1),-.01);
+    const p=point(2.08,2.07);
+    assert.ok(!w.sphereContact(p.x,p.y,p.z,r));
+  }
+});
+
+test('ramp rebounds reflect the normal component and preserve sideways motion in preview and play',()=>{
+  for(const type of ['frag','smoke']) for(const sign of [-1,1]) {
+    const path={x:0,y:1+.09*Math.hypot(1,.5),z:0,vx:0,vy:-6,vz:2};
+    const {world,grenades,gr,contacts}=throwFixture(path,type);
+    world.addRamp(-2,-2,2,2,0,0,2,0,sign);
+    const n=new Vector3(-.5*sign,1,0).normalize();
+    const v=new Vector3(0,path.vy-20*THROW_STEP,path.vz),vn=v.dot(n);
+    const after=v.addScaledVector(n,-vn).multiplyScalar(.72).addScaledVector(n,-.42*vn);
+    const marks=[];
+    const end=grenades.destination(type,path.x,path.y,path.z,0,path.vy,path.vz,(p,bounce)=>{
+      if(bounce) marks.push(new Vector3().copy(p));
+    });
+    assert.ok(marks.length && !contacts.length && !grenades.clouds.length);
+    grenades.advance(gr,THROW_STEP);
+    assert.ok(after.distanceTo(new Vector3(gr.vx,gr.vy,gr.vz))<1e-8);
+    assert.ok(gr.vx*sign<0 && Math.abs((gr.y-1-.5*gr.x*sign)*n.y-grenades.R)<1e-8);
+    assert.ok(contacts[0].distanceTo(marks[0])<1e-8);
+    const time=type==='smoke'?end.opens+SMOKE.grow:BLAST.frag.fuse;
+    grenades.advance(gr,time-THROW_STEP);
+    assert.ok(new Vector3().copy(end).distanceTo(gr)<1e-7);
+    assert.equal(contacts.length,marks.length);
+  }
+});
+
+test('a slow uphill throw turns around and rolls to the foot of the ramp in live and reversed playback',()=>{
+  const path={x:0,y:1.5+.085*Math.hypot(1,.5),z:0,vx:1,vy:.5,vz:0};
+  for(const type of ['frag','smoke']) for(const hz of [25,60,144]) {
+    const {game,world,grenades,gr,guide}=throwFixture(path,type);
+    world.addRamp(-3,-2,3,2,0,0,3,0,1);
+    guide.update(game);
+    game.player.alive=false;
+    Object.assign(gr,{fuse:8,blink:{},rest:false,sx:3,sz:-5});
+    const flight=gr.flight=new GrenadeFlight(gr),samples=[],mesh=new Object3D();
+    const end=type==='smoke'?guide.opens+SMOKE.grow:BLAST.frag.fuse;
+    while(gr.age<end-1e-8) {
+      grenades.update(Math.min(1/hz,end-gr.age));
+      samples.push({time:gr.age,pos:gr.mesh.position.clone(),q:gr.mesh.quaternion.clone()});
+    }
+    assert.ok(samples.some(s=>s.pos.x>.02));
+    assert.ok(gr.rest && gr.x<-3 && Math.abs(gr.y-grenades.R)<1e-7);
+    assert.ok(guide.end.distanceTo(gr)<1e-7);
+    if(type==='smoke') {
+      assert.ok(Math.abs(flight.opened-guide.opens)<1e-7);
+      assert.ok(Math.abs(gr.cloud.r-SMOKE.radius)<1e-7);
+    }
+    for(const {time,pos,q} of samples.reverse()) {
+      flight.sample(mesh,time,world);
+      assert.ok(mesh.position.distanceTo(pos)<1e-7 && mesh.quaternion.angleTo(q)<1e-6);
+    }
+  }
+});
+
+test('a throw against the foot of a ramp clears the rail post and can settle without sliding through it',()=>{
+  // Second quay ramp and the upright on the right edge of its landing.
+  for(const z of [17.438,17.47]) for(const type of ['smoke','frag']) {
+    const slope=2.6/6.1;
+    const path={x:-22.15,y:3.9+.085*Math.hypot(1,slope)+.3,z,vx:-3,vy:-7,vz:0};
+    const {gr,world,grenades}=throwFixture(path,type);
+    world.addBox(-31.3,0,15.05,-25.2,2.6,17.49);
+    const c=world.addRamp(-25.2,15.05,-19.1,17.49,2.6,2.6,5.2,0,1);
+    const post=world.addBox(-25.2275,2.6,17.4525,-25.1725,3.66,17.5075);
+    const goal=grenades.destination(type,path.x,path.y,path.z,path.vx,path.vy,path.vz);
+    const flight=gr.flight=new GrenadeFlight(gr),probe={};
+    const end=type==='frag'?BLAST.frag.fuse:goal.opens+SMOKE.grow;
+    let hit=false;
+    for(let i=0;i<Math.round(end/THROW_STEP);i++) {
+      gr.age+=THROW_STEP;grenades.advance(gr,THROW_STEP);
+      if(world.sphereSurface(post,gr.x,gr.y,gr.z,.0851,probe))hit=true;
+      assert.ok(!world.sphereContact(gr.x,gr.y,gr.z,.085-1e-6,probe));
+    }
+    assert.ok(hit && new Vector3().copy(goal).distanceTo(gr)<1e-7);
+    if(z>17.45) {
+      assert.ok(gr.rest && gr.support===c && Math.abs(gr.x-(-25.1725+.085))<1e-7);
+      assert.ok(flight.floor.y>.9);
+    } else assert.ok(gr.x<-25.2 && gr.z<17.4);
+  }
+});
+
+test('a rolling canister keeps the same speed when mirrored and opens on the earlier of rest or timeout',()=>{
+  // A 5.2 m rise over 14 m matches the long slopes at the station. Shift
+  // release inside the display frame so the last tick can follow timeout.
+  const slope=5.2/14;
+  for(const distance of [8,8.38,9]) {
+    let reference;
+    for(const [offset,dir,hz] of [[0,1,25],[-32,1,60],[17,-1,144],[45,-1,25]]) {
+      const path={x:offset+dir*distance,y:slope*distance+.085*Math.hypot(1,slope),z:0,vx:0,vy:0,vz:0};
+      const {gr,world,guide,game,grenades}=throwFixture(path,'smoke');
+      const far=offset+14*dir;
+      world.addRamp(Math.min(offset,far),-2.9,Math.max(offset,far),2.9,0,0,5.2,0,dir);
+      guide.update(game);
+      game.player.alive=false;
+      const flight=gr.flight=new GrenadeFlight(gr),sample=new Vector3();
+      gr.firstStep=.023;
+      grenades.update(.04);
+      const end=guide.opens+SMOKE.grow;
+      while(gr.age<end-1e-8) grenades.update(Math.min(end-gr.age,1/hz));
+      assert.ok(gr.rest && !flight.bounces.length);
+      assert.ok(Math.abs(flight.opened-guide.opens)<1e-7);
+      assert.equal(guide.opens<SMOKE.timeout,distance===8);
+      assert.ok(Math.abs(gr.cloud.r-SMOKE.radius)<1e-7 && guide.end.distanceTo(gr)<1e-7);
+      const trace=[];
+      for(let t=0;t<=6;t+=.125) {
+        flight.position(sample,t);
+        trace.push((sample.x-offset)*dir,sample.y);
+      }
+      if(reference) assert.ok(trace.every((v,i)=>Math.abs(v-reference[i])<1e-7));
+      else reference=trace;
+    }
+  }
+});
+
 test('long throws keep a continuous dotted arc and mark each hard contact',()=>{
   const path={x:0,y:9.3,z:0,vx:19.55,vy:14.13,vz:0};
   const {game,guide,grenades,gr,contacts}=throwFixture(path,'frag');

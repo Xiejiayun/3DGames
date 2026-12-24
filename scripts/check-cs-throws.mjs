@@ -150,6 +150,39 @@ export async function checkThrows(page) {
         grenades.advance(projectile,3);
         check(landing.distanceTo(projectile)<.001,'Wall preview');
       }
+      // A canister rolling back down a ramp lodges against a narrow
+      // upright. Its shell must clear both faces after the last rotation.
+      ground();grenades.reset();
+      const ramp=g.world.addRamp(-3,-2,3,2,0,0,3,0,1);
+      const post=g.world.addBox(-3.03,0,-.03,-2.97,1,.03);
+      const can=grenades.spawn('smoke',0,1.9,0,-3,-7,0);
+      for(let j=0;j<100;j++) grenades.update(.03);
+      check(can.rest && can.support===ramp,'Canister did not settle against rail');
+      const shell=can.mesh.payload,vertices=shell.geometry.attributes.position;
+      shell.updateWorldMatrix(true,false);
+      const seated=shell.matrixWorld.clone();
+      const tri=new T.Triangle();
+      const upright=new T.Box3(new T.Vector3(post.minX,post.minY,post.minZ),new T.Vector3(post.maxX,post.maxY,post.maxZ));
+      const touch=upright.clone().expandByScalar(.003);
+      let floorGap=Infinity,against=false;
+      for(let j=0;j<vertices.count;j++) {
+        point.fromBufferAttribute(vertices,j).applyMatrix4(seated);
+        floorGap=Math.min(floorGap,(point.y-g.world.hAt(ramp,point.x,point.z))/Math.hypot(1,.5));
+        if(j%3===0) tri.a.copy(point);
+        else if(j%3===1) tri.b.copy(point);
+        else {
+          tri.c.copy(point);
+          check(!upright.intersectsTriangle(tri),'Canister crossed rail');
+          if(touch.intersectsTriangle(tri)) against=true;
+        }
+      }
+      check(floorGap>=0 && floorGap<.003 && against,'Canister hovering at rail');
+      const copy=g.world.copyForReplay();
+      can.flight.sample(can.mesh,.18,copy);
+      can.flight.sample(can.mesh,can.age,copy);
+      shell.updateWorldMatrix(true,false);
+      check(shell.matrixWorld.elements.every((v,j)=>Math.abs(v-seated.elements[j])<1e-6),'Rewound ramp pose');
+      grenades.reset();
       // Cross a stride boundary on the release frame, while the camera
       // is still easing off a step. Use the first physics key as origin.
       ground();select('frag');i.ads=false;
@@ -204,6 +237,7 @@ export async function checkFlightReplay(page) {
       for(const other of g.enemies.list) other.body.pos.set(42,0,42);
       p.body.pos.set(0,0,0);p.shield=15;
       let first,smoke,third,resting;
+      const lampFrames=[];
       for(let i=0;i<=350;i++) {
         g.time=i/50;
         if(i) n.update(.02);
@@ -211,6 +245,7 @@ export async function checkFlightReplay(page) {
           first=n.spawn('frag',.3,1.6,-.4,0,2,-9);
           smoke=n.spawn('smoke',4,1.6,-4,-3,4,6,actor);
         }
+        if(i===26 || i===30) lampFrames.push([g.time,first.blink.visible]);
         if(i===55) third=n.spawn('frag',6,1,-3,-3,2,7,actor);
         if(i===317) {
           const body=smoke.mesh.payload;
@@ -280,6 +315,11 @@ export async function checkFlightReplay(page) {
         r.seek(time);selected(first);
         return [scene.view.position.toArray(),scene.view.quaternion.toArray(),scene.trace.mesh.count,$('event').textContent];
       };
+      for(const [time,visible] of lampFrames.reverse()) {
+        sample(time);
+        const lamp=scene.lamps[0];
+        check(lamp?.parent===scene.items.frag[0].payload && lamp.visible===visible,'Rewound fuse light');
+      }
       const bounce=sample(.8);
       check(scene.trace.mesh.visible && bounce[2]>0 && bounce[3],'Missing flight path');
       sample(3.71);

@@ -164,7 +164,7 @@ export async function checkLandingAudio(page) {
     const g=MIDNIGHT_PORT, audio=g.sound, steps=g.ui.steps;
     const saved={mode:g.mode,muted:audio.muted,steps:steps.mode,init:audio.init,listener:{...audio.listener}};
     audio.init=()=>{};audio.muted=true;
-    let contacts,equipment;
+    let contacts,equipment,passes;
     try {
       g.setMode('signal');g.beginLevel(1,'new');g.state='playing';
       steps.mode='muted';steps.reset();
@@ -217,6 +217,30 @@ export async function checkLandingAudio(page) {
       const home=gear(ally,-1),away=gear(foe,1);
       audio.world.addBox(p.x+1,p.y-3,p.z-3,p.x+2,p.y+6,p.z+3,{mat:'concrete'});
       equipment={home,away,blocked:gear(foe,1)};
+      // Turn the listener, then turn back before reading the replay.
+      // The mark belongs beside the ear that heard this particular pass.
+      const pass=(yaw,x=.7,up=0,end=10,incoming=true)=>{
+        steps.reset();tape.footsteps.length=tape.sounds.length=0;
+        const y=p.y+1.64;
+        audio.setListener(p.x,y,p.z,yaw);
+        const line=g.fx.tracer(p.x+x,y+up,p.z-10,p.x+x,y+up,p.z+end);
+        if(incoming) g.fx.watchMiss(line);
+        g.time+=.04;g.fx.update(.04);
+        const sound=tape.sounds.find(e=>e.kind==='whiz');
+        const cue=tape.footsteps.find(e=>e.kind==='whiz');
+        if(cue && (!sound || Math.abs(cue.at-sound.time)>1e-7)) throw Error('Mistimed pass');
+        const live=steps.project(g,188,yaw),review=steps.review(tape.footsteps,g.time,0,120,0);
+        const canvas=document.createElement('canvas');
+        canvas.width=canvas.height=240;
+        steps.drawReview(canvas,review,k=>g.translate(k));
+        const side=live[0]?.side||0;
+        if(side && !canvas.getAttribute('aria-label')?.includes(g.translate('bearing.whiz')))
+          throw Error('Missing near miss label');
+        return [!!sound,side,review[0]?.side||0,!canvas.hidden];
+      };
+      passes=[pass(0),pass(Math.PI),pass(0,0,.8),pass(0,.7,0,-.4),pass(0,.7,0,10,false)];
+      audio.world.addBox(p.x+.25,p.y-2,p.z-2,p.x+.4,p.y+4,p.z+2,{mat:'concrete'});
+      passes.push(pass(0));
     } finally {
       audio.world=g.world;audio.listener=saved.listener;
       steps.mode=saved.steps;steps.reset();
@@ -249,7 +273,7 @@ export async function checkLandingAudio(page) {
     };
     const right=await sample(0,false,false),left=await sample(Math.PI,false,false);
     const wall=await sample(0,true,false),local=await sample(0,false,true);
-    return {contacts,equipment,right,left,wall,local};
+    return {contacts,equipment,passes,right,left,wall,local};
   });
   const {contacts,right,left,wall,local}=result;
   assert.deepEqual(contacts,{friendly:0,opponent:1,positions:[-3,3],doubled:false});
@@ -258,6 +282,8 @@ export async function checkLandingAudio(page) {
   assert.deepEqual(result.equipment.blocked,hidden);
   assert.deepEqual(result.equipment.away,{sounds:['reload','pin'],heard:[['reload',0,0],['pin',0,0]],
     live:['pin'],replay:['pin'],labeled:true});
+  const silent=[false,0,0,false];
+  assert.deepEqual(result.passes,[[true,1,1,true],[true,-1,-1,true],[true,0,0,false],silent,silent,silent]);
   assert.ok(right.right>right.left*5 && left.left>left.right*5);
   assert.ok(local.total>0 && Math.abs(local.left-local.right)<1e-5);
   assert.ok(wall.total>0 && wall.total<right.total*.55);
@@ -276,7 +302,7 @@ export async function checkStepCues(page) {
         const box=document.querySelector('#set-steps');
         if (box.querySelectorAll('[aria-pressed="true"]').length!==1) list.push('choice');
         const legend=document.getElementById(box.getAttribute('aria-describedby'));
-        if(!legend || legend.querySelectorAll('canvas').length!==3 ||
+        if(!legend || legend.querySelectorAll('canvas').length!==4 ||
           legend.scrollWidth>legend.clientWidth+1)list.push(lang+':legend');
         for(const icon of legend?.querySelectorAll('canvas')??[]) {
           if(icon.offsetWidth<16 || icon.nextElementSibling.textContent!==g.translate('bearing.'+icon.dataset.cue))

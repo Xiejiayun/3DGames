@@ -2759,6 +2759,68 @@ test('recent pin pulls and reloads stay readable in a crowd and agree across see
   assert.deepEqual(cues.cues,[]);
 });
 
+test('near misses preserve the original stereo side without displacing either equipment bearing',()=>{
+  const steps=new FootstepCues(),tape=new ReplayTape();
+  const g={time:2,sound:{ready:false},player:{alive:true,body:{pos:new Vector3()}}};
+  tape.recording=true;steps.mode='muted';
+  for(const pan of [0,.19,-.19,NaN]) assert.equal(steps.pass(g,pan),undefined);
+  g.player.alive=false;
+  assert.equal(steps.pass(g,-.7),undefined);
+  g.player.alive=true;
+  for(const [x,kind] of [[-4,'pin'],[4,'reload']]) {
+    const cue=steps.hear(g,{x,y:0,z:0},{vol:.7,dist:4,lp:6000},kind);
+    tape.footstep(cue,3);
+  }
+  // Two passes on the right reach the same step out of order.
+  for(const [pan,lag] of [[.8,.01],[.6,.03],[-.7,.02]]) tape.footstep(steps.pass(g,pan,lag),3);
+  assert.deepEqual(tape.footsteps.map(e=>e.at),[1.97,1.98,1.99,2,2]);
+  const review=(time,life=3,yaw=0)=>steps.review(tape.footsteps,time,life,120,yaw);
+  const sides=markers=>markers.filter(m=>m.kind==='whiz').map(m=>m.side);
+  assert.equal(steps.cues.length,4);
+  assert.deepEqual(sides(review(1.975)),[1]);
+  assert.deepEqual(sides(review(1.965)),[]);
+  assert.deepEqual(review(2).map(m=>m.kind),['reload','pin','whiz','whiz']);
+  assert.deepEqual(review(2,4),[]);
+  for(const yaw of [0,Math.PI/2,Math.PI,-Math.PI/2]) {
+    const live=steps.project(g,188,yaw);
+    assert.deepEqual(live,steps.review(tape.footsteps,2,3,188,yaw,'radar'));
+    assert.deepEqual(sides(live),[-1,1]);
+    assert.deepEqual(review(2,3,yaw).slice(2).map(m=>m.x),[85,155]);
+  }
+  assert.deepEqual(sides(review(2.34)),[1]);
+  assert.deepEqual(sides(review(2.35)),[]);
+  assert.deepEqual(sides(review(1.985)),[-1,1]);
+  steps.reset();steps.mode='off';
+  assert.equal(steps.pass(g,.7).side,1);
+  assert.deepEqual(steps.project(g,188,0),[]);
+  steps.mode='on';steps.pass(g,-.6);g.time=2.36;
+  assert.deepEqual(steps.project(g,188,0),[]);
+});
+
+test('a pass stays on the heard side of the arrow and leaves close gunfire visible',()=>{
+  for(const view of ['compact','radar']) for(const side of [-1,1]) {
+    const steps=new FootstepCues(),events=[{kind:'whiz',side,at:2,life:4}];
+    const draw=contacts=>{
+      const markers=steps.review(events,2.1,4,188,1.8,view);
+      steps.placePasses(markers,contacts);
+      assert.equal(contacts.at(-1),markers[0]);
+      return markers[0];
+    };
+    const center=draw([]);
+    // Shots bracket the usual vertical lane. Make room at its outer edge.
+    const shots=[0,-51,51].map(dy=>({x:center.x,y:188+dy,r:8}));
+    const moved=draw(shots.slice());
+    for(const p of shots) assert.ok(Math.hypot(moved.x-p.x,moved.y-p.y)>=p.r+moved.r);
+    assert.ok((moved.x-center.x)*side>0 && Math.hypot(moved.x-188,moved.y-188)+moved.r<94);
+    // Keep a clear slot for the rest of this burst even if the shot fades.
+    assert.deepEqual(draw([]),moved);
+    steps.placePasses([],[]);
+    assert.deepEqual(draw([]),center);
+    draw(shots.slice());steps.reset();
+    assert.deepEqual(draw([]),center);
+  }
+});
+
 test('replayed bearings are the last two audible sectors, independent of mute, seek and respawn',()=>{
   const steps=new FootstepCues(),tape=new ReplayTape();
   const g={time:2,sound:{ready:true,ctx:{state:'running'}},player:{alive:true,body:{pos:new Vector3()}}};

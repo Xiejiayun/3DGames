@@ -370,7 +370,7 @@ export class ReplayTape extends ReplayTrack {
 
   footstep(cue,life) {
     if(!this.recording || this.practice) return;
-    this.footsteps.push({...cue,life});
+    insertEffect(this.footsteps,{...cue,life},'at');
     if(this.footsteps.length>1024) this.footsteps.shift();
   }
 

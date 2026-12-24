@@ -917,6 +917,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
           <span><canvas width="36" height="36" data-cue="step" aria-hidden="true"></canvas><span data-i18n="bearing.step">Steps</span></span>
           <span><canvas width="36" height="36" data-cue="reload" aria-hidden="true"></canvas><span data-i18n="bearing.reload">Reload</span></span>
           <span><canvas width="36" height="36" data-cue="pin" aria-hidden="true"></canvas><span data-i18n="bearing.pin">Pin pull</span></span>
+          <span><canvas width="36" height="36" data-cue="whiz" aria-hidden="true"></canvas><span data-i18n="bearing.whiz">Near miss</span></span>
         </div>
         <span id="motion-label" data-i18n="set.motion">Motion</span>
         <div class="seg" id="set-motion" role="group" aria-labelledby="motion-label">
@@ -2104,6 +2105,7 @@ class SoundManager {
     // line. Keep the ear position and heading at the actual pass.
     const {x,y,z,yaw}=ear;
     this.capture?.('whiz',point,line,{x,y,z,yaw},false,undefined,lag);
+    if(line?.incoming) this.onPass?.(sp.pan,lag);
     if (!canPlayEffects(this)) return;
     // A replay can move the listener several metres from the original pass.
     sp.vol*=1/(1+1.5*sp.dist*sp.dist);
@@ -2729,7 +2731,7 @@ const I18N = {
     'set.motion': 'Motion', 'set.system': 'System', 'set.reduced': 'Reduced',
     'set.bars': 'Enemy health bars', 'set.on': 'On', 'set.off': 'Off', 'set.diff': 'Difficulty',
     'set.steps': 'Enemy cues', 'set.ifMuted': 'No audio',
-    'bearing.step': 'Steps', 'bearing.reload': 'Reload', 'bearing.pin': 'Pin pull',
+    'bearing.step': 'Steps', 'bearing.reload': 'Reload', 'bearing.pin': 'Pin pull', 'bearing.whiz': 'Near miss',
     'set.crouch': 'Crouch', 'set.ads': 'Aim mode', 'set.toggle': 'Toggle', 'set.hold': 'Hold', 'set.cross': 'Crosshair color',
     'set.pattern': 'Style', 'set.dynamic': 'Dynamic', 'set.fixed': 'Fixed', 'set.dot': 'Dot',
     'set.weight': 'Size', 'set.fine': 'Small', 'set.regular': 'Medium', 'set.bold': 'Large',
@@ -3198,7 +3200,7 @@ const I18N = {
     'set.motion': '动态效果', 'set.system': '跟随系统', 'set.reduced': '始终减弱',
     'set.bars': '敌人血条', 'set.on': '开', 'set.off': '关', 'set.diff': '难度',
     'set.steps': '敌声方位', 'set.ifMuted': '无声时',
-    'bearing.step': '脚步', 'bearing.reload': '换弹', 'bearing.pin': '拉环',
+    'bearing.step': '脚步', 'bearing.reload': '换弹', 'bearing.pin': '拉环', 'bearing.whiz': '擦身',
     'set.crouch': '下蹲方式', 'set.ads': '开镜方式', 'set.toggle': '切换', 'set.hold': '按住', 'set.cross': '准星颜色',
     'set.pattern': '准星样式', 'set.dynamic': '动态', 'set.fixed': '固定', 'set.dot': '圆点',
     'set.weight': '准星大小', 'set.fine': '小', 'set.regular': '中', 'set.bold': '大',
@@ -10625,7 +10627,7 @@ class UIManager {
       contacts.push({x,y,r,shot});
       if(lift) contacts.push({x,y:y+lift,r:10});
     };
-    for(const cue of steps) reserve(cue.x,cue.y,cue.r,cue.lift);
+    for(const cue of steps) if(cue.kind!=='whiz') reserve(cue.x,cue.y,cue.r,cue.lift);
     const plot=new TacticalPlot(ctx,(x,z)=>toR(x,z,{}),P.guidePosition,{c,range:c-24,north,contacts,compact:this.compactRadar});
     g.loot.plotRoute(plot);
     if (g.mode==='classic') g.search.draw(plot,k);
@@ -10650,6 +10652,7 @@ class UIManager {
       ctx.strokeStyle = `rgba(255,59,47,${0.7 * a * (1 - (age % 0.7) / 0.7)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(c + rx, c + ry, 8 + ((age % 0.7) / 0.7) * 16, 0, TAU); ctx.stroke();
       reserve(c+rx,c+ry,8,high?-15*Math.sign(delta):0,{a,edge,delta});
     }
+    this.steps.placePasses(steps,contacts);
     // Projection scale is cot(horizontal FOV / 2), including the actual aspect.
     const half = Math.atan(1 / g.camera.projectionMatrix.elements[0]), cone = ctx.createRadialGradient(c, c, 0, c, c, c * 0.8);
     cone.addColorStop(0, 'rgba(111,214,255,0.42)'); cone.addColorStop(1, 'rgba(111,214,255,0)');
@@ -10931,6 +10934,10 @@ class Game {
     this.fitting.choose(this.actorName);
     this.fitting.onChange = () => { this.dirty = true; };
     this.fx = new Effects(this); this.ui = new UIManager(this); this.input = new Input(this);
+    this.sound.onPass=(pan,lag)=>{
+      const cue=this.ui.steps.pass(this,pan,lag);
+      if(cue) this.replay.tape.footstep(cue,this.signalMode ? this.signal.deaths : 0);
+    };
     this.editor = new KeyEditor(this,binds,()=>this.ui.setLang(Lang.current,false));
     this.player = new Player(this); this.weapons = new WeaponSystem(this); this.grenades = new GrenadeSystem(this);
     this.flashShadows = new FlashShadows([this.weapons.worldFlash,...this.fx.lights.map(s=>s.light)]);

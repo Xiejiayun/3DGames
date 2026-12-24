@@ -210,6 +210,7 @@ export class RoundReplay {
     this.rosterSlot=target?.ally;
     this.split=target?.split;
     this.flightMark=target?.flightMark;
+    this.aimMoment=target?.aimMoment;
     this.allyButton.hidden=!g.signalMode;
     this.world=new ReplayWorld(g,tape);
     g.state='replay';
@@ -237,7 +238,7 @@ export class RoundReplay {
     if(flight) {
       this.view(true,null,true);
       this.watchThrow(flight,target.at);
-    } else if(target?.event) this.seek(target.event.time-this.track.startTime);
+    } else if(target?.event) this.seek((this.aimMoment?.at??target.event.time)-this.track.startTime);
     else if(this.split!=null) this.seek(target.at-this.track.startTime);
     this.play(!target && !g.reduceMotion.matches);
     $('replay-play').focus({preventScroll:true});
@@ -360,12 +361,14 @@ export class RoundReplay {
     }
     if(this.selected || this.rosterSlot) {
       g.ui.showBoard(true);
-      const rangeButton=this.flightMark==null ? '.shot-review' : '[data-flight-mark="'+this.flightMark+'"]';
+      const rangeButton=this.aimMoment ? '[data-aim-step]' :
+        this.flightMark==null ? '.shot-review' : '[data-flight-mark="'+this.flightMark+'"]';
       const selector=g.rangeMode ? rangeButton : this.rosterSlot ? '[data-ally="'+this.rosterSlot+'"]' :
         '[data-opponent="'+this.selected.opponent+'"]';
       this.selected=null;
       this.rosterSlot=null;
       this.flightMark=null;
+      this.aimMoment=null;
       button=$('end-board').querySelector(selector) || $('btn-board');
     }
     if(g.input.pad.active) g.input.pad.menu.enter('result',button);
@@ -665,6 +668,11 @@ export class RoundReplay {
           const n=shot.flight.bounces.findLastIndex(p=>p.age<=age+1e-9)+1;
           text=tr('review.bounces',{n,time:flightSeconds(age)});
         }
+      } else if(this.aimMoment && !this.playing && Math.abs(time-this.aimMoment.at)<1e-6 &&
+          time<this.selected.time-1e-7) {
+        const m=this.aimMoment;
+        text=[tr('group.shot',{n:this.selected.shot+1}),m.gap,tr('group.aim')+' '+m.distance].join(' · ');
+        note.dataset.incoming='false';
       } else if(recent) text=tr('group.shot',{n:recent.shot+1})+' · '+tr(recent.result)+range;
     } else {
       if(trigger) text=shotLabel(trigger,tr);

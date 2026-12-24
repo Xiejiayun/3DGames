@@ -11,7 +11,7 @@ export async function checkRange(page) {
     const records=campaign(),best=JSON.stringify(g.best);
     const advance=n=>{for(let j=0;j<n;j++) g.step(.04);};
     const games=[];
-    let seeks=0,lines=0,shotLinks=0,splitLinks=0;
+    let seeks=0,lines=0,shotLinks=0,splitLinks=0,aimLinks=0;
     i.fallback=true;
     g.sound.init=()=>{};g.sound.ready=false;
     try {
@@ -37,9 +37,12 @@ export async function checkRange(page) {
             check(readMarks(world.plates)===marks && world.plates!==paint,'wrong impact history');
             check(sparks(world.surfaces.fragments)===poses[event.shot].sparks,'wrong impact time');
           };
-          const shoot=(plate,offset=0)=>{
+          const lineUp=(plate,offset=0)=>{
             const x=plate.x-dz*offset-p.eye.x, z=plate.z+dx*offset-p.eye.z;
             p.yaw=Math.atan2(-x,-z); p.pitch=Math.atan2(plate.y-p.eye.y,Math.hypot(x,z));
+          };
+          const shoot=(plate,offset=0)=>{
+            lineUp(plate,offset);
             i.firePressed=true;
             g.step(.005);ui.update(.005);
             poses.push({aim:g.camera.getWorldDirection(p.eye.clone()),active:round.active,marks:readMarks(paint),
@@ -79,7 +82,11 @@ export async function checkRange(page) {
           const stock=w.inv.ar.reserve;
           w.reload();advance(64);
           check(!w.reloading && w.inv.ar.mag===30 && w.inv.ar.reserve===stock,'reserve changed');
-          w.select('pistol');advance(12);i.ads=true;advance(6);
+          w.select('pistol');advance(12);i.ads=true;
+          for(let n=0;n<9;n++) {
+            lineUp(round.targets[round.active],(n-5)*.06);
+            advance(1);
+          }
           shoot(round.targets[round.active],.36);
           check(round.points===4 && round.streak===2,'outer ring');
           check(!marker.classList.contains('precise') && Number(marker.style.opacity)>0,'outer marker');
@@ -153,9 +160,34 @@ export async function checkRange(page) {
           const [offset,shift]=measures();
           check(offset && offset!=='—' && shift && shift!=='—' &&
             find('.shot-readout small').textContent.includes(g.translate('group.ads')),'sight readout');
+          const slider=()=>find('[data-aim-step]');
+          const trail=()=>find('.aim-history');
+          const closest=find('.aim-rail .closest');
+          check(!trail().hidden && closest?.classList.contains('current') &&
+            range.selection.aimTime<range.samples[1].at && slider().max>1,'closest sight');
+          if(review) {
+            const index=+slider().value===0?1:0;
+            slider().value=String(index);
+            slider().dispatchEvent(new Event('input',{bubbles:true}));
+            const at=range.selection.aimTime, gap=find('.aim-control b').textContent;
+            const offset=find('.aim-review b').textContent;
+            find('.aim-review').click();
+            check(g.state==='replay' && replay.selected?.shot===1 && !replay.playing &&
+              replay.track===replay.tape && Math.abs(replay.offset-at)<1e-7,'pre-shot time');
+            replay.update(performance.now(),'low');
+            const lamp=range.field.units[range.samples[1].lane].on;
+            check(replay.world.targets[replay.tape.nodes.indexOf(lamp)].visible &&
+              ui.$('replay-event').textContent.includes(gap) && ui.$('replay-event').textContent.includes(offset),
+              'pre-shot reticle and readout');
+            replay.close();
+            check(slider()===document.activeElement && +slider().value===index &&
+              range.selection.aimTime===at && range.selection.slot==='pistol','return to sight');
+            aimLinks++;
+          }
           find('.shot-prev').click();
           check(selected().dataset.shot==='2' && !selected().disabled,'missing dark plate link');
           check(!range.samples[2].point && measures()[1]==='—','drift through inactive plate');
+          check(trail().hidden && range.selection.aimTime==null,'stale sight after dark plate');
           const finalMarks=readMarks(paint);
           selected().click();
           check(g.state==='replay' && !replay.playing && replay.selected?.shot===2,'review shot');
@@ -257,12 +289,13 @@ export async function checkRange(page) {
       g.setMode(mode);g.setFaction(faction);g.setDifficulty(difficulty);await g.setSite(site);
       g.sound.init=init;g.sound.ready=ready;i.fallback=fallback;
     }
-    return {games,seeks,lines,shotLinks,splitLinks};
+    return {games,seeks,lines,shotLinks,splitLinks,aimLinks};
   });
   assert.equal(result.games.length,18);
   assert.equal(result.lines,2160);
   assert.equal(result.shotLinks,18);
   assert.equal(result.splitLinks,9);
+  assert.equal(result.aimLinks,3);
   assert.ok(result.seeks>=6);
   return result;
 }

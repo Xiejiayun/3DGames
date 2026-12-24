@@ -167,7 +167,7 @@ export function aimTrail(samples,shot,tape) {
   for(let i=tape.count-1;i>=0;i--) {
     const {time}=tape.at(i);
     if(time>=at-1e-7) continue;
-    if(time<start-1e-7 || time<=handoff+1e-7 || previous-time>.1+1e-7) break;
+    if(time<start-1e-7 || time<tape.startTime-1e-7 || time<=handoff+1e-7 || previous-time>.1+1e-7) break;
     tape.sightAt(i,eye,dir);
     const point=round.project(target,eye.x,eye.y,eye.z,dir.x,dir.y,dir.z,420);
     if(!point) break;
@@ -200,7 +200,95 @@ function drawTrail(ctx,trail) {
   ctx.restore();
 }
 
-function draw(canvas,marks,current,aim,trail) {
+// Only compare recorded sights. A segment can cross the centre
+// between poses even if the player never held the reticle there.
+export function closestAim(trail) {
+  let best=-1,miss=Infinity;
+  for(let i=trail.length-1;i>=0;i--) {
+    const {side,height}=trail[i],d=side*side+height*height;
+    if(d<miss-1e-10) { best=i;miss=d; }
+  }
+  return best;
+}
+
+function highlightAim(ctx,point) {
+  const s=pixelsPerMeter,x=point.side*s,y=-point.height*s;
+  ctx.save();
+  ctx.translate(x,y);
+  const r=Math.min(18,extent/2-5-Math.max(Math.abs(x),Math.abs(y)));
+  ctx.beginPath();
+  for(let i=0;i<4;i++) {
+    ctx.moveTo(.4*r,-r);ctx.lineTo(r,-r);ctx.lineTo(r,-.4*r);
+    ctx.rotate(Math.PI/2);
+  }
+  ctx.strokeStyle='#04101f';ctx.lineWidth=8;ctx.stroke();
+  ctx.strokeStyle='#81ebff';ctx.lineWidth=4;ctx.stroke();
+  ctx.restore();
+}
+
+function aimHistory(create,tr,replay,selection) {
+  const row=create('section','aim-history'), control=create('label','aim-control');
+  const name=create('span'),time=create('b'),rail=create('span','aim-rail');
+  const slider=create('input'),review=create('button','aim-review');
+  const label=create('span'),distance=create('b');
+  name.textContent=tr('group.trail');
+  rail.setAttribute('aria-hidden','true');
+  slider.type='range';slider.dataset.aimStep='';
+  slider.min='0';slider.step='1';
+  slider.setAttribute('aria-label',name.textContent);
+  review.type='button';
+  review.setAttribute('aria-controls','replay');
+  review.append(label,distance);
+  control.append(name,time,rail,slider);row.append(control,review);
+  let trail,target,paint,closest;
+  function select() {
+    const i=slider.valueAsNumber,point=trail[i];
+    if(!point) return;
+    selection.aimTime=point.time;
+    const ms=Math.round((trail.at(-1).time-point.time)*1000);
+    time.textContent=ms ? '−'+ms+' ms' : tr('group.trigger');
+    distance.textContent=lengthLabel(Math.hypot(point.side,point.height));
+    label.textContent=tr(i===closest ? 'group.closest' : 'group.moment');
+    const value=[time.textContent,label.textContent,distance.textContent].join(' · ');
+    slider.setAttribute('aria-valuetext',value);
+    review.setAttribute('aria-label',tr('group.showMoment',{time:time.textContent,distance:distance.textContent}));
+    for(const [j,tick] of [...rail.children].entries())tick.classList.toggle('current',j===i);
+    paint(point);
+  }
+  slider.addEventListener('input',select);
+  slider.addEventListener('keydown',e=>{
+    if(['Enter','Space'].includes(e.code)) {
+      e.preventDefault();e.stopPropagation();
+      if(!e.repeat) review.click();
+    } else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown','Home','End'].includes(e.code))
+      e.stopPropagation();
+  });
+  review.addEventListener('click',()=>{
+    if(!target || row.hidden) return;
+    const point=trail[slider.valueAsNumber];
+    replay.open({track:replay.tape,event:target.event,
+      aimMoment:{at:point.time,gap:time.textContent,distance:distance.textContent}});
+  });
+  return {row,show(points,clip,draw,keep) {
+    trail=points;target=clip;paint=draw;
+    const best=closestAim(trail);
+    row.hidden=!clip || best<0 || points.length<2;
+    if(row.hidden) { selection.aimTime=null;paint(null);return; }
+    closest=best;
+    const saved=keep ? trail.findIndex(p=>p.time===selection.aimTime) : -1;
+    slider.max=String(trail.length-1);
+    slider.value=String(saved<0 ? closest : saved);
+    rail.replaceChildren(...trail.map((p,i)=>{
+      const tick=create('i');
+      tick.classList.toggle('closest',i===closest);
+      tick.style.left=100*i/(trail.length-1)+'%';
+      return tick;
+    }));
+    select();
+  }};
+}
+
+function draw(canvas,marks,current,aim,trail,preview) {
   const ctx=canvas.getContext('2d'), half=canvas.width/2, scale=pixelsPerMeter;
   ctx.setTransform(1,0,0,1,half,half);
   ctx.clearRect(-half,-half,2*half,2*half);
@@ -241,6 +329,7 @@ function draw(canvas,marks,current,aim,trail) {
     ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.stroke();
   }
   showAim(ctx,aim,selected);
+  if(preview) highlightAim(ctx,preview);
 }
 
 export function renderGroup(board,samples,tr,replay,selection) {
@@ -249,7 +338,7 @@ export function renderGroup(board,samples,tr,replay,selection) {
     if(cls) el.className=cls;
     return el;
   };
-  const panel=create('section','shot-report'), filters=create('div','shot-filters');
+  const panel=create('section','shot-report aim-report'), filters=create('div','shot-filters');
   panel.setAttribute('aria-label',tr('range.group'));
   const body=create('div','shot-body'), canvas=create('canvas'), details=create('div','shot-stats');
   canvas.width=canvas.height=extent;
@@ -272,15 +361,24 @@ export function renderGroup(board,samples,tr,replay,selection) {
   review.setAttribute('aria-controls','replay');
   nav.append(prev,review,next);
   body.append(canvas,details);
-  panel.append(filters,body,readout,nav,caption);
+  const history=aimHistory(create,tr,replay,selection);
+  const empty=create('div','aim-empty'),guide=create('span');
+  guide.textContent=tr('group.explainTrail');
+  empty.textContent=tr('group.noTrail');
+  panel.append(filters,body,readout,nav,history.row,empty,caption);
   board.replaceChildren(panel);
 
   const targets=reviewTargets(replay.tape,'shot');
   let group;
   function inspect(shot) {
+    const keep=selection.shot===shot;
     selection.shot=shot;
     const s=samples[shot], values={n:shot+1};
-    draw(canvas,group.marks,shot,s.aim,aimTrail(samples,shot,replay.tape));
+    const trail=aimTrail(samples,shot,replay.tape);
+    history.show(trail,targets.get(shot),point=>draw(canvas,group.marks,shot,s.aim,trail,point),keep);
+    empty.hidden=!history.row.hidden || samples.length<2 || !targets.size;
+    // Keep the centred panel still while stepping past an opening shot.
+    guide.style.visibility=history.row.hidden ? 'hidden' : 'visible';
     const offsets=shotOffsets(s);
     stats.aim.textContent=lengthLabel(offsets.aim);
     stats.shift.textContent=lengthLabel(offsets.shift);
@@ -344,8 +442,9 @@ export function renderGroup(board,samples,tr,replay,selection) {
       row.append(label,number);details.append(row);
     }
     details.append(measures);
-    caption.textContent=[tr('range.plot'),info.hidden && tr('range.hidden',info),
-      shots.length>1 && tr('group.pick')].filter(Boolean).join(' ');
+    caption.replaceChildren([tr('range.plot'),info.hidden && tr('range.hidden',info),
+      shots.length>1 && tr('group.pick')].filter(Boolean).join(' '));
+    if(samples.length>1 && targets.size) caption.append(' ',guide);
   }
 
   const slots=['pistol','ar','sniper'].filter(slot=>samples.some(s=>s.slot===slot));

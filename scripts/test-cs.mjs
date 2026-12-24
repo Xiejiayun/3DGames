@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { advanceTimer, atBeacon, occupiesBeacon, signalSeconds, SIGNAL, SignalRound } from '../games/assets/cs/signal-rules.js';
 import { RANGE, rangeSpawn, RangeRound, ThrowRound } from '../games/assets/cs/range-rules.js';
 import { RangeRecords, scoreAt, rangeSplits } from '../games/assets/cs/range-pace.js';
-import { shotGroup, pickShot, shotOffsets, aimTrail } from '../games/assets/cs/range-report.js';
+import { shotGroup, pickShot, shotOffsets, aimTrail, closestAim } from '../games/assets/cs/range-report.js';
 import { landingLabel, landingPlot } from '../games/assets/cs/throw-report.js';
 import { flightProfile, closestFlightMark } from '../games/assets/cs/flight-profile.js';
 import { PlatePaint } from '../games/assets/cs/plate-paint.js';
@@ -515,6 +515,11 @@ test('aim trails use the moving plane at each pose and end at the exact trigger'
       assert.ok(Math.hypot(p.side-f.side,p.height-f.height)<1e-8);
     }
     assert.equal(aimTrail([selected],0,tape)[0].time,.1);
+    tape.startTime=.278;
+    assert.deepEqual(aimTrail([selected],0,tape).map(p=>p.time),[.3,.35,.4,.45,.5]);
+    tape.startTime=.47;
+    assert.deepEqual(aimTrail([selected],0,tape),[]);
+    tape.startTime=0;
     for(const change of [{at:0},{aim:null},{aim:{side:.91,height:0}}])
       assert.deepEqual(aimTrail([{...selected,...change}],0,tape),[]);
     frames[7].point.set(spawn.x-dx,1.5,spawn.z-dz);
@@ -523,6 +528,17 @@ test('aim trails use the moving plane at each pose and end at the exact trigger'
     assert.deepEqual(aimTrail(samples,2,tape),[]);
     assert.equal(r.elapsed,23.5);
   }
+});
+
+test('the closest recorded aim compares both axes and breaks ties toward the trigger',()=>{
+  const a={side:-.08,height:.06},b={side:.12,height:0};
+  assert.equal(closestAim([]),-1);
+  assert.equal(closestAim([a]),0);
+  assert.equal(closestAim([a,b]),0);
+  assert.equal(closestAim([a,b,{side:-.06,height:-.08}]),2);
+  // A guide line can cross dead centre without a sample there.
+  assert.equal(closestAim([b,{side:-.21,height:0},{side:0,height:.03},a]),2);
+  assert.equal(closestAim([a,{side:.002,height:.11},b]),0);
 });
 
 test('practice marks select visible shots without mixing filters, including coincident hits',()=>{

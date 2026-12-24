@@ -2339,6 +2339,10 @@ const I18N = {
     'group.prev':'Previous shot', 'group.next':'Next shot', 'group.plate':'Lit plate {n}',
     'group.pick':'Select a mark or use ← → to step through shots.',
     'group.aim':'Aim offset', 'group.shift':'Shot drift',
+    'group.trail':'Aim trail', 'group.trigger':'At shot', 'group.closest':'Closest aim',
+    'group.moment':'View aim', 'group.showMoment':'Review aim · {time} · {distance} from center',
+    'group.noTrail':'No earlier aim samples on this target.',
+    'group.explainTrail':'Green shows up to 0.4 s of aim. Slide to inspect a sample in cyan. Gold marks the closest aim to center.',
     'group.stand':'Standing', 'group.crouch':'Crouching', 'group.move':'Moving', 'group.slow':'Crouch walk', 'group.air':'Airborne',
     'group.ads':'Aimed', 'group.hip':'Hip fire', 'group.transition':'Changing zoom', 'group.burst':'Burst shot {n}',
     'range.complete': 'Time’s up', 'range.record': 'New best · {points} pts', 'range.best': 'Best · {points} pts',
@@ -2357,7 +2361,7 @@ const I18N = {
     'range.group': 'Shot plot', 'group.all': 'All', 'group.bulls': 'Bullseyes', 'group.outer': 'Outer hits',
     'group.miss': 'No score', 'group.mean': 'Avg. hit offset',
     'range.chart': '{hits} hits from {shots} shots. Mean hit distance from center {mean}.',
-    'range.plot': 'The green trail shows up to 0.4 s of aim before the shot. Drift is the distance from the cross to the circled impact. The dashed rim is 90 cm from center.',
+    'range.plot': 'Drift runs from the cross to the circled impact. The dashed rim is 90 cm from center.',
     'range.hidden': '{hidden} shots not plotted, including {dark} on dark plates.',
     'range.keys': '<b>2 – 4</b> Guns &nbsp;·&nbsp; <b>{bindQ}</b> Switch &nbsp;·&nbsp; <b>{bindR}</b> Reload',
     'range.pad': '<b>LB / RB</b> Guns &nbsp;·&nbsp; <b>LT</b> Aim &nbsp;·&nbsp; <b>X</b> Reload',
@@ -2788,6 +2792,10 @@ const I18N = {
     'group.prev':'上一发', 'group.next':'下一发', 'group.plate':'{n} 号亮靶',
     'group.pick':'点选弹着或按 ← → 逐发查看。',
     'group.aim':'瞄点距靶心', 'group.shift':'弹着偏移',
+    'group.trail':'跟枪', 'group.trigger':'开火时', 'group.closest':'最近瞄点',
+    'group.moment':'回看瞄点', 'group.showMoment':'回看瞄点 · {time} · 距靶心 {distance}',
+    'group.noTrail':'本发没有更早的同靶瞄点记录。',
+    'group.explainTrail':'绿线显示开火前最多 0.4 秒的跟枪轨迹。拖动滑杆查看青框里的瞄点，金色标记最接近靶心的记录帧。',
     'group.stand':'站立', 'group.crouch':'蹲下', 'group.move':'移动', 'group.slow':'蹲行', 'group.air':'腾空',
     'group.ads':'开镜', 'group.hip':'腰射', 'group.transition':'切换瞄准', 'group.burst':'连射第 {n} 发',
     'range.complete': '试射结束', 'range.record': '新纪录 · {points} 分', 'range.best': '最佳 · {points} 分',
@@ -2806,7 +2814,7 @@ const I18N = {
     'range.group': '弹着分布', 'group.all': '全部', 'group.bulls': '靶心', 'group.outer': '外圈',
     'group.miss': '未得分', 'group.mean': '命中平均偏差',
     'range.chart': '开火 {shots} 发，命中 {hits} 发，命中点到靶心的平均距离为 {mean}。',
-    'range.plot': '绿线显示开火前最多 0.4 秒的跟枪轨迹。十字是瞄点，到白圈内落点的距离是弹着偏移。虚线圈距靶心 90 厘米。',
+    'range.plot': '十字到白圈的距离是弹着偏移。虚线圈距靶心 90 厘米。',
     'range.hidden': '有 {hidden} 发未绘出，其中 {dark} 发击中暗靶。',
     'range.keys': '<b>2 – 4</b> 选择枪械 &nbsp;·&nbsp; <b>{bindQ}</b> 切枪 &nbsp;·&nbsp; <b>{bindR}</b> 换弹',
     'range.pad': '<b>LB / RB</b> 切枪 &nbsp;·&nbsp; <b>LT</b> 瞄准 &nbsp;·&nbsp; <b>X</b> 换弹',
@@ -6347,7 +6355,7 @@ class Input {
     if (result || g.state==='shop') {
       if (raw==='Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const panel=result?g.ui.el.end:g.ui.el.shop;
-        const buttons=[...panel.querySelectorAll('button:enabled')].filter(b=>b.getClientRects().length);
+        const buttons=[...panel.querySelectorAll('button:enabled,input[data-aim-step]:enabled')].filter(b=>b.getClientRects().length);
         const index=buttons.indexOf(document.activeElement);
         e.preventDefault();
         buttons[index<0 ? 0 : (index+buttons.length+(e.shiftKey?-1:1))%buttons.length]?.focus();

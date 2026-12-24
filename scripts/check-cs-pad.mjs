@@ -363,6 +363,12 @@ export async function checkGamepad(browser, origin) {
       g.setMode('range');g.start();tick();frames(10);
       tick([7]);frames(2);tick();frames(10);
       w.select('pistol');frames(32);
+      for(let frame=0;frame<18;frame++) {
+        const round=g.range.round, t=round.targets[round.active],x=t.x-p.eye.x,z=t.z-p.eye.z;
+        p.yaw=Math.atan2(-x,-z);
+        p.pitch=Math.atan2(t.y-p.eye.y,Math.hypot(x,z));
+        frames(1);
+      }
       tick([7]);frames(2);tick();frames(18);
       g.step(.04,g.range.round.remaining+.01);tick();
       nextRow('[data-split="0"]',12);
@@ -381,6 +387,20 @@ export async function checkGamepad(browser, origin) {
       check($('replay-shots').hidden,'practice has its own shot controls');
       tap(1);
       check(g.state==='won' && document.activeElement.matches('.shot-review[data-shot="1"]'),'return to practice shot');
+      tap(13);
+      const step=document.activeElement;
+      check(step.matches('[data-aim-step]') && step.max>1,'focus practice trail');
+      const dir=+step.value>0?14:15, firstStep=+step.value;
+      tap(dir);
+      const aimAt=g.range.selection.aimTime;
+      check(Math.abs(+step.value-firstStep)===1 && g.range.selection.shot===1,'scrub practice aim');
+      tap(0);
+      check(g.state==='replay' && !g.replay.playing && Math.abs(g.replay.offset-aimAt)<1e-7,'open practice sight');
+      tap(1);
+      check(g.state==='won' && document.activeElement.matches('[data-aim-step]') &&
+        g.range.selection.aimTime===aimAt,'return to sight');
+      tap(dir===14?15:14);
+      check(+document.activeElement.value===firstStep,'reverse aim step');
       tap(2);tap(1);
       check(g.state==='menu' && !g.range.selection,'leave practice');
       nextRow('#range-drills button');tap(15);tap(0);

@@ -15,6 +15,7 @@ const rows={
   shop:['.shop-item','#shop-close'],
   route:['#guide-options button','#guide-switch,#guide-flank','#map-supplies button'],
   result:['#btn-review','#range-splits button','#end-board .shot-filters button','#end-board .shot-nav button',
+    '#end-board [data-aim-step]',
     '#end-board [data-flight-mark]','#end-board :is([data-ally],[data-opponent])','#btn-next,#btn-board,#btn-end-restart,#btn-end-menu'],
 };
 const defaultFocus={
@@ -162,6 +163,10 @@ export class PadMenu {
     }
     if(hit&B.jump) {
       if(this.current?.type==='range') {
+        if(this.current.hasAttribute('data-aim-step')) {
+          this.current.closest('.aim-history').querySelector('button').click();
+          return;
+        }
         if(['set-sens','set-zoom'].includes(this.current.id)) {
           this.current.value='1';
           this.current.dispatchEvent(new Event('input',{bubbles:true}));

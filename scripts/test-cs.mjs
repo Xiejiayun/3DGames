@@ -1579,6 +1579,40 @@ function signalRange() {
   return {game,match,squad,guard,mate,rival};
 }
 
+test('one runner can reach a decisive beacon without abandoning orders or cover',()=>{
+  const {match:m,squad:q,guard,mate,rival}=signalRange();
+  const r=m.round;
+  m.allies=[guard,mate];
+  r.leg=1;r.elapsed=76;r.owner='away';r.held.away=58.8;
+  // 1.2 s left to stop the win. Both can sprint to the rim but only one
+  // should break off. The others must keep their firing lanes.
+  for(const [e,z] of [[guard,12.34],[mate,12.42],[rival,12.39]]) {
+    e.body.pos.z=z;e.path=[m.point];e.sees=true;
+  }
+  assert.equal(q.contestRunner(),guard);
+  m.follow=true;
+  assert.equal(q.contestRunner(),null);
+  m.follow=false;m.scout=guard;
+  assert.equal(q.contestRunner(),mate);
+  m.scout=null;
+  for(const blocked of [{alive:false},{dodge:{goal:m.point}},{throwT:.2},{shield:1.4},
+      {path:[]},{yaw:Math.PI},{path:[new Vector3(4,0,12),m.point]}]) {
+    const state={dodge:null,throwT:0,...guard};
+    Object.assign(guard,blocked);
+    assert.equal(q.contestRunner(),mate);
+    Object.assign(guard,state);
+  }
+  guard.body.onGround=false;
+  assert.equal(q.contestRunner(),mate);
+  guard.body.onGround=true;
+  guard.body.pos.z=8; // Arriving comfortably at shooting pace.
+  assert.equal(q.contestRunner(),null);
+  r.owner='home';r.held.home=58.8;
+  assert.equal(q.contestRunner(),rival);
+  rival.body.pos.z=18;
+  assert.equal(q.contestRunner(),null);
+});
+
 test('a relief throw must settle on the approach without rolling onto the beacon or through cover',()=>{
   const {game:{world},match:{point},guard}=signalRange();
   guard.body.pos.z=22;
@@ -6191,6 +6225,34 @@ test('signal progress and points share a boundary at fractional display rates',(
     }
   }
 });
+test('a contest deadline needs a winning hold before the move or final buzzer',()=>{
+  for(const side of ['home','away']) {
+    const r=new SignalRound(),other=side==='home'?'away':'home';
+    r.owner=side;r.leg=1;r.elapsed=78;
+    r.held[side]=57.99;
+    assert.equal(r.contestWindow,0);
+    r.held[side]=58.75;
+    assert.equal(r.contestWindow,1.25);
+    r.elapsed=79;
+    assert.equal(r.contestWindow,0); // Move before 60.
+    r.leg=2;r.elapsed=118.5;r.held[other]=18.6;
+    r.held[side]=17.2;
+    assert.equal(r.contestWindow,0); // Can tie but can't take the lead.
+    r.held[side]=17.75;
+    assert.equal(r.contestWindow,1.25);
+    r.held[side]=19.25;
+    assert.equal(r.contestWindow,0); // A contest alone cannot erase the lead.
+    r.held[side]=18.6;r.elapsed=122;r.overtime=true;r.streak=1.25;
+    assert.equal(r.contestWindow,.75);
+    r.elapsed=134.5;
+    assert.equal(r.contestWindow,0);
+    r.elapsed=122;r.owner='contested';
+    assert.equal(r.contestWindow,0);
+    r.owner=side;r.winner=side;
+    assert.equal(r.contestWindow,0);
+  }
+});
+
 test('signal snapshots keep the recorded leg, whole countdown and completed tenths',()=>{
   const round=new SignalRound();
   round.advance(39.00000000001,false,false,false);

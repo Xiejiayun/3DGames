@@ -358,6 +358,42 @@ export async function checkSignal(page) {
     const originalCue=g.sound.beacon;
     const oldBest=JSON.stringify(g.best);
     let seed=305,reviews=0;
+    // The opposing leader normally keeps the gun up. Give it a short,
+    // open approach where staying at firing speed would lose overtime.
+    const denyHold=()=>{
+      const q=m.squad, b=m.round, runner=q.away[0], point=m.point;
+      const previous=seed;
+      b.held.home=b.held.away=26;
+      b.overtime=true; b.elapsed=121.2; b.streak=1.2; b.owner='home';
+      p.body.pos.copy(point);p.body.onGround=true;p.shield=0;p.health=100;
+      for(const e of q.actors) { e.alive=false;e.deadT=11;e.respawn=3; }
+      q.respawn(runner);
+      const pos=runner.body.pos;
+      let lane=false;
+      for(let j=0;j<32;j++) {
+        const a=j*Math.PI/16;
+        pos.set(point.x+7.9*Math.sin(a),point.y,point.z+7.9*Math.cos(a));
+        if(Math.abs(g.world.groundAt(pos.x,pos.z,.36,pos.y+.35)-pos.y)<.03 &&
+            g.world.walkableLink(pos,point,.36,1.8)) { lane=true; break; }
+      }
+      check(lane,'no path to test late contest');
+      runner.goal=point.clone();runner.path=[runner.goal];runner.repathT=1;
+      runner.yaw=runner.faceYaw=Math.atan2(pos.x-point.x,pos.z-point.z);
+      runner.shield=0; runner.sees=true; runner.target=p; runner.senseT=1;
+      runner.shotT=.21;runner.aimK=1;
+      let rushed=false;
+      for(let j=0;j<24 && b.owner==='home' && !b.winner;j++) {
+        g.time+=1/30;
+        m.tick(1/30);
+        if(runner.rushing) {
+          check(runner.lastFire<g.time,'fired during final sprint');
+          rushed=true;
+        }
+      }
+      check(rushed && !b.winner && b.owner==='contested' && !b.streak,'missed overtime contest');
+      seed=previous;
+    };
+
     // Isolate regrouping from random engagements. Walk the real slopes
     // from each reinforcement point, then check both lines of fire.
     const formations=[];
@@ -785,6 +821,7 @@ export async function checkSignal(page) {
           press('KeyQ');press('Digit1');i.keyUp({code:'Tab'});
           check(toggle.hidden && alt.hidden && personalRoute.hidden && !m.viaCover && !m.ahead && !m.scout &&
             g.ui.$('guide-options').hidden && g.ui.$('rotation-clock').hidden,'planned past the last beacon');
+          denyHold();
           g.pause(); g.toMenu();
           check(!m.field.root.visible && !m.allies.length && actors.every(e=>!e.group.parent),'squad leaked into lobby');
           check(!m.radarLabels.size,'previous squad on radar');

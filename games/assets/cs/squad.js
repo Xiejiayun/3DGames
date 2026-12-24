@@ -10,7 +10,7 @@ import { SmokeSupport } from './signal-cover.js';
 import { tracerContact } from './replay-tracer.js';
 import { SCOUT_PACE, runTime, scoutRoute, stagingSpot } from './signal-rotation.js';
 
-const JOG=5.75, BURST_GAP=.12;
+const JOG=5.75, AIM_PACE=3.65, BURST_GAP=.12;
 const angle = (x,z) => Math.atan2(-x,-z);
 const delta = (a,b) => Math.atan2(Math.sin(a-b),Math.cos(a-b));
 const clamp = T.MathUtils.clamp;
@@ -63,6 +63,8 @@ function stationOffset(match,e,point) {
   }
   return point.clone();
 }
+
+const sprintAligned=(e,dx,dz)=> -Math.sin(e.yaw)*dx-Math.cos(e.yaw)*dz>=.7*Math.hypot(dx,dz);
 
 // The wings close the last stretch between bursts. Measure the walk
 // to the assigned spot, so a ramp on another floor does not trigger a rush.
@@ -411,7 +413,29 @@ export class Squad {
     return route(g.map,p,goal,b.radius);
   }
 
-  move(e,dt) {
+  // Use only the public match state, orders and routes to the ring.
+  // Send at most one runner so the others can keep firing.
+  contestRunner() {
+    const m=this.match, r=m.round, left=r.contestWindow;
+    if (!left || (r.owner==='away' && m.follow)) return null;
+    let best=null, soonest=Infinity;
+    for (const e of r.owner==='home' ? this.away : m.allies) {
+      const b=e.body;
+      if (!e.alive || !b.onGround || e===m.scout || e.dodge?.goal || e.throwT>0 || e.shield>=left ||
+          !e.path.length || atBeacon(b.pos,m.point) || !atBeacon(e.goal,m.point)) continue;
+      const p=b.pos, via=e.path[0];
+      if (!sprintAligned(e,via.x-p.x,via.z-p.z)) continue;
+      const eta=runTime(p,e.path,m.point);
+      if (eta>0 && eta<=left && eta<soonest) { best=e; soonest=eta; }
+    }
+    // Don't break a burst until we're within one physics step of
+    // the final opportunity to sprint. Keep the gun up on easy entries.
+    if (!best || left-soonest>.04) return null;
+    const walk=best.slot || !best.sees ? JOG : AIM_PACE;
+    return soonest*SCOUT_PACE>walk*left ? best : null;
+  }
+
+  move(e,dt,contest=false) {
     const m=this.match, g=this.game, b=e.body, p=b.pos, hero=g.player;
     const dodge=e.dodge?.goal ? e.dodge : null;
     const advance=m.scout===e;
@@ -464,8 +488,9 @@ export class Squad {
     let vx=0, vz=0;
     if (wp && !near) {
       const dx=wp.x-p.x, dz=wp.z-p.z, gap=Math.hypot(dx,dz);
-      let pace=e.sees || e.yielding ? 3.65 : JOG;
+      let pace=e.sees || e.yielding ? AIM_PACE : JOG;
       if(dodge) pace=RETREAT_SPEED;
+      else if(contest && entering && !advance && sprintAligned(e,dx,dz)) pace=SCOUT_PACE;
       else if(advance && !onPoint && !e.sees) pace=SCOUT_PACE;
       else if(!follow && !onPoint) pace=approachPace(e,m,pace,dx,dz,gap);
       else if(follow && range>8) pace=8;
@@ -602,7 +627,7 @@ export class Squad {
     e.shotT=e.burst>0 ? BURST_GAP : .54+this.game.random.bot()*.52;
   }
 
-  tick(e,dt) {
+  tick(e,dt,contest=false) {
     if (!e.alive) {
       e.update(dt);
       e.respawn=advanceTimer(e.respawn,dt);
@@ -624,7 +649,7 @@ export class Squad {
       e.animate(dt);
       return;
     }
-    this.move(e,dt);
+    this.move(e,dt,contest);
     e.reloadTick(dt);
     e.shotT-=dt; e.react-=dt;
     if (e.sees) {
@@ -657,7 +682,8 @@ export class Squad {
     // Friendly explosives cannot hurt squadmates in Signal Rush.
     this.hazards.update(this.game,this.away,this.match.point);
     this.smoke.update(dt,this.actors);
-    for (const actor of this.actors) this.tick(actor,dt);
+    const runner=this.contestRunner();
+    for (const actor of this.actors) this.tick(actor,dt,actor===runner);
     this.game.enemies.aware=this.away.some(e=>e.alive && e.target===this.game.player) ? 2 : 0;
   }
 }

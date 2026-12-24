@@ -76,6 +76,21 @@ export class SignalRound {
   // Never display a winning hold before the last tenth is complete.
   get tenths() { return Math.floor((this.streak+EPS)*10); }
 
+  // Remaining time to deny an active winning hold. Only a point
+  // that can be scored before this beacon moves creates a deadline.
+  get contestWindow() {
+    const team=this.owner;
+    if (this.winner || (team!=='home' && team!=='away')) return 0;
+    const left=this.left;
+    let due=this.overtime ? SIGNAL.decider-this.streak : SIGNAL.limit-this.held[team];
+    if (!this.overtime && this.leg===SIGNAL.legs-1 && left<=SIGNAL.decider+EPS) {
+      const other=team==='home' ? this.away : this.home;
+      const lead=other+1-this.held[team];
+      if (lead>EPS) due=Math.min(due,lead);
+    }
+    return due>EPS && due<=Math.min(left,SIGNAL.decider)+EPS ? due : 0;
+  }
+
   snapshot(out={}) {
     out.home=this.home;out.away=this.away;
     out.homeTenths=this.homeTenths;out.awayTenths=this.awayTenths;

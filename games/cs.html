@@ -5755,7 +5755,11 @@ class MapBuilder {
   paintDrums(replayMask) {
     this.rain?.invalidate();
     if (!this.drumArt) return;
-    this.drumArt.paint(replayMask);
+    const mask=this.drumArt.paint(replayMask);
+    if(replayMask==null && this===this.game.map && this.game.fx) {
+      this.game.fx.decals.setDrums(mask);
+      this.game.fx.scratches.setDrums(mask);
+    }
     this.game.renderer.shadowMap.needsUpdate = true;
   }
 

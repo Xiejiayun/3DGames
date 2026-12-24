@@ -25,9 +25,9 @@ export async function checkMarks(page) {
         if (col<64) inside++; else outside++;
       }
       const size=batch.marks.length;
-      const barrel=g.maps[0].barrels[0];
+      // A temporary round collision volume has no corresponding render mesh.
       batch.reset();
-      fx.impact(barrel.x,.8,barrel.z+.3,0,0,1,barrel.col);
+      fx.impact(0,.8,.3,0,0,1,{...wall,maxX:1,maxZ:.3,round:true,mat:'metal'});
       const floating=batch.mesh.visible;
       fx.reset();
       let ramps=0,bad=0;
@@ -58,6 +58,145 @@ export async function checkMarks(page) {
   assert.equal(result.floating,false);
   assert.ok(result.ramps>=10 && !result.bad,JSON.stringify(result));
   return result;
+}
+
+// Compare a white, untextured copy of each actual shell with and without
+// its marks. The pink clear colour distinguishes empty space at the rim.
+export async function checkDrumPixels(page) {
+  const results=await page.evaluate(async()=>{
+    const T=await import('three'),g=MIDNIGHT_PORT,r=g.renderer,map=g.maps[0],art=map.drumArt;
+    const fuel=map.drums[0],store=map.barrels.find(b=>!b.hot),done=fuel.done;
+    const prev=r.getRenderTarget(),color=r.getClearColor(new T.Color()),alpha=r.getClearAlpha();
+    const scene=new T.Scene(),target=new T.WebGLRenderTarget(128,128);
+    const camera=new T.OrthographicCamera(-.18,.18,.18,-.18,.01,3);
+    const shell=new T.Mesh(art.fuel.geometry,new T.MeshBasicMaterial({color:0xffffff}));
+    const layers=[g.fx.decals.copyTo(scene),g.fx.scratches.copyTo(scene)];
+    scene.add(shell);
+    const bare=new Uint8Array(128*128*4),marked=bare.slice(),rows=[];
+    const draw=data=>{
+      r.clear();r.render(scene,camera);
+      r.readRenderTargetPixels(target,0,0,128,128,data);
+    };
+    try {
+      r.setRenderTarget(target);r.setClearColor(0xff79cc,1);
+      for(const [part,b] of [['fuel',fuel],['store',store],['spent',fuel]]) {
+        fuel.done=part==='spent';
+        const mask=art.paint(fuel.done?1<<fuel.i:0);
+        shell.geometry=art[part].geometry;
+        art[part].getMatrixAt(0,shell.matrix);
+        shell.matrix.decompose(shell.position,shell.quaternion,shell.scale);
+        for(const [k,layer] of layers.entries()) {
+          layer.setDrums(mask);
+          for(const lid of [false,true]) {
+            const pt=new T.Vector3(0,lid ? (fuel.done ? .42 : .9) : .28,lid ? .285 : .3).applyMatrix4(shell.matrix);
+            const n=new T.Vector3(0,lid?1:0,lid?0:1).applyQuaternion(shell.quaternion);
+            const axis=new T.Vector3(lid?1:0,lid?0:1,0);
+            layer.reset();
+            layer.add(map.world,b.col,...pt,...n,k ? .23 : .18,.36,k ? .0437 : .18);
+            if(!layer.mesh.visible) throw Error('missing '+part+' mark');
+            for(const angle of [0,1.08,Math.PI]) {
+              const dir=n.clone().applyAxisAngle(axis,angle);
+              camera.position.copy(pt).addScaledVector(dir,1.2);
+              camera.up.set(0,lid?0:1,lid?-1:0);camera.lookAt(pt);
+              layer.mesh.visible=false;draw(bare);
+              layer.mesh.visible=true;draw(marked);
+              let ink=0,spill=0;
+              for(let i=0;i<bare.length;i+=4) {
+                if(Math.max(bare[i]-marked[i],bare[i+1]-marked[i+1],bare[i+2]-marked[i+2])<3) continue;
+                if(bare[i+1]<245) spill++;
+                ink++;
+              }
+              rows.push({part,k,lid,angle,ink,spill,calls:r.info.render.calls});
+            }
+          }
+          layer.reset();
+        }
+      }
+      return rows;
+    } finally {
+      fuel.done=done;map.paintDrums();
+      r.setRenderTarget(prev);r.setClearColor(color,alpha);target.dispose();
+      for(const layer of layers) layer.dispose();
+      shell.material.dispose();
+    }
+  });
+  for(const q of results) {
+    assert.ok(q.calls===2 && !q.spill && (q.angle>3 ? !q.ink : q.ink>10),JSON.stringify(q));
+  }
+  return {views:results.length,minInk:Math.min(...results.filter(q=>q.angle<3).map(q=>q.ink))};
+}
+
+export async function checkDrumMarks(page) {
+  return page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT,{mode,player:p,fx,replay}=g,site=g.map.key;
+    const check=(ok,msg)=>{if(!ok) throw Error(msg);};
+    g.setMode('classic');await g.setSite('pier');
+    const m=g.map,[first,second]=m.drums,store=m.barrels.find(b=>!b.hot);
+    const layers=['decals','scratches'];
+    const read=group=>layers.map(k=>{
+      const layer=group[k],mesh=layer?.mesh;
+      const n=mesh?.geometry.drawRange.count??0;
+      check(!!mesh?.visible===(n>0),'visible state '+k);
+      if(!n) return [0];
+      const {attributes:{position:pos,uv}}=mesh.geometry;
+      check(n%3===0 && n<=pos.count && n<=uv.count,'buffer bounds '+k);
+      const counts=[0,0,0,0,0];
+      for(let i=0;i<n;i++) {
+        const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+        const index=[first,second,store].findIndex(b=>Math.hypot(x-b.x,z-b.z)<=.30001);
+        check(index!==-1 && y>=-.00001 && y<=.90001,'mark left the barrel');
+        check(uv.getX(i)>=0 && uv.getX(i)<=1 && uv.getY(i)>=0 && uv.getY(i)<=1,'stretched UVs');
+        counts[index===2?4:index*2+Number(y<.44)]++;
+      }
+      return counts;
+    });
+    try {
+      g.beginLevel(1,'new');g.state='playing';g.ui.hide('start');g.ui.show('hud');
+      p.body.pos.set(first.x,0,first.z+3);p.yaw=p.pitch=0;p.shield=15;
+      const hit=(b,y)=>{
+        const point=p.body.pos.clone().set(b.x,y,b.z+.3),col=b.col;
+        fx.impact(point.x,y,point.z,0,0,1,col);
+        fx.scrape(point,{col,nx:0,ny:0,nz:1},g.camera);
+      };
+      const tape=replay.tape;
+      const log=[];
+      for(let i=0;i<=72;i++){
+        g.time=i/60;
+        if(i===4) hit(first,.68);
+        if(i===7) hit(second,.68);
+        if(i===12) hit(store,.68);
+        if(i===17) m.hitDrum(first,99);
+        if(i===29) hit(first,.21);
+        if(i===41) hit(second,.21);
+        p.applyCamera();p.avatar.update(0);
+        if(i) {m.tick(1/60);fx.update(1/60);}
+        tape.record(g);
+        log.push(read(fx));
+      }
+      check(first.done && second.done && layers.every(k=>tape.surfaces[k].length===5),'chain recording');
+      g.finish();
+      const live=read(fx),times=tape.events.filter(q=>q.kind==='blast'&&q.drum!=null).map(q=>q.time);
+      check(times.length===2,'two explosions');
+      replay.open();replay.play(false);
+      const stamps=[0,.09,.15,.23,times[0]-.001,times[0],.49,times[1]-.001,times[1],.71,1];
+      let seeks=0;
+      for(const time of [...stamps,...stamps.toReversed(),...stamps]) {
+        replay.seek(time);replay.update(performance.now(),'low');
+        const got=read(replay.world.surfaces);
+        const expected=log[Math.floor(time*60+1e-5)];
+        check(JSON.stringify(got)===JSON.stringify(expected),'mark seek '+JSON.stringify({time,got,expected,times}));
+        seeks++;
+      }
+      replay.close();
+      check(JSON.stringify(read(fx))===JSON.stringify(live),'rewind changed live marks');
+      check(log[15].every(q=>q[0] && q[2] && q[4] && !q[1] && !q[3]),'missing intact marks');
+      check(log[30].every(q=>!q[0] && q[1] && q[2] && !q[3] && q[4]),'wrong intermediate shell');
+      check(live.every(q=>!q[0] && q[1] && !q[2] && q[3] && q[4]),'wrong spent marks');
+      return {seeks,times,live};
+    } finally {
+      replay.close();g.pause();g.toMenu();g.setMode(mode);await g.setSite(site);
+    }
+  });
 }
 
 // At arm's length, a 45 mm trail can otherwise fill a magnified sight.

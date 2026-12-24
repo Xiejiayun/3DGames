@@ -458,7 +458,11 @@ export class ReplayWorld {
     for(let i=0;i<this.fades.length;i++) this.fades[i].opacity=a.fades[i];
     if(this.following && this.squad) this.squadMarkers(foe);
     if(this.glow && g.reduceMotion.matches && a.score.owner==='contested') this.glow.opacity=.7;
-    if(a.drums!==this.drums) g.map.paintDrums(this.drums=a.drums);
+    if(a.drums!==this.drums) {
+      g.map.paintDrums(this.drums=a.drums);
+      this.surfaces.decals?.setDrums(a.drums);
+      this.surfaces.scratches?.setDrums(a.drums);
+    }
     g.map.animateAt(frame.clock,this.view,this.collision,quality);
     this.showSupplies(frame,quality);
     this.brass.seek(frame,g.reduceMotion.matches,this.following ? this.collision : null);

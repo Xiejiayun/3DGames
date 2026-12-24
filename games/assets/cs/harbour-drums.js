@@ -1,4 +1,7 @@
 import * as T from 'three';
+import { registerDrum } from './mark-shape.js';
+
+const yaw=b=>b.c*6;
 
 // Meshopt can round a 90 cm rim to 89.9902 cm. Match the decoded
 // bounds to the collision hull once, before sharing them across slots.
@@ -75,6 +78,9 @@ export class HarbourDrums {
     this.spent=batch('Spent',fuel);
     this.store=batch('Store',barrels.length-fuel);
     this.meshes=[this.fuel,this.spent,this.store];
+    for(const b of barrels) if(b.col) {
+      registerDrum(b,yaw(b),b.hot?this.fuel.geometry:this.store.geometry,this.spent.geometry);
+    }
     this.views=this.meshes.map(visibleBatch);
     scene.add(...this.views);
     // Directional light sees all the detail. Short point-light flashes
@@ -87,12 +93,14 @@ export class HarbourDrums {
   paint(mask) {
     const {matrix,cover}=this;
     for(const mesh of this.meshes) mesh.count=0;
+    let spent=0;
     const colors=[0x3d73a1,0x5a646d,0xb5823e],color=new T.Color();
     for(const b of this.barrels) {
       const down=b.hot && (mask==null ? b.done : !!(mask & (1<<b.i)));
+      if(down) spent|=1<<b.i;
       const mesh=down ? this.spent : b.hot ? this.fuel : this.store;
       const slot=mesh.count++;
-      matrix.makeRotationY(b.c*6).setPosition(b.x,0,b.z);
+      matrix.makeRotationY(yaw(b)).setPosition(b.x,0,b.z);
       mesh.setMatrixAt(slot,matrix);
       if(!b.hot) mesh.setColorAt(slot,color.setHex(colors[Math.floor(b.c*colors.length)]));
       const h=down ? .42 : .9;
@@ -106,5 +114,6 @@ export class HarbourDrums {
       if(mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
     }
     cover.instanceMatrix.needsUpdate=true;
+    return spent;
   }
 }

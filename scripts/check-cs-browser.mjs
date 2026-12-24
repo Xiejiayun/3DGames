@@ -35,7 +35,7 @@ import { checkHandling, checkPatrolBeam, checkPatrolReplay } from './check-cs-ha
 import { checkPerception, checkPatrolEscape } from './check-cs-perception.mjs';
 import { checkBackup, checkFieldSupplies, checkSidearmShop, checkSupplyModels } from './check-cs-backup.mjs';
 import { checkWeather, checkWeatherReplay, checkFootprints } from './check-cs-weather.mjs';
-import { checkBlastPixels, checkImpactPixels, checkMarks, checkTracerPixels } from './check-cs-marks.mjs';
+import { checkBlastPixels, checkDrumMarks, checkDrumPixels, checkImpactPixels, checkMarks, checkTracerPixels } from './check-cs-marks.mjs';
 import { checkRange } from './check-cs-range.mjs';
 import { checkThrowDrill } from './check-cs-drill.mjs';
 
@@ -69,6 +69,7 @@ try {
   report.weatherReplay = await checkWeatherReplay(page);
   report.prints = await checkFootprints(page);
   report.marks = await checkMarks(page);
+  report.drumPixels = await checkDrumPixels(page);
   report.impactPixels = await checkImpactPixels(page);
   report.tracerPixels = await checkTracerPixels(page);
   report.blastPixels = await checkBlastPixels(page);
@@ -81,6 +82,7 @@ try {
   report.muzzleReplay = await checkMuzzleReplay(page);
   report.blastReplay = await checkBlastReplay(page);
   report.fuseReplay = await checkFuseReplay(page);
+  report.drumMarks = await checkDrumMarks(page);
   report.signalReplay = await checkSignalReplay(page);
   report.allyReplay = await checkAllyReplay(page);
   report.missionReplay = await checkMissionReplay(page);

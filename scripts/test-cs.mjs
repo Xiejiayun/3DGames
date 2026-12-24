@@ -3290,6 +3290,65 @@ test('impact cuts preserve texture scale, winding and the edge of every box face
   assert.equal(batch.mesh.visible,false);
 });
 
+test('drum marks wrap the visible shell, retain their UVs and follow its replay state',()=>{
+  const scene=new Scene(),root=new Object3D(),w=new PhysicsWorld();
+  for(const part of ['Fuel','Spent','Store']) {
+    const geometry=new CylinderGeometry(.3,.3,1,128).translate(0,.5,0);
+    const model=new Mesh(part==='Spent'?geometry.toNonIndexed():geometry,new MeshBasicMaterial());
+    model.name='pier_'+part+'Drum';
+    root.add(model);
+  }
+  const x=11,z=-16,col=w.addBox(x-.3,0,z-.3,x+.3,.9,z+.3,{mat:'metal',round:true});
+  const fuel=col.drum={col,i:4,hot:true,x,z,c:.7,done:false};
+  const live=new SurfaceMarks(scene,null,2),replay=live.copyTo(new Scene());
+  const mark=y=>live.add(w,col,x,y,z+.3,0,0,1,.18,0);
+  mark(.6);
+  assert.equal(live.marks.length,0,'no plane for an unregistered cylinder');
+  const store=Array.from({length:fuel.i},(_,i)=>({i,x:i,z,c:.1,hot:false}));
+  const art=new HarbourDrums(scene,root,[...store,fuel]);
+  const history=[],geo=live.mesh.geometry;
+  let released=0;
+  geo.addEventListener('dispose',()=>released++);
+  live.onMark=poly=>history.push({time:history.length+1,poly});
+  live.scorch(w,x,1,z);
+  assert.equal(history.length,0,'blast marks only use a flat support');
+  const check=(layer,y)=>{
+    const {drawRange:{count},attributes:{position:p,uv}}=layer.mesh.geometry;
+    assert.ok(layer.mesh.visible && count>54 && count<=p.count && p.count===uv.count);
+    let depth=0;
+    for(let i=0;i<count;i++) {
+      const dx=p.getX(i)-x,dz=p.getZ(i)-z,dy=p.getY(i)-y;
+      depth=Math.max(depth,.3-dz);
+      assert.ok(Math.abs(Math.hypot(dx,dz)-.3)<.0001 && dz>0);
+      assert.ok(uv.getX(i)>=0 && uv.getX(i)<=1 && uv.getY(i)>=0 && uv.getY(i)<=1);
+      assert.ok(Math.abs((uv.getX(i)-.5)*.18-dx)<.00001);
+      assert.ok(Math.abs((uv.getY(i)-.5)*.18-dy)<.00001);
+    }
+    assert.ok(depth>.01);
+  };
+  mark(.6);
+  assert.equal(released,1);
+  check(live,.6);
+  replay.seek(history,1);
+  check(replay,.6);
+  fuel.done=true;col.maxY=.42;
+  const mask=art.paint();
+  live.setDrums(mask);
+  assert.ok(!live.mesh.visible && replay.mesh.visible);
+  mark(.2);
+  check(live,.2);
+  replay.setDrums(mask);
+  replay.seek(history,1);
+  assert.equal(replay.mesh.geometry.drawRange.count,0);
+  replay.seek(history,2);
+  check(replay,.2);
+  replay.setDrums(0);
+  replay.seek(history,1.25);
+  check(replay,.6);
+  check(live,.2);
+  live.dispose();replay.dispose();
+});
+
 test('replay marks retain the start of a wrapped clip and use independent draw buffers',()=>{
   const tape=new ReplayTape(),world=new PhysicsWorld(),wall=world.addBox(-2,-1,-1,2,1,0);
   const live=new SurfaceMarks(new Scene(),null,4),copy=live.copyTo(new Scene()),all=[];

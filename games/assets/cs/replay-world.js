@@ -506,8 +506,10 @@ export class ReplayWorld {
       const zoomed=!this.following && (a.zooming || b.zooming);
       g.actorDetail.begin(g,quality,this.view,this.actors,zoomed);
       g.actorShadows.begin(g,quality,this.view,time,this.actors,this.following ? null : this.hero);
+      g.map.actorOcclusion.begin(g,this.view,this.actors);
       r.render(this.scene,this.view);
     } finally {
+      g.map.actorOcclusion.end();
       g.actorShadows.end();
       g.actorDetail.end();
     }

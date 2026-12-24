@@ -125,3 +125,68 @@ export async function checkActorDetail(page) {
   for(const key of ['ok','scoped','fallback','recovered','clean','moving','assembled']) assert.ok(result[key],key);
   return result;
 }
+
+export async function checkActorOcclusion(page) {
+  const result=await page.evaluate(async()=>{
+    const g=MIDNIGHT_PORT, r=g.renderer, mode=g.mode, site=g.map.key;
+    await g.setSite('pier');
+    if(r.shadowMap.enabled) g.setQuality('low');
+    g.setMode('classic');
+    g.beginLevel(1,'new');
+    g.state='playing';
+    const wall=g.map.conts.find(c=>c.len===40 && !c.axis && c.y===0);
+    const enemy=g.enemies.list[0],pass=g.map.actorOcclusion,tape=g.replay.tape;
+    enemy.body.pos.set(wall.x,0,wall.z-9);
+    enemy.yaw=0;enemy.animate(0);
+    const live=enemy.rig.damageParts;
+    const camera=hidden=>{
+      g.camera.position.set(wall.x,1.6,wall.z+(hidden?4:-6));
+      g.camera.lookAt(wall.x,1.6,wall.z-9);
+    };
+    const draw=(parts,render,interrupt=false)=>{
+      const original=parts.map(m=>m.intersectsFrustum);
+      const world=r.render,direct=r.renderBufferDirect,error=new Error('interrupted draw');
+      let calls=0,filtered=false;
+      r.renderBufferDirect=function(c,scene,geo,mat,obj){
+        if(parts.includes(obj)) calls++;
+        return direct.apply(this,arguments);
+      };
+      r.render=function(){
+        if(interrupt) {
+          filtered=pass.changed.some(m=>parts.includes(m));
+          throw error;
+        }
+        return world.apply(this,arguments);
+      };
+      try {render();}
+      catch(e) {if(e!==error) throw e;}
+      finally {r.render=world;r.renderBufferDirect=direct;}
+      if(pass.changed.length || parts.some((m,i)=>m.intersectsFrustum!==original[i])) throw Error('Leaked camera filter');
+      return interrupt ? filtered : calls;
+    };
+    const liveCalls=[],reviewCalls=[];
+    for(let i=0;i<18;i++) {
+      g.time=i/20;
+      camera(i<9);
+      if(i===2 || i===14) liveCalls.push(draw(live,()=>g.render()));
+      tape.record(g);
+    }
+    camera(true);
+    const restored=draw(live,()=>g.render(),true);
+    const hit=g.enemies.raycast(wall.x,1.65,wall.z-15,0,0,1,12,[enemy])?.zone;
+    g.finish();g.replay.open();g.replay.play(false);
+    const copy=g.replay.world,clones=live.map(m=>copy.targets[tape.nodes.indexOf(m)]);
+    const show=t=>copy.render(t,'low',g.replay.orbit);
+    for(const t of [.1,.7,.1]) reviewCalls.push(draw(clones,()=>show(t)));
+    const rewound=draw(clones,()=>show(.1),true);
+    g.replay.close();g.toMenu();g.setMode(mode);
+    await g.setSite(site);
+    return {liveCalls,reviewCalls,restored,rewound,hit};
+  });
+  assert.equal(result.liveCalls[0],0);
+  assert.ok(result.liveCalls[1]>0);
+  assert.deepEqual(result.reviewCalls,[...result.liveCalls,0]);
+  assert.ok(result.restored && result.rewound);
+  assert.equal(result.hit,'head');
+  return result;
+}

@@ -1324,6 +1324,7 @@ import { DamageCues, setupVignette } from './assets/cs/damage-cues.js';
 import { ClassicSearch } from './assets/cs/search.js';
 import { CLASSIC_TOTALS, ClassicRecords, clearClock } from './assets/cs/classic-records.js';
 import { ActorDetail } from './assets/cs/actor-detail.js';
+import { ActorOcclusion } from './assets/cs/actor-occlusion.js';
 import { ActorShadows } from './assets/cs/actor-shadows.js';
 import { FlashShadows } from './assets/cs/flash-shadows.js';
 import { PatrolBeam, patrolLamp, lampView } from './assets/cs/patrol-beam.js';
@@ -5444,6 +5445,8 @@ class MapBuilder {
     await this.yieldIfBusy();
     this.scene.add(this.model);
     animateLocation(this);
+    this.actorOcclusion = new ActorOcclusion();
+    await this.actorOcclusion.build(this, CFG.cont);
     if(this.key==='pier') this.rain=new PierRain(this.scene,mulberry32(13781));
     this.navigation();
     populate(this);
@@ -12092,8 +12095,10 @@ class Game {
       const quality = Quality.resolve();
       this.actorDetail.begin(this, quality);
       this.actorShadows.begin(this, quality);
+      this.map.actorOcclusion.begin(this);
       r.render(this.scene, this.camera);
     } finally {
+      this.map.actorOcclusion.end();
       this.actorShadows.end();
       this.actorDetail.end();
       if (this.preview?.map===this.map) this.releasePreview();

@@ -41,6 +41,7 @@ import { actionRanges, actionTravel, attachAction, cycleSounds, fieldAction, han
   poseAction, reloadClock, slideAt, ActionSamples, replayAction } from '../games/assets/cs/weapon-action.js';
 import { solveBoltArm } from '../games/assets/cs/bolt-arm.js';
 import { CylinderGeometry, Frustum, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, PointLight, Quaternion, Scene, Sprite, Vector3 } from 'three';
+import { ActorOcclusion } from '../games/assets/cs/actor-occlusion.js';
 import { Gait, FootContact, landingCompression, stepLength } from '../games/assets/cs/gait.js';
 import { CoverPose } from '../games/assets/cs/cover-pose.js';
 import { Headroom, projectView } from '../games/assets/cs/camera-settings.js';
@@ -5247,6 +5248,73 @@ test('patrol lights stop at off-axis posts, ramps and cover between a body and i
   fit();
   assert.ok(!beam.visible && !glare.visible);
   beam.geometry.dispose();glare.material.dispose();
+});
+
+test('actor cover accepts only complete opaque rectangles from fixed district meshes',async()=>{
+  const T=await import('three'),model=new Object3D(),pass=new ActorOcclusion();
+  const make=(coords=[-2,0,-4,2,0,-4,2,3,-4,-2,3,-4])=>{
+    const geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.Float32BufferAttribute(coords,3));
+    geo.setIndex([0,1,2,0,2,3]);
+    const m=new Mesh(geo,new T.MeshStandardMaterial({side:T.DoubleSide}));
+    m.castShadow=true;
+    model.add(m);
+    return m;
+  };
+  make();
+  make([-3,0,-2,-3,3,-2,-3,3,2,-3,0,2]);
+  make().geometry.setDrawRange(0,3);
+  make().geometry.setIndex([0,1,2,0,2,1]);
+  make().geometry.attributes.position.setX(3,-1.99);
+  make().geometry.attributes.position.setZ(1,-3.99);
+  make().material.transparent=true;
+  make().material.alphaTest=.01;
+  make().material.depthWrite=false;
+  make().material.side=T.FrontSide;
+  make().position.x=1;
+  make().castShadow=false;
+  make().visible=false;
+  await pass.build({model,conts:[],yieldIfBusy(){}});
+  assert.deepEqual(pass.walls.map(w=>[w.alongX,w.plane]),[[true,-4],[false,-3]]);
+});
+
+test('occlusion keeps exposed parts, lights, shadows and custom tests, then restores the live rig',async()=>{
+  const T=await import('three'),pass=new ActorOcclusion(),camera=new PerspectiveCamera(84,1,.07,200);
+  const root=new Object3D(),eye=camera.position,view=new Frustum();
+  const size={L40:12.2,L20:6.1,W:2.44,H:2.6};
+  pass.container({x:0,y:0,z:-5,len:20,axis:0},size);
+  const make=(x=0,y=1,z=0)=>{
+    const m=new Mesh(new T.BoxGeometry(.2,.2,.2),new T.MeshStandardMaterial());
+    root.add(m);m.position.set(x,y,z);return m;
+  };
+  root.position.z=-10;
+  const chest=make(),gun=make(),lamp=make(),shadow=make(),custom=make(),over=make(0,6);
+  lamp.material.transparent=true;shadow.castShadow=true;
+  custom.intersectsFrustum=()=>true;
+  const parts=[chest,gun,lamp,shadow,custom,over],original=parts.map(m=>m.intersectsFrustum);
+  const g={state:'playing',camera,enemies:{list:[{group:root}]},signal:{allies:[]}};
+  const draw=(x,z,playback=false)=>{
+    eye.set(x,1,z);camera.lookAt(0,1,-10);
+    pass.begin(g,camera,playback ? [root] : null);
+    try {
+      // The receiver moves after selection but before the renderer tests it.
+      gun.position.x=7.96;
+      root.updateMatrixWorld(true);
+      view.setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      return parts.map(m=>m.intersectsFrustum(view));
+    } finally {
+      pass.end();
+      assert.deepEqual(parts.map(m=>m.intersectsFrustum),original);
+    }
+  };
+  for(const playback of [false,true]) {
+    assert.deepEqual(draw(0,0,playback),[false,true,true,true,true,true]);
+    assert.ok(draw(8,0,playback)[0]);
+    assert.ok(draw(0,-5,playback)[0]); // Back faces inside the container.
+    assert.ok(draw(0,-3.7,playback)[0]); // Near plane cuts through the face.
+  }
+  g.state='menu';
+  assert.ok(draw(0,0)[0]);
 });
 
 test('flash shadow cubes follow lamp and cover changes without invalidating the sun',()=>{

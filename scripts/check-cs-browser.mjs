@@ -22,7 +22,7 @@ import { checkCoverPose, checkLowRoof } from './check-cs-cover.mjs';
 import { checkSearch } from './check-cs-search.mjs';
 import { checkAudio } from './check-cs-audio.mjs';
 import { checkSpatialSound, checkStepCues, checkLandingAudio, checkGroundContacts } from './check-cs-spatial.mjs';
-import { checkActorDetail } from './check-cs-detail.mjs';
+import { checkActorDetail, checkActorOcclusion } from './check-cs-detail.mjs';
 import { checkActorShadows, checkFlashShadows } from './check-cs-shadows.mjs';
 import { checkRoundReplay, checkCloseShot, checkMuzzleReplay, checkFieldCases, checkPlayerActions, checkBlastReplay, checkFuseReplay, checkSignalReplay, checkAllyReplay, checkMissionReplay, checkReplayHighlights, checkFirstContactReplay } from './check-cs-replay.mjs';
 import { checkFullscreen, checkFreeLook } from './check-cs-screen.mjs';
@@ -75,6 +75,7 @@ try {
   report.tracerPixels = await checkTracerPixels(page);
   report.blastPixels = await checkBlastPixels(page);
   report.detail = await checkActorDetail(page);
+  report.actorOcclusion = await checkActorOcclusion(page);
   report.shadows = await checkActorShadows(page);
   report.flashShadows = await checkFlashShadows(page);
   report.replay = await checkRoundReplay(page);

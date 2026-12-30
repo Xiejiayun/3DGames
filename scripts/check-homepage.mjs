@@ -31,17 +31,19 @@ const server = createServer(async (req, res) => {
 if (!process.env.HOME_URL) await new Promise(ready => server.listen(0, '127.0.0.1', ready));
 const origin = process.env.HOME_URL || `http://127.0.0.1:${server.address().port}`;
 const games = [
-  ['cs', 'midnight-port', '午夜港口', 'Midnight Port'], ['flappy', 'sky-post', '云端邮差', 'Sky Post'],
-  ['kart', 'turbo-kart', '极速卡丁车', 'Turbo Kart 3D'], ['ace', 'ace-archipelago', '王牌群岛', 'Ace Archipelago'],
-  ['prism', 'prism-vault', '棱镜密室', 'Prism Vault'], ['ironcore', 'iron-core-arena', '铁核竞技场', 'Iron Core Arena'],
-  ['skyhold', 'skyhold-bastion', '浮空要塞', 'Skyhold Bastion'], ['rift5v5', 'rift-of-champions', '峡谷争锋', 'Rift of Champions'],
-  ['ringbreak', 'ringbreak', '星环突围', 'Ringbreak'], ['ZeroTide', 'zero-tide', '零号潮汐', 'Zero Tide'],
+  ['kart', 'turbo-kart', '极速卡丁车', 'Turbo Kart 3D'],
+  ['ZeroTide', 'zero-tide', '零号潮汐', 'Zero Tide'],
+  ['cs', 'midnight-port', '午夜港口', 'Midnight Port'],
+  ['flappy', 'sky-post', '云端邮差', 'Sky Post'],
 ].map(([slug, preview, zh, en]) => ({ href: `games/${slug}.html`, image: `assets/previews/${preview}.webp`, zh, en }));
-const entryHref = (game, lang) => ['games/rift5v5.html', 'games/ZeroTide.html'].includes(game.href) ? game.href : `${game.href}?lang=${lang}`;
+const unlisted = ['ace', 'prism', 'ironcore', 'skyhold', 'rift5v5', 'ringbreak'];
+const allEntries = [...games.map(game => game.href), ...unlisted.map(slug => `games/${slug}.html`)];
+const entryHref = (game, lang) => game.href === 'games/ZeroTide.html' ? game.href : `${game.href}?lang=${lang}`;
 const sizes = [[1920, 1080], [1920, 651], [1440, 900], [1440, 675], [1366, 768], [1280, 720], [1024, 768],
   [820, 1180], [768, 1024], [768, 600], [640, 844], [640, 480], [500, 568], [390, 844], [375, 667], [360, 640],
   [320, 740], [320, 568], [844, 390], [568, 320], [540, 720], [744, 510], [1280, 580],
-  [320, 544], [360, 544], [420, 625], [412, 800], [640, 660], [700, 880], [720, 960], [1000, 660]];
+  [320, 544], [360, 544], [420, 625], [412, 800], [640, 660], [700, 880], [720, 960], [1000, 660],
+  [540, 655], [590, 630], [600, 700], [999, 740], [1000, 740], [1024, 1024]];
 let browser;
 try {
   browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -55,10 +57,10 @@ try {
   });
   const output = process.env.HOME_SCREENSHOTS;
   if (output) await mkdir(output, { recursive: true });
-  for (const game of games) {
-    const target = await page.request.get(new URL(game.href, origin).href);
-    assert.equal(target.status(), 200, game.href);
-    assert.match(target.headers()['content-type'], /text\/html/, game.href);
+  for (const href of allEntries) {
+    const target = await page.request.get(new URL(href, origin).href);
+    assert.equal(target.status(), 200, href);
+    assert.match(target.headers()['content-type'], /text\/html/, href);
     await target.dispose();
   }
   for (const [width, height] of sizes) {
@@ -66,6 +68,8 @@ try {
     await page.goto(origin);
     assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
     assert.equal(Number(await page.locator('.count b').innerText()), games.length);
+    assert.equal(await page.locator('meta[property="og:image"]').getAttribute('content'), games[0].image);
+    assert.deepEqual(await page.locator('.tag b').allTextContents(), ['01', '02', '03', '04']);
     await page.locator('.preview img').evaluateAll(imgs => Promise.all(imgs.map(img => img.decode())));
     for (const lang of ['en', 'zh']) {
       await page.locator(`[data-lang="${lang}"]`).click();
@@ -101,7 +105,9 @@ try {
       assert.equal(state.selected, lang);
       assert.deepEqual(state.scroll, [0, 0], label);
       assert.deepEqual(state.extent, [width, height], `${label}: no page scrolling`);
-      assert.deepEqual(state.cards.map(card => card.href), games.map(game => entryHref(game, lang)));
+      const entries = games.map(game => entryHref(game, lang));
+      assert.deepEqual(state.cards.map(card => card.href), entries);
+      assert.deepEqual(await page.locator('a[href*="games/"]').evaluateAll(links => links.map(a => a.getAttribute('href'))), entries);
       for (const [index, card] of state.cards.entries()) {
         const game = games[index];
         assert.ok(card.visible, `${label}: ${game.en} fully visible and clickable`);
@@ -129,14 +135,14 @@ try {
   for (const [lang, target] of [['en', '.preview img'], ['zh', '.launch']]) {
     await page.goto(origin);
     await page.locator(`[data-lang="${lang}"]`).click();
-    await page.locator(`.prism-card ${target}`).click();
-    await page.locator('#guide .gt').waitFor();
+    await page.locator(`.flappy-card ${target}`).click();
+    await page.locator('#startBtn').waitFor();
     assert.equal(new URL(page.url()).searchParams.get('lang'), lang);
     assert.equal(await page.locator('html').getAttribute('lang'), lang === 'zh' ? 'zh-CN' : 'en');
-    assert.match(await page.locator('#guide .gt').textContent(), lang === 'zh' ? /水平镜/ : /Flat Mirror/);
+    assert.equal(await page.locator('#startBtn').innerText(), lang === 'zh' ? '起飞' : 'Take off');
   }
   assert.deepEqual(errors, []);
-  console.log(`PASS ${origin}: ${games.length} playable cards, ZH/EN, ${sizes.length} viewports with no scrolling or clipping, 16:9 screenshots and keyboard navigation`);
+  console.log(`PASS ${origin}: ${games.length} featured cards, ${allEntries.length} direct links, ZH/EN, ${sizes.length} viewports with no scrolling or clipping, 16:9 screenshots and keyboard navigation`);
 } finally {
   await browser?.close();
   if (server.listening) { server.closeAllConnections(); await new Promise(done => server.close(done)); }

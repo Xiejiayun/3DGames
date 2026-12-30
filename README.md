@@ -4,18 +4,27 @@
 
 ## 游戏列表
 
+### 首页精选
+
 | 游戏 | 类型 | 入口 |
 | --- | --- | --- |
+| **Turbo Kart 3D · 极速卡丁车** | 3D 卡丁车竞速 | [`games/kart.html`](games/kart.html) |
+| **Zero Tide · 零号潮汐** | 单人即时战略：指挥海陆空部队，争夺中继站或摧毁敌方基地 | [`games/ZeroTide.html`](games/ZeroTide.html) |
 | **Midnight Port · 午夜港口** | 3D 战术射击，人质营救、档案回收与经典清场 | [`games/cs.html`](games/cs.html) |
 | **Sky Post · 云端邮差** | 3D 街机飞行，收集邮件穿过 18 座航标 | [`games/flappy.html`](games/flappy.html) |
-| **Turbo Kart 3D · 极速卡丁车** | 3D 卡丁车竞速 | [`games/kart.html`](games/kart.html) |
+
+### 暂停展示的游戏
+
+以下六款暂时从首页移出，原直达链接和游戏资源继续保留。
+
+| 游戏 | 类型 | 直达链接 |
+| --- | --- | --- |
 | **Ace Archipelago · 王牌群岛** | 3D 现代海岛空战（[场景清单与验收](docs/ace-scene-review.md)） | [`games/ace.html`](games/ace.html) |
 | **Prism Vault · 棱镜密室** | 3D 光学解谜：在十间密室中用镜子、棱镜与滤色晶体引导光束 | [`games/prism.html`](games/prism.html) |
 | **Iron Core Arena · 铁核竞技场** | 俯视角机甲生存：三款机甲、八波攻势与波间模块改装 | [`games/ironcore.html`](games/ironcore.html) |
 | **Skyhold Bastion · 浮空要塞** | 3D 塔防：在三座浮岛上搭配五种防御塔，抵御地面与空中攻势 | [`games/skyhold.html`](games/skyhold.html) |
 | **Rift of Champions · 峡谷争锋** | 单机 5v5 MOBA：用键鼠操控英雄，与四名 AI 队友分三路推塔，攻破敌方主水晶 | [`games/rift5v5.html`](games/rift5v5.html) |
 | **Ringbreak · 星环突围** | 3D 飞行战役，护送方舟、穿越云顶、扫描卫星并从旗舰撤离 | [`games/ringbreak.html`](games/ringbreak.html) |
-| **Zero Tide · 零号潮汐** | 单人即时战略：指挥海陆空部队，争夺中继站或摧毁敌方基地 | [`games/ZeroTide.html`](games/ZeroTide.html) |
 
 ## 零号潮汐 · 锈湾中继
 
@@ -113,7 +122,7 @@ node scripts/pack-flappy.mjs
 └── package.json
 ```
 
-首页在常见桌面、平板及手机尺寸下首屏展示十款游戏。桌面用两排海报，竖屏平板分三排，小屏幕改用横向缩略卡。点击截图或按钮都能进入游戏，也可以用 Tab 和 Enter 选择。首页文案、按钮和图片说明均支持中英文。`assets/previews/` 中的图片来自实际游戏画面，统一为 960 × 540 的 WebP。
+首页按顺序展示《极速卡丁车》《零号潮汐》《午夜港口》和《云端邮差》。宽屏桌面用一排海报，平板用两列，手机竖屏用单列横向缩略卡。点击截图或按钮都能进入游戏，也可以用 Tab 和 Enter 选择。首页文案、按钮和图片说明均支持中英文。`assets/previews/` 中的图片来自实际游戏画面，统一为 960 × 540 的 WebP。
 
 ## 自动部署到 Cloudflare
 
@@ -162,6 +171,6 @@ npm run test:ringbreak
 npx cf deploy --prebuilt --mode production --dry-run
 ```
 
-以上命令无需 Cloudflare 凭据，也不会上传文件。浏览器检查需要先运行 `npx playwright install chromium`。首页检查默认测试本地构建产物，也可设置 `HOME_URL` 对线上站点做相同的只读验证。检查覆盖十张卡片及按钮的首屏可见性、中英文切换、真实入口、键盘操作和手机横竖屏。设置 `HOME_SCREENSHOTS` 可保存各尺寸的截图。`npm run test:zerotide` 离线验证战役和遭遇战的加载、集结陆军与暂停恢复。依赖版本由 `package-lock.json` 固定。
+以上命令无需 Cloudflare 凭据，也不会上传文件。浏览器检查需要先运行 `npx playwright install chromium`。首页检查默认测试本地构建产物，也可设置 `HOME_URL` 对线上站点做相同的只读验证。检查覆盖四张精选卡片及按钮的首屏可见性、中英文切换、键盘操作、手机横竖屏和全部十款游戏的直达链接。设置 `HOME_SCREENSHOTS` 可保存各尺寸的截图。`npm run test:zerotide` 离线验证战役和遭遇战的加载、集结陆军与暂停恢复。依赖版本由 `package-lock.json` 固定。
 
 如需回滚，在 Cloudflare 控制台打开该 Worker 的 **Deployments**，选择上一版本回滚；同时回退 GitHub 上对应变更，避免下一次推送再次发布问题版本。

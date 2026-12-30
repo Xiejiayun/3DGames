@@ -1,6 +1,9 @@
-// Run with node scripts/test-kart-boost.mjs [report.json]. No test switches in the game.
+// node scripts/test-kart-boost.mjs [report.json] [base-ref]
+// Pass 87dbbb4 as the ref to reproduce the failing test against the old game.
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { chromium } from 'playwright';
 
 function runTrials() {
@@ -22,8 +25,9 @@ function runTrials() {
             stepRacer(bot, 1/hz, 0);
             return type === 'aiItemChance' ? !bot.heldItem : bot.boostTimer > 0;
           });
+          const probability = typeof aiChance === 'function' ? aiChance(base,1/hz) : base;
           ai.push({ diff: diff.id, hz, type, decisions,
-            oldPerSecond: 1 - (1-base)**hz, perSecond: 1 - (1-aiChance(base,1/hz))**hz });
+            oldPerSecond: 1 - (1-base)**hz, perSecond: 1 - (1-probability)**hz });
         }
       }
     }
@@ -31,7 +35,7 @@ function runTrials() {
   selectedTrack = selectedChar = 0;
   selectedDiff = 1;
   startRace();
-  const p = racers[0], start = trackSamples[99], finish = trackSamples[166];
+  const p = racers[0], start = trackSamples[99], exit = trackSamples[134], finish = trackSamples[166];
   racers.length = 1;
   boostPads = itemBoxes = coinPickups = [];
   let sounds = 0;
@@ -50,8 +54,8 @@ function runTrials() {
     if (code === 'tGas') gas(down ? 'touchstart' : 'touchend');
     else key(code, down);
   }
-  const signedDistance = () => (p.pos.x - finish.pos.x) * finish.tangent.x +
-    (p.pos.z - finish.pos.z) * finish.tangent.z;
+  const signedDistance = gate => (p.pos.x - gate.pos.x) * gate.tangent.x +
+    (p.pos.z - gate.pos.z) * gate.tangent.z;
   const round = n => +n.toFixed(6);
   function prepare(hz, charge, held, timer = 0) {
     gameState = 'racing';
@@ -82,19 +86,20 @@ function runTrials() {
       key('KeyW', true, true);
     }
     const claim = { before, timer: round(p.boostTimer), count: p.stats.boostCount, sounds };
-    let maxLat = 0;
+    let maxLat = 0, exitKmh;
     for (let i = 0; i < hz * 4; i++) {
       const frame = Math.floor(i * 30 / hz);
       keys.KeyD = [[0,3],[14,17],[26,29],[37,41],[47,51],[56,60]]
         .some(([a,b]) => frame >= a && frame < b);
-      const d0 = signedDistance(), v0 = p.speed;
+      const d0 = signedDistance(finish), e0 = signedDistance(exit), v0 = p.speed;
       stepRacer(p, 1/hz, (i + 1)/hz);
       const s = trackSamples[p.sampleIdx];
       maxLat = Math.max(maxLat, Math.abs(p.pos.clone().sub(s.pos).dot(s.right)));
-      const d1 = signedDistance();
+      const d1 = signedDistance(finish), e1 = signedDistance(exit);
+      if (e0 < 0 && e1 >= 0) exitKmh = round(4.3 * (v0 + (p.speed - v0) * -e0 / (e1 - e0)));
       if (d1 >= 0) {
         const u = -d0 / (d1 - d0);
-        return { ...claim, seconds: round((i + u)/hz), speed: round(v0 + (p.speed - v0) * u), maxLat: round(maxLat) };
+        return { ...claim, exitKmh, seconds: round((i + u)/hz), speed: round(v0 + (p.speed - v0) * u), maxLat: round(maxLat) };
       }
     }
     throw Error('Missed coast exit');
@@ -136,11 +141,16 @@ function runTrials() {
   check('blur and resume', () => {
     window.dispatchEvent(new Event('blur')); togglePause(); key('KeyW');
   }, 'KeyW');
-  return { matrix, edges, ai };
+  const before = prepare(60, .88, null, 1.8);
+  input('KeyW');
+  const capped = { before, after: round(p.boostTimer), count: p.stats.boostCount, sounds };
+  return { matrix, edges, capped, ai };
 }
 
 const url = new URL('../games/kart.html', import.meta.url);
-const html = (await readFile(url,'utf8')).replace(/<\/script>\s*<\/body>/,
+const source = process.argv[3] ? execFileSync('git', ['show', process.argv[3] + ':games/kart.html'],
+  { cwd: new URL('../', import.meta.url), encoding: 'utf8', maxBuffer: 32 << 20 }) : await readFile(url,'utf8');
+const html = source.replace(/<\/script>\s*<\/body>/,
   () => 'window.runTrials = ' + runTrials + ';</script></body>');
 const browser = await chromium.launch({ executablePath: process.env.KART_BROWSER,
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -153,18 +163,16 @@ try {
   await page.goto(url.href);
   await page.waitForFunction(() => !!window.runTrials, null, { polling: 100 });
   const report = await page.evaluate(() => runTrials());
-  if (process.argv[2]) await writeFile(process.argv[2], JSON.stringify(report, null, 2) + '\n');
+  if (process.argv[2]) {
+    await mkdir(dirname(process.argv[2]), { recursive: true });
+    await writeFile(process.argv[2], JSON.stringify(report, null, 2) + '\n');
+  }
   console.table(report.matrix.map(({ hz, tier, code, off, on, savedMs }) => ({
     hz, tier, code, before: off.timer, after: on.timer, count: on.count, v0: off.speed, v1: on.speed,
     t0: off.seconds, t1: on.seconds, savedMs, maxLat: Math.max(off.maxLat,on.maxLat)
   })));
   console.table(report.edges);
   assert.deepEqual(errors, []);
-  for (const row of report.ai) {
-    const ref = report.ai.find(r => r.diff === row.diff && r.type === row.type && r.hz === 60);
-    assert.deepEqual(row.decisions, [true, false], JSON.stringify(row));
-    assert.ok(Math.abs(row.perSecond - ref.oldPerSecond) < 1e-12);
-  }
   for (const { hz, tier, code, off, on, repeated, savedMs } of report.matrix) {
     const label = [hz,tier,code].join('/');
     assert.equal(off.timer, off.before);
@@ -173,6 +181,9 @@ try {
     assert.equal(on.count, 1, label);
     assert.equal(on.sounds, 1, label);
     assert.deepEqual(repeated, on, label);
+    assert.ok(on.exitKmh >= off.exitKmh && on.speed >= off.speed, label);
+    assert.ok(on.exitKmh <= 38 * 1.25 * 4.3, label);
+    assert.ok(Math.abs(off.timer - ([0, .75, 1.15, 1.55][tier] - .10 - 1/hz)) < 1e-5, label);
     assert.ok(Math.max(on.maxLat, off.maxLat) < 7.4, 'wall contact ' + label);
     assert.ok(savedMs > 0, label);
   }
@@ -180,5 +191,11 @@ try {
     assert.equal(row.count + row.sounds, 0, row.name);
     assert.equal(row.after, row.before, row.name);
     assert.equal(row.toast, '', row.name);
+  }
+  assert.deepEqual(report.capped, { before: 1.683333, after: 1.75, count: 1, sounds: 1 });
+  for (const row of report.ai) {
+    const ref = report.ai.find(r => r.diff === row.diff && r.type === row.type && r.hz === 60);
+    assert.deepEqual(row.decisions, [true, false], JSON.stringify(row));
+    assert.ok(Math.abs(row.perSecond - ref.oldPerSecond) < 1e-12);
   }
 } finally { await browser.close(); }

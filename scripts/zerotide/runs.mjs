@@ -51,10 +51,17 @@ export function run({ seed, level, when, plan, trace = false, tape = false }) {
   const target = id => s.entry(id)?.type || (id ? 'lost' : '-');
   const water = u => u && (V[u.type].sea || V[u.type].air);
   const shots = [], hits = [], switches = [], arrivals = [], waves = [], orders = [];
+  const station = [], atC = new Set(), control = [];
   const seen = new Set(), last = new Map(), spawned = new Set(), builds = [], brains = [], fleet = [];
   function observe() {
     for (const u of s.units) {
-      if (!u.team || !water(u)) continue;
+      if (!u.team || u.hp <= 0) continue;
+      if (s.mission.stage < 2 && !atC.has(u.id) && !V[u.type].building && !V[u.type].sea &&
+          u.type !== 'miner' && Math.hypot(u.x - c.x, u.z - c.z) <= 8.55) {
+        atC.add(u.id);
+        station.push([s.ticks, u.type, u.id, ...pos(u), !!V[u.type].air]);
+      }
+      if (!water(u)) continue;
       if (!spawned.has(u.id)) {
         spawned.add(u.id);
         fleet.push([s.ticks, u.type, u.id, ...pos(u)]);
@@ -69,6 +76,10 @@ export function run({ seed, level, when, plan, trace = false, tape = false }) {
         switches.push([s.ticks, u.type, u.id, ...pos(u), prev, u.target, target(u.target), u.focus]);
         last.set(u.id, u.target);
       }
+    }
+    const prev = control.at(-1);
+    if (s.mission.stage < 2 && (!prev || c.owner !== prev[1] || c.contest !== prev[2])) {
+      control.push([s.ticks, c.owner, c.contest, round(c.meter)]);
     }
     if (s.sides[1].waves > waves.length) waves.push(s.ticks);
   }
@@ -120,7 +131,7 @@ export function run({ seed, level, when, plan, trace = false, tape = false }) {
   if (trace) {
     const damage = hits.filter(h => h[1] === 'ferry');
     const volley = damage.filter(h => h[0] < damage[0][0] + 75);
-    row.trace = { shots, hits, arrivals, switches, waves, orders, builds, brains, fleet,
+    row.trace = { shots, hits, arrivals, switches, waves, orders, builds, brains, fleet, station, control,
       first: damage[0], first5s: round(volley.reduce((sum, h) => sum + h[7], 0)) };
     delete window.observeFire;
     delete window.observeDamage;

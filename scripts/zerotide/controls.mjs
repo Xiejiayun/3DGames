@@ -13,6 +13,9 @@ const variants = {
   // production rules and subsequent waves intact. Later RNG consumption can diverge.
   air: html => replaceOnce(html, '(!p||n.opt.level===2)&&B(w,"attackMove",k)',
     '(!p||(e.waves===1?n.opt.level===1:n.opt.level===2))&&B(w,"attackMove",k)'),
+  // Swap the enemy's first-chapter production targets only. The shared pre-42 s
+  // restriction, cadet difficulty, costs, weapons, income and wave timers stay intact.
+  quota: html => replaceOnce(html, 'g=p?[34,52,75][n.opt.level]', 'g=p?[34,75,52][n.opt.level]'),
 };
 const groups = [1, 2].flatMap(level => [3, 24, 90].map(t => [level, 'fleet', t]));
 for (const [control, edit] of Object.entries(variants)) {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { launch } from './zerotide/browser.mjs';
 
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await launch();
 try {
   for (const mode of ['campaign', 'skirmish']) {
     const campaign = mode === 'campaign';

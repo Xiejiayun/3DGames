@@ -1,0 +1,84 @@
+// Exercise actual file import, confirmation, save, download and pause on uninstrumented file://.
+import assert from 'node:assert/strict';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { launch, output, source } from './browser.mjs';
+
+const old = JSON.parse(readFileSync(new URL('v1-87dbbb4.json', import.meta.url), 'utf8'));
+const file = pathToFileURL(resolve(process.argv[2] || source)).href;
+const browser = await launch();
+try {
+  const page = await browser.newPage({ offline: true, locale: 'zh-CN', viewport: { width: 1280, height: 720 } });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('request', req => { if (/^https?:/.test(req.url())) errors.push(req.url()); });
+  page.on('requestfailed', req => errors.push(req.url().slice(0, 110)));
+  page.setDefaultTimeout(30000);
+  const action = name => page.locator('[data-do="' + name + '"]:visible').last().click();
+  const shot = name => page.screenshot({ path: join(output, 'storage', name + '.png') });
+  mkdirSync(join(output, 'storage'), { recursive: true });
+  const start = Date.now();
+  await page.goto(file);
+  await page.locator('[data-do="campaign"]').waitFor();
+  const ready = Date.now();
+  await action('archive');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), action('restore')]);
+  await chooser.setFiles({ name: 'v1.ztsave', mimeType: 'application/json', buffer: Buffer.from(old.backup) });
+  await page.locator('[data-do="confirm"]').waitFor();
+  await shot('confirm');
+  await action('confirm');
+  await page.locator('[data-do="load-1"]').waitFor();
+  const exportData = async () => {
+    const [download] = await Promise.all([page.waitForEvent('download'), action('backup')]);
+    assert.match(download.suggestedFilename(), /^ZeroTide-.*\.ztsave$/);
+    return JSON.parse(readFileSync(await download.path(), 'utf8'));
+  };
+  assert.deepEqual(await exportData(), JSON.parse(old.backup));
+  const begin = Date.now();
+  await action('load-1');
+  await page.locator('#convoy:visible').waitFor();
+  await page.locator('#modal').waitFor({ state: 'hidden' });
+  const loaded = Date.now();
+  // The old slot has a selection, so Esc would first clear that selection.
+  const pause = () => page.keyboard.press('Pause');
+  await pause();
+  await page.locator('[data-do="resume"]').waitFor();
+  await action('archive');
+  await action('store-2');
+  await page.locator('[data-do="load-2"]').waitFor();
+  const backup = await exportData(), slot = backup.slots[2];
+  assert.deepEqual(backup.slots[1], JSON.parse(old.backup).slots[1]);
+  assert(slot.ticks >= 337 && slot.ticks < 530);
+  assert.deepEqual(slot.history, backup.slots[1].history);
+  await action('load-2');
+  await action('confirm');
+  await page.locator('#convoy:visible').waitFor();
+  await page.locator('#modal').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => /2舰/.test(document.querySelector('#ferry-n2')?.textContent));
+  assert.match(await page.locator('#order-line').innerText(), /装船/);
+  await shot('restored');
+  await pause();
+  await action('settings');
+  const hints = page.locator('[data-setting="hints"]');
+  assert(await hints.isChecked());
+  await hints.locator('..').click();
+  assert(!await hints.isChecked());
+  await action('back');
+  await action('resume');
+  await page.locator('#ferry-counts').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#hud .coach').count(), 0);
+  await pause();
+  await action('settings');
+  await hints.locator('..').click();
+  assert(await hints.isChecked());
+  await action('back');
+  await action('resume');
+  await page.locator('#ferry-counts').waitFor();
+  await pause();
+  await action('log');
+  assert.match(await page.locator('.transcript').innerText(), /灯一灭/);
+  assert.deepEqual(errors, []);
+  console.log('PASS offline v1 file chooser + export download + load + store + reload + guide toggle + log',
+    { menuMs: ready - start, loadToConvoyMs: loaded - begin, savedTick: slot.ticks, browser: browser.version() });
+} finally { await browser.close(); }

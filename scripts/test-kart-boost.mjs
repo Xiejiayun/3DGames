@@ -4,6 +4,30 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
 function runTrials() {
+  // Exercise the actual AI branches just below and above their expected
+  // thresholds. A shield item cannot change the simultaneous boost check.
+  const ai = [];
+  startRace();
+  const bot = racers[1], random = Math.random;
+  try {
+    for (const [index, diff] of DIFFS.entries()) {
+      selectedDiff = index;
+      for (const hz of [30,60,120]) {
+        for (const type of ['aiItemChance', 'aiBoostChance']) {
+          const base = diff[type], chance = 1 - (1 - base) ** (60 / hz);
+          const decisions = [-1e-9, 1e-9].map(delta => {
+            Math.random = () => chance + delta;
+            bot.heldItem = ITEMS.find(it => it.id === 'shield');
+            bot.boostTimer = bot.speed = 0;
+            stepRacer(bot, 1/hz, 0);
+            return type === 'aiItemChance' ? !bot.heldItem : bot.boostTimer > 0;
+          });
+          ai.push({ diff: diff.id, hz, type, decisions,
+            oldPerSecond: 1 - (1-base)**hz, perSecond: 1 - (1-aiChance(base,1/hz))**hz });
+        }
+      }
+    }
+  } finally { Math.random = random; }
   selectedTrack = selectedChar = 0;
   selectedDiff = 1;
   startRace();
@@ -112,7 +136,7 @@ function runTrials() {
   check('blur and resume', () => {
     window.dispatchEvent(new Event('blur')); togglePause(); key('KeyW');
   }, 'KeyW');
-  return { matrix, edges };
+  return { matrix, edges, ai };
 }
 
 const url = new URL('../games/kart.html', import.meta.url);
@@ -136,6 +160,11 @@ try {
   })));
   console.table(report.edges);
   assert.deepEqual(errors, []);
+  for (const row of report.ai) {
+    const ref = report.ai.find(r => r.diff === row.diff && r.type === row.type && r.hz === 60);
+    assert.deepEqual(row.decisions, [true, false], JSON.stringify(row));
+    assert.ok(Math.abs(row.perSecond - ref.oldPerSecond) < 1e-12);
+  }
   for (const { hz, tier, code, off, on, repeated, savedMs } of report.matrix) {
     const label = [hz,tier,code].join('/');
     assert.equal(off.timer, off.before);

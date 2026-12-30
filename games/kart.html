@@ -8294,6 +8294,12 @@ function updateAiLane(r, s, dt) {
   }
 }
 
+// A difficulty's chance is per eligible 60 Hz tick. Preserve the probability
+// of no action over the same elapsed time, including fractional ticks.
+function aiChance(chance60, dt) {
+  return dt === 1/60 ? chance60 : -Math.expm1(Math.log1p(-chance60) * dt * 60);
+}
+
 function stepRacer(r, dt, nowSec) {
   const s = trackSamples[r.sampleIdx];
   const cfg = r.charCfg;
@@ -8341,10 +8347,10 @@ function stepRacer(r, dt, nowSec) {
       ? (Math.abs(diff) >= 0.16 && diff * r.driftDir >= 0 && r.speed > 14 && r.airY <= 0.05)
       : (Math.abs(diff) > 0.32 && r.speed > 18 && r.airY <= 0.05);
 
-    if (r.boostTimer <= 0 && Math.random() < DIFFS[selectedDiff].aiBoostChance) {
+    if (r.boostTimer <= 0 && Math.random() < aiChance(DIFFS[selectedDiff].aiBoostChance, dt)) {
       r.boostTimer = 1.6;
     }
-    if (r.heldItem && r.rouletteTimer <= 0 && Math.random() < DIFFS[selectedDiff].aiItemChance) {
+    if (r.heldItem && r.rouletteTimer <= 0 && Math.random() < aiChance(DIFFS[selectedDiff].aiItemChance, dt)) {
       const it = r.heldItem;
       r.heldItem = null;
       spawnItemEffect(r, it.id);

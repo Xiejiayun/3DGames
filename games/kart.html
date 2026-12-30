@@ -474,7 +474,7 @@
 
       <div class="menu-foot">
         <div class="controls-hint" data-i18n-html="controls">
-          <kbd>W A S D</kbd> / <kbd>↑ ↓ ← →</kbd> 驾驶(3-2-1 蓄力起步) · <kbd>Shift</kbd> 四阶漂移(松开小喷) · <kbd>Space</kbd> 氮气爆发 · <kbd>E</kbd> / <kbd>右键</kbd> 释放道具 · <kbd>V</kbd> 视角
+          <kbd>W A S D</kbd> / <kbd>↑ ↓ ← →</kbd> 驾驶（倒计时蓄力） · <kbd>Shift</kbd> 三档漂移，松开小喷，松油再踩双喷 · <kbd>Space</kbd> 氮气 · <kbd>E</kbd> / <kbd>右键</kbd> 道具 · <kbd>V</kbd> 视角
         </div>
         <button id="startBtn" class="btn-primary" data-i18n="startRace">开始锦标赛</button>
       </div>
@@ -4112,7 +4112,7 @@ const I18N = {
     pickChar: '1. 选择车手与专属旗舰赛车（3D 实时预览）',
     pickTrack: '2. 选择多层立体主题赛道',
     pickDiff: '3. 选择锦标赛难度',
-    controls: '<kbd>W A S D</kbd> / <kbd>↑ ↓ ← →</kbd> 驾驶(3-2-1 蓄力起步) · <kbd>Shift</kbd> 四阶漂移(松开小喷) · <kbd>Space</kbd> 氮气爆发 · <kbd>E</kbd> / <kbd>右键</kbd> 释放道具 · <kbd>V</kbd> 视角',
+    controls: '<kbd>W A S D</kbd> / <kbd>↑ ↓ ← →</kbd> 驾驶（倒计时蓄力） · <kbd>Shift</kbd> 三档漂移，松开小喷，松油再踩双喷 · <kbd>Space</kbd> 氮气 · <kbd>E</kbd> / <kbd>右键</kbd> 道具 · <kbd>V</kbd> 视角',
     startRace: '开始锦标赛',
     hudPos: '排名', hudLap: '圈数', hudTime: '用时',
     noItem: '拾取彩虹道具箱 (E)',
@@ -4149,7 +4149,7 @@ const I18N = {
     pickChar: '1. Select Driver & Flagship Kart (Live 3D)',
     pickTrack: '2. Select Multi-Zone Track',
     pickDiff: '3. Select Grand Prix Class',
-    controls: '<kbd>W A S D</kbd> / <kbd>↑ ↓ ← →</kbd> Drive (Rev on 3-2-1) · <kbd>Shift</kbd> 4-Stage Drift · <kbd>Space</kbd> N2O · <kbd>E</kbd> / <kbd>RMB</kbd> Use Item · <kbd>V</kbd> Cam',
+    controls: '<kbd>W A S D</kbd> / <kbd>↑ ↓ ← →</kbd> Drive (rev on 3-2-1) · <kbd>Shift</kbd> 3 drift levels. Release for turbo, lift and reapply gas for a double boost. · <kbd>Space</kbd> N2O · <kbd>E</kbd> / <kbd>RMB</kbd> Item · <kbd>V</kbd> Cam',
     startRace: 'START GRAND PRIX',
     hudPos: 'POS', hudLap: 'LAP', hudTime: 'TIME',
     noItem: 'Grab Rainbow Box (E)',
@@ -4294,7 +4294,7 @@ const DIFFS = [
     id: 'pro',
     name: { zh: '竞速 · 职业杯 (150cc)', en: 'Pro Cup (150cc)' },
     tag: { zh: '标准对抗', en: 'Normal' },
-    desc: { zh: '攻防激烈的卡丁车对抗，善用四阶漂移与尾流超车。', en: 'Competitive racing with active item battles & slipstreams.' },
+    desc: { zh: '攻防激烈的卡丁车对抗，善用三档漂移与尾流超车。', en: 'Competitive racing with active item battles & slipstreams.' },
     aiScale: 0.94, ccScale: 1.00, aiBoostChance: 0.0055, aiItemChance: 0.008, steerAssist: 0.09
   },
   {
@@ -7942,7 +7942,7 @@ function inflictHit(racer, kind, attacker) {
 }
 
 /* ---------------------------------------------------------------------
-   9. Race State, Physics, 4-Stage Drift, Slipstream & Jump Tricks
+   9. Race State, Physics, 3-Stage Drift, Slipstream & Jump Tricks
    --------------------------------------------------------------------- */
 const TOTAL_LAPS = 3;
 let gameState = 'menu';
@@ -8031,6 +8031,7 @@ function createRacer(charCfg, index, isPlayer) {
     drifting: false,
     driftDir: 0,
     driftCharge: 0,
+    driftInterrupted: false,
     doubleBoostWindow: 0,
     boostTimer: 0,
     nitroCharge: 0,
@@ -8086,6 +8087,7 @@ function clearRacers() {
 
 function startRace() {
   sfx.init();
+  clearInputs();
   clearRacers();
   const trackCfg = TRACKS[selectedTrack];
   buildTrackAndWorld(trackCfg);
@@ -8136,8 +8138,42 @@ function startRace() {
 const keys = {};
 const touch = { left: false, right: false, gas: false, drift: false, boost: false };
 
+function gasHeld() {
+  return !!(keys.KeyW || keys.ArrowUp || touch.gas);
+}
+
+function interruptDrift() {
+  const p = racers[0];
+  if (!p) return;
+  p.doubleBoostWindow = 0;
+  if (p.drifting) p.driftInterrupted = true;
+}
+
+function clearInputs() {
+  for (const code in keys) keys[code] = false;
+  for (const field in touch) touch[field] = false;
+  document.querySelectorAll('.tbtn.active').forEach(el => el.classList.remove('active'));
+}
+
+const DOUBLE_BOOST = 0.20;
+function pressGas() {
+  const p = racers[0];
+  if (gameState !== 'racing' || !p || p.doubleBoostWindow <= 0) return;
+  p.doubleBoostWindow = 0;
+  // Cap at a fresh level-three turbo plus one tap. Never trim a longer nitro.
+  const next = Math.min(1.55 + DOUBLE_BOOST, p.boostTimer + DOUBLE_BOOST);
+  if (next <= p.boostTimer) return;
+  p.boostTimer = next;
+  p.stats.boostCount++;
+  sfx.boost();
+  showToast(I18N[lang].doubleBoost);
+}
+
 window.addEventListener('keydown', (e) => {
+  if (e.repeat || keys[e.code]) return;
+  const held = gasHeld();
   keys[e.code] = true;
+  if (!held && gasHeld()) pressGas();
   if (e.code === 'KeyV' && (gameState === 'racing' || gameState === 'countdown')) {
     camMode = (camMode + 1) % 3;
     updateCamLabel();
@@ -8151,16 +8187,6 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyE' && gameState === 'racing') {
     triggerPlayerItem();
   }
-  if ((e.code === 'KeyW' || e.code === 'ArrowUp') && gameState === 'racing') {
-    const p = racers[0];
-    if (p && p.doubleBoostWindow > 0) {
-      p.doubleBoostWindow = 0;
-      p.boostTimer = Math.max(p.boostTimer, 0.72);
-      p.stats.boostCount++;
-      sfx.boost();
-      showToast(I18N[lang].doubleBoost);
-    }
-  }
 });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 window.addEventListener('contextmenu', (e) => {
@@ -8169,15 +8195,21 @@ window.addEventListener('contextmenu', (e) => {
 
 function bindTouchBtn(id, field, onPress) {
   const el = $(id);
-  const set = (v) => (e) => {
+  function update(e) {
     e.preventDefault();
-    touch[field] = v;
-    el.classList.toggle('active', v);
-    if (v && onPress) onPress();
-  };
-  el.addEventListener('touchstart', set(true), { passive: false });
-  el.addEventListener('touchend', set(false), { passive: false });
-  el.addEventListener('touchcancel', set(false), { passive: false });
+    const held = gasHeld();
+    const down = e.type === 'touchstart';
+    const pressed = down && !touch[field];
+    if (e.type === 'touchcancel' && (field === 'gas' || field === 'drift')) interruptDrift();
+    // Each finger stays associated with its original target until lifted.
+    touch[field] = down || (touch[field] && e.targetTouches.length > 0);
+    el.classList.toggle('active', touch[field]);
+    if (down && !held && gasHeld()) pressGas();
+    if (pressed && onPress) onPress();
+  }
+  for (const type of ['touchstart','touchend','touchcancel']) {
+    el.addEventListener(type, update, { passive: false });
+  }
 }
 bindTouchBtn('tLeft', 'left');
 bindTouchBtn('tRight', 'right');
@@ -8209,7 +8241,7 @@ function triggerPlayerItem() {
   const it = p.heldItem;
   p.heldItem = null;
   spawnItemEffect(p, it.id, {
-    forward: !!(keys['KeyW'] || keys['ArrowUp'] || touch.gas) && !(keys['KeyS'] || keys['ArrowDown']),
+    forward: gasHeld() && !(keys.KeyS || keys.ArrowDown),
     backward: !!(keys['KeyS'] || keys['ArrowDown'])
   });
   updateItemUI(p);
@@ -8217,6 +8249,7 @@ function triggerPlayerItem() {
 
 function togglePause() {
   if (gameState === 'racing') {
+    interruptDrift();
     gameState = 'paused';
     $('pausePanel').classList.add('show');
     $('cornerHint').style.display = 'none';
@@ -8283,11 +8316,14 @@ function stepRacer(r, dt, nowSec) {
 
   if (r.shieldTimer > 0) r.shieldTimer = Math.max(0, r.shieldTimer - dt);
   if (r.evadeBoostTimer > 0) r.evadeBoostTimer = Math.max(0, r.evadeBoostTimer - dt);
-  if (r.doubleBoostWindow > 0) r.doubleBoostWindow = Math.max(0, r.doubleBoostWindow - dt);
+  if (r.doubleBoostWindow > 0) {
+    r.doubleBoostWindow -= dt;
+    if (r.doubleBoostWindow < 1e-9) r.doubleBoostWindow = 0;
+  }
   if (r.wallHitCooldown > 0) r.wallHitCooldown = Math.max(0, r.wallHitCooldown - dt);
 
   if (r.isPlayer) {
-    if (keys['KeyW'] || keys['ArrowUp'] || touch.gas) throttle += 1;
+    if (gasHeld()) throttle += 1;
     if (keys['KeyS'] || keys['ArrowDown']) throttle -= 0.75;
     if (keys['KeyA'] || keys['ArrowLeft'] || touch.left) steer += 1;
     if (keys['KeyD'] || keys['ArrowRight'] || touch.right) steer -= 1;
@@ -8326,10 +8362,12 @@ function stepRacer(r, dt, nowSec) {
     r.airY = 1.4 + 0.35 * Math.sin(nowSec * 8);
   }
 
-  // 4-Stage Drift State Machine
+  // Three charge thresholds, each with a single re-acceleration window.
   if (wantDrift && r.speed > 14 && r.airY <= 0.05 && (r.drifting || Math.abs(steer) > 0.1)) {
     if (!r.drifting) {
       r.drifting = true;
+      r.driftInterrupted = false;
+      r.doubleBoostWindow = 0;
       r.driftDir = steer >= 0 ? 1 : -1;
       r.driftCharge = 0;
     }
@@ -8351,7 +8389,7 @@ function stepRacer(r, dt, nowSec) {
       if (tier) {
         if (r.stats) r.stats.driftCount++;
         r.boostTimer = Math.max(r.boostTimer, tier.boost);
-        r.doubleBoostWindow = tier.dbl;
+        r.doubleBoostWindow = r.driftInterrupted ? 0 : tier.dbl;
         if (tier.evade > 0) r.evadeBoostTimer = tier.evade;
         if (r.isPlayer) { sfx.boost(); showToast(tier.msg); }
       }
@@ -8672,7 +8710,7 @@ function stepRacer(r, dt, nowSec) {
     r.visual.shockRing.material.opacity = Math.max(0, r.visual.shockRing.material.opacity - dt * 2.2);
   }
 
-  // 4-Stage Drift Sparks & Tire Skid Marks
+  // 3-Stage Drift Sparks & Tire Skid Marks
   if (r.drifting && r.airY <= 0.05) {
     const sparkColor = r.driftCharge >= 1.35 ? 0xd07fff : r.driftCharge >= 0.85 ? 0xff9f1c : r.driftCharge >= 0.42 ? 0x38b6ff : 0xeef5ff;
     if (Math.random() < 0.78) {
@@ -9084,7 +9122,7 @@ function animate(now) {
       sfx.beep(440, 0.14);
     }
     if (player) {
-      const holdingGas = !!(keys['KeyW'] || keys['ArrowUp'] || touch.gas);
+      const holdingGas = gasHeld();
       if (holdingGas) {
         player.startRevCharge = clamp(player.startRevCharge + dt * 0.58, 0, 1.15);
       } else {
@@ -9323,6 +9361,7 @@ $('langBtn').addEventListener('click', () => {
 });
 
 function handleBackgroundPause() {
+  clearInputs();
   sfx.suspend();
   if (gameState === 'racing') togglePause();
 }

@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>3D Games · 网页游戏厅</title>
-  <meta name="description" content="浏览器里的十款 Three.js 游戏，涵盖星际飞行、射击、街机、竞速、空战、解谜、机甲生存、塔防、5v5 MOBA 与即时战略。">
+  <meta name="description" content="在浏览器中畅玩四款精选 3D 游戏，体验极速卡丁车、零号潮汐、午夜港口和云端邮差。">
   <meta property="og:title" content="3D Games · 网页游戏厅">
-  <meta property="og:description" content="无需下载，打开浏览器即可畅玩 10 款自研 Three.js 3D WebGL 游戏。">
+  <meta property="og:description" content="无需下载，打开浏览器即可畅玩 4 款精选 3D 游戏，涵盖竞速、即时战略、战术射击与街机飞行。">
   <meta property="og:type" content="website">
-  <meta property="og:image" content="assets/previews/ace-archipelago.webp">
+  <meta property="og:image" content="assets/previews/turbo-kart.webp">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='8' fill='%23151c1e'/%3E%3Cpath d='m20 5 14 8-14 8-14-8z' fill='%23c9fa76'/%3E%3Cpath d='m6 16 12.5 7v13L6 29z' fill='%2388b352'/%3E%3Cpath d='m34 16-12.5 7v13L34 29z' fill='%23aed969'/%3E%3C/svg%3E">
   <style>
     :root {
@@ -93,7 +93,7 @@
       flex-direction: column;
       justify-content: center;
       width: 100%;
-      max-width: min(100%, calc(338svh - 960px));
+      max-width: min(1760px, 100%);
       margin-inline: auto;
       padding-block: clamp(10px, 1.8svh, 22px);
     }
@@ -131,10 +131,10 @@
 
     .grid {
       display: grid;
-      grid-template-columns: repeat(10, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: clamp(12px, 1.3vw, 22px);
     }
-    .card { min-width: 0; grid-column: span 2; }
+    .card { min-width: 0; }
     .play {
       position: relative;
       display: grid;
@@ -264,146 +264,75 @@
       letter-spacing: .04em;
     }
 
-    @media (min-width: 1000px) and (max-height: 760px) {
-      .shell { padding-block: 10px 8px; }
+    /* Four posters on wide screens, two per row on tablets and portrait displays. */
+    @media (max-width: 999px), (orientation: portrait) {
+      main { max-width: min(100%, 1080px); }
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 1199px), (max-height: 650px) {
+      .shell { padding: 12px clamp(12px, 2vw, 24px) 10px; }
       .mast { padding-bottom: 8px; }
-      main { padding-block: 4px; max-width: min(100%, calc(345svh - 1050px)); }
-      .shelf-head { margin-bottom: 10px; align-items: center; }
-      .subtitle { display: none; }
-      h1 { font-size: clamp(1.6rem, 2.3vw, 2.15rem); }
-      .count { padding: 4px 11px; }
-      .grid { gap: 10px; }
-      .card h2 { font-size: 1.04rem; margin-block: 7px 2px; }
-      .desc { font-size: .78rem; line-height: 1.32; }
-      .launch { margin-block: 7px 2px; padding: 4px 8px; }
-      .play { padding-bottom: 8px; }
-      footer { padding-top: 7px; }
+      main { padding-block: 10px; }
+      .shelf-head { margin-bottom: 12px; }
+      .grid { gap: 12px; }
+      .card h2 { margin-left: 10px; font-size: 1rem; }
+      .launch { margin-right: 10px; padding: 4px 7px; }
+      .desc { margin-inline: 10px; }
     }
-    @media (min-width: 640px) and (max-width: 999px) {
-      main { max-width: 100%; }
-      .grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
-      .card:first-child, .card:nth-child(8) { grid-column: 2 / span 2; }
+    @media (min-width: 600px) and (max-width: 999px) and (min-height: 700px) {
+      main { max-width: clamp(540px, calc(170svh - 620px), 100%); }
     }
-    @media (max-width: 699px), (max-height: 650px), (min-width: 700px) and (max-width: 999px) and (min-aspect-ratio: 4/5) {
-      .shell { padding: 10px clamp(10px, 2.2vw, 24px) 8px; }
-      .mast { padding-bottom: 7px; }
-      .mark { width: 24px; height: 24px; }
-      main { max-width: 100%; padding-block: 6px; }
-      .shelf-head { margin-bottom: 8px; align-items: center; }
-      .subtitle { display: none; }
-      h1 { font-size: 1.42rem; }
-      .count { padding: 3px 9px; font-size: .72rem; }
+    /* On phones, leave space for the complete screenshot, both languages and the play button. */
+    @media (max-width: 599px), (max-width: 999px) and (max-height: 699px), (max-height: 500px) {
+      .mark { width: 25px; height: 25px; }
+      .imprint, .subtitle, .preview::after, .tag { display: none; }
+      .shelf-head { align-items: center; gap: 6px; }
+      h1 { font-size: clamp(1.1rem, 5vw, 1.5rem); }
+      .count { gap: 5px; font-size: .71rem; padding: 4px 9px; }
       .count b { font-size: .92rem; }
-      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(5px, .8svh, 10px); }
-      .grid > .card { grid-column: auto; }
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(7px, 1.5svh, 14px); }
       .play {
-        grid-template-columns: clamp(64px, min(16vw, 28svh - 46px), 148px) minmax(0, 1fr) auto;
-        grid-template-areas: "art title cta" "art desc cta";
-        grid-template-rows: auto auto;
+        grid-template-columns: min(38%, 82svh - 120px) minmax(0, 1fr);
+        grid-template-areas: "art title" "art desc" "art cta";
+        grid-template-rows: auto auto auto;
         align-content: center;
-        column-gap: clamp(6px, 1.3vw, 12px);
-        padding: 6px;
-        border-radius: 9px;
+        gap: 5px 10px;
+        padding: clamp(7px, 1.35svh, 14px);
       }
       .play:hover { transform: none; }
-      .preview { align-self: center; border-radius: 5px; }
-      .preview::after, .tag { display: none; }
-      .card h2 { align-self: end; margin: 0 0 2px; font-size: .98rem; }
-      .desc { margin: 0; font-size: .76rem; line-height: 1.24; }
-      .launch { margin: 0; padding: 5px 8px; font-size: .7rem; }
-      footer { padding-top: 6px; font-size: .64rem; }
+      .preview { align-self: center; border-radius: 6px; }
+      .card h2 { margin: 0; font-size: 1rem; }
+      .desc { margin: 0; font-size: .8rem; line-height: 1.35; }
+      .launch { margin: 0; padding: 4px 9px; justify-self: start; }
+      footer { font-size: .62rem; letter-spacing: 0; gap: 4px; }
     }
-    @media (max-width: 639px) {
-      main { justify-content: flex-start; }
-      h1 { font-size: clamp(1.1rem, 4.6vw, 1.38rem); }
-      .grid {
-        grid-template-columns: minmax(0, 1fr);
-        grid-auto-rows: minmax(clamp(40px, calc((100svh - 212px) / 10), 88px), auto);
-      }
+    @media (max-width: 599px) and (orientation: portrait) {
+      .grid { grid-template-columns: minmax(0, 1fr); }
       .play {
-        grid-template-columns: clamp(62px, min(23vw, 17svh - 50px), 112px) minmax(0, 1fr) auto;
-        grid-template-areas: "art title cta" "art desc desc";
-        column-gap: clamp(6px, 2vw, 10px);
-        padding: 4px 5px;
+        grid-template-columns: min(42%, 40svh - 95px) minmax(0, 1fr);
+        min-height: clamp(92px, calc(25svh - 56px), 160px);
       }
+    }
+    @media (max-height: 625px), (max-width: 374px), (max-width: 599px) and (max-height: 700px) {
+      .shell { padding-block: 7px; }
+      .mast { padding-bottom: 5px; }
+      main { padding-block: 6px; }
+      .shelf-head { margin-bottom: 8px; }
+      .grid { gap: 6px; }
+      .play { padding: 6px; gap: 3px 8px; }
       .card h2 { font-size: .92rem; }
-      .desc { font-size: .72rem; line-height: 1.2; }
-      .imprint { display: none; }
-      .count { font-size: .68rem; }
-      footer { font-size: .6rem; }
+      .desc { font-size: .75rem; line-height: 1.25; }
+      .launch { padding: 3px 7px; font-size: .69rem; }
+      footer { padding-top: 5px; }
     }
-    @media (max-width: 639px) and (max-height: 780px) {
-      .shell { padding-block: 5px; }
-      .mast { padding-bottom: 4px; }
-      main { padding-block: 3px; }
-      .shelf-head { margin-bottom: 5px; }
-      .grid { gap: 3px; }
-      .play {
-        grid-template-columns: clamp(60px, min(19vw, 17svh - 34px), 94px) minmax(0, 1fr) auto;
-        grid-template-areas: "art title cta" "art desc desc";
-        padding-block: 2px;
-      }
-      .card h2 { font-size: .92rem; }
-      .desc { font-size: .72rem; line-height: 1.18; }
-      .launch { padding: 2px 6px; font-size: .68rem; }
-      footer { padding-top: 4px; }
-    }
-    @media (min-width: 500px) and (max-width: 639px) and (orientation: landscape) {
-      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: auto; }
-      .play { grid-template-columns: 62px minmax(0, 1fr) auto; }
-    }
-    @media (max-width: 639px) and (max-height: 625px), (min-width: 500px) and (max-height: 625px) and (orientation: landscape) {
-      .shell { display: block; }
-      .mast { float: right; padding: 0; border: 0; }
+    @media (max-height: 440px) and (orientation: landscape) {
+      .shell { padding: 5px 10px; }
+      .mast { position: absolute; top: 5px; right: 10px; border: 0; }
       .identity { display: none; }
-      main { display: block; padding-block: 0; }
-      .shelf-head { min-height: 35px; margin: 0 104px 4px 0; }
-      .grid { clear: right; }
-      h1 { font-size: 1.04rem; }
-      .card h2 { font-size: .86rem; }
-      .desc { font-size: .69rem; line-height: 1.14; }
-      footer { margin-top: 3px; border-top: 0; padding-top: 0; }
-    }
-    @media (min-width: 500px) and (max-height: 625px) and (orientation: landscape) {
-      .shell { padding: 4px 10px; }
-      .langs { padding: 2px; }
-      .langs button { min-width: 34px; padding: 2px 7px; font-size: .7rem; }
-      .shelf-head { min-height: 24px; margin: 0 94px 3px 0; }
-      h1 { font-size: .98rem; }
-      .count { padding: 2px 8px; font-size: .66rem; }
-      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: auto; gap: 3px; }
-      .play {
-        grid-template-columns: clamp(48px, min(9vw, 28svh - 20px), 92px) minmax(0, 1fr) auto;
-        grid-template-areas: "art title cta" "art desc desc";
-        padding: 2px 5px;
-        column-gap: 5px;
-      }
-      .card h2 { font-size: .8rem; line-height: 1.15; margin-bottom: 1px; }
-      .desc { font-size: .64rem; line-height: 1.12; }
-      .launch { padding: 2px 5px; font-size: .62rem; }
-      footer { margin-top: 3px; font-size: .58rem; }
-    }
-    @media (min-width: 1000px) and (max-width: 1199px) and (min-height: 651px),
-           (min-width: 700px) and (max-width: 999px) and (aspect-ratio < 4/5) {
-      .play { column-gap: 4px; }
-      .card h2 { margin-left: 8px; font-size: min(.94rem, 1.9vw); }
-      .launch { margin-right: 8px; padding-inline: 5px; font-size: .7rem; gap: 4px; }
-    }
-    @media (min-width: 640px) and (max-width: 699px) {
-      .play { grid-template-areas: "art title cta" "art desc desc"; }
-    }
-    @media (max-width: 374px) and (max-height: 680px) {
-      .grid { gap: 2px; }
-      .play { padding-block: 1px; column-gap: 5px; }
-      .card h2 { margin-bottom: 0; font-size: .81rem; }
-      .launch { font-size: .64rem; padding: 1px 4px; }
-    }
-    @media (max-width: 419px) and (max-height: 625px) {
-      .shelf-head { flex-wrap: wrap; gap: 3px; }
-      h1 { font-size: .94rem; }
-      .count { padding-block: 0; }
-      .desc { font-size: .67rem; line-height: 1.1; }
-      footer { gap: 4px; letter-spacing: 0; }
+      main { padding-block: 0; }
+      .shelf-head { min-height: 35px; margin-right: 106px; }
+      h1 { font-size: 1.1rem; }
+      footer { margin-top: 6px; padding-top: 0; border: 0; }
     }
     @media (prefers-reduced-motion: reduce) {
       .play, .preview img, .launch, .langs button { transition: none; }
@@ -430,13 +359,31 @@
           <h1><span data-en="Pick a game, play now">选一款，即刻开玩</span><span class="period" aria-hidden="true">.</span></h1>
           <p class="subtitle" data-en="No downloads — instant 3D WebGL games right in your browser.">无需下载，打开浏览器即可畅玩 3D 实机游戏。</p>
         </div>
-        <span class="count"><b>10</b><span data-en="playable games">款精选游戏</span></span>
+        <span class="count"><b>4</b><span data-en="featured games">款精选游戏</span></span>
       </div>
       <div class="grid">
+        <article class="card kart-card"><a class="play" href="games/kart.html" aria-labelledby="kart-cta kart-title" aria-describedby="kart-desc">
+          <div class="preview">
+            <img src="assets/previews/turbo-kart.webp" width="960" height="540" alt="极速卡丁车实机画面：橙色卡丁车驶上海滨赛道" data-alt-en="Turbo Kart 3D gameplay: an orange kart races along the coast">
+            <span class="tag"><b>01</b><span data-en="3D Racing">卡丁竞速</span></span>
+          </div>
+          <h2 id="kart-title" data-en="Turbo Kart 3D">极速卡丁车</h2>
+          <p class="desc" id="kart-desc" data-en="Drift corners for boost and overtake rival karts.">漂移积攒氮气，巧用赛道道具反超对手。</p>
+          <span class="launch" id="kart-cta" data-en="Play">开始游戏</span>
+        </a></article>
+        <article class="card zerotide-card"><a class="play" href="games/ZeroTide.html" hreflang="zh-CN" aria-labelledby="zerotide-cta zerotide-title" aria-describedby="zerotide-desc">
+          <div class="preview">
+            <img src="assets/previews/zero-tide.webp" width="960" height="540" alt="零号潮汐实机画面：战机飞过锈湾基地，装甲部队沿公路集结" data-alt-en="Zero Tide gameplay: a jet flies over Rustbay as tanks line up on the base road">
+            <span class="tag"><b>02</b><span data-en="RTS">即时战略</span></span>
+          </div>
+          <h2 id="zerotide-title" data-en="Zero Tide">零号潮汐</h2>
+          <p class="desc" id="zerotide-desc" data-en="Build a base and seize relays (Chinese UI).">指挥海陆空部队，争夺锈湾中继站。</p>
+          <span class="launch" id="zerotide-cta" data-en="Play">开始游戏</span>
+        </a></article>
         <article class="card cs-card"><a class="play" href="games/cs.html" aria-labelledby="cs-cta cs-title" aria-describedby="cs-desc">
           <div class="preview">
             <img src="assets/previews/midnight-port.webp" width="960" height="540" alt="午夜港口实机画面：夜色中的集装箱码头" data-alt-en="Midnight Port gameplay: a floodlit container yard at night">
-            <span class="tag"><b>01</b><span data-en="Tactical FPS">战术射击</span></span>
+            <span class="tag"><b>03</b><span data-en="Tactical FPS">战术射击</span></span>
           </div>
           <h2 id="cs-title" data-en="Midnight Port">午夜港口</h2>
           <p class="desc" id="cs-desc" data-en="Rescue hostages or recover files on three maps.">穿越三张地图，营救人质或回收档案。</p>
@@ -445,83 +392,11 @@
         <article class="card flappy-card"><a class="play" href="games/flappy.html" aria-labelledby="flappy-cta flappy-title" aria-describedby="flappy-desc">
           <div class="preview">
             <img src="assets/previews/sky-post.webp" width="960" height="540" alt="云端邮差实机画面，戴护目镜的小鸟飞过湖畔航标收信" data-alt-en="Sky Post gameplay: a goggled courier glides through lakeside beacons to collect letters">
-            <span class="tag"><b>02</b><span data-en="3D Arcade">街机飞行</span></span>
+            <span class="tag"><b>04</b><span data-en="3D Arcade">街机飞行</span></span>
           </div>
           <h2 id="flappy-title" data-en="Sky Post">云端邮差</h2>
           <p class="desc" id="flappy-desc" data-en="Flap past 18 beacons and collect the mail.">轻点振翅，穿过 18 座航标，收齐沿途信件。</p>
           <span class="launch" id="flappy-cta" data-en="Play">开始游戏</span>
-        </a></article>
-        <article class="card kart-card"><a class="play" href="games/kart.html" aria-labelledby="kart-cta kart-title" aria-describedby="kart-desc">
-          <div class="preview">
-            <img src="assets/previews/turbo-kart.webp" width="960" height="540" alt="极速卡丁车实机画面：橙色卡丁车驶上海滨赛道" data-alt-en="Turbo Kart 3D gameplay: an orange kart races along the coast">
-            <span class="tag"><b>03</b><span data-en="3D Racing">卡丁竞速</span></span>
-          </div>
-          <h2 id="kart-title" data-en="Turbo Kart 3D">极速卡丁车</h2>
-          <p class="desc" id="kart-desc" data-en="Drift corners for boost and overtake rival karts.">漂移积攒氮气，巧用赛道道具反超对手。</p>
-          <span class="launch" id="kart-cta" data-en="Play">开始游戏</span>
-        </a></article>
-        <article class="card ace-card"><a class="play" href="games/ace.html" aria-labelledby="ace-cta ace-title" aria-describedby="ace-desc">
-          <div class="preview">
-            <img src="assets/previews/ace-archipelago.webp" width="960" height="540" alt="王牌群岛实机画面：战机掠过黄昏的火山峡湾" data-alt-en="Ace Archipelago gameplay: a jet flies above a volcanic fjord at dusk">
-            <span class="tag"><b>04</b><span data-en="Air Combat">海岛空战</span></span>
-          </div>
-          <h2 id="ace-title" data-en="Ace Archipelago">王牌群岛</h2>
-          <p class="desc" id="ace-desc" data-en="Dogfight enemy jets over volcanic islands.">驾战机掠过火山群岛，追击敌方战机编队。</p>
-          <span class="launch" id="ace-cta" data-en="Play">开始游戏</span>
-        </a></article>
-        <article class="card prism-card"><a class="play" href="games/prism.html" aria-labelledby="prism-cta prism-title" aria-describedby="prism-desc">
-          <div class="preview">
-            <img src="assets/previews/prism-vault.webp" width="960" height="540" alt="棱镜密室实机画面：红蓝光束穿行在两层悬空石廊" data-alt-en="Prism Vault gameplay: red and blue beams cross two levels of stone walkways">
-            <span class="tag"><b>05</b><span data-en="Light Puzzle">光学解谜</span></span>
-          </div>
-          <h2 id="prism-title" data-en="Prism Vault">棱镜密室</h2>
-          <p class="desc" id="prism-desc" data-en="Align mirrors and prisms across ten light chambers.">转动镜面与棱镜，折射光束点亮十间密室。</p>
-          <span class="launch" id="prism-cta" data-en="Play">开始游戏</span>
-        </a></article>
-        <article class="card ironcore-card"><a class="play" href="games/ironcore.html" aria-labelledby="ironcore-cta ironcore-title" aria-describedby="ironcore-desc">
-          <div class="preview">
-            <img src="assets/previews/iron-core-arena.webp" width="960" height="540" alt="铁核竞技场实机画面：机甲迎战巨像，橙色预警铺开在地板上" data-alt-en="Iron Core Arena gameplay: a mech faces a colossus across an orange warning zone">
-            <span class="tag"><b>06</b><span data-en="Mech Survival">机甲生存</span></span>
-          </div>
-          <h2 id="ironcore-title" data-en="Iron Core Arena">铁核竞技场</h2>
-          <p class="desc" id="ironcore-desc" data-en="Survive eight waves and upgrade your mech.">驾驶机甲守住八波攻势，波间自由改装武装。</p>
-          <span class="launch" id="ironcore-cta" data-en="Play">开始游戏</span>
-        </a></article>
-        <article class="card skyhold-card"><a class="play" href="games/skyhold.html" aria-labelledby="skyhold-cta skyhold-title" aria-describedby="skyhold-desc">
-          <div class="preview">
-            <img src="assets/previews/skyhold-bastion.webp" width="960" height="540" alt="浮空要塞实机画面：木桥接上蜿蜒的山道，水晶坐落在浮岛高处" data-alt-en="Skyhold Bastion gameplay: a wooden bridge and winding paths lead up to the island crystal">
-            <span class="tag"><b>07</b><span data-en="Tower Defense">浮岛塔防</span></span>
-          </div>
-          <h2 id="skyhold-title" data-en="Skyhold Bastion">浮空要塞</h2>
-          <p class="desc" id="skyhold-desc" data-en="Build five tower types to guard the sky crystal.">在浮岛排布防御塔，抵御陆空进攻守住水晶。</p>
-          <span class="launch" id="skyhold-cta" data-en="Play">开始游戏</span>
-        </a></article>
-        <article class="card rift5v5-card"><a class="play" href="games/rift5v5.html" hreflang="zh-CN" aria-labelledby="rift-cta rift-title" aria-describedby="rift-desc">
-          <div class="preview">
-            <img src="assets/previews/rift-of-champions.webp" width="960" height="540" alt="峡谷争锋实机画面：蓝方英雄带领小兵在河道与红方兵线交锋" data-alt-en="Rift of Champions gameplay: a blue hero and allied minions meet the red wave in the river">
-            <span class="tag"><b>08</b><span data-en="5v5 MOBA">5v5 MOBA</span></span>
-          </div>
-          <h2 id="rift-title" data-en="Rift of Champions">峡谷争锋</h2>
-          <p class="desc" id="rift-desc" data-en="Push lanes with AI bots to take the core (PC).">携手 AI 队友三路推塔，攻破主水晶（键鼠）。</p>
-          <span class="launch" id="rift-cta" data-en="Play">开始游戏</span>
-        </a></article>
-        <article class="card ringbreak-card"><a class="play" href="games/ringbreak.html" aria-labelledby="ringbreak-cta ringbreak-title" aria-describedby="ringbreak-desc">
-          <div class="preview">
-            <img src="assets/previews/ringbreak.webp" width="960" height="540" alt="星环突围实机画面，逐光七号飞向海面上空的蓝色跃迁环" data-alt-en="Ringbreak gameplay: Kestrel Seven approaching a blue gate above the ocean">
-            <span class="tag"><b>09</b><span data-en="Space Flight">星际飞行</span></span>
-          </div>
-          <h2 id="ringbreak-title" data-en="Ringbreak">星环突围</h2>
-          <p class="desc" id="ringbreak-desc" data-en="Escort the Ark and race through warp gates.">护送方舟穿越峡湾，飞越蓝环追击旗舰。</p>
-          <span class="launch" id="ringbreak-cta" data-en="Play">开始游戏</span>
-        </a></article>
-        <article class="card zerotide-card"><a class="play" href="games/ZeroTide.html" hreflang="zh-CN" aria-labelledby="zerotide-cta zerotide-title" aria-describedby="zerotide-desc">
-          <div class="preview">
-            <img src="assets/previews/zero-tide.webp" width="960" height="540" alt="零号潮汐实机画面：战机飞过锈湾基地，装甲部队沿公路集结" data-alt-en="Zero Tide gameplay: a jet flies over Rustbay as tanks line up on the base road">
-            <span class="tag"><b>10</b><span data-en="RTS">即时战略</span></span>
-          </div>
-          <h2 id="zerotide-title" data-en="Zero Tide">零号潮汐</h2>
-          <p class="desc" id="zerotide-desc" data-en="Build a base and seize relays (Chinese UI).">指挥海陆空部队，争夺锈湾中继站。</p>
-          <span class="launch" id="zerotide-cta" data-en="Play">开始游戏</span>
         </a></article>
       </div>
     </main>
